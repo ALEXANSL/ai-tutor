@@ -4,13 +4,19 @@ import { useMemo, useState, useTransition } from "react";
 import { queueSchoolWeekAction, type SchoolWeekResult } from "@/app/actions/school-week";
 import { SCHOOL_WEEK_QUEUE_MAX } from "@/lib/school-week";
 import { parentButton, parentInput } from "@/app/parent/ui";
+import type { WeekTopicHint } from "@/lib/school-week-topics";
 
 /** One preparable row of the week: a diary lesson with the homework due for it,
  * or homework without a lesson that day. Serialised by the page (no secrets). */
 export interface WeekPrepRow {
-  key: string; date: string; lessonId: string | null; homework: { id: string; text: string }[];
-  subject: string; topic: string; time: string; hasLesson: boolean; base: string | null;
+  key: string; date: string; lessonId: string | null; homework: { id: string; topic: string; text: string; files: number }[];
+  subject: string; topic: string; time: string;
+  /** The lesson of this topic already in our base, if any (D-144). */
+  existing: WeekTopicHint | null;
+  /** The subject's book the Studio will use, e.g. підручник «…». */
+  book: string | null;
 }
+const HOW: Record<WeekTopicHint["how"], string> = { linked: "прив’язано у «Школі»", matched: "за темою зі щоденника", homework: "за темою й параграфом ДЗ", predicted: "тему в щоденнику не вказано, наступний урок після останньої відомої теми" };
 export interface WeekPrepDay { date: string; rows: WeekPrepRow[] }
 
 const dayLabel = (date: string) => new Intl.DateTimeFormat("uk-UA", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
@@ -25,6 +31,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
   const [picked, setPicked] = useState<string[]>([]);
   const [wishes, setWishes] = useState<Record<string, string>>({});
   const [noDeck, setNoDeck] = useState<string[]>([]);
+  const [fresh, setFresh] = useState<string[]>([]);
   const [commonWish, setCommonWish] = useState("");
   const [budget, setBudget] = useState(defaultBudget);
   const [queueId, setQueueId] = useState<string | null>(null);
@@ -52,7 +59,8 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
     const id = queueId ?? crypto.randomUUID(); setQueueId(id);
     const response = await queueSchoolWeekAction({
       queueId: id, budgetUsd: budget, commonWish,
-      items: chosen.map(row => ({ lessonId: row.lessonId, homeworkIds: row.homework.map(item => item.id), wish: wishes[row.key] ?? "", narratedDeck: !noDeck.includes(row.key) })),
+      items: chosen.map(row => ({ lessonId: row.lessonId, homeworkIds: row.homework.map(item => item.id), wish: wishes[row.key] ?? "", narratedDeck: !noDeck.includes(row.key),
+        base: row.existing ? { topicId: row.existing.topicId, extend: !fresh.includes(row.key), predicted: row.existing.how === "predicted" } : null })),
     });
     if (response.status === "error") { setError(response.message); return; }
     setResults(response.results);
@@ -86,11 +94,18 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
                 {row.topic && <span className="block break-words text-sm">{row.topic}</span>}
               </span>
             </label>
-            {row.homework.length > 0 && <ul className="space-y-1 pl-8 text-sm">{row.homework.map(item => <li key={item.id} className="line-clamp-3 whitespace-pre-wrap break-words"><span className="font-bold">ДЗ: </span>{item.text || "текст завдання не вказано"}</li>)}</ul>}
-            <p className="flex flex-wrap gap-2 pl-8 text-xs font-bold">
-              {row.lessonId && <span className={`rounded-lg px-2 py-1 ${row.hasLesson ? "bg-[color-mix(in_srgb,var(--p-primary)_12%,transparent)] text-p-primary" : "border border-p-line text-p-muted"}`}>{row.hasLesson ? "Є урок: зробимо розширений" : "Уроку ще немає: зробимо новий"}</span>}
-              <span className="rounded-lg border border-p-line px-2 py-1 text-p-muted">{row.base ? `База: ${row.base}` : "Підручника предмета не знайдено"}</span>
-            </p>
+            {row.homework.length > 0 && <ul className="space-y-1 pl-8 text-sm">{row.homework.map(item => <li key={item.id} className="whitespace-pre-wrap break-words"><span className="font-bold">ДЗ{item.topic ? ` · ${item.topic}` : ""}: </span><span className="line-clamp-4">{item.text || "текст завдання не вказано"}</span>{item.files > 0 && <span className="block text-xs text-p-muted">Файлів учителя: {item.files} (у застосунок не імпортуються, ШІ спиратиметься на тему й параграф)</span>}</li>)}</ul>}
+            {row.lessonId && !row.topic && !row.homework.some(item => item.topic) && <p className="pl-8 text-sm text-p-muted">Тему в щоденнику ще не вказано.</p>}
+            {row.lessonId && (row.existing
+              ? <div className="space-y-2 pl-8 text-sm">
+                <p><span className="font-bold">У базі вже є урок: </span>{row.existing.href ? <Link href={row.existing.href} className="font-bold text-p-primary">{row.existing.title}</Link> : row.existing.title}<span className="block text-xs text-p-muted">Знайдено {HOW[row.existing.how]}.</span></p>
+                <fieldset className="flex flex-wrap gap-x-4 gap-y-1"><legend className="sr-only">Що підготувати</legend>
+                  <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${row.key}`} checked={!fresh.includes(row.key)} onChange={() => { setQueueId(null); setFresh(current => current.filter(key => key !== row.key)); }} />Розширений урок на основі наявного</label>
+                  <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${row.key}`} checked={fresh.includes(row.key)} onChange={() => { setQueueId(null); setFresh(current => [...current, row.key]); }} />Новий урок</label>
+                </fieldset>
+              </div>
+              : <p className="pl-8 text-xs font-bold text-p-muted">Уроку цієї теми в нашій базі не знайдено: зробимо новий.</p>)}
+            <p className="pl-8 text-xs font-bold text-p-muted">{row.book ? `База: ${row.book}` : "Підручника предмета в бібліотеці немає"}</p>
             {on && <div className="space-y-2 pl-8">
               <label className="block text-sm font-bold">Побажання до цього уроку (необов’язково)
                 <textarea value={wishes[row.key] ?? ""} maxLength={2000} rows={2} placeholder="Напр.: більше задач на дроби, поясни через піцу" onChange={event => { setQueueId(null); setWishes(current => ({ ...current, [row.key]: event.target.value })); }} className={`${parentInput} mt-1`} />
@@ -110,14 +125,14 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
       </div>}
       {chosen.length > 0 && <>
         <p className="font-bold">У черзі: {chosen.length}</p>
-        <ol className="max-h-40 space-y-1 overflow-y-auto text-sm">{chosen.map(row => <li key={row.key} className="break-words">{shortLabel(row.date)} · {row.subject}{row.topic ? ` — ${row.topic}` : ""}{row.homework.length ? " + розбір ДЗ" : ""}{wishes[row.key]?.trim() ? " · є побажання" : ""}</li>)}</ol>
+        <ol className="max-h-40 space-y-1 overflow-y-auto text-sm">{chosen.map(row => <li key={row.key} className="break-words">{shortLabel(row.date)} · {row.subject}{row.topic ? ` — ${row.topic}` : ""}{row.existing ? fresh.includes(row.key) ? " · новий урок" : " · розширений урок" : ""}{row.homework.length ? " + розбір ДЗ" : ""}{wishes[row.key]?.trim() ? " · є побажання" : ""}</li>)}</ol>
         <label className="block text-sm font-bold">Побажання до всіх уроків черги (необов’язково)
           <textarea value={commonWish} maxLength={2000} rows={2} placeholder="Напр.: більше прикладів з життя, наприкінці коротка самоперевірка" onChange={event => { setQueueId(null); setCommonWish(event.target.value); }} className={`${parentInput} mt-1`} />
         </label>
         <label className="block max-w-xs text-sm font-bold">Ліміт на один урок, $
           <input type="number" min={0.5} max={250} step={0.5} value={budget} onChange={event => { setQueueId(null); setBudget(Number(event.target.value)); }} className={`${parentInput} mt-1`} />
         </label>
-        <p className="text-sm text-p-muted">Кожен урок готується окремо й повністю сам: повноцінний урок на 20–30 хвилин за підручником предмета, розбір ДЗ без готових відповідей і, якщо позначено, презентація з озвучкою. Якщо один урок не вдасться, решта черги продовжить. Загалом не більше ${(budget * chosen.length).toFixed(2)}; зазвичай витрачається менше.</p>
+        <p className="text-sm text-p-muted">Кожен урок готується окремо й повністю сам: повноцінний урок на 20–30 хвилин за підручником предмета (розширений на основі наявного або новий), розбір ДЗ без готових відповідей і, якщо позначено, презентація з озвучкою. Якщо один урок не вдасться, решта черги продовжить. Загалом не більше ${(budget * chosen.length).toFixed(2)}; зазвичай витрачається менше.</p>
         {error && <p role="alert" className="text-sm font-bold">{error}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" disabled={pending || !budgetOk} className={parentButton} onClick={launch}>{pending ? "Запускаю…" : `Запустити підготовку (${chosen.length})`}</button>

@@ -13,10 +13,10 @@ import { listSchoolEntries, readSchoolConnection } from "@/server/eschool/store"
 import { listDecks } from "@/server/decks/store";
 import { schoolDay } from "@/lib/school-day";
 import { schoolWeek } from "@/lib/school-week";
-import { schoolSubjectCandidates } from "@/lib/eschool-subject-match";
-import { forFamily } from "@/server/db/family-scope";
-import { listPrepQueues, subjectBaseMaterials } from "@/server/studio/prep-queue";
-import { WeekPrep, type WeekPrepDay } from "@/components/parent/studio/WeekPrep";
+import { schoolToday } from "@/lib/eschool";
+import { listPrepQueues } from "@/server/studio/prep-queue";
+import { weekPrepDays } from "@/server/studio/week-prep";
+import { WeekPrep } from "@/components/parent/studio/WeekPrep";
 import { PrepQueueList } from "@/components/parent/studio/PrepQueueList";
 export const maxDuration = 300;
 export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
@@ -33,30 +33,22 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   }
   if (activeTab === "week") {
     const { child } = await voiceActor(familyId);
-    const [records, bases, subjectRows, queues] = await Promise.all([
-      listSchoolEntries(familyId, child.id), subjectBaseMaterials(familyId),
-      forFamily(familyId).select("subjects", "id,name").eq("kind", "school_subject").eq("active", true).returns<{ id: string; name: string }[]>(),
-      listPrepQueues(familyId).catch(() => []),
+    const [records, { connection }, queues] = await Promise.all([
+      listSchoolEntries(familyId, child.id), readSchoolConnection(familyId, child.id), listPrepQueues(familyId).catch(() => []),
     ]);
     const week = schoolWeek(records.entries, filters.week);
-    const subjects = subjectRows.data ?? [];
-    const baseFor = (entry: { subjectId: string | null; source: { subject: string } }) => {
-      const matches = entry.subjectId ? [] : schoolSubjectCandidates(entry.source.subject, subjects);
-      const id = entry.subjectId ?? (matches.length === 1 ? matches[0]!.id : null);
-      return id ? bases.get(id) ?? null : null;
-    };
-    const text = (view: { entry: { source: { text: string; topic: string } } }) => (view.entry.source.text.trim() || view.entry.source.topic.trim()).slice(0, 400);
-    const days: WeekPrepDay[] = week.days.map(day => ({ date: day.date, rows: [
-      ...day.lessons.map(({ lesson, homework }) => ({ key: lesson.id, date: day.date, lessonId: lesson.id, homework: homework.map(item => ({ id: item.id, text: text(item) })), subject: lesson.entry.source.subject, topic: lesson.entry.source.topic.trim().slice(0, 300), time: [lesson.entry.source.schedule?.number ? `${lesson.entry.source.schedule.number} урок` : null, lesson.entry.source.schedule?.start].filter(Boolean).join(" · "), hasLesson: !!lesson.entry.lessonHref, base: baseFor(lesson.entry) })),
-      ...day.unscheduled.map(item => ({ key: item.id, date: day.date, lessonId: null, homework: [{ id: item.id, text: text(item) }], subject: item.entry.source.subject, topic: "", time: "", hasLesson: false, base: baseFor(item.entry) })),
-    ] }));
+    const days = await weekPrepDays(familyId, records.entries, week);
+    const synced = connection?.lastSync ? new Date(connection.lastSync) : null;
+    // Teachers add topics and homework daily: an import from before today may miss them.
+    const stale = !synced || schoolToday(synced) < schoolToday();
     const weekLabel = (monday: string) => new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${monday}T00:00:00Z`));
     const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
     return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}
       <PrepQueueList queues={queues} />
       <nav aria-label="Тижні розкладу" className="mb-3 flex flex-wrap items-center gap-2">{week.previous && <Link href={`/parent/studio?tab=week&week=${week.previous}`} className={chip}>← Тиждень з {weekLabel(week.previous)}</Link>}<Link href="/parent/studio?tab=week" className={chip}>Найближчий тиждень</Link>{week.next && <Link href={`/parent/studio?tab=week&week=${week.next}`} className={chip}>Тиждень з {weekLabel(week.next)} →</Link>}</nav>
       <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>
-      <p className="mb-5 max-w-3xl text-sm text-p-muted">Познач уроки, які треба підготувати, допиши побажання й запусти чергу. Для кожного уроку ШІ сам візьме тему й ДЗ зі щоденника та підручник предмета, зробить повноцінний урок на 20–30 хвилин з розбором ДЗ і презентацію. Можна запустити ввечері: зранку уроки чекатимуть на перегляд.</p>
+      <p className="mb-5 max-w-3xl text-sm text-p-muted">Познач уроки, які треба підготувати, допиши побажання й запусти чергу. Для кожного уроку ШІ сам візьме тему й ДЗ зі щоденника та підручник предмета. Якщо урок теми вже є в нашій базі, обери: розширений урок на його основі або новий. Буде повноцінний урок на 20–30 хвилин з розбором ДЗ і презентація. Можна запустити ввечері: зранку уроки чекатимуть на перегляд.</p>
+      <p role={stale ? "status" : undefined} className={`mb-5 max-w-3xl text-sm ${stale ? "font-bold" : "text-p-muted"}`}>{synced ? `Розклад і ДЗ імпортовано ${new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kiev" }).format(synced)}.` : "Розклад ще не імпортовано."}{stale && " Учителі додають теми й ДЗ щодня, тож нових записів тут може не бути. "}{stale && <Link href="/parent/school" className="text-p-primary">Оновити імпорт у «Школі» →</Link>}</p>
       <WeekPrep key={week.monday} days={days} />
     </div>;
   }

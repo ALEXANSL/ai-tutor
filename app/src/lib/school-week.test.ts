@@ -44,10 +44,26 @@ it("asks for a full 20–30 minute lesson with the homework explained and the pa
 });
 
 it("extends an already prepared lesson and explains homework alone when there is no lesson", () => {
-  const lesson = { ...entries[2]!.entry, subjectId: subject, topicId: topic, lessonHref: "/literature-v3/x" };
-  expect(studioRequestSchema.parse(schoolPrepRequest(lesson, [], { wish: "", narratedDeck: false, budgetUsd: 2, grade: 6 }))).toMatchObject({ mode: "extension", topicId: topic, subjectId: subject });
+  const lesson = { ...entries[2]!.entry, subjectId: subject };
+  const extended = studioRequestSchema.parse(schoolPrepRequest(lesson, [], { wish: "", narratedDeck: false, budgetUsd: 2, grade: 6, base: { topicId: topic, title: "§12. Афіни", extend: true, predicted: false } }));
+  expect(extended).toMatchObject({ mode: "extension", topicId: topic, subjectId: subject });
+  expect(extended.idea).toContain("розширений урок");
+  const fresh = studioRequestSchema.parse(schoolPrepRequest({ ...lesson, source: { ...lesson.source, topic: "" } }, [], { wish: "", narratedDeck: false, budgetUsd: 2, grade: 6, base: { topicId: topic, title: "§12. Афіни", extend: false, predicted: true } }));
+  expect(fresh).toMatchObject({ mode: "course", topicId: null });
+  expect(fresh.idea).toContain("найімовірніше, тема «§12. Афіни»");
+  expect(fresh.idea).toContain("зроби новий урок");
   const only = studioRequestSchema.parse(schoolPrepRequest(null, [entries[4]!.entry], { wish: "", narratedDeck: true, budgetUsd: 2, grade: 6 }));
   expect(only).toMatchObject({ mode: "course", targetLanguage: "en", subjectId: null });
   expect(only.idea).toContain("Ex. 3");
   expect(() => schoolPrepRequest(null, [], { wish: "", narratedDeck: true, budgetUsd: 2, grade: 6 })).toThrow();
+});
+
+it("uses the homework topic when the diary lesson has none and mentions teacher files", () => {
+  const lesson = { ...entries[1]!.entry, source: { ...entries[1]!.entry.source, topic: "" } };
+  const homework = { ...entries[3]!.entry, source: { ...entries[3]!.entry.source, topic: "Кличний відмінок", text: "§46, вправа 7", attachments: 1 } };
+  const request = schoolPrepRequest(lesson, [homework], { wish: "", narratedDeck: true, budgetUsd: 2, grade: 6, subjectId: subject });
+  expect(request.title).toBe("Математика: Кличний відмінок + ДЗ");
+  expect(request.idea).toContain("тема домашнього завдання до нього — «Кличний відмінок»");
+  expect(request.idea).toContain("Тема: Кличний відмінок\n§46, вправа 7");
+  expect(request.idea).toContain("файлів: 1");
 });
