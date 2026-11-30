@@ -2,16 +2,34 @@
 import { useEffect, useRef, useState } from "react";
 import { loadPdfDocument, renderPdfPage, isRenderCancelledError, type PdfRenderTaskLike, type PdfPageProxyLike } from "@/components/child/pdfEngine";
 
+const AUDIO_ERROR = "Не вдалося завантажити озвучення.";
+
 export function DeckPlayer({ id, scripts, preview = false }: { id: string; scripts: string[]; preview?: boolean }) {
   const [index, setIndex] = useState(0), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
   const [auto, setAuto] = useState(true);
-  const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
-  useEffect(() => { setFullscreenAvailable(document.fullscreenEnabled); }, []);
+  // `full` covers both the real Fullscreen API and the in-page fallback used where
+  // the API is missing (iPhone Safari): in both cases the player fills the screen.
+  const [full, setFull] = useState(false);
+  // Cache-buster for the narration URL: bumping it re-asks our API route for a fresh
+  // signed storage link when the old one failed (e.g. it expired while the child paused).
+  const [audioTry, setAudioTry] = useState(0);
   const viewer = useRef<HTMLElement>(null);
   const audio = useRef<HTMLAudioElement>(null), canvas = useRef<HTMLCanvasElement>(null);
-  const continuePlaying = useRef(false);
+  const continuePlaying = useRef(false), resumeAt = useRef(0), loadedOk = useRef(false);
   const renderTaskRef = useRef<PdfRenderTaskLike | null>(null), prevPageRef = useRef<PdfPageProxyLike | null>(null);
   const base = `/api/presentations/${id}/`, suffix = preview ? "?preview=1" : "";
+  const audioSrc = base + (index + 1) + ".mp3" + (audioTry ? `?try=${audioTry}${preview ? "&preview=1" : ""}` : suffix);
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === viewer.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    if (!full || document.fullscreenElement) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [full]);
   useEffect(() => {
     let active = true;
     const surface = canvas.current!;
@@ -19,32 +37,59 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     loadPdfDocument(base + suffix, base + "slides.pdf" + suffix)
       .then(async doc => {
         if (!active) return;
-        await renderPdfPage({ doc, pageNum: index + 1, canvas: surface, maxRenderWidth: Math.max(1100, surface.clientWidth * 1.5), refs: { renderTaskRef, prevPageRef } });
+        const width = surface.parentElement?.clientWidth ?? surface.clientWidth;
+        await renderPdfPage({ doc, pageNum: index + 1, canvas: surface, maxRenderWidth: Math.max(1100, width * (window.devicePixelRatio || 1)), refs: { renderTaskRef, prevPageRef } });
         if (active) setDrawn(index);
       }).catch(e => { if (active && !isRenderCancelledError(e)) setError("Не вдалося показати слайд. Онови сторінку."); });
     return () => { active = false; renderTaskRef.current?.cancel(); };
-  }, [index, base, suffix]);
+  }, [index, base, suffix, full]);
   useEffect(() => {
     if (drawn !== index || !continuePlaying.current) return;
     continuePlaying.current = false;
     void audio.current?.play().catch(() => setError("Натисни відтворення, щоб продовжити слухати."));
   }, [drawn, index]);
   function go(n: number, play = audio.current?.paused === false) {
-    audio.current?.pause(); continuePlaying.current = play; setIndex(n);
+    audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setIndex(n);
   }
-  const button = "min-h-12 rounded-xl border border-current px-4 disabled:opacity-40";
-  return <section ref={viewer} className="space-y-3 overflow-auto bg-surface p-3 fullscreen:p-5" aria-label="Презентація з озвученням">
-    <nav aria-label="Переходи між слайдами" className="flex flex-wrap items-center gap-2"><button className={button} disabled={!index} onClick={() => go(index - 1)}>← Назад</button><label>Слайд <select className={button} value={index} onChange={e => go(Number(e.target.value))}>{scripts.map((_, i) => <option key={i} value={i}>{i + 1} із {scripts.length}</option>)}</select></label><button className={button} disabled={index + 1 >= scripts.length} onClick={() => go(index + 1)}>Далі →</button>
-    {fullscreenAvailable && <button className={button} onClick={async () => {
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await viewer.current?.requestFullscreen();
-      } catch { setError("Цей браузер не зміг відкрити повний екран."); }
-    }}>Повний екран</button>}</nav>
-    <div className="grid h-[clamp(12rem,56dvh,40rem)] place-items-center overflow-hidden rounded-xl bg-black fullscreen:flex-1"><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="block h-full w-full object-contain" /></div>
-    {error && <p role="alert">{error}</p>}
-    <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full" aria-label="Голос лектора" src={base + (index + 1) + ".mp3" + suffix} onError={() => setError("Не вдалося завантажити озвучення.")} onEnded={() => { if (auto && index + 1 < scripts.length) go(index + 1, true); }} />
-    <div><label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Автоперехід після озвучення</label></div>
-    <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>
+  async function toggleFull() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (full) setFull(false);
+      else if (document.fullscreenEnabled && viewer.current?.requestFullscreen) await viewer.current.requestFullscreen();
+      else setFull(true);
+    } catch { setFull(f => !f); }
+  }
+  function onAudioError() {
+    const el = audio.current;
+    // Silent retry with a fresh link, keeping the listening position. Only after the
+    // previous link had worked (or on the first failure), so a truly missing file
+    // cannot loop forever.
+    if (audioTry === 0 || loadedOk.current) {
+      loadedOk.current = false;
+      resumeAt.current = el?.currentTime ?? 0;
+      continuePlaying.current = continuePlaying.current || (!!el && !el.paused);
+      setAudioTry(t => t + 1);
+      return;
+    }
+    setError(AUDIO_ERROR);
+  }
+  function onAudioReady() {
+    loadedOk.current = true;
+    setError(e => (e === AUDIO_ERROR ? "" : e));
+    const el = audio.current;
+    if (el && resumeAt.current) { el.currentTime = resumeAt.current; resumeAt.current = 0; }
+    if (el && continuePlaying.current && drawn === index) { continuePlaying.current = false; void el.play().catch(() => {}); }
+  }
+  // In fullscreen this sits in the top bar so the slide gets the most height (phones in landscape).
+  const autoToggle = <div className="shrink-0"><label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Автоперехід після озвучення</label></div>;
+  const button = (full ? "min-h-10 px-3" : "min-h-12 px-4") + " rounded-xl border border-current disabled:opacity-40";
+  return <section ref={viewer} data-full={full || undefined} className={full ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col gap-2 bg-black p-2 text-white sm:gap-3 sm:p-3" : "flex flex-col gap-3 bg-surface p-3"} aria-label="Презентація з озвученням">
+    <nav aria-label="Переходи між слайдами" className="flex shrink-0 flex-wrap items-center gap-2"><button className={button} disabled={!index} onClick={() => go(index - 1)}>← Назад</button><label>Слайд <select className={button + " bg-transparent"} value={index} onChange={e => go(Number(e.target.value))}>{scripts.map((_, i) => <option key={i} value={i} className="text-black">{i + 1} із {scripts.length}</option>)}</select></label><button className={button} disabled={index + 1 >= scripts.length} onClick={() => go(index + 1)}>Далі →</button>
+    <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}</nav>
+    <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
+    {error && <p role="alert" className="shrink-0">{error}</p>}
+    <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) go(index + 1, true); }} />
+    {!full && autoToggle}
+    {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;
 }

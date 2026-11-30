@@ -32,8 +32,9 @@ export async function saveAudioBytes(familyId: string, id: string, key: string, 
   const { error } = await createServiceClient().storage.from(BUCKET).upload(audioPath(familyId, id, key), bytes, { contentType: "audio/mpeg", upsert: true, cacheControl: "3600" });
   if (error) throw new Error("Не вдалося зберегти оплачений аудіофрагмент. Вартість враховано, автоматичного повтору немає.");
 }
-export async function signedAudioUrl(familyId: string, id: string, key: string) {
-  const { data, error } = await createServiceClient().storage.from(BUCKET).createSignedUrl(audioPath(familyId, id, key), 90);
+/** `ttlSeconds`: players fetch more byte ranges from the same link while the child listens or pauses, so a link that dies mid-slide shows "could not load narration". */
+export async function signedAudioUrl(familyId: string, id: string, key: string, ttlSeconds = 90) {
+  const { data, error } = await createServiceClient().storage.from(BUCKET).createSignedUrl(audioPath(familyId, id, key), ttlSeconds);
   if (error || !data) throw new Error("Не вдалося відкрити аудіофрагмент."); return data.signedUrl;
 }
 export async function deleteAudioBytes(familyId: string, id: string, keys: string[]) {
