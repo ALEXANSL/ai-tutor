@@ -53,7 +53,7 @@ export interface StudioSourceCorpus {
   analyzed: number; notes: string[]; catalog: string[]; reduceCursor: number; reduced: string[];
 }
 export interface StudioLessonSources { recoverySlice?: number; targetPhase: "author" | "design" | "review" | "repair"; lessonIndex: number; partIndexes: number[]; cursor: number; notes: string[]; catalog: string[]; reduceCursor: number; reduced: string[]; context?: StudioSourceContext; }
-export interface StudioUnit { sourceContext?: StudioSourceContext; illustrations?: StudioIllustration[]; content: StudioLesson; visuals: StudioVisual[]; review: StudioReview | null; reviewRound?: number; lastReviewFingerprint?: string | null; }
+export interface StudioUnit { sourceContext?: StudioSourceContext; illustrations?: StudioIllustration[]; content: StudioLesson; visuals: StudioVisual[]; review: StudioReview | null; reviewRound?: number; lastReviewFingerprint?: string | null; parentAttention?: boolean; }
 export type StudioState = "planning" | "plan_ready" | "generating" | "ready" | "needs_changes" | "failed" | "paused" | "publishing" | "published" | "withdrawn";
 export interface StudioPendingModelCall { background?: { id: string; started: number; observation?: StudioProviderObservation; model: string; role: string; rates: import("../server/ai/types").ModelPrice }; id: string; phase: StudioProject["phase"]; cursor: number; inputHash: string; reservedUsd: number; billed: boolean; }
 export interface StudioFailureDiagnostic { evidence?: "provider_audit"; provider?: string; status?: number; phase: StudioProject["phase"]; code: string; paths: string[]; category: "content" | "processing"; at: string; }
@@ -64,7 +64,7 @@ export interface StudioProject {
   lastRateLimitRetryHash?: string;
   pendingModelCall?: StudioPendingModelCall;
   unresolvedModelCalls?: StudioPendingModelCall[];
-  regeneration?: { pending: StudioPendingModelCall; diagnostic: StudioFailureDiagnostic };
+  regeneration?: { pending: StudioPendingModelCall; diagnostic: StudioFailureDiagnostic; attempt?: number };
   failureDiagnostic?: StudioFailureDiagnostic;
   repairPart?: number;
   savedModelResult?: boolean;

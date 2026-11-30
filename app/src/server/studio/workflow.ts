@@ -24,6 +24,7 @@ import { saveStudioReviewEvent } from "./review-history";
 import { activateStudioPublication, prepareStudioPublication } from "./publish";
 import { queueStudioDecks } from "./decks";
 
+export const STUDIO_AUTO_REGENERATIONS = 3;
 function pendingStudioRole(phase: StudioProject["phase"]): StudioRole {
   return phase === "resolve" ? "studio.resolve" : phase === "assess" ? "studio.assess" : ["analyze", "outline", "lesson_sources", "lesson_outline"].includes(phase) ? "studio.source" : phase === "plan" ? "studio.plan" : phase === "author" ? "studio.author" : phase === "design" ? "studio.design" : phase === "repair" ? "studio.repair" : "studio.review";
 }
@@ -270,10 +271,16 @@ export async function runStudioStep(job: JobRow, deadline: number) {
       const nextPhase = review.corrections.length && review.corrections.every(fix => fix.role === "design") ? "design" : failures <= 2 ? "repair" : "author";
       units[project.cursor] = { ...units[project.cursor]!, review, reviewRound: round, lastReviewFingerprint: review.verdict === "pass" ? null : fingerprint };
       await saveStudioReviewEvent(job.family_id, id, project.pendingModelCall?.id ?? token, project.pendingModelCall ? 0 : project.revision, { at: new Date().toISOString(), lessonIndex: project.cursor, round, review, next: review.verdict === "pass" ? "ready" : project.reviewOnly ? "parent" : stop ? "stopped" : escalate ? "repair" : nextPhase });
-      if (review.verdict !== "pass") Object.assign(changes, { state: stop ? "needs_changes" : "generating", phase: escalate ? "repair" : nextPhase, reviewRepairAttempted: project.reviewRepairAttempted || escalate, reviewAutomationStopped: stop, error: stop && !project.reviewOnly ? "STUDIO-NO-PROGRESS: після доопрацювання й незалежної перевірки залишилися блокувальні зауваження. Нові платні етапи зупинено. Переглянь рецензію та діагноз нижче; матеріал збережено." : null, feedback: `${studioReviewFeedback(review)}\nПобажання тата: ${project.revisionInstructions ?? project.editorNotes?.at(-1)?.text ?? ""}` });
+      // A lesson the agents could not settle waits for the parent, but the rest of the course keeps being prepared.
+      const pendingLesson = stop && !project.reviewOnly ? project.plan!.lessons.findIndex((_lesson, index) => index !== project.cursor && !units[index]) : -1;
+      if (stop && !project.reviewOnly) units[project.cursor] = { ...units[project.cursor]!, parentAttention: true };
+      if (review.verdict !== "pass" && pendingLesson >= 0) Object.assign(changes, { state: "generating", phase: "author", cursor: pendingLesson, feedback: "", revisionInstructions: "", reviewRepairAttempted: false, consecutiveReviewFailures: 0, repairAdvice: "", reviewAutomationStopped: false, error: null });
+      else if (review.verdict !== "pass") Object.assign(changes, { state: stop ? "needs_changes" : "generating", phase: escalate ? "repair" : nextPhase, reviewRepairAttempted: project.reviewRepairAttempted || escalate, reviewAutomationStopped: stop, error: stop && !project.reviewOnly ? "STUDIO-NO-PROGRESS: після доопрацювання й незалежної перевірки залишилися блокувальні зауваження. Нові платні етапи зупинено. Переглянь рецензію та діагноз нижче; матеріал збережено." : null, feedback: `${studioReviewFeedback(review)}\nПобажання тата: ${project.revisionInstructions ?? project.editorNotes?.at(-1)?.text ?? ""}` });
       else {
-        const next = project.plan!.lessons.findIndex((_lesson, index) => units[index]?.review?.verdict !== "pass");
-        if (next < 0) { changes.state = "ready"; changes.reviewOnly = false; changes.reviewAutomationStopped = false; changes.error = null; }
+        const next = project.plan!.lessons.findIndex((_lesson, index) => units[index]?.review?.verdict !== "pass" && !units[index]?.parentAttention);
+        const waiting = project.plan!.lessons.findIndex((_lesson, index) => !!units[index]?.parentAttention && units[index]?.review?.verdict !== "pass");
+        if (next < 0 && waiting >= 0) Object.assign(changes, { state: "needs_changes", cursor: waiting, reviewOnly: false, reviewAutomationStopped: true, reviewRepairAttempted: true, error: "STUDIO-NO-PROGRESS: решту уроків підготовлено. Цей урок після кількох автоматичних доопрацювань ще має зауваження рецензента: переглянь і обери «Виправити» або опублікуй після перевірки." });
+        else if (next < 0) { changes.state = "ready"; changes.reviewOnly = false; changes.reviewAutomationStopped = false; changes.error = null; }
         else Object.assign(changes, { ...(project.reviewOnly ? { state: "paused", reviewOnly: false, error: "Повторну рецензію цього уроку завершено. Решту курсу збережено; продовж підготовку окремо." } : {}), cursor: next, phase: "author", feedback: "", revisionInstructions: "", reviewRepairAttempted: false, consecutiveReviewFailures: 0, repairAdvice: "", reviewAutomationStopped: false });
       }
     }
@@ -285,10 +292,13 @@ export async function runStudioStep(job: JobRow, deadline: number) {
       await saveStudioProject(job.family_id, id, project, { activeCall: false, pendingModelCall: undefined, regeneration: undefined, repairPart: 0 });
       return { requeue: true as const };
     }
-    if ((project.autonomous || diagnostic.code === "STUDIO-AI-INCOMPLETE") && diagnostic.category === "content" && !project.regeneration && project.pendingModelCall?.billed && !project.reviewOnly) {
+    // Agents fix their own content/structure errors: each new attempt sees the rejected answer and the exact diagnostic.
+    // The project budget still caps spending (STUDIO-CAP); only after several failed attempts does a person need to look.
+    const attempt = project.regeneration ? (project.regeneration.attempt ?? 1) + 1 : 1;
+    if ((project.autonomous || diagnostic.code === "STUDIO-AI-INCOMPLETE") && diagnostic.category === "content" && attempt <= STUDIO_AUTO_REGENERATIONS && project.pendingModelCall?.billed && !project.reviewOnly) {
       await saveStudioProject(job.family_id, id, project, {
         activeCall: false, pendingModelCall: undefined,
-        regeneration: { pending: project.pendingModelCall, diagnostic },
+        regeneration: { pending: project.pendingModelCall, diagnostic, attempt },
       });
       return { requeue: true as const };
     }
@@ -322,7 +332,7 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
   } else if (command === "review") {
     const cursor = lessonIndex ?? project.cursor;
     if (!["failed", "paused", "needs_changes"].includes(project.state) || project.phase === "publish" || !project.plan || !Number.isSafeInteger(cursor) || !project.plan.lessons[cursor] || !project.units[cursor]) throw new Error("Повторна рецензія доступна для збереженого чернеткового уроку після зупинки.");
-    const units = project.units.map((unit, index) => index === cursor ? { ...unit, lastReviewFingerprint: null } : unit);
+    const units = project.units.map((unit, index) => index === cursor ? { ...unit, lastReviewFingerprint: null, parentAttention: undefined } : unit);
     changes = { ...changes, units, cursor, phase: "review", state: "generating", reviewOnly: true, reviewAutomationStopped: false, reviewRepairAttempted: false, consecutiveReviewFailures: 0, repairAdvice: "", feedback: "Незалежно перевір поточний готовий урок за актуальним контрактом. Попередні зауваження не є доказом помилки. Після вердикту підготовка зупиниться для батьківського рішення." };
   } else if (command === "revise") {
     const cursor = lessonIndex ?? project.cursor;
@@ -333,7 +343,7 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
     // Only structured, exclusively visual corrections can skip authoring. Legacy reviews
     // and parent instructions still receive a full, contextual revision.
     const designOnly = !feedback.trim() && review?.corrections?.length && review.corrections.every(fix => fix.role === "design");
-    const units = project.units.map((unit, index) => index === cursor ? { ...unit, lastReviewFingerprint: null } : unit);
+    const units = project.units.map((unit, index) => index === cursor ? { ...unit, lastReviewFingerprint: null, parentAttention: undefined } : unit);
     changes = { ...changes, units, reviewAutomationStopped: false, reviewRepairAttempted: false, consecutiveReviewFailures: 0, repairAdvice: "", revisionInstructions: feedback.trim(), state: "generating", publicationRevision: project.publicationRevision || !!project.publication, childAccess: studioPublicationVisible(project) ? "enabled" : "disabled", editorNotes: [...(project.editorNotes ?? []), { at: new Date().toISOString(), lessonIndex: cursor, text: feedback.trim() || "Виправити зауваження рецензента" }].slice(-30), phase: designOnly ? "design" : "author", cursor, feedback: `${studioReviewFeedback(review)}\nПобажання тата: ${feedback}` };
   } else {
     if (!["failed", "paused"].includes(project.state)) throw new Error("Продовження доступне після паузи або збою етапу.");

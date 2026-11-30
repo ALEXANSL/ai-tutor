@@ -331,17 +331,19 @@ it("preserves learner context while a saved call awaits processing",async()=>{
  await expect(resumeStudio("family",id,project.revision,"retry",undefined,"",5,undefined,undefined,{age:project.request.age+1,grade:project.request.grade})).rejects.toThrow("вік і клас");expect(f.enqueue).not.toHaveBeenCalled();expect(f.call).not.toHaveBeenCalled();
 });
 
-it("recovers a confirmed incomplete response once in a legacy project and respects the cap",async()=>{
+it("lets agents retry a confirmed incomplete response a few times within the cap, then stops",async()=>{
  const incomplete = {result:'{"title":',failure:{code:"STUDIO-AI-INCOMPLETE",paths:[]},model:{provider:"openai",model:"test"},costUsd:0.023};
- f.call.mockResolvedValueOnce(incomplete).mockResolvedValueOnce(incomplete);
+ f.call.mockResolvedValue(incomplete);
  expect(await step()).toMatchObject({requeue:true});
  expect(project.regeneration?.diagnostic.code).toBe("STUDIO-AI-INCOMPLETE");
  expect(project.spentUsd).toBeCloseTo(0.023);expect(project.heldUsd).toBe(0);
  project.request.budgetUsd=0.1;
  await expect(step()).rejects.toThrow("STUDIO-CAP");expect(f.call).toHaveBeenCalledTimes(1);
- project.request.budgetUsd=1;await step();
- expect(project.state).toBe("failed");expect(project.plan).toBeNull();expect(project.spentUsd).toBeCloseTo(0.046);
- await step();expect(f.call).toHaveBeenCalledTimes(2);
+  project.request.budgetUsd=1;await step();
+ expect(project.regeneration?.attempt).toBe(2);expect(project.state).toBe("planning");
+ await step();expect(project.regeneration?.attempt).toBe(3);
+ await step();expect(project.state).toBe("failed");expect(project.plan).toBeNull();expect(project.spentUsd).toBeCloseTo(0.092);
+ await step();expect(f.call).toHaveBeenCalledTimes(4);
 });
 it("makes uncertain-response verification free and requires explicit paid restart while retaining the old reserve",async()=>{
  const {ProviderError}=await import("@/server/ai/types");f.call.mockRejectedValueOnce(new ProviderError("private timeout", "openai", null, true, "timeout"));const oldJob=job();let failure:unknown;try{await step();}catch(error){failure=error;}await failStudioStep(oldJob,failure);
@@ -443,4 +445,18 @@ it("accepts a saved paid response whose content is only wrapped in a result enve
  f.call.mockResolvedValueOnce({result:{result:studioPlanFixture},failure:{code:"STUDIO-AI-OUTPUT-SCHEMA",paths:["result"]},model:{provider:"gemini",model:"gemini-3.1-flash-lite"},costUsd:0.007});
  await step();
  expect(f.call).toHaveBeenCalledTimes(1);expect(project.state).toBe("plan_ready");expect(project.plan?.lessons).toEqual(studioPlanFixture.lessons);expect(project.failureDiagnostic).toBeUndefined();
+});
+
+it("keeps preparing the rest of the course when one lesson stays unresolved, then waits for the parent", async () => {
+  const plan = { ...studioPlanFixture, lessons: [studioPlanFixture.lessons[0]!, { title: "Другий урок", goal: "Інша практика" }] };
+  project = studioProjectFixture({ state: "generating", phase: "review", plan, units: [{ content: studioLessonFixture, visuals: [], review: null }] });
+  const review = { verdict: "revise", issues: [visualFix.problem], corrections: [visualFix], summary: "Додати схему" };
+  let stuck = true;
+  f.call.mockImplementation(async (_family, _id, role) => ({ result: role === "studio.repair" ? { diagnosis: "Зміст залишився без змін після діагностики", reviewAdvice: "Перевір повторно", blocks: [], questions: [], visuals: null, title: null, objectives: null, sourceIds: null, enrichmentNote: null, adultAssistance: null } : role === "studio.design" ? { visuals: stuck ? [] : [studioVisualFixture] } : role === "studio.author" ? studioLessonFixture : stuck ? review : { verdict: "pass", issues: [], corrections: [], summary: "Добре" }, model: { provider: "openai", model: "test" }, costUsd: 0.01 }));
+  for (let i = 0; i < 8 && !project.units[0]!.parentAttention; i++) await step();
+  expect(project.units[0]!.parentAttention).toBe(true); expect(project.state).toBe("generating"); expect(project.cursor).toBe(1); expect(project.phase).toBe("author");
+  stuck = false;
+  for (let i = 0; i < 6 && project.state === "generating"; i++) await step();
+  expect(project.units[1]!.review?.verdict).toBe("pass");
+  expect(project.state).toBe("needs_changes"); expect(project.cursor).toBe(0); expect(project.error).toContain("решту уроків підготовлено");
 });
