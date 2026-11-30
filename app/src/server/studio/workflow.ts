@@ -48,6 +48,10 @@ export async function startStudio(familyId: string, request: StudioRequest, requ
   catch { await saveStudioProject(familyId, id, project, { state: "failed", error: "Не вдалося поставити план у чергу. Чернетку збережено; можна повторити." }); }
   return id;
 }
+export function studioNeedsInAppTyping(value: string): boolean {
+  return /(?:^|[\s.!?,:;(])(?:\d+[.)]\s*)?(?:введи|введіть|надрукуй|надрукуйте)(?=\s|[«"“]|$)/iu.test(value)
+    || /(?:текстов\p{L}*\s+пол|пол\p{L}*\s+(?:для\s+)?відповід|(?:у|в)\s+(?:це\s+)?поле\b|у\s+застосунку\s+(?:напиши|запиши|впиши))/iu.test(value);
+}
 export function validateStudioLesson(project: StudioProject, raw: unknown, contextIds?: string[]) {
   const generated = studioAuthorSchema.parse(raw);
   const lesson = studioLessonSchema.parse({ ...generated, blocks: generated.blocks.map(block => ({ ...block, narration: studioNarrationText(block) })) });
@@ -58,7 +62,9 @@ export function validateStudioLesson(project: StudioProject, raw: unknown, conte
   if (lesson.questions.some(question => new Set(question.options.map(option => option.toLocaleLowerCase("uk").trim())).size !== 3)) throw new Error("STUDIO-DUPLICATE-OPTIONS");
   const needsWrittenAnswer = (value: string) => /(?:^|[\s.!?,:;])(?:\d+[.)]\s*)?(?:напиши|напишіть|запиши|запишіть|впиши|впишіть|введи|введіть|надрукуй|надрукуйте|дай письмову відповідь|дайте письмову відповідь)(?=\s|[«"“])/iu.test(value);
   if (lesson.questions.some(question => needsWrittenAnswer(question.prompt))) throw new Error("STUDIO-TOUCH-QUIZ");
-  if (lesson.blocks.some(block => ["practice", "steps"].includes(block.kind) && needsWrittenAnswer(block.text) && !/за бажанням|необов.?язков/iu.test(block.text))) throw new Error("STUDIO-TYPING-ASSESSMENT");
+  // Practice text has no input field: «запиши/напиши» means the notebook and is normal in maths.
+  // Only an instruction to type into the app makes practice an in-app typing assessment.
+  if (lesson.blocks.some(block => block.kind === "practice" && studioNeedsInAppTyping(block.text) && !/за бажанням|необов.?язков/iu.test(block.text))) throw new Error("STUDIO-TYPING-ASSESSMENT");
   if (project.request.targetLanguage) {
     const language = project.request.targetLanguage === "en" ? "en-GB" : "de-DE";
     if (!lesson.blocks.some(block => block.narrationLanguage === language) || !lesson.blocks.some(block => block.kind === "explanation" && /[А-Яа-яІіЇїЄєҐґ]/u.test(block.narration))) throw new Error("STUDIO-LANGUAGE-CONTENT");

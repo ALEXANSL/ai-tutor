@@ -177,6 +177,17 @@ it("rejects written-response knowledge checks but keeps code examples and option
   expect(() => validateStudioLesson(project, practice)).toThrow("STUDIO-TYPING-ASSESSMENT");
   expect(() => validateStudioLesson(project, studioLessonFixture)).not.toThrow();
 });
+it("allows notebook work in maths practice and worked steps, but not typing into the app", () => {
+  const notebook = structuredClone(studioLessonFixture);
+  const practice = notebook.blocks.findIndex(block => block.kind === "practice"), steps = notebook.blocks.findIndex(block => ["steps", "example"].includes(block.kind));
+  notebook.blocks[practice]!.text = "Завдання 1. Запиши пропорцію 3 : x = 9 : 12 і знайди x. Напиши відповідь у зошиті. " + notebook.blocks[practice]!.text.replace("За бажанням", "Завдання");
+  notebook.blocks[steps]!.text = "Крок 2. Запишемо: 3 · 12 = 9 · x. Запиши відповідь: x = 4. " + notebook.blocks[steps]!.text;
+  expect(() => validateStudioLesson(project, notebook)).not.toThrow();
+  for (const typing of ["Введи відповідь.", "Впиши число в поле відповіді.", "Напиши у текстовому полі, що ти думаєш.", "Надрукуй «x = 4»."]) {
+    const lesson = structuredClone(notebook); lesson.blocks[practice]!.text = typing + " " + lesson.blocks[practice]!.text;
+    expect(() => validateStudioLesson(project, lesson), typing).toThrow("STUDIO-TYPING-ASSESSMENT");
+  }
+});
 
 it("automatically repairs and rechecks more than two times until pass, preserving parent instructions", async () => {
   project = studioProjectFixture({ state: "generating", phase: "review", plan: studioPlanFixture, revisionInstructions: "Додай приклад із Roblox", units: [{ content: studioLessonFixture, visuals: [], review: null }] });
