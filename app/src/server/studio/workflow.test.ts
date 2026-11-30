@@ -427,3 +427,9 @@ it("resumes a previously failed paid repair, checkpoints individual corrections,
  await step();expect(project.state).toBe("ready");expect(project.units[0]!.content).toMatchObject({title:"Оновлена назва",objectives:["Уточнена мета"]});
  expect(project.spentUsd).toBeCloseTo(1.05);expect(project.heldUsd).toBeCloseTo(.3);
 });
+
+it("accepts a saved paid response whose content is only wrapped in a result envelope, without a new call",async()=>{
+ f.call.mockResolvedValueOnce({result:{result:studioPlanFixture},failure:{code:"STUDIO-AI-OUTPUT-SCHEMA",paths:["result"]},model:{provider:"gemini",model:"gemini-3.1-flash-lite"},costUsd:0.007});
+ await step();
+ expect(f.call).toHaveBeenCalledTimes(1);expect(project.state).toBe("plan_ready");expect(project.plan?.lessons).toEqual(studioPlanFixture.lessons);expect(project.failureDiagnostic).toBeUndefined();
+});

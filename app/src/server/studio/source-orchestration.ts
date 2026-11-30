@@ -5,6 +5,14 @@ import { saveStudioSourceCatalog } from "./source-catalog";
 import { readStudioSourcePart, readStudioSourceNotes, writeStudioSourceNote, type SourceNote } from "./source-corpus";
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const studioSourceNoteSchema = z.object({ title: text(150), summary: text(10000), topics: z.array(text(300)).min(1).max(20), limitations: z.array(text(500)).max(10), quotes: z.array(z.object({ sourceId: text(100), text: text(1800) }).strict()).max(6) }).strict();
+/** A model sometimes returns one note per fragment instead of one note for the part. Join them without inventing content. */
+export function mergeStudioSourceNotes(items: unknown[]): unknown {
+  const notes = items as Partial<Record<"title" | "summary", unknown> & Record<"topics" | "limitations" | "quotes", unknown[]>>[];
+  const strings = (key: "topics" | "limitations") => [...new Set(notes.flatMap(note => Array.isArray(note[key]) ? note[key].filter((item): item is string => typeof item === "string") : []))];
+  const title = notes.map(note => note.title).find((item): item is string => typeof item === "string" && !!item.trim());
+  const summary = notes.map(note => typeof note.summary === "string" ? note.summary.trim() : "").filter(Boolean).join("\n\n");
+  return { title, summary: Array.from(summary).slice(0, 10000).join(""), topics: strings("topics").slice(0, 20), limitations: strings("limitations").slice(0, 10), quotes: notes.flatMap(note => Array.isArray(note.quotes) ? note.quotes : []).slice(0, 6) };
+}
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const CATALOG_BYTES = 55000, RAW_BYTES = 95000, REDUCE_GROUP = 4;
 export interface StudioSourceTask { slice?: number; sliceCount?: number; scope: "book" | "lesson"; reducing: boolean; sources: StudioSource[]; fromPart: number; toPart: number; count: number; verifiedQuotes?: { sourceId: string; text: string }[]; }
