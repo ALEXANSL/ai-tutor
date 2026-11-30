@@ -12,18 +12,53 @@ import { voiceActor } from "@/server/voice/service";
 import { listSchoolEntries, readSchoolConnection } from "@/server/eschool/store";
 import { listDecks } from "@/server/decks/store";
 import { schoolDay } from "@/lib/school-day";
+import { schoolWeek } from "@/lib/school-week";
+import { schoolSubjectCandidates } from "@/lib/eschool-subject-match";
+import { forFamily } from "@/server/db/family-scope";
+import { listPrepQueues, subjectBaseMaterials } from "@/server/studio/prep-queue";
+import { WeekPrep, type WeekPrepDay } from "@/components/parent/studio/WeekPrep";
+import { PrepQueueList } from "@/components/parent/studio/PrepQueueList";
 export const maxDuration = 300;
-export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string }> }) {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
   const { familyId } = await requireParentAccess(); const filters = await searchParams;
-  const activeTab = filters.tab === "course" || filters.tab === "video" || filters.tab === "book" || filters.tab === "materials" ? "imports" : filters.tab === "school" ? "school" : "catalog";
+  const activeTab = filters.tab === "course" || filters.tab === "video" || filters.tab === "book" || filters.tab === "materials" ? "imports" : filters.tab === "school" ? "school" : filters.tab === "week" ? "week" : "catalog";
   const tabClass = (active: boolean) => `inline-flex min-h-11 items-center rounded-xl border px-3 text-sm font-bold ${active ? "border-p-primary bg-[color-mix(in_srgb,var(--p-primary)_12%,transparent)] text-p-primary" : "border-p-line"}`;
-  const tabs = <nav aria-label="Робота з матеріалами" className="mb-5 flex flex-wrap gap-2"><Link href="/parent/studio" aria-current={activeTab === "catalog" ? "page" : undefined} className={tabClass(activeTab === "catalog")}>Мої чернетки й версії</Link><Link href="/parent/studio?tab=school" aria-current={activeTab === "school" ? "page" : undefined} className={tabClass(activeTab === "school")}>Школа на завтра</Link><Link href="/parent/studio/new" className={tabClass(false)}>Створити з ідеї або матеріалів</Link><Link href="/parent/studio?tab=course" aria-current={activeTab === "imports" ? "page" : undefined} className={tabClass(activeTab === "imports")}>Додати файли, ZIP і відео</Link><Link href="/parent/studio/presentations" className={tabClass(false)}>Презентації з озвученням</Link></nav>;
+  const tabs = <nav aria-label="Робота з матеріалами" className="mb-5 flex flex-wrap gap-2"><Link href="/parent/studio" aria-current={activeTab === "catalog" ? "page" : undefined} className={tabClass(activeTab === "catalog")}>Мої чернетки й версії</Link><Link href="/parent/studio?tab=school" aria-current={activeTab === "school" ? "page" : undefined} className={tabClass(activeTab === "school")}>Школа на завтра</Link><Link href="/parent/studio?tab=week" aria-current={activeTab === "week" ? "page" : undefined} className={tabClass(activeTab === "week")}>Підготовка на тиждень</Link><Link href="/parent/studio/new" className={tabClass(false)}>Створити з ідеї або матеріалів</Link><Link href="/parent/studio?tab=course" aria-current={activeTab === "imports" ? "page" : undefined} className={tabClass(activeTab === "imports")}>Додати файли, ZIP і відео</Link><Link href="/parent/studio/presentations" className={tabClass(false)}>Презентації з озвученням</Link></nav>;
   if (filters.tab === "course" || filters.tab === "video" || filters.tab === "book" || filters.tab === "materials") return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}<StudioImports familyId={familyId} tab={filters.tab} /></div>;
   if (activeTab === "school") {
     const { child } = await voiceActor(familyId);
     const [{ connection }, records, decks] = await Promise.all([readSchoolConnection(familyId, child.id), listSchoolEntries(familyId, child.id), listDecks(familyId).catch(() => [])]);
     const deckTopics = new Set(decks.flatMap(deck => deck.topicId ? [deck.topicId] : []));
     return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}<StudioSchoolDay day={schoolDay(records.entries, filters.date)} deckTopics={deckTopics} connected={!!connection?.lastSync || records.entries.length > 0} /></div>;
+  }
+  if (activeTab === "week") {
+    const { child } = await voiceActor(familyId);
+    const [records, bases, subjectRows, queues] = await Promise.all([
+      listSchoolEntries(familyId, child.id), subjectBaseMaterials(familyId),
+      forFamily(familyId).select("subjects", "id,name").eq("kind", "school_subject").eq("active", true).returns<{ id: string; name: string }[]>(),
+      listPrepQueues(familyId).catch(() => []),
+    ]);
+    const week = schoolWeek(records.entries, filters.week);
+    const subjects = subjectRows.data ?? [];
+    const baseFor = (entry: { subjectId: string | null; source: { subject: string } }) => {
+      const matches = entry.subjectId ? [] : schoolSubjectCandidates(entry.source.subject, subjects);
+      const id = entry.subjectId ?? (matches.length === 1 ? matches[0]!.id : null);
+      return id ? bases.get(id) ?? null : null;
+    };
+    const text = (view: { entry: { source: { text: string; topic: string } } }) => (view.entry.source.text.trim() || view.entry.source.topic.trim()).slice(0, 400);
+    const days: WeekPrepDay[] = week.days.map(day => ({ date: day.date, rows: [
+      ...day.lessons.map(({ lesson, homework }) => ({ key: lesson.id, date: day.date, lessonId: lesson.id, homework: homework.map(item => ({ id: item.id, text: text(item) })), subject: lesson.entry.source.subject, topic: lesson.entry.source.topic.trim().slice(0, 300), time: [lesson.entry.source.schedule?.number ? `${lesson.entry.source.schedule.number} урок` : null, lesson.entry.source.schedule?.start].filter(Boolean).join(" · "), hasLesson: !!lesson.entry.lessonHref, base: baseFor(lesson.entry) })),
+      ...day.unscheduled.map(item => ({ key: item.id, date: day.date, lessonId: null, homework: [{ id: item.id, text: text(item) }], subject: item.entry.source.subject, topic: "", time: "", hasLesson: false, base: baseFor(item.entry) })),
+    ] }));
+    const weekLabel = (monday: string) => new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${monday}T00:00:00Z`));
+    const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
+    return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}
+      <PrepQueueList queues={queues} />
+      <nav aria-label="Тижні розкладу" className="mb-3 flex flex-wrap items-center gap-2">{week.previous && <Link href={`/parent/studio?tab=week&week=${week.previous}`} className={chip}>← Тиждень з {weekLabel(week.previous)}</Link>}<Link href="/parent/studio?tab=week" className={chip}>Найближчий тиждень</Link>{week.next && <Link href={`/parent/studio?tab=week&week=${week.next}`} className={chip}>Тиждень з {weekLabel(week.next)} →</Link>}</nav>
+      <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>
+      <p className="mb-5 max-w-3xl text-sm text-p-muted">Познач уроки, які треба підготувати, допиши побажання й запусти чергу. Для кожного уроку ШІ сам візьме тему й ДЗ зі щоденника та підручник предмета, зробить повноцінний урок на 20–30 хвилин з розбором ДЗ і презентацію. Можна запустити ввечері: зранку уроки чекатимуть на перегляд.</p>
+      <WeekPrep key={week.monday} days={days} />
+    </div>;
   }
   const q = String(filters.q ?? "").slice(0, 120); const subject = String(filters.subject ?? "");
   const [catalog, formDrafts] = await Promise.all([

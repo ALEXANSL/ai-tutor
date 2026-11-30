@@ -22,7 +22,7 @@ import { mergeStudioSourceNotes, reusePreparedLessonSources, applyStudioSourceTa
 import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
 import { activateStudioPublication, prepareStudioPublication } from "./publish";
-import { queueStudioDecks } from "./decks";
+import { queueStudioDecks, queueStudioDraftDecks } from "./decks";
 
 export const STUDIO_AUTO_REGENERATIONS = 3;
 function pendingStudioRole(phase: StudioProject["phase"]): StudioRole {
@@ -305,6 +305,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     await saveStudioProject(job.family_id, id, project, { activeCall: false, state: "failed", failureDiagnostic: diagnostic, error: studioFailureMessage(diagnostic, true) }); return;
   }
   const next = await saveStudioProject(job.family_id, id, project, { ...changes, pendingModelCall: undefined, regeneration: undefined, failureDiagnostic: undefined, error: changes.error ?? null });
+  if (next.state === "ready" && project.state !== "ready" && !next.publication) await queueStudioDraftDecks(job.family_id, id, next);
   if (studioActive(next.state)) return { requeue: true as const };
 }
 export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }) {

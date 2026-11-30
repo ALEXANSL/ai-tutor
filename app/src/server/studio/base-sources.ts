@@ -56,6 +56,15 @@ export async function studioBaseCandidates(
       .maybeSingle<{ id: string }>();
     if (textbook.error) throw new Error("Не вдалося перевірити доступний підручник базового предмета.");
     fallbackMaterialId = textbook.data?.id ?? null;
+    if (!fallbackMaterialId) {
+      // D-144: without a textbook, another material the parent marked for lessons is the base.
+      const other = await scope.select("materials", "id")
+        .eq("subject_id", request.subjectId).eq("use_in_lessons", true)
+        .in("status", ["ready", "ready_partial"]).order("added_at", { ascending: false }).limit(1)
+        .maybeSingle<{ id: string }>();
+      if (other.error) throw new Error("Не вдалося перевірити доступні матеріали базового предмета.");
+      fallbackMaterialId = other.data?.id ?? null;
+    }
   }
   const subjectIds: string[] = [];
   if (selectedSubjectId) subjectIds.push(selectedSubjectId);
