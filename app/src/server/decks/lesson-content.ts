@@ -4,13 +4,19 @@ import { getLiteratureLessonView } from "@/server/lessons/literatureView";
 import { getLiteratureV2LessonView } from "@/server/lessons/literatureV2View";
 import { getLiteratureV3LessonView } from "@/server/lessons/literatureV3View";
 import { getMathCourseV2LessonView } from "@/server/lessons/mathCourseV2View";
+import { readStudioProject } from "@/server/studio/store";
 
 // href is resolved by deckLessonOptions for the authenticated family.
 export async function lessonSlideSource(family: string, href: string) {
   const [, kind, id] = href.split("/");
   if (!id) throw new Error("Урок недоступний.");
   let parts: string[] = [];
-  if (kind === "literature-v3") {
+  if (kind === "studio") {
+    // D-144: a Studio lesson that is ready but not published yet (href /studio/<project>/<index>).
+    const index = Number(href.split("/")[3]);
+    const unit = Number.isSafeInteger(index) ? (await readStudioProject(family, id))?.units[index] : undefined;
+    if (unit) parts = [unit.content.title, ...unit.content.objectives, ...unit.content.blocks.map(b => `${b.title}\n${b.text}`), ...unit.content.questions.map(q => `${q.prompt}\n${q.explanation}`)];
+  } else if (kind === "literature-v3") {
     const lesson = await getLiteratureV3LessonView(family, id, { includeIllustrations: false });
     parts = lesson?.flow.map(s => s.kind === "quiz" ? s.question.displayMd : s.displayText) ?? [];
   } else if (kind === "math-course-v2") {

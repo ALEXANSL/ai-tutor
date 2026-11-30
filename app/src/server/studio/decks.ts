@@ -17,9 +17,31 @@ export async function queueStudioDecks(family: string, projectId: string, projec
     try {
       queued.push(await queueLessonDeck(family, {
         key: studioDeckKey(family, projectId, index), subjectId: publication.subjectId, topicId,
-        title: lesson.title, href: `/literature-v3/${lesson.id}`, wishes: "",
+        title: lesson.title, href: `/literature-v3/${lesson.id}`, wishes: studioDeckWishes(project),
       }));
     } catch (error) { console.error("studio deck queue failed", projectId, index, error instanceof Error ? error.message : error); }
+  }
+  return queued;
+}
+
+/** The parent's request (topic, homework, wishes) guides the presentation too. */
+const studioDeckWishes = (project: StudioProject) => project.request.idea.slice(0, 2000);
+
+/** D-144: an autonomous project prepares its presentations as soon as its lessons
+ * are ready, so a queue launched in the evening has lesson and presentation by
+ * morning. The same key is used on publication, so nothing is paid twice; the
+ * child still sees a presentation only after the parent publishes it. */
+export async function queueStudioDraftDecks(family: string, projectId: string, project: StudioProject) {
+  if (!project.request.narratedDeck || !project.autonomous || !project.request.subjectId || project.request.mode === "revision") return [];
+  const queued: string[] = [];
+  for (const [index, unit] of project.units.entries()) {
+    if (unit.review?.verdict !== "pass") continue;
+    try {
+      queued.push(await queueLessonDeck(family, {
+        key: studioDeckKey(family, projectId, index), subjectId: project.request.subjectId, topicId: null,
+        title: unit.content.title, href: `/studio/${projectId}/${index}`, wishes: studioDeckWishes(project),
+      }));
+    } catch (error) { console.error("studio draft deck queue failed", projectId, index, error instanceof Error ? error.message : error); }
   }
   return queued;
 }
@@ -29,8 +51,9 @@ export const studioDeckStateLabel = (deck: { state: string; published: boolean }
 
 /** Presentations queued for this project, in lesson order (missing ones skipped). */
 export async function studioProjectDecks(family: string, projectId: string, project: StudioProject) {
-  if (!project.request.narratedDeck || !project.publication) return [];
-  const decks = await Promise.all(project.publication.lessons.map(async (_, index) => {
+  if (!project.request.narratedDeck) return [];
+  const count = project.publication?.lessons.length ?? project.units.length;
+  const decks = await Promise.all(Array.from({ length: count }, async (_, index) => {
     const id = studioDeckId(family, projectId, index);
     const deck = await getDeck(family, id).catch(() => undefined);
     return deck ? { id, title: deck.title, label: studioDeckStateLabel(deck) } : null;
