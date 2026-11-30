@@ -38,12 +38,11 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
   const toggle = (keys: string[], on: boolean) => {
     setQueueId(null);
     if (!on) { setPicked(current => current.filter(key => !keys.includes(key))); setNote(""); return; }
-    setPicked(current => {
-      const fresh = keys.filter(key => !current.includes(key));
-      const room = Math.max(0, SCHOOL_WEEK_QUEUE_MAX - current.length);
-      setNote(fresh.length > room ? `Не влізло ${fresh.length - room}: у черзі максимум ${SCHOOL_WEEK_QUEUE_MAX}.` : "");
-      return [...current, ...fresh.slice(0, room)];
-    });
+    // Computed from this render's selection so the state updater stays pure.
+    const fresh = keys.filter(key => !picked.includes(key));
+    const room = Math.max(0, SCHOOL_WEEK_QUEUE_MAX - picked.length);
+    setNote(fresh.length > room ? `Не влізло ${fresh.length - room}: у черзі максимум ${SCHOOL_WEEK_QUEUE_MAX}.` : "");
+    setPicked([...picked, ...fresh.slice(0, room)]);
   };
   const allKeys = rows.map(row => row.key);
   const allPicked = allKeys.length > 0 && allKeys.every(key => picked.includes(key));
