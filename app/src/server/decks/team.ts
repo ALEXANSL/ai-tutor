@@ -9,7 +9,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
 import { outlineSchema, slideVisualsSchema } from "@/lib/lesson-slide-plan";
 import {
-  deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema,
+  deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -26,12 +26,16 @@ const GEMINI: Model = { provider: "gemini", model: "gemini-3.1-flash-lite" };
  * family into `model_routes` (role `deck.<name>`); an edited row there wins. */
 export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: Model; maxTokens: number }> = {
   analyst: { primary: GEMINI, fallback: GPT, maxTokens: 12000 },
-  council: { primary: OPUS, fallback: GPT, maxTokens: 10000 },
-  teacher: { primary: OPUS, fallback: GPT, maxTokens: 14000 },
-  art: { primary: GPT, fallback: OPUS, maxTokens: 8000 },
-  review: { primary: GPT, fallback: OPUS, maxTokens: 8000 },
+  council: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
+  teacher: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
+  art: { primary: GPT, fallback: OPUS, maxTokens: 16000 },
+  review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
   editor: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
 };
+/** D-145: a full lesson is 16–28 slides (15–20 minutes). The teacher and the editor write it
+ * in parts of this many slides, so one call stays well inside the worker's time limit. */
+export const DECK_PART_SLIDES = 8;
+export const DECK_MAX_SLIDES = 32;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 const TIMEOUT_MS = 170_000;
 const PRICES = [
@@ -70,7 +74,9 @@ async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRou
   if (seeded.error) throw new AiNotConfiguredError("deck_team_route");
   const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", `deck.${role}`).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("deck_team_route_read");
-  return data;
+  // Rows seeded before D-145 hold smaller output limits; a longer deck needs at least the plan's.
+  const maxTokens = Math.max(Number(data.params?.max_tokens) || 0, plan.maxTokens);
+  return { ...data, params: { ...data.params, max_tokens: maxTokens } };
 }
 
 /** The workshop's Gemini adapter answers with an envelope; a failed answer is a provider error here. */
@@ -122,10 +128,17 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ ...base, factSheet: team.factSheet, lesson: material.slice(0, 24000) }, teachingBriefSchema);
       await save({ brief: answer.result, models: { ...team.models, council: answer.model } });
     } else if (role === "teacher") {
-      const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet }, scriptSchema);
+      const plan = team.brief?.slidePlan ?? [];
+      const parts = team.scriptParts ?? [];
+      const from = parts.flat().length, total = Math.max(plan.length, 1);
+      const to = Math.min(total, from + DECK_PART_SLIDES);
+      const written = parts.flat().map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway }));
+      const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet, part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } }, scriptSchema);
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim() }));
-      if (!slides.length || slides.length > 20 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
-      await save({ script: { slides }, models: { ...team.models, teacher: answer.model } });
+      if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
+      const next = [...parts, slides];
+      const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
+      await save({ scriptParts: next, ...(done ? { script: { slides: next.flat().slice(0, DECK_MAX_SLIDES) } } : {}), models: { ...team.models, teacher: answer.model } });
     } else if (role === "art") {
       const slides = team.script!.slides;
       const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides }, slideVisualsSchema);
@@ -139,10 +152,23 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const done = !needsEditing(review);
       await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(team.draft!.slides) : undefined);
     } else {
-      const answer = await call({ title: deck.title, brief: team.brief, factSheet: team.factSheet, review: team.review, slides: team.draft!.slides }, outlineSchema);
-      const slides = answer.result.slides;
-      if (!slides.length || slides.length > 20 || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
-      await save({ edited: true, models: { ...team.models, editor: answer.model } }, finalPlan(slides));
+      const all = team.draft!.slides;
+      const done = team.editedParts ?? [];
+      const from = done.flat().length, to = Math.min(all.length, from + DECK_PART_SLIDES);
+      const chunk = all.slice(from, to);
+      const fixes = team.review!.fixes.filter(fix => fix.slide > from && fix.slide <= to);
+      const lowScores = REVIEW_CRITERIA.some(key => team.review!.scores[key] <= 3);
+      let edited: unknown[] = chunk, model = team.models?.editor;
+      // Slides without fixes keep their text when no criterion was scored low: no paid call.
+      if (fixes.length || lowScores || team.review!.verdict === "revise" && !team.review!.fixes.length) {
+        const answer = await call({ title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk }, outlineSchema);
+        const slides = answer.result.slides;
+        if (slides.length !== chunk.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
+        edited = slides; model = answer.model;
+      }
+      const next = [...done, edited];
+      const finished = to >= all.length;
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(next.flat()) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a

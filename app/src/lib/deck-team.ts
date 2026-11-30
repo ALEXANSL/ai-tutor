@@ -61,6 +61,10 @@ export interface DeckTeamState {
   factSheet?: FactSheet;
   brief?: TeachingBrief;
   script?: DeckScript;
+  /** D-145: the teacher writes a long deck in parts; `script` is set once all parts exist. */
+  scriptParts?: DeckScript["slides"][];
+  /** D-145: slides the editor has already returned, part by part. */
+  editedParts?: unknown[][];
   /** Script plus the art director's visuals, before review. */
   draft?: { slides: unknown[] };
   review?: DeckReview;

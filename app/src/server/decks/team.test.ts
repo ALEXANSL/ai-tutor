@@ -85,4 +85,41 @@ describe("lesson team (ADR-052)", () => {
     expect(deckTeamSystem("art")).toContain("піраміди");
     expect(deckTeamSystem("teacher")).not.toContain("піраміди");
   });
+
+  it("writes a long lesson in parts and edits only the parts that have fixes (D-145)", async () => {
+    const plan = Array.from({ length: 20 }, (_, i) => ({ purpose: "пояснення", idea: `Думка ${i + 1}`, image: "x" }));
+    answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: plan };
+    const teacherCalls: { from: number; to: number; previous: number }[] = [];
+    f.call.mockImplementation(async (role: string, req: { prompt: string }, _ctx, deps) => {
+      const r = await deps.loadRoute();
+      const prompt = JSON.parse(req.prompt);
+      let result = answers[role];
+      if (role === "deck.teacher") {
+        teacherCalls.push({ from: prompt.part.from, to: prompt.part.to, previous: prompt.part.previousSlides.length });
+        result = { slides: Array.from({ length: prompt.part.to - prompt.part.from + 1 }, (_, i) => ({ ...slide, heading: `Слайд ${prompt.part.from + i}` })) };
+      }
+      if (role === "deck.art") result = { visuals: prompt.slides.map(() => visual) };
+      if (role === "deck.editor") result = { slides: prompt.slides.map((s: object) => ({ ...s, narration: "Виправлено" })) };
+      return { result, model: { provider: r.primary_provider, model: r.primary_model } };
+    });
+    answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 12, problem: "Сухо", fix: "Додай приклад" }] });
+    for (let i = 0; i < 10; i++) await step();
+    expect(teacherCalls).toEqual([{ from: 1, to: 8, previous: 0 }, { from: 9, to: 16, previous: 8 }, { from: 17, to: 20, previous: 16 }]);
+    expect(deck.generated?.team?.script?.slides).toHaveLength(20);
+    const slides = deck.generated?.plan?.slides ?? [];
+    expect(slides).toHaveLength(20);
+    // Only the part with slide 12 went to the editor; the other parts kept their text.
+    expect(f.call.mock.calls.filter(c => c[0] === "deck.editor")).toHaveLength(1);
+    expect(slides[11]!.narration).toBe("Виправлено");
+    expect(slides[0]!.narration).toBe(slide.narration);
+    expect(deck.generated?.team?.edited).toBe(true);
+  });
+
+  it("never lets an older route row cut the output limit of a longer deck", async () => {
+    const original = f.route.getMockImplementation()!;
+    f.route.mockImplementation(async () => { const r = await original(); return { ...r, data: { ...r.data, params: { max_tokens: 4000 } } }; });
+    answers["deck.review"] = review();
+    await step();
+    expect((await f.call.mock.calls[0]![3].loadRoute()).params.max_tokens).toBe(DECK_TEAM_ROUTES.analyst.maxTokens);
+  });
 });
