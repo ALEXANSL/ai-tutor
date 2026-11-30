@@ -1,4 +1,5 @@
 import "server-only";
+import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { z } from "zod";
 import { getServerSecret } from "../../env";
 import { BackgroundResponsePending, AiNotConfiguredError, ProviderError, type AudioResult, type PromptContent, type RouteParams, type Usage, type VisionDocument } from "../types";
@@ -250,8 +251,8 @@ function captureStructuredBody(body: OpenAiResponseBody, status: number, schema:
   if (!text) return fail("STUDIO-AI-NO-OUTPUT", null);
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { return fail("STUDIO-AI-JSON", text); }
-  const validated = schema.safeParse(parsed);
-  if (!validated.success) return fail("STUDIO-AI-OUTPUT-SCHEMA", parsed, validated.error.issues.slice(0, 8).map(issue => issue.path.map(value => String(value).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 40)).join(".") || "result"));
+  const validated = parseStructuredOutput(schema, parsed);
+  if (!validated.success) return fail("STUDIO-AI-OUTPUT-SCHEMA", parsed, structuredIssuePaths(validated.error));
   return { data: { result: validated.data }, usage };
 }
 

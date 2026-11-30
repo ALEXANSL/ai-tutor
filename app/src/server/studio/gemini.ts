@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { getServerSecret } from "@/server/env";
 import { AiNotConfiguredError, ProviderError } from "@/server/ai/types";
 import type { StructuredRequest } from "@/server/ai/providers/anthropic";
@@ -39,9 +40,9 @@ export async function geminiStudio(req: StructuredRequest<z.ZodType>) {
     data = { result: raw, failure: { code: candidate?.finishReason === "MAX_TOKENS" ? "STUDIO-AI-INCOMPLETE" : "STUDIO-AI-REFUSAL", paths: [] } };
   } else {
     try {
-      const parsed: unknown = JSON.parse(raw);
-      const checked = req.schema.safeParse(parsed);
-      data = checked.success ? { result: checked.data } : { result: parsed, failure: { code: "STUDIO-AI-OUTPUT-SCHEMA", paths: checked.error.issues.slice(0, 8).map(issue => issue.path.join(".").replace(/[^a-zA-Z0-9_.]/g, "").slice(0, 400) || "result") } };
+      const parsed: unknown = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+      const checked = parseStructuredOutput(req.schema, parsed);
+      data = checked.success ? { result: checked.data } : { result: parsed, failure: { code: "STUDIO-AI-OUTPUT-SCHEMA", paths: structuredIssuePaths(checked.error) } };
     } catch { data = { result: raw, failure: { code: "STUDIO-AI-JSON", paths: [] } }; }
   }
   return { data, usage: { inputTokens: input, outputTokens: output + thinking } };

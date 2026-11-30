@@ -2,6 +2,7 @@ import "server-only";
 import { readStudioPaidResult, writeStudioPaidResult, type StudioPaidModelResult } from "./paid-result";
 import { studioFailureDiagnostic, studioFailureMessage, StudioCapturedOutputError } from "./diagnostics";
 import { studioPlanStageSchema, studioSourceStageSchema } from "./stage-schema";
+import { parseStructuredOutput } from "@/server/ai/structured-repair";
 import { retrieveStudioResponse } from "@/server/ai/providers/openai";
 import { estimateCostUsd } from "@/server/ai/policy";
 import { recordCall } from "@/server/ai/store";
@@ -17,7 +18,7 @@ import { loadStudioSources } from "./sources";
 import { createStudioProject, readStudioProject, saveStudioProject, STUDIO_STEP } from "./store";
 import { callStudioModel, studioModelConfig, studioReservation, type StudioRole } from "./model";
 import { studioSystem } from "./prompts";
-import { reusePreparedLessonSources, applyStudioSourceTask, isStudioSourcePhase, prepareStudioLessonSources, studioLessonModelSources, studioPlanSources, studioSourceTask, validateStudioSourcePlan } from "./source-orchestration";
+import { mergeStudioSourceNotes, reusePreparedLessonSources, applyStudioSourceTask, isStudioSourcePhase, prepareStudioLessonSources, studioLessonModelSources, studioPlanSources, studioSourceTask, validateStudioSourcePlan } from "./source-orchestration";
 import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
 import { activateStudioPublication, prepareStudioPublication } from "./publish";
@@ -211,6 +212,11 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   if (project.pendingModelCall!.phase !== project.phase || project.pendingModelCall!.cursor !== project.cursor || project.pendingModelCall!.inputHash !== inputHash) throw new Error("STUDIO-RESULT-CONTEXT");
   const changes: Partial<StudioProject> = {};
   try {
+  // Re-check a saved paid response with the current parser: envelope repairs added later must work without a new paid call.
+  if (result.failure && ["STUDIO-AI-OUTPUT-SCHEMA", "STUDIO-AI-JSON"].includes(result.failure.code)) {
+    const recovered = parseStructuredOutput(schema, result.result, sourceTask ? mergeStudioSourceNotes : undefined);
+    if (recovered.success) result = { ...result, result: recovered.data, failure: undefined };
+  }
   if (result.failure) throw new StudioCapturedOutputError(result.failure);
   if (project.phase === "resolve") Object.assign(changes, await applyStudioResolution(job.family_id, project, result.result));
   else if (project.phase === "assess") Object.assign(changes, await applyStudioAssessment(job.family_id, project, modelSources, result.result));
