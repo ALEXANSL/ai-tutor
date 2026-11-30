@@ -45,3 +45,37 @@ it("replaces the current slide and narration for next, previous, jump and automa
     vi.unstubAllGlobals();
   }
 });
+
+it("fills the screen without cropping and refreshes a narration link that stopped working", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["А", "Б"]} />));
+    const section = container.querySelector("section")!;
+    const canvas = container.querySelector("canvas")!;
+    expect(canvas.className).toContain("object-contain");
+    expect(canvas.className).toContain("absolute inset-0");
+    const fullButton = [...container.querySelectorAll("nav button")].find(b => b.textContent === "Повний екран") as HTMLButtonElement;
+    // jsdom has no Fullscreen API, like iPhone Safari: the in-page fallback is used.
+    await act(async () => fullButton.click());
+    expect(section.className).toContain("fixed inset-0");
+    expect(canvas.parentElement!.className).toContain("flex-1");
+    expect(container.querySelector("details")).toBeNull();
+    expect(fullButton.getAttribute("aria-label")).toBe("Вийти з повного екрана");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(section.className).not.toContain("fixed");
+
+    const audio = () => container.querySelector("audio")!;
+    await act(async () => audio().dispatchEvent(new Event("error")));
+    expect(audio().getAttribute("src")).toBe("/api/presentations/deck/1.mp3?try=1");
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    await act(async () => audio().dispatchEvent(new Event("error")));
+    expect(container.querySelector("[role=alert]")?.textContent).toBe("Не вдалося завантажити озвучення.");
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});

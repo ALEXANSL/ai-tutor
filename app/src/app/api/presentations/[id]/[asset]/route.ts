@@ -28,7 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const n = /^([1-9]\d*)\.mp3$/.exec(asset);
     const slide = n ? deck.slides[Number(n[1]) - 1] : undefined;
     if (!slide?.ready) return new Response(null, { status: 404 });
-    url = await signedAudioUrl(familyId, id, audioHash(slide.narration));
+    // 1 hour: the browser keeps reading byte ranges from this link while the slide plays or sits paused.
+    url = await signedAudioUrl(familyId, id, audioHash(slide.narration), 3600);
   }
   return NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "private, no-store" } });
 }
