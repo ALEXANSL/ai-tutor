@@ -8,6 +8,13 @@ vi.mock("@/server/eschool/store", () => ({ readSchoolDoc: f.read, SCHOOL_ENTRY: 
 vi.mock("@/server/studio/workflow", () => ({ startStudio: f.start }));
 vi.mock("@/server/studio/wake", () => ({ kickStudio: f.kick }));
 vi.mock("@/server/studio/prep-queue", () => ({ savePrepQueue: f.save }));
+vi.mock("@/server/studio/week-prep", async () => {
+  const { schoolSubjectCandidates } = await import("@/lib/eschool-subject-match");
+  return {
+    entrySubjectId: (entry: { subjectId: string | null; source: { subject: string } }, subjects: { id: string; name: string }[]) => { const m = entry.subjectId ? [] : schoolSubjectCandidates(entry.source.subject, subjects); return entry.subjectId ?? (m.length === 1 ? m[0]!.id : null); },
+    subjectBaseTopics: async () => [{ id: "77777777-7777-4777-8777-777777777777", title: "§12. Дроби", pageFrom: null, pageTo: null, href: "/math-course-v2/x" }],
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: f.revalidate }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: (table: string) => {
   const q = { eq: () => q, limit: () => q, maybeSingle: async () => ({ data: { grade: 6 } }), returns: async () => ({ data: table === "subjects" ? [{ id: subject, name: "Математика" }] : [] }) };
@@ -31,6 +38,15 @@ it("launches one autonomous Studio project per lesson with its homework, wishes 
   expect(request.idea).toContain("№ 245"); expect(request.idea).toContain("Через піцу\nБільше прикладів");
   expect(f.kick).toHaveBeenCalledTimes(1);
   expect(f.save).toHaveBeenCalledWith("fam", queue, expect.objectContaining({ budgetUsd: 2, items: [expect.objectContaining({ date: "2026-12-01", projectId: expect.any(String), error: null })] }));
+});
+
+it("builds an extended lesson on the chosen existing lesson and refuses a lesson from elsewhere", async () => {
+  const topic = "77777777-7777-4777-8777-777777777777";
+  const ok = await queueSchoolWeekAction({ queueId: queue, budgetUsd: 2, commonWish: "", items: [{ lessonId, homeworkIds: [], wish: "", narratedDeck: true, base: { topicId: topic, extend: true, predicted: false } }] });
+  expect(ok.status === "ok" && ok.results[0]!.status).toBe("ok");
+  expect(f.start.mock.calls[0]![1]).toMatchObject({ mode: "extension", topicId: topic, subjectId: subject });
+  const bad = await queueSchoolWeekAction({ queueId: queue, budgetUsd: 2, commonWish: "", items: [{ lessonId, homeworkIds: [], wish: "", narratedDeck: true, base: { topicId: "88888888-8888-4888-8888-888888888888", extend: true, predicted: false } }] });
+  expect(bad.status === "ok" && bad.results[0]!.status).toBe("error");
 });
 
 it("keeps going after a failed item and reuses project ids when the same queue is sent again", async () => {

@@ -12,7 +12,7 @@ import { kickStudio } from "@/server/studio/wake";
 import { savePrepQueue, type PrepQueueItem } from "@/server/studio/prep-queue";
 import { STUDIO_MAX_BUDGET, studioRequestSchema } from "@/lib/studio";
 import { SCHOOL_WEEK_QUEUE_MAX, schoolPrepRequest } from "@/lib/school-week";
-import { schoolSubjectCandidates } from "@/lib/eschool-subject-match";
+import { entrySubjectId, subjectBaseTopics } from "@/server/studio/week-prep";
 import type { SchoolEntry } from "@/lib/eschool";
 
 const queueSchema = z.object({
@@ -24,6 +24,7 @@ const queueSchema = z.object({
     homeworkIds: z.array(z.string().uuid()).max(6),
     wish: z.string().max(2000),
     narratedDeck: z.boolean(),
+    base: z.object({ topicId: z.string().uuid(), extend: z.boolean(), predicted: z.boolean() }).strict().nullable().optional(),
   }).strict().refine(item => item.lessonId || item.homeworkIds.length, "empty")).min(1).max(SCHOOL_WEEK_QUEUE_MAX),
 }).strict();
 
@@ -49,6 +50,7 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
     scope.select("academic_years", "grade").eq("status", "active").limit(1).maybeSingle<{ grade: number }>(),
     scope.select("subjects", "id,name").eq("kind", "school_subject").eq("active", true).returns<{ id: string; name: string }[]>(),
   ]);
+  const baseTopics = new Map<string, Awaited<ReturnType<typeof subjectBaseTopics>>>();
   const grade = year.data?.grade ?? 6;
   const subjects = subjectRows.data ?? [];
   const read = (id: string) => readSchoolDoc<SchoolEntry>(familyId, child.id, id, SCHOOL_ENTRY);
@@ -65,10 +67,17 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
       dates[index] = main.source.kind === "lesson" ? main.source.lessonDate : main.source.dueDate ?? main.source.lessonDate;
       label = `${main.source.subject}${main.source.topic.trim() ? ` — ${main.source.topic.trim().slice(0, 80)}` : ""}`;
       // The textbook is the base: an unlinked diary subject is matched to the family's subject by name.
-      const matches = main.subjectId ? [] : schoolSubjectCandidates(main.source.subject, subjects);
-      const subjectId = main.subjectId ?? (matches.length === 1 ? matches[0]!.id : null);
+      const subjectId = entrySubjectId(main, subjects);
+      // The chosen existing lesson must be a ready lesson of this subject.
+      let base = null;
+      if (item.base && lesson && subjectId) {
+        if (!baseTopics.has(subjectId)) baseTopics.set(subjectId, await subjectBaseTopics(familyId, subjectId));
+        const topic = baseTopics.get(subjectId)!.find(candidate => candidate.id === item.base!.topicId);
+        if (!topic) throw new Error("Наявний урок цієї теми недоступний. Онови сторінку.");
+        base = { topicId: topic.id, title: topic.title, extend: item.base.extend, predicted: item.base.predicted };
+      }
       const wish = [item.wish.trim(), input.commonWish.trim()].filter(Boolean).join("\n");
-      const request = studioRequestSchema.parse(schoolPrepRequest(lesson, homework, { wish, narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade, subjectId }));
+      const request = studioRequestSchema.parse(schoolPrepRequest(lesson, homework, { wish, narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade, subjectId, base }));
       const projectId = await startStudio(familyId, request, uuidFrom(`school-week:${familyId}:${input.queueId}:${index}:${item.lessonId ?? item.homeworkIds.join(",")}`));
       kickStudio(familyId, projectId);
       results.push({ index, label, status: "ok", projectId });
