@@ -23,9 +23,16 @@ export async function reconcileDeck(family: string, id: string, deck: NarratedDe
     return deck;
   }
   if (deck.state === "error") {
-    if (!legacyDeckRetry(deck.error) || deck.retryPolicyVersion === 1) return deck;
-    deck = await updateDeck(family, id, deck, { state: "processing", error: "", retryPolicyVersion: 1 });
+    const savedPlan = deck.generated?.plan;
+    const needsLayoutUpgrade = /^Слайд \d+: текстове поле завелике\./u.test(deck.error)
+      && !deck.generated?.pptxReady && !!savedPlan?.slides.length
+      && (deck.generated?.layoutOnly || savedPlan.slides.every(slide => slide.visualType !== undefined && slide.visual
+        && (!["ai", "photo"].includes(slide.visual.kind) || slide.looked)));
+    if (!needsLayoutUpgrade && (!legacyDeckRetry(deck.error) || deck.retryPolicyVersion === 1)) return deck;
+    deck = await updateDeck(family, id, deck, { state: "processing", error: "", ...(needsLayoutUpgrade ? {} : { retryPolicyVersion: 1 }) });
     await enqueueJob(family, WORK_TYPE, { deckId: id }, { dedupeKey: key, maxAttempts: 2 });
+    await kickDeck(family, id);
+    return deck;
   }
   const { data: job, error } = await forFamily(family).select("jobs", "status,run_after,locked_until,last_error")
     .eq("type", WORK_TYPE).eq("dedupe_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle<WorkState>();

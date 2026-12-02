@@ -20,12 +20,15 @@ function wrapWords(value: string, fits: (line: string) => boolean) {
   for (const paragraph of value.trim().split(/\r?\n/)) {
     let line = "";
     for (const word of paragraph.trim().split(/\s+/u)) {
-      if (!fits(word)) return null;
-      const combined = line ? `${line} ${word}` : word;
-      if (line && !fits(combined)) {
-        lines.push(line);
-        line = word;
-      } else line = combined;
+      const parts = fits(word) ? [word] : word.split(/(?<=[-‐])/u).filter(Boolean);
+      if (parts.some(part => !fits(part))) return null;
+      parts.forEach((part, index) => {
+        const combined = line ? line + (index === 0 ? " " : "") + part : part;
+        if (line && !fits(combined)) {
+          lines.push(line);
+          line = part;
+        } else line = combined;
+      });
     }
     lines.push(line);
   }
