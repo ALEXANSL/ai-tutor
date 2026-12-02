@@ -9,14 +9,15 @@ const formatLabel: Record<StudioCatalogItem["format"], string> = {
 const day = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" });
 
 function VersionDetails({ item, latest }: { item: StudioCatalogItem; latest: boolean }) {
+  const stateLabel = item.format === "presentation" && item.state === "ready" ? "Передано до презентацій" : studioStateLabels[item.state];
   return <>
     <p className="text-xs font-semibold text-p-muted">
-      {item.visible ? "Доступна дитині" : item.published ? "Доступ дитини вимкнено" : studioStateLabels[item.state]}
+      {item.visible ? "Доступна дитині" : item.published ? "Доступ дитини вимкнено" : stateLabel}
       {item.visible && item.state !== "published" && ` · ${studioStateLabels[item.state]}`}
       {latest && " · Найновіша"}
     </p>
     <p className="text-sm text-p-muted">
-      {formatLabel[item.format]} · <time dateTime={item.createdAt}>{day.format(new Date(item.createdAt))}</time>
+      {formatLabel[item.format]} · Створено <time dateTime={item.createdAt}>{day.format(new Date(item.createdAt))}</time>
       {item.lessonCount > 1 && ` · Уроків: ${item.lessonCount}`}{ ` · враховано $${item.spentUsd.toFixed(3)}` }
     </p>
     <div className="flex flex-wrap gap-3">
