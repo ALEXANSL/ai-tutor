@@ -1,4 +1,5 @@
 "use client";
+import { explainDeckSlide } from "@/app/actions/deck-explain";
 import { useEffect, useRef, useState } from "react";
 import { loadPdfDocument, renderPdfPage, isRenderCancelledError, type PdfRenderTaskLike, type PdfPageProxyLike } from "@/components/child/pdfEngine";
 
@@ -7,6 +8,9 @@ export const SLIDE_BREATH_MS = 700;
 
 export function DeckPlayer({ id, scripts, preview = false }: { id: string; scripts: string[]; preview?: boolean }) {
   const [index, setIndex] = useState(0), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
+  const [explanations, setExplanations] = useState<Record<number, { text?: string; error?: string }>>({});
+  const [openExplanation, setOpenExplanation] = useState<number | null>(null);
+  const explaining = useRef(new Set<number>());
   const [auto, setAuto] = useState(true);
   // `full` covers both the real Fullscreen API and the in-page fallback used where
   // the API is missing (iPhone Safari): in both cases the player fills the screen.
@@ -54,7 +58,26 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   }, [drawn, index]);
   function go(n: number, play = audio.current?.paused === false) {
     if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
+    setOpenExplanation(null);
     audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setIndex(n);
+  }
+  async function explain() {
+    if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
+    continuePlaying.current = false;
+    audio.current?.pause();
+    setAuto(false);
+    setOpenExplanation(index);
+    if (explaining.current.has(index) || explanations[index]?.text) return;
+    explaining.current.add(index);
+    setExplanations(current => ({ ...current, [index]: {} }));
+    try {
+      const answer = await explainDeckSlide(id, index, preview);
+      setExplanations(current => ({ ...current, [index]: { text: answer.explanation, error: answer.error } }));
+    } catch {
+      setExplanations(current => ({ ...current, [index]: { error: "Не вдалося пояснити слайд. Спробуй ще раз." } }));
+    } finally {
+      explaining.current.delete(index);
+    }
   }
   async function toggleFull() {
     try {
@@ -90,8 +113,13 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   const button = (full ? "min-h-10 px-3" : "min-h-12 px-4") + " rounded-xl border border-current disabled:opacity-40";
   return <section ref={viewer} data-full={full || undefined} className={full ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col gap-2 bg-black p-2 text-white sm:gap-3 sm:p-3" : "flex flex-col gap-3 bg-surface p-3"} aria-label="Презентація з озвученням">
     <nav aria-label="Переходи між слайдами" className="flex shrink-0 flex-wrap items-center gap-2"><button className={button} disabled={!index} onClick={() => go(index - 1)}>← Назад</button><label>Слайд <select className={button + " bg-transparent"} value={index} onChange={e => go(Number(e.target.value))}>{scripts.map((_, i) => <option key={i} value={i} className="text-black">{i + 1} із {scripts.length}</option>)}</select></label><button className={button} disabled={index + 1 >= scripts.length} onClick={() => go(index + 1)}>Далі →</button>
+    <button type="button" className={button} onClick={() => void explain()}>Пояснити</button>
     <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}</nav>
     <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
+    {openExplanation === index && <aside className="max-h-[30dvh] shrink-0 space-y-2 overflow-auto rounded-xl border border-current p-3" aria-label="Пояснення до слайда">
+      <div className="flex items-center justify-between gap-2"><strong>Пояснення до слайда {index + 1}</strong><button type="button" className="min-h-10 underline" onClick={() => setOpenExplanation(null)}>Закрити</button></div>
+      <p role="status" className="whitespace-pre-line">{explanations[index]?.text ?? explanations[index]?.error ?? "Готуємо пояснення…"}</p>
+    </aside>}
     {error && <p role="alert" className="shrink-0">{error}</p>}
     <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}

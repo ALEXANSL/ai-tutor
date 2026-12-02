@@ -16,7 +16,7 @@ import type { SchoolEntry } from "@/lib/eschool";
 const batchSchema = z.object({
   batchId: z.string().uuid(),
   budgetUsd: z.number().min(0.5).max(STUDIO_MAX_BUDGET),
-  items: z.array(z.object({ entryId: z.string().uuid(), narratedDeck: z.boolean() }).strict()).min(1).max(SCHOOL_BATCH_MAX),
+  items: z.array(z.object({ entryId: z.string().uuid(), narratedDeck: z.boolean(), output: z.enum(["presentation", "practice"]).optional() }).strict()).min(1).max(SCHOOL_BATCH_MAX),
 }).strict();
 
 function uuidFrom(text: string) {
@@ -41,7 +41,7 @@ export async function queueSchoolBatchAction(raw: unknown): Promise<{ status: "o
     try {
       const entry = await readSchoolDoc<SchoolEntry>(familyId, child.id, item.entryId, SCHOOL_ENTRY);
       if (!entry) throw new Error("Запис щоденника не знайдено. Онови сторінку.");
-      const request = studioRequestSchema.parse(schoolStudioRequest(entry, { narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade }));
+      const request = studioRequestSchema.parse({ ...schoolStudioRequest(entry, { narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade }), ...(item.output ? { output: item.output } : {}) });
       const projectId = await startStudio(familyId, request, uuidFrom(`school-batch:${familyId}:${input.batchId}:${item.entryId}`));
       kickStudio(familyId, projectId);
       results.push({ entryId: item.entryId, status: "ok", projectId });

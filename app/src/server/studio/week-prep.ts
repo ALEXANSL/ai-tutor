@@ -11,7 +11,7 @@ import { subjectBaseMaterials } from "./prep-queue";
 
 type Subject = { id: string; name: string };
 export async function schoolSubjects(familyId: string): Promise<Subject[]> {
-  const { data } = await forFamily(familyId).select("subjects", "id,name").eq("kind", "school_subject").eq("active", true).returns<Subject[]>();
+  const { data } = await forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject").eq("active", true).returns<Subject[]>();
   return data ?? [];
 }
 /** The family subject of a diary entry: the parent's link, else a unique match by name. */

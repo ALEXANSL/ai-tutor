@@ -7,7 +7,7 @@ import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/a
 import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
-import { outlineSchema, slideVisualsSchema } from "@/lib/lesson-slide-plan";
+import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import {
   deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
@@ -119,7 +119,7 @@ type Generated = NonNullable<NarratedDeck["generated"]>;
 /** Runs the next role of the team (ADR-052) and saves its answer; the last role saves the plan. */
 export async function runDeckTeamStep(family: string, id: string, deck: NarratedDeck, generated: Generated) {
   const team: DeckTeamState = generated.team ?? {};
-  const material = await lessonSlideSource(family, generated.href);
+  const material = generated.source ?? await lessonSlideSource(family, generated.href);
   const base = { title: deck.title, wishes: generated.wishes };
   const role: DeckTeamRole = !team.factSheet ? "analyst" : !team.brief ? "council" : !team.script ? "teacher" : !team.draft ? "art"
     : !team.review ? "review" : "editor";
@@ -158,7 +158,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides }, deckReviewSchema);
       const review = answer.result;
       const done = !needsEditing(review);
-      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(team.draft!.slides) : undefined);
+      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides) : undefined);
     } else {
       const all = team.draft!.slides;
       const done = team.editedParts ?? [];
@@ -176,7 +176,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       }
       const next = [...done, edited];
       const finished = to >= all.length;
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(next.flat()) : undefined);
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat()) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a
@@ -191,15 +191,20 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
 
 const NO_DIAGRAM = { layout: "cards" as const, items: [] };
 
-function finalPlan(slides: unknown[]) {
+function finalPlan(title: string, slides: unknown[]): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const parsed = outlineSchema.parse({ slides: slides.map(s => ({ diagram: NO_DIAGRAM, ...(s as object) })) });
-  return { slides: parsed.slides.map(s => {
+  const cover: LessonSlidePlan["slides"][number] = {
+    cover: true, heading: title, takeaway: "", caption: "", visualType: "none", visual: { kind: "none" },
+    places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM,
+    narration: `Тема уроку — «${title}». Почнімо!`,
+  };
+  return { slides: [cover, ...parsed.slides.map(s => {
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
     return { ...s, visualType, diagram, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: visualType === "map" ? s.places : [] };
-  }) };
+  })] };
 }
 
 /** Code-drawn graphics hold 2–4 short parts (steps up to 5); longer text would not fit a tablet. */

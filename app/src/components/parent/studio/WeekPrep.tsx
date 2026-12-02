@@ -30,7 +30,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
   const rows = useMemo(() => days.flatMap(day => day.rows), [days]);
   const [picked, setPicked] = useState<string[]>([]);
   const [wishes, setWishes] = useState<Record<string, string>>({});
-  const [noDeck, setNoDeck] = useState<string[]>([]);
+  const [practice, setPractice] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
   const [commonWish, setCommonWish] = useState("");
   const [budget, setBudget] = useState(defaultBudget);
@@ -59,7 +59,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
     const id = queueId ?? crypto.randomUUID(); setQueueId(id);
     const response = await queueSchoolWeekAction({
       queueId: id, budgetUsd: budget, commonWish,
-      items: chosen.map(row => ({ lessonId: row.lessonId, homeworkIds: row.homework.map(item => item.id), wish: wishes[row.key] ?? "", narratedDeck: !noDeck.includes(row.key),
+      items: chosen.map(row => ({ lessonId: row.lessonId, homeworkIds: row.homework.map(item => item.id), wish: wishes[row.key] ?? "", narratedDeck: false, output: practice.includes(row.key) ? "practice" : "presentation",
         base: row.existing ? { topicId: row.existing.topicId, extend: !fresh.includes(row.key), predicted: row.existing.how === "predicted" } : null })),
     });
     if (response.status === "error") { setError(response.message); return; }
@@ -110,7 +110,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
               <label className="block text-sm font-bold">Побажання до цього уроку (необов’язково)
                 <textarea value={wishes[row.key] ?? ""} maxLength={2000} rows={2} placeholder="Напр.: більше задач на дроби, поясни через піцу" onChange={event => { setQueueId(null); setWishes(current => ({ ...current, [row.key]: event.target.value })); }} className={`${parentInput} mt-1`} />
               </label>
-              <label className="inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={!noDeck.includes(row.key)} onChange={event => { setQueueId(null); setNoDeck(current => event.target.checked ? current.filter(key => key !== row.key) : [...current, row.key]); }} />Презентація з озвучкою та ілюстраціями</label>
+              <label className="inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={practice.includes(row.key)} onChange={event => { setQueueId(null); setPractice(current => event.target.checked ? [...current, row.key] : current.filter(key => key !== row.key)); }} />Текстова практика й тести замість презентації</label>
             </div>}
           </li>;
         })}</ol>
@@ -132,7 +132,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
         <label className="block max-w-xs text-sm font-bold">Ліміт на один урок, $
           <input type="number" min={0.5} max={250} step={0.5} value={budget} onChange={event => { setQueueId(null); setBudget(Number(event.target.value)); }} className={`${parentInput} mt-1`} />
         </label>
-        <p className="text-sm text-p-muted">Кожен урок готується окремо й повністю сам: повноцінний урок на 20–30 хвилин за підручником предмета (розширений на основі наявного або новий), розбір ДЗ без готових відповідей і, якщо позначено, презентація з озвучкою. Якщо один урок не вдасться, решта черги продовжить. Загалом не більше ${(budget * chosen.length).toFixed(2)}; зазвичай витрачається менше.</p>
+        <p className="text-sm text-p-muted">Типовий формат — озвучена презентація з ілюстраціями. Для окремого пункту можна обрати текстову практику. Ліміт планування й текстових матеріалів для цієї черги — ${(budget * chosen.length).toFixed(2)}. Презентації використовують бюджет ШІ сім’ї окремо.</p>
         {error && <p role="alert" className="text-sm font-bold">{error}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" disabled={pending || !budgetOk} className={parentButton} onClick={launch}>{pending ? "Запускаю…" : `Запустити підготовку (${chosen.length})`}</button>

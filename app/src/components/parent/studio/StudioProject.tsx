@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { StudioIllustrations } from "./StudioIllustrations";
 import { StudioLessonEditor } from "./StudioLessonEditor";
 import { StudioAccessButton } from "./StudioAccessButton";
@@ -12,6 +13,7 @@ import { StudioProgress } from "./StudioProgress";
 import { StudioReviewHistory } from "./StudioReviewHistory";
 import { StudioPreview } from "./StudioPreview";
 export function StudioProject({ id, initial, startEditing = false }: { id: string; initial: Project; startEditing?: boolean }) {
+  const router = useRouter();
   const [planPage, setPlanPage] = useState(0);
   const [editing, setEditing] = useState(startEditing);
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
@@ -20,16 +22,20 @@ export function StudioProject({ id, initial, startEditing = false }: { id: strin
   const [activity, setActivity] = useState<StudioActivity | null>(null); const [checking, setChecking] = useState(false);
   const [pendingLabel, setPendingLabel] = useState(""); const [notice, setNotice] = useState("");
   const lock = useRef(false); const progressRef = useRef<HTMLDivElement>(null); const latestRevision = useRef(initial.revision);
+  const presentationOnly = project.request.output === "presentation";
   const previewSelection = useRef<number | undefined>(undefined);
   const applyProject = useCallback((next: Project, observed?: StudioActivity) => {
     if (next.revision < latestRevision.current || (next.previewIndex !== undefined && previewSelection.current !== undefined && next.previewIndex !== previewSelection.current)) return;
     latestRevision.current = next.revision; setProject(next); if (observed) setActivity(observed);
     if (next.state === "failed") setNotice("");
-    if (next.state === "ready") setNotice("Рецензію завершено: урок готовий до публікації.");
+    if (next.state === "ready") {
+      setNotice(next.request.output === "presentation" ? "Презентації передано в підготовку. Відкрий їх вище, щоб стежити за перебігом." : "Рецензію завершено: урок готовий до публікації.");
+      if (next.request.output === "presentation") router.refresh();
+    }
     if (next.state === "needs_changes") setNotice("Рецензія завершена. Нові зауваження наведено в матеріалах уроку.");
     if (next.state === "withdrawn") setNotice("Доступ дитини вимкнено. Матеріал збережено; його можна редагувати та знову увімкнути.");
     if (next.state === "published") setNotice("Публікацію завершено. Матеріал доступний у каталозі.");
-  }, []);
+  }, [router]);
   function showProgress(label: string) { setPendingLabel(label); setNotice(""); progressRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); progressRef.current?.focus({ preventScroll: true }); }
   async function downloadDraft() {
     try {
@@ -116,7 +122,7 @@ export function StudioProject({ id, initial, startEditing = false }: { id: strin
     {project.plan && project.state !== "plan_ready" && <section className="rounded-2xl border border-p-line p-5"><h2 className="text-lg font-bold">План</h2><p className="mt-2 text-sm leading-relaxed">{project.plan.overview}</p><ol start={planPage * 8 + 1} className="mt-3 list-decimal space-y-2 pl-5 text-sm">{project.plan.lessons.slice(planPage * 8, planPage * 8 + 8).map((lesson, index) => <li key={index}><strong>{lesson.title}</strong> — {lesson.goal}{!!lesson.topics?.length && <p className="mt-1 text-p-muted">Теми: {lesson.topics.join(" · ")}</p>}</li>)}</ol><PlanPages page={planPage} count={project.plan.lessons.length} onChange={setPlanPage} />{project.plan.limitations.map(note => <p key={note} className="mt-2 text-sm text-p-muted">{note}</p>)}</section>}
     {project.units.map((unit, index) => <details key={index} open={project.previewIndex === undefined ? project.units.length === 1 : project.previewIndex === index} onToggle={event => { if (event.currentTarget.open && project.previewIndex !== undefined && project.previewIndex !== index && !pending) void selectUnit(index); }} className="rounded-2xl border border-p-line p-4"><summary className="cursor-pointer text-base font-bold">Урок {index + 1}: {unit.content.title}{project.state === "generating" && index === project.cursor && project.phase === "author" ? " · попередня версія, готуємо оновлення" : unit.review?.verdict === "pass" ? " · рецензію пройдено" : " · чернетка"}</summary><div className="mt-5">{project.previewIndex === undefined || project.previewIndex === index ? <StudioPreview unit={unit} /> : <button type="button" disabled={pending} onClick={() => { void selectUnit(index); }} className={parentButton}>Відкрити матеріал уроку {index + 1}</button>}</div></details>)}
     {["failed", "paused"].includes(project.state) && <button type="button" disabled={pending} onClick={() => void command("retry")} className={parentButton}>{project.savedModelResult ? "Перевірити збережену відповідь" : project.canRestart ? "Перевірити отримання відповіді" : project.state === "paused" ? "Продовжити підготовку" : "Повторити незавершений етап"}</button>}
-    {project.state === "ready" && <section className="rounded-2xl border border-p-line bg-p-surface p-5"><h2 className="text-lg font-bold">{project.publicationRevision ? "Переглянь виправлення перед оновленням уроку" : "Переглянь перед публікацією"}</h2><p className="my-3 text-sm leading-relaxed text-p-muted">Рецензія ШІ пройдена. Перевір зміст, приклади та схеми вище; для практичних робіт — також розміри й дії дорослого. Після публікації матеріал стане доступним дитині.</p><button type="button" disabled={pending} onClick={() => void command("publish")} className={parentButton}>{project.publicationRevision ? "Опублікувати виправлення" : "Переглянуто — опублікувати для дитини"}</button></section>}
+    {project.state === "ready" && !presentationOnly && <section className="rounded-2xl border border-p-line bg-p-surface p-5"><h2 className="text-lg font-bold">{project.publicationRevision ? "Переглянь виправлення перед оновленням уроку" : "Переглянь перед публікацією"}</h2><p className="my-3 text-sm leading-relaxed text-p-muted">Рецензія ШІ пройдена. Перевір зміст, приклади та схеми вище; для практичних робіт — також розміри й дії дорослого. Після публікації матеріал стане доступним дитині.</p><button type="button" disabled={pending} onClick={() => void command("publish")} className={parentButton}>{project.publicationRevision ? "Опублікувати виправлення" : "Переглянуто — опублікувати для дитини"}</button></section>}
     {project.state === "published" && project.publication && <section className="rounded-2xl border border-p-line p-5"><p className="font-bold">Матеріал опубліковано</p><p className="mt-2 text-sm text-p-muted">Знайшов помилку? Скористайся формою доопрацювання вище. Після нової рецензії опублікуй виправлення в цей самий урок.</p><p className="mt-2 text-sm text-p-muted">Доступ також залежить від активності предмета або групи. За потреби увімкни їх у каталозі.</p><Link href={`${project.request.subjectId ? "/parent/subjects" : "/parent/courses"}/${project.publication.subjectId}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відкрити каталог предмета або курсу →</Link><p className="mt-2 text-sm text-p-muted">{project.request.mode === "revision" ? "Ця версія відкривається замість оригінального уроку. Вимкни доступ до версії, щоб повернути оригінал; він не видалений." : project.request.mode === "extension" ? "Посилання на розширення додано до базового уроку. Усередині є повернення до нього." : "Курс відкривається в дитячому каталозі з наявними чатом і голосом."}</p></section>}
     {project.models.length > 0 && <details className="rounded-2xl border border-p-line p-4"><summary className="cursor-pointer text-sm font-bold">Використані ШІ-моделі</summary><ul className="mt-3 space-y-1 text-sm text-p-muted">{project.models.map((model, index) => <li key={index}>{model.role} · {model.model} · ${model.costUsd.toFixed(3)}</li>)}</ul></details>}
   </div>;

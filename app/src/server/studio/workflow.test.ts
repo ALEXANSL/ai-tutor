@@ -6,12 +6,13 @@ import { BudgetBlockedError } from "@/server/ai/types";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { StudioProject } from "@/lib/studio";
 import { studioLessonFixture, studioPlanFixture, studioProjectFixture, studioVisualFixture } from "./__fixtures__/project";
-const f = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), create: vi.fn(), enqueue: vi.fn(), call: vi.fn(), sources: vi.fn(), config: vi.fn(), prepare: vi.fn(), activate: vi.fn() }));
+const f = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), create: vi.fn(), enqueue: vi.fn(), call: vi.fn(), sources: vi.fn(), config: vi.fn(), prepare: vi.fn(), activate: vi.fn(), deck: vi.fn() }));
 vi.mock("./store", () => ({ STUDIO_STEP: "studio.step", readStudioProject: f.read, saveStudioProject: f.save, createStudioProject: f.create }));
 vi.mock("./review-history", () => ({ saveStudioReviewEvent: vi.fn() }));
 vi.mock("./base-sources", () => ({ studioBaseCandidates: async () => ({topics:[],subjectName:null,fallbackMaterialId:null}), studioPreparedBaseSources: vi.fn() }));
 vi.mock("./sources", async original => ({ ...await original<typeof import("./sources")>(), loadStudioSources: f.sources }));
 vi.mock("./model", () => ({ studioModelConfig: f.config, studioReservation: () => 0.1, callStudioModel: f.call }));
+vi.mock("./decks", async original => ({ ...await original<typeof import("./decks")>(), queueStudioPresentation: f.deck }));
 vi.mock("./publish", () => ({ prepareStudioPublication: f.prepare, activateStudioPublication: f.activate }));
 vi.mock("@/server/jobs/runner", () => ({ enqueueJob: f.enqueue, registerJobHandler: vi.fn() }));
 import { writeStudioPaidResult } from "./paid-result";
@@ -459,4 +460,17 @@ it("keeps preparing the rest of the course when one lesson stays unresolved, the
   for (let i = 0; i < 6 && project.state === "generating"; i++) await step();
   expect(project.units[1]!.review?.verdict).toBe("pass");
   expect(project.state).toBe("needs_changes"); expect(project.cursor).toBe(0); expect(project.error).toContain("решту уроків підготовлено");
+});
+
+it("hands planned lessons to the presentation queue without authoring text lessons", async () => {
+  project = studioProjectFixture({
+    state: "generating", phase: "author", plan: studioPlanFixture,
+    request: { ...project.request, output: "presentation" },
+  });
+  await step();
+  expect(f.deck).toHaveBeenCalledWith("family", id, expect.objectContaining({ cursor: 0 }), project.sources);
+  expect(f.call).not.toHaveBeenCalled();
+  expect(project.state).toBe("ready");
+  expect(project.units).toEqual([]);
+  await expect(resumeStudio("family", id, project.revision, "publish")).rejects.toThrow();
 });

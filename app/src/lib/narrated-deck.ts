@@ -10,7 +10,7 @@ export interface NarratedDeck {
   subjectId: string;
   topicId?: string | null;
   driveId: string;
-  generated?: { href: string; wishes: string; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState };
+  generated?: { href: string; wishes: string; source?: string; standaloneCourse?: boolean; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState };
   slides: DeckSlide[];
   state: "processing" | "ready" | "error";
   published: boolean;

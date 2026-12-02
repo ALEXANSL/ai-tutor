@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { readStoredUnits, writeStoredUnits } from "./unit-store";
 import { forFamily } from "@/server/db/family-scope";
 import type { StudioProject } from "@/lib/studio";
@@ -6,7 +7,7 @@ export const STUDIO_PROJECT = "studio.project";
 export const STUDIO_STEP = "studio.step";
 export async function createStudioProject(familyId: string, project: StudioProject, id: string): Promise<string> {
   const { data, error } = await forFamily(familyId).insert("jobs", { id, type: STUDIO_PROJECT, status: "done", payload: project }).select("id").single<{ id: string }>();
-  if (error?.code === "23505") { const existing = await readStudioProject(familyId, id); if (existing && JSON.stringify(existing.request) === JSON.stringify(project.request)) return id; }
+  if (error?.code === "23505") { const existing = await readStudioProject(familyId, id); if (existing && isDeepStrictEqual(existing.request, project.request)) return id; }
   if (error || !data) throw new Error("Не вдалося зберегти чернетку майстерні."); return data.id;
 }
 export async function readStudioProject(familyId: string, id: string): Promise<StudioProject | null> {

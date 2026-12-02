@@ -1,5 +1,6 @@
 import "server-only";
-import type { StudioProject } from "@/lib/studio";
+import { ensureStudioCourse } from "./course";
+import type { StudioSource, StudioProject } from "@/lib/studio";
 import { queueLessonDeck, studioDeckId, studioDeckKey } from "@/server/decks/lesson-deck";
 import { getDeck } from "@/server/decks/store";
 
@@ -10,7 +11,7 @@ type Publication = NonNullable<StudioProject["publication"]>;
  * lesson position, so republishing never prepares (or pays for) them again.
  * Best effort: a queue failure must not undo the lesson publication. */
 export async function queueStudioDecks(family: string, projectId: string, project: StudioProject, publication: Publication) {
-  if (!project.request.narratedDeck) return [];
+  if (!project.request.narratedDeck || project.request.output) return [];
   const queued: string[] = [];
   for (const [index, lesson] of publication.lessons.entries()) {
     const topicId = project.request.mode === "revision" && project.request.topicId ? project.request.topicId : lesson.topicId;
@@ -32,7 +33,7 @@ const studioDeckWishes = (project: StudioProject) => project.request.idea.slice(
  * morning. The same key is used on publication, so nothing is paid twice; the
  * child still sees a presentation only after the parent publishes it. */
 export async function queueStudioDraftDecks(family: string, projectId: string, project: StudioProject) {
-  if (!project.request.narratedDeck || !project.autonomous || !project.request.subjectId || project.request.mode === "revision") return [];
+  if (!project.request.narratedDeck || project.request.output || !project.autonomous || !project.request.subjectId || project.request.mode === "revision") return [];
   const queued: string[] = [];
   for (const [index, unit] of project.units.entries()) {
     if (unit.review?.verdict !== "pass") continue;
@@ -51,12 +52,36 @@ export const studioDeckStateLabel = (deck: { state: string; published: boolean }
 
 /** Presentations queued for this project, in lesson order (missing ones skipped). */
 export async function studioProjectDecks(family: string, projectId: string, project: StudioProject) {
-  if (!project.request.narratedDeck) return [];
-  const count = project.publication?.lessons.length ?? project.units.length;
+  if (!project.request.narratedDeck && project.request.output !== "presentation") return [];
+  const count = project.request.output === "presentation" ? project.plan?.lessons.length ?? 0 : project.publication?.lessons.length ?? project.units.length;
   const decks = await Promise.all(Array.from({ length: count }, async (_, index) => {
     const id = studioDeckId(family, projectId, index);
     const deck = await getDeck(family, id).catch(() => undefined);
     return deck ? { id, title: deck.title, label: studioDeckStateLabel(deck) } : null;
   }));
   return decks.filter(item => item !== null);
+}
+
+/** Queue from the saved plan and source context, before any text lesson is written. */
+export async function queueStudioPresentation(family: string, projectId: string, project: StudioProject, sources: StudioSource[]) {
+  const lesson = project.plan?.lessons[project.cursor];
+  if (!lesson) throw new Error("Не знайдено тему презентації в плані.");
+  const source = [
+    lesson.title, lesson.goal, ...(lesson.topics ?? []),
+    "Навчальна мета і побажання тата:\n" + project.request.idea,
+    ...sources.map(item => `${item.title}\n${item.text}`),
+  ].filter(Boolean).join("\n\n").slice(0, 120000);
+  const subjectId = project.request.subjectId ?? await ensureStudioCourse(family, projectId, project.plan!.title);
+  return queueLessonDeck(family, {
+    key: studioDeckKey(family, projectId, project.cursor), subjectId,
+    topicId: project.request.mode === "extension" ? project.request.topicId : null,
+    title: lesson.title, href: project.baseHref ?? "", source, standaloneCourse: !project.request.subjectId,
+    wishes: [
+      `Вік: ${project.request.age}. Клас: ${project.request.grade}. Орієнтовна тривалість: ${project.request.minutes} хвилин.`,
+      project.request.targetLanguage ? `Мова, яку вивчаємо: ${project.request.targetLanguage}. Пояснюй українською, приклади подавай мовою оригіналу.` : "",
+      "Титульний слайд додає застосунок. Починай сценарій зі змістовного вступу.",
+      "Перевірки знань подавай як запитання з варіантами; письмові вправи лише за явним побажанням тата.",
+      studioDeckWishes(project).slice(0, 1500),
+    ].filter(Boolean).join("\n"),
+  });
 }

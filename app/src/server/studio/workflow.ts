@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { readStudioPaidResult, writeStudioPaidResult, type StudioPaidModelResult } from "./paid-result";
 import { studioFailureDiagnostic, studioFailureMessage, StudioCapturedOutputError } from "./diagnostics";
 import { studioPlanStageSchema, studioSourceStageSchema } from "./stage-schema";
@@ -22,7 +23,7 @@ import { mergeStudioSourceNotes, reusePreparedLessonSources, applyStudioSourceTa
 import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
 import { activateStudioPublication, prepareStudioPublication } from "./publish";
-import { queueStudioDecks, queueStudioDraftDecks } from "./decks";
+import { queueStudioDecks, queueStudioDraftDecks, queueStudioPresentation } from "./decks";
 
 export const STUDIO_AUTO_REGENERATIONS = 3;
 function pendingStudioRole(phase: StudioProject["phase"]): StudioRole {
@@ -38,7 +39,7 @@ export async function scheduleStudio(familyId: string, id: string, token: string
 }
 export async function startStudio(familyId: string, request: StudioRequest, requestId: string, revisionRequestId?: string): Promise<string> {
   const existing = await readStudioProject(familyId, requestId);
-  if (existing) { if (JSON.stringify(existing.request) !== JSON.stringify(request)) throw new Error("Ця чернетка вже має інший запит. Створи нову з оновленими полями."); return requestId; }
+  if (existing) { if (!isDeepStrictEqual(existing.request, request)) throw new Error("Ця чернетка вже має інший запит. Створи нову з оновленими полями."); return requestId; }
   const available = await studioBaseCandidates(familyId, request);
   const source = available.topics.length ? { sources: [], sourceNotes: ["Шукаємо відповідні готові матеріали базового предмета перед зверненням до книги."], baseHref: null, baseTitle: null, subjectName: available.subjectName, sourceCorpus: undefined, sourceSelection: { candidates: available.topics, fallbackMaterialId: available.fallbackMaterialId, selectedIds: [], assessed: false } } : await loadStudioSources(familyId, { ...request, materialId: request.materialId ?? available.fallbackMaterialId });
   const project: StudioProject = { autonomous: true, ...(revisionRequestId ? { revisionRequestId } : {}), version: 1, revision: 0, request, ...source, createdAt: new Date().toISOString(), state: "planning", phase: "sourceSelection" in source ? "resolve" : source.sourceCorpus && source.sourceCorpus.analyzed < source.sourceCorpus.partCount ? "analyze" : "plan", plan: null, units: [], cursor: 0, token: randomUUID(), activeCall: false, spentUsd: 0, heldUsd: 0, feedback: "", error: null, models: [], publication: null };
@@ -59,7 +60,7 @@ export function validateStudioLesson(project: StudioProject, raw: unknown, conte
   if (Buffer.byteLength(JSON.stringify(lesson)) > 250000) throw new Error("STUDIO-LESSON-SIZE");
   const ids = new Set(contextIds ?? project.units[project.cursor]?.sourceContext?.ids ?? project.lessonSources?.context?.ids ?? project.sources.map(source => source.id));
   if (lesson.sourceIds.some(id => !ids.has(id))) throw new Error("STUDIO-SOURCE-REF");
-  if (lesson.blocks.reduce((sum, block) => sum + block.text.length, 0) < 1800 || !lesson.blocks.some(block => block.kind === "explanation") || !lesson.blocks.some(block => block.kind === "example") || !lesson.blocks.some(block => ["practice", "steps"].includes(block.kind))) throw new Error("STUDIO-INCOMPLETE-LESSON");
+  if ((project.request.output !== "practice" && lesson.blocks.reduce((sum, block) => sum + block.text.length, 0) < 1800) || !lesson.blocks.some(block => block.kind === "explanation") || !lesson.blocks.some(block => block.kind === "example") || !lesson.blocks.some(block => ["practice", "steps"].includes(block.kind))) throw new Error("STUDIO-INCOMPLETE-LESSON");
   if (lesson.questions.some(question => new Set(question.options.map(option => option.toLocaleLowerCase("uk").trim())).size !== 3)) throw new Error("STUDIO-DUPLICATE-OPTIONS");
   const needsWrittenAnswer = (value: string) => /(?:^|[\s.!?,:;])(?:\d+[.)]\s*)?(?:напиши|напишіть|запиши|запишіть|впиши|впишіть|введи|введіть|надрукуй|надрукуйте|дай письмову відповідь|дайте письмову відповідь)(?=\s|[«"“])/iu.test(value);
   if (lesson.questions.some(question => needsWrittenAnswer(question.prompt))) throw new Error("STUDIO-TOUCH-QUIZ");
@@ -138,13 +139,23 @@ export async function runStudioStep(job: JobRow, deadline: number) {
       return { requeue: true as const };
     }
   }
+  if (project.phase === "author" && project.request.output === "presentation") {
+    const sources = await studioLessonModelSources(job.family_id, project);
+    await queueStudioPresentation(job.family_id, id, project, sources);
+    const cursor = project.cursor + 1;
+    const finished = cursor >= project.plan!.lessons.length;
+    await saveStudioProject(job.family_id, id, project, { cursor: finished ? project.cursor : cursor,
+      ...(finished ? { state: "ready" } : { lessonSources: undefined }), error: null });
+    return finished ? undefined : { requeue: true as const };
+  }
   const sourceTask = isStudioSourcePhase(project.phase) ? await studioSourceTask(job.family_id, project) : null;
   const modelSources = sourceTask?.sources ?? (project.phase === "resolve" ? [] : ["plan", "assess"].includes(project.phase) ? await studioPlanSources(job.family_id, project) : await studioLessonModelSources(job.family_id, project));
   const role: StudioRole = project.phase === "resolve" ? "studio.resolve" : project.phase === "assess" ? "studio.assess" : sourceTask ? "studio.source" : project.phase === "plan" ? "studio.plan" : project.phase === "author" ? "studio.author" : project.phase === "design" ? "studio.design" : project.phase === "repair" ? "studio.repair" : "studio.review";
   const planned = project.plan?.lessons.length ?? 0;
   const planningBatch = { startLesson: planned + 1, count: Math.min(STUDIO_PLAN_BATCH_SIZE, project.request.lessonCount - planned), totalLessons: project.request.lessonCount };
   const schema = project.phase === "resolve" ? studioResolveSchema : project.phase === "assess" ? studioAssessSchema : sourceTask ? studioSourceStageSchema(sourceTask) : project.phase === "plan" ? studioPlanStageSchema(planningBatch.count, modelSources, !!project.sourceCorpus) : project.phase === "author" ? studioAuthorSchema : project.phase === "design" ? studioDesignSchema : project.phase === "repair" ? studioRepairSchema : studioReviewResponseSchema;
-  const system = studioSystem(role);
+  const practice = project.request.output === "practice" && ["studio.author", "studio.review", "studio.repair"].includes(role);
+  const system = studioSystem(role) + (practice ? "\nОкремий формат «Текстова практика й тести»: коротка довідка, розібрані приклади з логікою кожного кроку й тести з варіантами та поясненням. Основну теорію уроку не дублюй. Для цього формату стислість є вимогою, окремої ілюстрації чи схеми не вимагай; мінімальний обсяг повного уроку та вимога розгорнутого теоретичного викладу не діють. Для домашнього завдання зі щоденника розбери схожі приклади; для вправ із підручника пояснюй задані номери, якщо їх надано. Письмові завдання пропонуй лише за явним запитом тата." : "");
   const planContext = project.plan ? { ...project.plan, lessons: project.phase === "plan" ? project.plan.lessons.slice(-STUDIO_PLAN_BATCH_SIZE) : project.plan.lessons.slice(Math.max(0, project.cursor - 2), project.cursor + 3) } : null;
   const candidate = !sourceTask && !["resolve", "assess"].includes(project.phase) && project.units[project.cursor] ? studioModelLesson(project.units[project.cursor]!.content) : null;
   const rejected = project.regeneration ? await readStudioPaidResult(job.family_id, id, project.regeneration.pending) : null;
@@ -241,7 +252,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   } else {
     const units = [...project.units];
     if (project.phase === "author") {
-      units[project.cursor] = { ...units[project.cursor], content: validateStudioLesson(project, result.result, modelSources.map(source => source.id)), sourceContext: project.units[project.cursor]?.sourceContext ?? project.lessonSources?.context, visuals: units[project.cursor]?.visuals ?? [], review: null }; changes.phase = "design";
+      units[project.cursor] = { ...units[project.cursor], content: validateStudioLesson(project, result.result, modelSources.map(source => source.id)), sourceContext: project.units[project.cursor]?.sourceContext ?? project.lessonSources?.context, visuals: units[project.cursor]?.visuals ?? [], review: null }; changes.phase = project.request.output === "practice" ? "review" : "design";
     } else if (project.phase === "design") {
       const { visuals } = studioDesignSchema.parse(result.result);
       if (visuals.some(visual => visual.blockIndex >= units[project.cursor]!.content.blocks.length || (visual.kind === "dimensions" && (!visual.width || !visual.height || !visual.unit)))) throw new Error("STUDIO-VISUAL-REF");
@@ -322,7 +333,7 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
     await validateStudioSourcePlan(familyId, project, plan);
     changes = { ...changes, plan, state: "generating", phase: "author", cursor: 0, units: [], lessonSources: undefined };
   } else if (command === "publish") {
-    if (project.state !== "ready" || project.units.length !== project.plan?.lessons.length || project.units.some(unit => unit.review?.verdict !== "pass")) throw new Error("Спочатку потрібні готові уроки й позитивна рецензія.");
+    if (project.request.output === "presentation" || project.state !== "ready" || project.units.length !== project.plan?.lessons.length || project.units.some(unit => unit.review?.verdict !== "pass")) throw new Error("Спочатку потрібні готові уроки й позитивна рецензія.");
     changes = { ...changes, state: "publishing", phase: "publish" };
   } else if (command === "regenerate") {
     if (project.state !== "failed" || !project.pendingModelCall?.billed || project.failureDiagnostic?.category !== "content") throw new Error("Нова відповідь доступна після підтвердженої помилки збереженого результату.");

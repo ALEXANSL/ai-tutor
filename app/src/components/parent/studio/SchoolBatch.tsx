@@ -50,7 +50,7 @@ export function SchoolBatchPanel({ defaultBudget = 3 }: { defaultBudget?: number
   const launch = () => start(async () => {
     setError("");
     const id = batchId ?? crypto.randomUUID(); setBatchId(id);
-    const response = await queueSchoolBatchAction({ batchId: id, budgetUsd: budget, items: sorted.map(p => ({ entryId: p.id, narratedDeck: p.narratedDeck })) });
+    const response = await queueSchoolBatchAction({ batchId: id, budgetUsd: budget, items: sorted.map(p => ({ entryId: p.id, narratedDeck: false, output: p.narratedDeck ? "presentation" : "practice" })) });
     if (response.status === "error") { setError(response.message); return; }
     const labels = new Map(sorted.map(p => [p.id, `${shortDate(p.date)} · ${p.label}`]));
     setResults(response.results.map(r => ({ ...r, label: labels.get(r.entryId) ?? "Запис" })));
@@ -74,13 +74,13 @@ export function SchoolBatchPanel({ defaultBudget = 3 }: { defaultBudget?: number
       {open && <div className="mt-4 space-y-4">
         <ol className="max-h-[50vh] space-y-2 overflow-y-auto">{sorted.map(p => <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-p-line p-3 text-sm">
           <span className="min-w-0 flex-1 break-words"><span className="font-bold">{shortDate(p.date)} · {p.kind === "homework" ? "ДЗ" : "Урок"} · {p.subject}</span>{p.label !== p.subject && <span className="block text-p-muted">{p.label}</span>}{!p.linked && <span className="block text-xs text-p-muted">Предмет не прив’язано: буде окремий курс у Майстерні.</span>}</span>
-          <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={p.narratedDeck} onChange={event => setPickDeck(p.id, event.target.checked)} />Презентація з озвучкою</label>
+          <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={!p.narratedDeck} onChange={event => { setBatchId(null); setPickDeck(p.id, !event.target.checked); }} />Текстова практика й тести замість презентації</label>
           <button type="button" className="min-h-11 font-bold text-p-muted" aria-label={`Прибрати: ${p.subject}, ${shortDate(p.date)}`} onClick={() => removePicks([p.id])}>Прибрати</button>
         </li>)}</ol>
         <label className="block max-w-xs text-sm font-bold">Ліміт на один урок, $
           <input type="number" min={0.5} max={250} step={0.5} value={budget} onChange={event => setBudget(Number(event.target.value))} className={`${parentInput} mt-1`} />
         </label>
-        <p className="text-sm text-p-muted">Кожен пункт стане окремим проєктом Майстерні: урок на 20 хвилин{picks.some(p => p.kind === "homework") ? ", для ДЗ пояснення й схоже розв’язане завдання без готових відповідей" : ""}. Загалом не більше ${(budget * picks.length).toFixed(2)}; зазвичай витрачається менше.</p>
+        <p className="text-sm text-p-muted">Типовий формат — озвучена презентація. Ліміт планування й текстових матеріалів для пакета — ${(budget * picks.length).toFixed(2)}. Презентації використовують бюджет ШІ сім’ї окремо.</p>
         {error && <p role="alert" className="text-sm font-bold">{error}</p>}
         <button type="button" disabled={pending || !budgetOk} className={parentButton} onClick={launch}>{pending ? "Ставлю в чергу…" : `Поставити в чергу (${picks.length})`}</button>
       </div>}
