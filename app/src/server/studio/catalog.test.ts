@@ -8,6 +8,7 @@ vi.mock("@/server/db/family-scope", () => ({ forFamily: (family: string) => ({ s
     eq: (field: string, value: unknown) => { f.filters.push([field, value]); return query; },
     is: (field: string, value: unknown) => { f.filters.push([field, value]); return query; },
     order: () => query,
+    maybeSingle: async () => ({ data: { timezone: "UTC" }, error: null }),
     range: (start: number, end: number) => { f.ranges.push([start, end]); rows = rows.slice(start, end + 1); return query; },
     returns: async () => ({ data: table === "subjects" ? [{ id: "subject", name: "Інформатика" }] : rows, error: null }),
   };

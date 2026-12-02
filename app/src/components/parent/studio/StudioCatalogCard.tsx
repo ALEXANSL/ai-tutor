@@ -6,9 +6,9 @@ import { StudioAccessButton } from "./StudioAccessButton";
 const formatLabel: Record<StudioCatalogItem["format"], string> = {
   presentation: "Озвучена презентація", practice: "Текстова практика й тести", combo: "Урок і презентація", text: "Текстовий урок",
 };
-const day = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" });
 
-function VersionDetails({ item, latest }: { item: StudioCatalogItem; latest: boolean }) {
+
+function VersionDetails({ item, latest, dateFormat }: { item: StudioCatalogItem; latest: boolean; dateFormat: Intl.DateTimeFormat }) {
   const stateLabel = item.format === "presentation" && item.state === "ready" ? "Передано до презентацій" : studioStateLabels[item.state];
   return <>
     <p className="text-xs font-semibold text-p-muted">
@@ -17,7 +17,7 @@ function VersionDetails({ item, latest }: { item: StudioCatalogItem; latest: boo
       {latest && " · Найновіша"}
     </p>
     <p className="text-sm text-p-muted">
-      {formatLabel[item.format]} · Створено <time dateTime={item.createdAt}>{day.format(new Date(item.createdAt))}</time>
+      {formatLabel[item.format]} · Створено <time dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
       {item.lessonCount > 1 && ` · Уроків: ${item.lessonCount}`}{ ` · враховано $${item.spentUsd.toFixed(3)}` }
     </p>
     <div className="flex flex-wrap gap-3">
@@ -29,7 +29,8 @@ function VersionDetails({ item, latest }: { item: StudioCatalogItem; latest: boo
   </>;
 }
 
-export function StudioCatalogCard({ topic }: { topic: StudioCatalogTopic }) {
+export function StudioCatalogCard({ topic, timeZone }: { topic: StudioCatalogTopic; timeZone: string }) {
+  const dateFormat = new Intl.DateTimeFormat("uk-UA", { dateStyle: "medium", timeStyle: "short", timeZone });
   const { primary, versions } = topic;
   const latest = versions[0]!;
   const visibleCount = versions.filter(version => version.visible).length;
@@ -37,12 +38,12 @@ export function StudioCatalogCard({ topic }: { topic: StudioCatalogTopic }) {
   return <li className="min-w-0 space-y-3 rounded-2xl border border-p-line bg-p-surface p-5">
     <h3 className="break-words text-lg font-bold">{primary.title}</h3>
     {visibleCount > 1 && <p className="text-sm font-semibold">Дитині доступно версій: {visibleCount}</p>}
-    <VersionDetails item={primary} latest={primary.id === latest.id} />
-    {primary.id !== latest.id && <div className="space-y-2 rounded-xl border border-p-line p-3"><VersionDetails item={latest} latest /></div>}
+    <VersionDetails dateFormat={dateFormat} item={primary} latest={primary.id === latest.id} />
+    {primary.id !== latest.id && <div className="space-y-2 rounded-xl border border-p-line p-3"><VersionDetails dateFormat={dateFormat} item={latest} latest /></div>}
     {others.length > 0 && <details className="rounded-xl border border-p-line p-3">
       <summary className="cursor-pointer text-sm font-bold">Інші версії ({others.length})</summary>
       <ul className="mt-3 space-y-3">{others.map(item => <li key={item.id} className="space-y-2 border-t border-p-line pt-3">
-        <VersionDetails item={item} latest={false} />
+        <VersionDetails dateFormat={dateFormat} item={item} latest={false} />
       </li>)}</ul>
     </details>}
   </li>;

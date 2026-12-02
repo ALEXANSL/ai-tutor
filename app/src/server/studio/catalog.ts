@@ -46,9 +46,10 @@ export async function studioCatalog(familyId: string, options: { q: string; subj
     }
   }
 
-  const [rows, subjects] = await Promise.all([
+  const [rows, subjects, family] = await Promise.all([
     readProjects(),
     scope.select("subjects", "id,name:name_uk").order("sort_order").returns<{ id: string; name: string }[]>(),
+    scope.select("families", "timezone").maybeSingle<{ timezone: string }>(),
   ]);
   if (subjects.error) throw new Error("Не вдалося завантажити каталог майстерні.");
   const names = new Map((subjects.data ?? []).map(item => [item.id, item.name]));
@@ -75,5 +76,5 @@ export async function studioCatalog(familyId: string, options: { q: string; subj
     versions,
     primary: versions.find(item => item.visible) ?? versions.find(item => item.published || item.state === "ready") ?? versions[0]!,
   }));
-  return { items, subjects: subjects.data ?? [], hasMore: matches.size > (page + 1) * PAGE_SIZE, page };
+  return { items, subjects: subjects.data ?? [], hasMore: matches.size > (page + 1) * PAGE_SIZE, page, timeZone: family.data?.timezone ?? "UTC" };
 }
