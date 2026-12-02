@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadPdfDocument, renderPdfPage, isRenderCancelledError, type PdfRenderTaskLike, type PdfPageProxyLike } from "@/components/child/pdfEngine";
 
 const AUDIO_ERROR = "Не вдалося завантажити озвучення.";
+export const SLIDE_BREATH_MS = 700;
 
 export function DeckPlayer({ id, scripts, preview = false }: { id: string; scripts: string[]; preview?: boolean }) {
   const [index, setIndex] = useState(0), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
@@ -16,6 +17,9 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   const viewer = useRef<HTMLElement>(null);
   const audio = useRef<HTMLAudioElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const continuePlaying = useRef(false), resumeAt = useRef(0), loadedOk = useRef(false);
+  // D-147: a short breath between slides, so a sentence does not seem cut off by the next slide.
+  const nextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (nextTimer.current) clearTimeout(nextTimer.current); }, []);
   const renderTaskRef = useRef<PdfRenderTaskLike | null>(null), prevPageRef = useRef<PdfPageProxyLike | null>(null);
   const base = `/api/presentations/${id}/`, suffix = preview ? "?preview=1" : "";
   const audioSrc = base + (index + 1) + ".mp3" + (audioTry ? `?try=${audioTry}${preview ? "&preview=1" : ""}` : suffix);
@@ -49,6 +53,7 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     void audio.current?.play().catch(() => setError("Натисни відтворення, щоб продовжити слухати."));
   }, [drawn, index]);
   function go(n: number, play = audio.current?.paused === false) {
+    if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
     audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setIndex(n);
   }
   async function toggleFull() {
@@ -88,7 +93,7 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}</nav>
     <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
     {error && <p role="alert" className="shrink-0">{error}</p>}
-    <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) go(index + 1, true); }} />
+    <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}
     {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;

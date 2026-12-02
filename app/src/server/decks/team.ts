@@ -32,10 +32,11 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
   review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
   editor: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
 };
-/** D-145: a full lesson is 16–28 slides (15–20 minutes). The teacher and the editor write it
- * in parts of this many slides, so one call stays well inside the worker's time limit. */
-export const DECK_PART_SLIDES = 8;
-export const DECK_MAX_SLIDES = 32;
+/** D-145/D-147: a full lesson is 15–20 minutes of short linked micro-slides. The teacher and the
+ * editor write it in parts of this many slides, so one call stays well inside the worker's time limit. */
+export const DECK_PART_SLIDES = 10;
+/** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them. */
+export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 const TIMEOUT_MS = 170_000;
 const PRICES = [
@@ -45,8 +46,8 @@ const PRICES = [
 ];
 
 let sections: Record<string, string> | undefined;
-/** The charter plus the role's section of prompts/deck_team.md (Alex edits the file as text). */
-export function deckTeamSystem(role: DeckTeamRole) {
+/** One `## name` section of prompts/deck_team.md (Alex edits the file as text). */
+export function deckPromptSection(name: string) {
   if (!sections) {
     const text = readFileSync(join(process.cwd(), "prompts/deck_team.md"), "utf8");
     sections = Object.fromEntries(text.split(/^## /m).slice(1).map(part => {
@@ -54,10 +55,17 @@ export function deckTeamSystem(role: DeckTeamRole) {
       return [part.slice(0, newline).trim(), part.slice(newline + 1).trim()];
     }));
   }
-  const charter = sections.charter, own = sections[role];
-  if (!charter || !own) throw new Error(`prompts/deck_team.md has no "${role}" section.`);
-  const pictures = role === "art" || role === "review" || role === "editor" ? `\n\nПравила зображень:\n${IMAGE_RULES}` : "";
-  return `${charter}\n\n${own}${pictures}`;
+  const own = sections[name];
+  if (!own) throw new Error(`prompts/deck_team.md has no "${name}" section.`);
+  return own;
+}
+
+/** The charter plus the role's section of prompts/deck_team.md. */
+export function deckTeamSystem(role: DeckTeamRole) {
+  const charter = deckPromptSection("charter"), own = deckPromptSection(role);
+  const pictures = role === "teacher" || role === "art" || role === "review" || role === "editor" ? `\n\nПравила зображень:\n${IMAGE_RULES}` : "";
+  const ear = role === "teacher" || role === "editor" ? `\n\n${deckPromptSection("speech")}` : "";
+  return `${charter}\n\n${own}${pictures}${ear}`;
 }
 
 async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRoute> {
@@ -132,9 +140,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const parts = team.scriptParts ?? [];
       const from = parts.flat().length, total = Math.max(plan.length, 1);
       const to = Math.min(total, from + DECK_PART_SLIDES);
-      const written = parts.flat().map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway }));
+      const written = parts.flat().map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen }));
       const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet, part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } }, scriptSchema);
-      const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim() }));
+      const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim() }));
       if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
@@ -181,7 +189,22 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   return { requeue: true as const };
 }
 
+const NO_DIAGRAM = { layout: "cards" as const, items: [] };
+
 function finalPlan(slides: unknown[]) {
-  const parsed = outlineSchema.parse({ slides });
-  return { slides: parsed.slides.map(s => ({ ...s, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: s.visualType === "map" ? s.places : [] })) };
+  // Drafts saved before D-147 have no diagram field.
+  const parsed = outlineSchema.parse({ slides: slides.map(s => ({ diagram: NO_DIAGRAM, ...(s as object) })) });
+  return { slides: parsed.slides.map(s => {
+    const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
+    // A diagram without parts would be an empty slide: fall back to a picture of the scene.
+    const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
+    return { ...s, visualType, diagram, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: visualType === "map" ? s.places : [] };
+  }) };
+}
+
+/** Code-drawn graphics hold 2–4 short parts (steps up to 5); longer text would not fit a tablet. */
+export function cleanDiagram(diagram: { layout: "steps" | "compare" | "cards"; items: { title: string; note: string }[] }) {
+  const max = diagram.layout === "compare" ? 2 : diagram.layout === "steps" ? 5 : 4;
+  const items = diagram.items.map(i => ({ title: i.title.trim().slice(0, 48), note: i.note.trim().slice(0, 110) })).filter(i => i.title).slice(0, max);
+  return { layout: diagram.layout, items: items.length >= 2 ? items : [] };
 }

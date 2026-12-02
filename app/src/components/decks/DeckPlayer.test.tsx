@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { DeckPlayer } from "./DeckPlayer";
+import { DeckPlayer, SLIDE_BREATH_MS } from "./DeckPlayer";
 
 vi.mock("@/components/child/pdfEngine", () => ({
   loadPdfDocument: async () => ({}),
@@ -37,6 +37,9 @@ it("replaces the current slide and narration for next, previous, jump and automa
     });
     checkSlide(3);
     await act(async () => container.querySelector("audio")!.dispatchEvent(new Event("ended")));
+    // A short breath before the next slide, so the sentence is not cut off (D-147).
+    checkSlide(3);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, SLIDE_BREATH_MS + 50)); });
     checkSlide(4);
     expect((next as HTMLButtonElement).disabled).toBe(true);
   } finally {

@@ -8,8 +8,15 @@ const mark = z.object({
   color: z.enum(["ink", "teal", "gold", "clay", "pale"]),
 });
 /** ADR-051: what kind of picture explains this slide. */
-export const slideVisualTypeSchema = z.enum(["map", "photo", "illustration", "none"]);
+export const slideVisualTypeSchema = z.enum(["map", "photo", "illustration", "diagram", "none"]);
 const place = z.object({ name: z.string(), lat: z.number(), lon: z.number() });
+/** D-147: a graphic explanation drawn by code with real Ukrainian text (no AI picture, no cost):
+ * steps (a sequence with arrows), compare (two columns side by side) or cards (2–4 parts of a whole). */
+export const slideDiagramSchema = z.object({
+  layout: z.enum(["steps", "compare", "cards"]),
+  items: z.array(z.object({ title: z.string(), note: z.string() })),
+});
+export type SlideDiagram = z.infer<typeof slideDiagramSchema>;
 const outlineSlide = z.object({
   heading: z.string(), takeaway: z.string(), caption: z.string(),
   /** map: places named on the slide; photo: a real object (monument, artefact, portrait, mineral); illustration: a scene; none: no picture. */
@@ -19,14 +26,16 @@ const outlineSlide = z.object({
   photoQuery: z.string(),
   /** English scene description for the image model; empty when a picture would mislead (exact maths, formulas). */
   imagePrompt: z.string(),
+  /** visualType "diagram": the code-drawn graphic; empty items otherwise. */
+  diagram: slideDiagramSchema,
   narration: z.string(),
 });
 export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
 /** Chooses the visuals for plans saved before ADR-051 (they have no visualType). */
-export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, caption: true })) });
+export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
 export const slideVisualSchema = z.object({
-  kind: z.enum(["ai", "photo", "map", "none"]),
+  kind: z.enum(["ai", "photo", "map", "diagram", "none"]),
   path: z.string().optional(),
   /** kind "map": Ukrainian names placed by the slide layout, at 0–1 of the picture. */
   labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number() })).optional(),
@@ -38,6 +47,9 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   visualType: slideVisualTypeSchema.optional(),
   places: z.array(place).optional(),
   imagePrompt: z.string().optional(),
+  diagram: slideDiagramSchema.optional(),
+  /** D-147: the narration was checked against the picture actually placed on the slide. */
+  looked: z.boolean().optional(),
   drawing: z.array(mark).optional(),
   visual: slideVisualSchema.optional(),
 })) });

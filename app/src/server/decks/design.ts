@@ -1,10 +1,44 @@
 import "server-only";
 import pptxgen from "pptxgenjs";
 import sharp from "sharp";
-import { type LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { type LessonSlidePlan, type SlideDiagram } from "@/lib/lesson-slide-plan";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
-const palette = { ink: "243C42", teal: "237F79" };
+const palette = { ink: "243C42", teal: "237F79", coral: "FF7A50", mint: "2EC4B6", lilac: "7C6CF0", card: "FFFFFF" };
+type Page = ReturnType<pptxgen["addSlide"]>;
+
+/** D-147: a graphic explanation drawn with real slide text (steps, a comparison or parts of a
+ * whole). Colours from docs/04 tokens; each part also has a number or title, never colour alone. */
+function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: number) {
+  const items = diagram.items, n = items.length, left = 0.68, width = 11.97, height = 6.55 - top;
+  const accents = [palette.coral, palette.mint, palette.lilac, palette.teal, palette.coral];
+  const box = (x: number, y: number, w: number, h: number, accent: string) => {
+    page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.12, fill: { color: palette.card }, line: { color: accent, width: 2.5 } });
+    page.addShape(deck.ShapeType.rect, { x: x + 0.25, y: y + 0.18, w: 0.7, h: 0.08, fill: { color: accent }, line: { transparency: 100 } });
+  };
+  const words = (value: string, x: number, y: number, w: number, h: number, size: number, bold = false, align: "left" | "center" = "left") =>
+    page.addText(value, { x, y, w, h, fontFace: "Aptos", color: palette.ink, fontSize: size, bold, margin: 0, fit: "shrink", valign: "top", align });
+  if (diagram.layout === "compare") {
+    const gap = 0.9, w = (width - gap) / 2;
+    items.slice(0, 2).forEach((item, i) => {
+      const x = left + i * (w + gap);
+      box(x, top, w, height, accents[i]!);
+      words(item.title, x + 0.3, top + 0.45, w - 0.6, 0.9, 28, true);
+      words(item.note, x + 0.3, top + 1.45, w - 0.6, height - 1.7, 20);
+    });
+    page.addText("≠", { x: left + w, y: top + height / 2 - 0.45, w: gap, h: 0.9, fontFace: "Aptos", fontSize: 40, bold: true, color: palette.teal, align: "center", valign: "middle", margin: 0 });
+    return;
+  }
+  const gap = diagram.layout === "steps" ? 0.55 : 0.3, w = (width - gap * (n - 1)) / n;
+  items.forEach((item, i) => {
+    const x = left + i * (w + gap);
+    box(x, top, w, height, accents[i]!);
+    const title = diagram.layout === "steps" ? `${i + 1}. ${item.title}` : item.title;
+    words(title, x + 0.22, top + 0.45, w - 0.44, 1.1, n > 3 ? 20 : 24, true);
+    words(item.note, x + 0.22, top + 1.6, w - 0.44, height - 1.8, n > 3 ? 17 : 20);
+    if (diagram.layout === "steps" && i < n - 1) page.addText("→", { x: x + w, y: top + height / 2 - 0.35, w: gap, h: 0.7, fontFace: "Aptos", fontSize: 30, bold: true, color: palette.teal, align: "center", valign: "middle", margin: 0 });
+  });
+}
 type Picture = { bytes: Buffer; credit: string };
 export async function slidePicture(query: string): Promise<Picture | undefined> {
   if (!query.trim()) return;
@@ -29,9 +63,16 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
     page.background = { color: "FAF6EB" };
     const text = (value: string, x: number, y: number, w: number, h: number, size: number, bold = false) =>
       page.addText(value, { x, y, w, h, fontFace: "Aptos", color: palette.ink, fontSize: size, bold, margin: 0, fit: "shrink", valign: "middle", breakLine: false });
-    const bytes = pictures[i];
+    // D-147: up to ~48 micro-slides must stay under Google Drive's 10 MB PDF export limit.
+    const bytes = pictures[i] && await sharp(pictures[i]).resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
     const visual = s.visual;
-    if (bytes) {
+    if (s.visualType === "diagram" && s.diagram && s.diagram.items.length >= 2) {
+      page.addShape(deck.ShapeType.rect, { x: 0.68, y: 0.5, w: 0.85, h: 0.09, fill: { color: palette.teal }, line: { transparency: 100 } });
+      text(s.heading, 0.68, 0.7, 11.9, 0.95, 32, true);
+      text(s.takeaway, 0.68, 1.7, 11.9, 0.85, 20);
+      drawDiagram(deck, page, s.diagram, 2.75);
+      if (s.caption.trim()) text(s.caption, 0.68, 6.68, 10.9, 0.4, 13);
+    } else if (bytes) {
       const visualLeft = i % 2 === 1;
       const x = visualLeft ? 0.55 : 6.62;
       const tx = visualLeft ? 7.02 : 0.68;

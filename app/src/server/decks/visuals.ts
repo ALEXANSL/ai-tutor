@@ -116,7 +116,9 @@ export async function prepareSlideVisual(family: string, deckId: string, lessonT
   const scene = slide.imagePrompt?.trim();
   const ai = () => scene ? generated(family, deckId, lessonTitle, scene) : Promise.resolve(undefined);
   const photo = () => commonsPhoto(family, slide.photoQuery);
+  if (slide.visualType === "diagram" && slide.diagram?.items.length) return { kind: "diagram" };
   const order = slide.visualType === "none" ? []
+    : slide.visualType === "diagram" ? [ai]
     : slide.visualType === "map" ? [() => placeMap(family, slide), ai, photo]
     : slide.visualType === "photo" ? [photo, ai]
     : [ai, photo];

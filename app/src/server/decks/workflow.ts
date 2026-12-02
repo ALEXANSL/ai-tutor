@@ -4,7 +4,9 @@ import { callHomeworkModel } from "@/server/homework/model";
 import { slideVisualsSchema } from "@/lib/lesson-slide-plan";
 import { DECK_IMAGES_PER_STEP, loadDeckImage, prepareSlideVisual } from "./visuals";
 import { IMAGE_RULES } from "./image-rules";
-import { runDeckTeamStep } from "./team";
+import { cleanDiagram, runDeckTeamStep } from "./team";
+import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
+import { speechText } from "./speech";
 import "server-only";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
@@ -61,7 +63,9 @@ async function prepareSlide(family: string, id: string) {
         if (visuals.length !== plan.slides.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
         const slides = plan.slides.map((slide, i) => {
           const v = visuals[i]!;
-          return { ...slide, visualType: v.visualType, places: v.visualType === "map" ? v.places : [], photoQuery: v.photoQuery, imagePrompt: v.imagePrompt.trim(), caption: v.caption.trim() || slide.caption, visual: undefined };
+          const diagram = v.visualType === "diagram" ? cleanDiagram(v.diagram) : undefined;
+          const visualType = v.visualType === "diagram" && !diagram?.items.length ? "illustration" as const : v.visualType;
+          return { ...slide, visualType, places: visualType === "map" ? v.places : [], photoQuery: v.photoQuery, imagePrompt: v.imagePrompt.trim(), ...(diagram?.items.length ? { diagram } : {}), caption: v.caption.trim() || slide.caption, visual: undefined };
         });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
@@ -71,6 +75,15 @@ async function prepareSlide(family: string, id: string) {
         const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!)));
         const slides = [...plan.slides];
         pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
+        await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
+        return { requeue: true as const };
+      }
+      // D-147: before the voice is recorded, check every picture against what the narration says about it.
+      const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
+      if (unlooked.length) {
+        const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!)));
+        const slides = [...plan.slides];
+        unlooked.forEach((index, n) => { slides[index] = looked[n]!; });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }
@@ -123,7 +136,8 @@ async function prepareSlide(family: string, id: string) {
   } else {
     const key = audioHash(slide.narration);
     if (!await audioExists(family, id, key)) {
-      const audio = await requestNarration(family, ref, slide.narration);
+      // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
+      const audio = await requestNarration(family, ref, speechText(slide.narration));
       if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
       await saveAudioBytes(family, id, key, audio.audioBase64);
     }
