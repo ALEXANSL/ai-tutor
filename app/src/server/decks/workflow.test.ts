@@ -6,12 +6,13 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(),
 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
 vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () => "family/slides.pdf", pptxPath: () => "family/lesson.pptx", WORK_TYPE: "presentation.prepare" }));
 vi.mock("@/server/homework/model", () => ({ callHomeworkModel: f.author }));
-vi.mock("./team", () => ({ runDeckTeamStep: f.team }));
+vi.mock("./team", async original => ({ cleanDiagram: (await original<typeof import("./team")>()).cleanDiagram, runDeckTeamStep: f.team }));
+vi.mock("./look", () => ({ DECK_LOOKS_PER_STEP: 4, lookAtSlide: f.look }));
 vi.mock("./design", () => ({ buildLessonPptx: f.design }));
 vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, loadDeckImage: f.image }));
 vi.mock("./notes", () => ({ speakerNotes: f.notes }));
@@ -39,6 +40,7 @@ beforeEach(async () => {
   f.notes.mockReturnValue(["Нотатки до першого слайда", ""]);
   f.render.mockResolvedValue(bytes); f.upload.mockResolvedValue({ error: null }); f.download.mockResolvedValue({ data: new Blob([bytes]) });
   f.vision.mockResolvedValue({ result: { narration: "Текст лектора" } }); f.voice.mockResolvedValue({ audioBase64: "audio" });
+  f.look.mockImplementation(async (_family, _id, _title, slide) => ({ ...slide, looked: true }));
 });
 
 describe("narrated teacher decks", () => {
@@ -103,6 +105,11 @@ it("creates a lesson deck in durable steps with a real picture per slide, then v
   await run();
   expect(f.visual).toHaveBeenCalledTimes(2);
   expect(deck.generated.plan?.slides.map(s => s.visual?.kind)).toEqual(["ai", "none"]);
+  // D-147: the narration of the slide with a picture is checked against that picture before the voice.
+  f.look.mockImplementationOnce(async (_family, _id, _title, s) => ({ ...s, narration: "Придивись до терас.", looked: true }));
+  await run();
+  expect(f.look).toHaveBeenCalledTimes(1);
+  expect(deck.generated.plan?.slides.map(s => s.looked)).toEqual([true, undefined]);
   await run();
   expect(f.image).toHaveBeenCalledWith("deck-images/family/a.jpg");
   expect(f.design.mock.calls[0]![2]).toEqual([Buffer.from("jpeg"), undefined]);
@@ -115,13 +122,14 @@ it("creates a lesson deck in durable steps with a real picture per slide, then v
   expect(f.author).not.toHaveBeenCalled();
   expect(f.design).toHaveBeenCalledTimes(1);
   expect(f.voice).toHaveBeenCalledTimes(2);
+  expect(deck.slides[0]?.narration).toBe("Придивись до терас.");
 });
 
 it("chooses map, photo or scene once for a plan saved before ADR-051, keeping the text and narration", async () => {
   const old = { heading: "Де шукати Грецію", takeaway: "Балканський півострів і Крит", caption: "Схема", photoQuery: "", imagePrompt: "Greek landscape", narration: "Подивімося на карту.", drawing: [{ shape: "triangle" as const, x: 1, y: 1, width: 5, height: 5, color: "clay" as const }] };
   deck.generated = { href: "/l", wishes: "", plan: { slides: [old] } };
   const places = [{ name: "Афіни", lat: 37.98, lon: 23.73 }, { name: "Крит", lat: 35.24, lon: 24.9 }];
-  f.author.mockResolvedValueOnce({ result: { visuals: [{ visualType: "map", places, photoQuery: "", imagePrompt: "", caption: "Знайди Афіни і Крит." }] } });
+  f.author.mockResolvedValueOnce({ result: { visuals: [{ visualType: "map", places, photoQuery: "", imagePrompt: "", diagram: { layout: "cards", items: [] }, caption: "Знайди Афіни і Крит." }] } });
   f.visual.mockResolvedValueOnce({ kind: "map", path: "m.jpg", labels: [] });
   await run();
   expect(f.author.mock.calls[0]![0].prompt).toContain("Балканський півострів і Крит");

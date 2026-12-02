@@ -27,3 +27,14 @@ it("writes map place names as slide text next to the markers, not inside the pic
   const xml = strFromU8(unzipSync(await buildLessonPptx("Історія", { slides: [slide] }, [jpeg]))["ppt/slides/slide1.xml"]!);
   expect(xml).toContain("<p:pic>"); expect(xml).toContain(">Афіни<"); expect(xml).toContain(">Крит<");
 });
+
+it("draws a diagram slide with real Ukrainian text and numbered steps, no picture (D-147)", async () => {
+  const slide: LessonSlidePlan["slides"][number] = { heading: "Як вставити звук", takeaway: "Чотири кроки", caption: "Кроки по черзі", photoQuery: "", imagePrompt: "", narration: "Крок за кроком.",
+    visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Обери слайд", note: "де звук потрібен" }, { title: "Вставлення", note: "вкладка вгорі" }, { title: "Аудіо", note: "вкажи файл" }] }, visual: { kind: "diagram" } };
+  const compare = { ...slide, diagram: { layout: "compare" as const, items: [{ title: "Пауза", note: "пам’ятає місце" }, { title: "Стоп", note: "почне спочатку" }] } };
+  const parts = unzipSync(await buildLessonPptx("Інформатика", { slides: [slide, compare] }, [undefined, undefined]));
+  const steps = strFromU8(parts["ppt/slides/slide1.xml"]!), pair = strFromU8(parts["ppt/slides/slide2.xml"]!);
+  expect(steps).not.toContain("<p:pic>");
+  for (const text of ["1. Обери слайд", "2. Вставлення", "3. Аудіо", "вкажи файл", "→"]) expect(steps).toContain(text);
+  for (const text of ["Пауза", "Стоп", "почне спочатку", "≠"]) expect(pair).toContain(text);
+});

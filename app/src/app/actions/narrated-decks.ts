@@ -147,7 +147,7 @@ export async function redrawDeckIllustrations(id: string) {
   if (!deck || !deck.generated || !plan || deck.state === "processing") throw new Error("Перемалювати можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null,
-    generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, ...slide }) => slide) } },
+    generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, looked: _looked, ...slide }) => slide) } },
   });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);

@@ -10,7 +10,7 @@ vi.mock("./lesson-content", () => ({ lessonSlideSource: f.material }));
 vi.mock("@/server/studio/gemini", () => ({ geminiStudio: vi.fn() }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, DECK_TEAM_ROUTES } from "./team";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, DECK_TEAM_ROUTES } from "./team";
 import { ProviderError } from "@/server/ai/types";
 
 let deck: NarratedDeck;
@@ -19,8 +19,10 @@ const route = (role: string) => {
   const plan = DECK_TEAM_ROUTES[role.replace("deck.", "") as keyof typeof DECK_TEAM_ROUTES];
   return { role, primary_provider: plan.primary.provider, primary_model: plan.primary.model, fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model, params: {} };
 };
-const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", narration: "Уяви гору до неба…" };
-const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], photoQuery: "", imagePrompt: " ", caption: "Знайди Олімп." };
+const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", narration: "Уяви гору до неба…" };
+const noDiagram = { layout: "cards", items: [] };
+const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
+const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
   "deck.analyst": { subject: "Історія", topic: "Міфи", textbookGoals: [], keyFacts: [{ fact: "Олімп — гора", evidence: "гора Олімп" }], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [] },
@@ -53,7 +55,9 @@ describe("lesson team (ADR-052)", () => {
     // The reviewer sees the whole lesson, not only the analyst's summary.
     expect(JSON.parse(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
     expect(f.call.mock.calls[4]![1].system).toContain("незалежний рецензент");
-    expect(deck.generated?.plan?.slides).toEqual([{ ...slide, ...visual, imagePrompt: "" }]);
+    expect(deck.generated?.plan?.slides).toEqual([{ ...written, ...visual, imagePrompt: "" }]);
+    // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).
+    expect(JSON.parse(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
     expect(deck.generated?.team?.edited).toBeUndefined();
   });
 
@@ -83,7 +87,11 @@ describe("lesson team (ADR-052)", () => {
   it("gives every role the shared charter about an 11–12-year-old and the picture rules where pictures are judged", () => {
     for (const role of ["analyst", "council", "teacher", "art", "review", "editor"] as const) expect(deckTeamSystem(role)).toContain("11–12 років");
     expect(deckTeamSystem("art")).toContain("піраміди");
-    expect(deckTeamSystem("teacher")).not.toContain("піраміди");
+    // D-147: the teacher writes the screen and the narration together, so it knows the picture rules
+    // and writes for the ear; the analyst does neither.
+    expect(deckTeamSystem("teacher")).toContain("піраміди");
+    expect(deckTeamSystem("teacher")).toContain("словами в правильному відмінку");
+    expect(deckTeamSystem("analyst")).not.toContain("піраміди");
   });
 
   it("writes a long lesson in parts and edits only the parts that have fixes (D-145)", async () => {
@@ -104,7 +112,7 @@ describe("lesson team (ADR-052)", () => {
     });
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 12, problem: "Сухо", fix: "Додай приклад" }] });
     for (let i = 0; i < 10; i++) await step();
-    expect(teacherCalls).toEqual([{ from: 1, to: 8, previous: 0 }, { from: 9, to: 16, previous: 8 }, { from: 17, to: 20, previous: 16 }]);
+    expect(teacherCalls).toEqual([{ from: 1, to: 10, previous: 0 }, { from: 11, to: 20, previous: 10 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
     const slides = deck.generated?.plan?.slides ?? [];
     expect(slides).toHaveLength(20);
@@ -112,6 +120,7 @@ describe("lesson team (ADR-052)", () => {
     expect(f.call.mock.calls.filter(c => c[0] === "deck.editor")).toHaveLength(1);
     expect(slides[11]!.narration).toBe("Виправлено");
     expect(slides[0]!.narration).toBe(slide.narration);
+    expect(slides[11]!.narration).toBe("Виправлено");
     expect(deck.generated?.team?.edited).toBe(true);
   });
 
@@ -121,5 +130,15 @@ describe("lesson team (ADR-052)", () => {
     answers["deck.review"] = review();
     await step();
     expect((await f.call.mock.calls[0]![3].loadRoute()).params.max_tokens).toBe(DECK_TEAM_ROUTES.analyst.maxTokens);
+  });
+
+  it("keeps a code-drawn diagram only with 2+ parts and turns an empty one into a picture (D-147)", async () => {
+    const steps = { layout: "steps", items: [{ title: "Вкладка «Вставлення»", note: "Знайди її вгорі" }, { title: "Аудіо", note: "Обери файл" }, { title: " ", note: "" }] };
+    answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: [{ purpose: "пояснення", idea: "Кроки", image: "кроки" }] };
+    answers["deck.art"] = { visuals: [{ ...visual, visualType: "diagram", places: [], imagePrompt: "", diagram: steps }] };
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    expect(deck.generated?.plan?.slides[0]).toMatchObject({ visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Вкладка «Вставлення»" }, { title: "Аудіо" }] } });
+    expect(cleanDiagram({ layout: "compare", items: [{ title: "Пауза", note: "" }] }).items).toEqual([]);
   });
 });

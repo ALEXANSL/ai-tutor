@@ -45,8 +45,9 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
       body: JSON.stringify({
         text: req.text,
         model_id: req.model,
-        // Calm, steady teacher voice; speed matches the OpenAI baseline (D-111 п.5).
-        voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.05 },
+        // Calm, steady teacher voice. D-147: normal speed and a little more stability — a sped-up
+        // multilingual voice swallowed endings and stumbled on Ukrainian words in the 2026-12-01 lessons.
+        voice_settings: { stability: 0.55, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.0 },
       }),
       signal: AbortSignal.timeout(req.params.timeout_ms ?? 60_000),
     });

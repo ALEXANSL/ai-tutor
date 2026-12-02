@@ -37,7 +37,9 @@ export const teachingBriefSchema = z.object({
 });
 export type TeachingBrief = z.infer<typeof teachingBriefSchema>;
 
-export const scriptSchema = z.object({ slides: z.array(z.object({ heading: z.string(), takeaway: z.string(), narration: z.string() })) });
+/** D-147: `screen` is what the child sees while the voice speaks (one picture or one code-drawn
+ * graphic); the narration may point only at what `screen` holds, so voice and picture agree. */
+export const scriptSchema = z.object({ slides: z.array(z.object({ heading: z.string(), takeaway: z.string(), screen: z.string(), narration: z.string() })) });
 export type DeckScript = z.infer<typeof scriptSchema>;
 
 export const REVIEW_CRITERIA = ["facts", "coverage", "age", "pedagogy", "voice", "visuals"] as const;
