@@ -1,4 +1,5 @@
 import "server-only";
+import type { ElevenLabsVoice } from "@/lib/elevenlabs-voice";
 import { getServerSecret } from "@/server/env";
 import { AiNotConfiguredError, ProviderError, type AudioResult, type RouteParams, type Usage } from "../types";
 
@@ -68,8 +69,6 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
 /** D-148: about one 15–20 minute narrated lesson in characters; below two lessons the parent is warned. */
 export const ELEVENLABS_LESSON_CHARS = 19_000;
 export const ELEVENLABS_LOW_CHARS = 2 * ELEVENLABS_LESSON_CHARS;
-
-export interface ElevenLabsVoice { id: string; name: string; gender: string; language: string; description: string; previewUrl: string }
 
 /** D-148: voices in the account's "My Voices" (premade and added library voices), Ukrainian first. */
 export async function listElevenLabsVoices(fetchImpl: typeof fetch = fetch): Promise<ElevenLabsVoice[]> {
