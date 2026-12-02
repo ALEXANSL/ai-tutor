@@ -1,0 +1,54 @@
+import { DECK_TEAM_STAGE, nextTeamRole } from "./deck-team";
+import type { NarratedDeck } from "./narrated-deck";
+
+export interface DeckProgressView {
+  steps: string[];
+  active: number;
+  detail: string;
+  count?: { done: number; total: number; label: string };
+}
+
+const count = (done: number, total: number, label: string) =>
+  total > 0 ? { done: Math.min(done, total), total, label } : undefined;
+
+export function deckProgressView(deck: NarratedDeck): DeckProgressView {
+  const { generated, slides } = deck;
+  const steps = generated
+    ? ["План уроку", "Сценарій", "Дизайн і рецензія", "Ілюстрації й слайди", "Озвучення", "Відео"]
+    : ["Підготовка слайдів", "Озвучення", "Відео"];
+  const stage = (active: number, detail: string, progress?: DeckProgressView["count"]): DeckProgressView =>
+    ({ steps, active, detail, count: progress });
+
+  if (deck.state === "ready") return stage(steps.length - 1, "Збираємо слайди й озвучення у відео MP4.");
+
+  if (generated && !generated.plan) {
+    const { team } = generated;
+    const role = nextTeamRole(team) ?? "review";
+    const active = role === "analyst" || role === "council" ? 0 : role === "teacher" ? 1 : 2;
+    const written = team?.scriptParts?.reduce((sum, part) => sum + part.length, 0) ?? 0;
+    const edited = team?.editedParts?.reduce((sum, part) => sum + part.length, 0) ?? 0;
+    const progress = role === "teacher" ? count(written, team?.brief?.slidePlan?.length ?? 0, "Слайдів зі збереженим сценарієм")
+      : role === "editor" ? count(edited, team?.draft?.slides.length ?? 0, "Слайдів після редагування")
+        : undefined;
+    return stage(active, DECK_TEAM_STAGE[role], progress);
+  }
+
+  if (generated?.plan && !generated.pptxReady && !slides.length) {
+    const planned = generated.plan.slides;
+    const prepared = planned.filter(slide => slide.visual).length;
+    const look = planned.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo");
+    if (prepared < planned.length) return stage(3, "Готуємо оформлення й ілюстрації для слайдів.", count(prepared, planned.length, "Слайдів із підготовленим оформленням"));
+    const checked = look.filter(slide => slide.looked).length;
+    if (checked < look.length) return stage(3, "Звіряємо зображення з текстом диктора.", count(checked, look.length, "Зображень перевірено"));
+    return stage(3, "Збираємо оформлені слайди в PowerPoint.");
+  }
+
+  if (!slides.length) return stage(steps.length - 3, "Готуємо слайди для перегляду.");
+
+  const done = slides.filter(slide => slide.ready).length;
+  const index = slides.findIndex(slide => !slide.ready);
+  const detail = index < 0 ? "Зберігаємо готове озвучення."
+    : slides[index]?.narration ? `Готуємо аудіозапис для слайда ${index + 1}.`
+      : `Готуємо текст диктора для слайда ${index + 1}.`;
+  return stage(steps.length - 2, detail, count(done, slides.length, "Слайдів з озвученням"));
+}
