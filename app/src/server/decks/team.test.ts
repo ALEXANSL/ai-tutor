@@ -152,3 +152,12 @@ it("uses saved lesson materials directly for a presentation without a text lesso
   expect(f.material).not.toHaveBeenCalled();
   expect(JSON.parse(f.call.mock.calls[0]![1].prompt).lesson).toContain("Витяг із підручника");
 });
+
+it("shows parent feedback and old slide references to all roles including the reviewer", async () => {
+  deck.generated = { ...deck.generated!, revisionNotes: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" };
+  answers["deck.review"] = review();
+  for (let i = 0; i < 5; i++) await step();
+  for (const [_role, request] of f.call.mock.calls) {
+    expect(JSON.parse(request.prompt)).toMatchObject({ parentFeedback: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" });
+  }
+});

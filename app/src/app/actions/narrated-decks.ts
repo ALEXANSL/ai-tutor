@@ -162,14 +162,30 @@ export async function redrawDeckIllustrations(id: string) {
 
 /** ADR-052: write the deck again with the lesson team (new script, pictures and voice).
  * The old audio files stay in storage and are reused only if a narration repeats word for word. */
-export async function remakeDeckWithTeam(id: string) {
+export async function remakeDeckWithTeam(id: string, form?: FormData) {
   const { familyId } = await requireParentAccess();
   z.string().uuid().parse(id);
   const deck = await getDeck(familyId, id);
   if (!deck || !deck.generated || deck.state === "processing") throw new Error("Переробити командою можна лише готову презентацію, створену з уроку.");
+  const revisionNotes = z.string().trim().max(3000, "Зауваження має містити до 3000 символів.").parse(form?.get("remarks") ?? "");
+  const previousOutline = revisionNotes ? deck.generated.plan?.slides.map((slide, index) =>
+    `${index + 1}. ${slide.heading.slice(0, 150)} — ${slide.takeaway.slice(0, 180)}`).join("\n").slice(0, 11000) : undefined;
   await updateDeck(familyId, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
-    generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse },
+    generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse, ...(revisionNotes ? { revisionNotes, previousOutline } : {}) },
+  });
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** Rebuild the files with the current layout using saved text, images and audio. */
+export async function reformatDeck(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  if (!deck?.generated?.plan || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(slide => slide.ready)) return;
+  await updateDeck(familyId, id, deck, {
+    state: "processing", error: "", retry: null,
+    generated: { ...deck.generated, pptxReady: false, layoutOnly: true, layoutChecked: undefined },
   });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);

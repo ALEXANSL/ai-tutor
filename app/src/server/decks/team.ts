@@ -124,8 +124,13 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const role: DeckTeamRole = !team.factSheet ? "analyst" : !team.brief ? "council" : !team.script ? "teacher" : !team.draft ? "art"
     : !team.review ? "review" : "editor";
   const reserve = !!team.fallback?.includes(role);
-  const call = <S extends z.ZodType>(prompt: unknown, schema: S) =>
-    callDeckTeam(family, id, role, reserve, { system: deckTeamSystem(role), prompt: JSON.stringify(prompt), schema });
+  const call = <S extends z.ZodType>(prompt: object, schema: S) => {
+    const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
+    return callDeckTeam(family, id, role, reserve, {
+      system: deckTeamSystem(role) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      prompt: JSON.stringify({ ...prompt, ...revision }), schema,
+    });
+  };
   const save = (patch: DeckTeamState, plan?: Generated["plan"]) =>
     updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) } });
   try {

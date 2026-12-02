@@ -1,15 +1,31 @@
 import "server-only";
 import pptxgen from "pptxgenjs";
 import sharp from "sharp";
+import { fitSlideText } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram } from "@/lib/lesson-slide-plan";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
 const palette = { ink: "243C42", teal: "237F79", coral: "FF7A50", mint: "2EC4B6", lilac: "7C6CF0", card: "FFFFFF" };
 type Page = ReturnType<pptxgen["addSlide"]>;
+type SlideText = (value: string, x: number, y: number, w: number, h: number, size: number, options?: pptxgen.TextPropsOptions) => void;
+
+function slideText(page: Page, slide: number): SlideText {
+  return (value, x, y, w, h, size, options = {}) => {
+    const fit = fitSlideText(value, w, h, size, options.bold);
+    if (!fit || x < 0 || y < 0 || x + w > 13.334 || y + h > 7.5) {
+      throw new Error(`Слайд ${slide}: текстове поле завелике. Скороти заголовок, підпис або фрагмент «${value.slice(0, 80)}».`);
+    }
+    const start = options.valign === "top" ? y : y + (h - fit.lines.length * fit.lineHeight) / 2;
+    fit.lines.forEach((line, index) => page.addText(line, {
+      fontFace: "Arial", color: palette.ink, margin: 0, ...options, valign: "middle",
+      x, y: start + index * fit.lineHeight, w, h: fit.lineHeight, fontSize: fit.fontSize, wrap: false,
+    }));
+  };
+}
 
 /** D-147: a graphic explanation drawn with real slide text (steps, a comparison or parts of a
  * whole). Colours from docs/04 tokens; each part also has a number or title, never colour alone. */
-function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: number) {
+function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: number, fit: SlideText) {
   const items = diagram.items, n = items.length, left = 0.68, width = 11.97, height = 6.55 - top;
   const accents = [palette.coral, palette.mint, palette.lilac, palette.teal, palette.coral];
   const box = (x: number, y: number, w: number, h: number, accent: string) => {
@@ -17,7 +33,7 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
     page.addShape(deck.ShapeType.rect, { x: x + 0.25, y: y + 0.18, w: 0.7, h: 0.08, fill: { color: accent }, line: { transparency: 100 } });
   };
   const words = (value: string, x: number, y: number, w: number, h: number, size: number, bold = false, align: "left" | "center" = "left") =>
-    page.addText(value, { x, y, w, h, fontFace: "Aptos", color: palette.ink, fontSize: size, bold, margin: 0, fit: "shrink", valign: "top", align });
+    fit(value, x, y, w, h, size, { bold, valign: "top", align });
   if (diagram.layout === "compare") {
     const gap = 0.9, w = (width - gap) / 2;
     items.slice(0, 2).forEach((item, i) => {
@@ -61,15 +77,16 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
   for (const [i, s] of plan.slides.entries()) {
     const page = deck.addSlide();
     page.background = { color: "FAF6EB" };
+    const fit = slideText(page, i + 1);
     const text = (value: string, x: number, y: number, w: number, h: number, size: number, bold = false) =>
-      page.addText(value, { x, y, w, h, fontFace: "Aptos", color: palette.ink, fontSize: size, bold, margin: 0, fit: "shrink", valign: "middle", breakLine: false });
+      fit(value, x, y, w, h, size, { bold });
     // D-147: up to ~48 micro-slides must stay under Google Drive's 10 MB PDF export limit.
     const bytes = pictures[i] && await sharp(pictures[i]).resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
     const visual = s.visual;
     if (s.cover) {
       page.background = { color: palette.ink };
       page.addShape(deck.ShapeType.rect, { x: 0.88, y: 1.54, w: 1.15, h: 0.1, fill: { color: "67D4C2" }, line: { transparency: 100 } });
-      page.addText(s.heading, { x: 0.88, y: 2, w: 11.35, h: 3.65, fontFace: "Aptos", fontSize: 54, bold: true, color: "FAF6EB", margin: 0, fit: "shrink", valign: "middle" });
+      fit(s.heading, 0.88, 2, 11.35, 3.65, 54, { bold: true, color: "FAF6EB" });
       page.addNotes(s.narration);
       continue;
     }
@@ -77,7 +94,7 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
       page.addShape(deck.ShapeType.rect, { x: 0.68, y: 0.5, w: 0.85, h: 0.09, fill: { color: palette.teal }, line: { transparency: 100 } });
       text(s.heading, 0.68, 0.7, 11.9, 0.95, 32, true);
       text(s.takeaway, 0.68, 1.7, 11.9, 0.85, 20);
-      drawDiagram(deck, page, s.diagram, 2.75);
+      drawDiagram(deck, page, s.diagram, 2.75, fit);
       if (s.caption.trim()) text(s.caption, 0.68, 6.68, 10.9, 0.4, 13);
     } else if (bytes) {
       const visualLeft = i % 2 === 1;
@@ -102,12 +119,11 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
         const hits = (y: number) => placed.some(b => lx < b.x + b.w && b.x < lx + lw && y < b.y + b.h && b.y < y + lh);
         for (const step of [0.4, -0.4, 0.8, -0.8]) { if (!hits(ly)) break; const next = ly + step; if (next >= iy && next + lh <= iy + h && !hits(next)) ly = next; }
         placed.push({ x: lx, y: ly, w: lw, h: lh });
-        page.addText(label.name, { x: lx, y: ly, w: lw, h: lh, fontFace: "Aptos", fontSize: 14, bold: true, color: palette.ink, align: "center", valign: "middle", margin: 0, fit: "shrink", fill: { color: "FFFFFF", transparency: 12 } });
+        fit(label.name, lx, ly, lw, lh, 14, { bold: true, align: "center", fill: { color: "FFFFFF", transparency: 12 } });
       }
       text(s.caption, x, 6.18, 6.1, 0.56, 14);
       const label = visual?.kind === "photo" ? "Фото · " + (visual.credit ?? "") : visual?.credit ?? "";
-      if (label.trim()) page.addText(label, {
-        x: 0.65, y: 6.95, w: 10.5, h: 0.3, margin: 0, fontSize: 9, color: palette.ink, fit: "shrink",
+      if (label.trim()) fit(label.replace(/\s·\shttps?:\/\/\S+$/u, ""), 0.65, 6.95, 10.5, 0.3, 9, {
         ...(visual?.kind === "photo" && visual.sourceUrl ? { hyperlink: { url: visual.sourceUrl } } : {}),
       });
     } else {

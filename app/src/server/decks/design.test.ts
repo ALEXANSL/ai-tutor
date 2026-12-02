@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import sharp from "sharp";
 import { buildLessonPptx } from "./design";
+import { fitSlideText } from "./text-layout";
 import { speakerNotes } from "./notes";
 import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
 
@@ -37,4 +38,27 @@ it("draws a diagram slide with real Ukrainian text and numbered steps, no pictur
   expect(steps).not.toContain("<p:pic>");
   for (const text of ["1. Обери слайд", "2. Вставлення", "3. Аудіо", "вкажи файл", "→"]) expect(steps).toContain(text);
   for (const text of ["Пауза", "Стоп", "почне спочатку", "≠"]) expect(pair).toContain(text);
+});
+
+it("fits whole Ukrainian words in narrow text boxes and rejects unfit text", () => {
+  const heading = "Мультимедійне обладнання відтворює зображення та звук";
+  const fit = fitSlideText(heading, 2.2, 1.4, 30, true);
+  expect(fit).not.toBeNull();
+  expect(fit!.fontSize).toBeLessThan(30);
+  expect(fit!.lines.join(" ")).toBe(heading);
+  expect(fit!.lines.length * fit!.lineHeight).toBeLessThanOrEqual(1.4);
+  expect(fitSlideText("наддовгеслово".repeat(40), 1, 1, 12, true)).toBeNull();
+});
+
+it("exports explicitly placed lines and disables the renderer's automatic wrap", async () => {
+  const heading = "Підготовка мультимедійних презентацій для шкільного уроку";
+  const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#447777" } }).jpeg().toBuffer();
+  const slide: LessonSlidePlan["slides"][number] = { heading, takeaway: "Приклад", caption: "", photoQuery: "", narration: "Текст для голосу." };
+  const bytes = await buildLessonPptx("Інформатика", { slides: [slide] }, [jpeg]);
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  const fit = fitSlideText(heading, 5.56, 1.65, 36, true)!;
+  expect(fit.lines.length).toBeGreaterThan(1);
+  for (const line of fit.lines) expect(xml).toContain(`<a:t>${line}</a:t>`);
+  expect(xml).toContain('wrap="none"');
+  expect(speakerNotes(bytes)).toEqual([slide.narration]);
 });

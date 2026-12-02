@@ -8,7 +8,7 @@ vi.mock("@/server/jobs/runner", () => ({ enqueueJob: f.enqueue }));
 vi.mock("@/server/decks/kick", () => ({ kickDeck: f.kick }));
 vi.mock("@/server/decks/lesson-deck", () => ({ scheduleDeck: f.enqueue, queueLessonDeck: vi.fn() }));
 vi.mock("@/server/audiobooks/storage", () => ({ deleteAudioBytes: f.remove }));
-import { changeDeckPlacement, revoiceDeck } from "./narrated-decks";
+import { changeDeckPlacement, reformatDeck, remakeDeckWithTeam, revoiceDeck } from "./narrated-decks";
 import { audioHash } from "@/server/audiobooks/text";
 const topicId = "ac38b57c-34ed-4b4b-8d6b-4ac1623925f9";
 const deck = { state: "ready", published: true, subjectId: "subject" };
@@ -40,5 +40,29 @@ it("re-voices a ready deck: drops its saved voice files and requeues every slide
 it("refuses to re-voice a deck that is still being prepared", async () => {
   f.get.mockResolvedValue({ ...deck, state: "processing", slides: [] });
   await expect(revoiceDeck("c65c9460-8e88-497a-a6a5-c3e036cc3e17")).rejects.toThrow("готову");
+  expect(f.remove).not.toHaveBeenCalled();
+});
+
+it("saves the parent's remarks and previous slide numbering with a team remake", async () => {
+  const id = "c65c9460-8e88-497a-a6a5-c3e036cc3e17";
+  const ready = { ...deck, generated: { href: "/lesson", wishes: "Зберегти тему", plan: { slides: [{ heading: "Вступ", takeaway: "Формати файлів" }] } } };
+  f.get.mockResolvedValue(ready);
+  const form = new FormData();
+  form.set("remarks", " Скороти текст слайда 1. ");
+  await remakeDeckWithTeam(id, form);
+  expect(f.update).toHaveBeenCalledWith("family", id, ready, expect.objectContaining({
+    generated: expect.objectContaining({ wishes: "Зберегти тему", revisionNotes: "Скороти текст слайда 1.", previousOutline: "1. Вступ — Формати файлів" }),
+  }));
+  expect(f.enqueue).toHaveBeenCalledWith("family", id);
+});
+
+it("queues formatting without deleting the slide material or voice files", async () => {
+  const id = "c65c9460-8e88-497a-a6a5-c3e036cc3e17";
+  const ready = { ...deck, slides: [{ ready: true, narration: "Текст" }], generated: { plan: { slides: [] }, pptxReady: true } };
+  f.get.mockResolvedValue(ready);
+  await reformatDeck(id);
+  const patch = f.update.mock.calls[0]![3];
+  expect(patch).toMatchObject({ state: "processing", generated: { layoutOnly: true, pptxReady: false } });
+  expect(patch).not.toHaveProperty("slides");
   expect(f.remove).not.toHaveBeenCalled();
 });
