@@ -111,7 +111,7 @@ export async function revoiceDeck(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.narration)) throw new Error("Переозвучити можна лише готову презентацію.");
   await deleteAudioBytes(familyId, id, deck.slides.map(s => audioHash(s.narration)));
-  await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null, video: null, slides: deck.slides.map(s => ({ ...s, ready: false })) });
+  await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null, video: null, voice: undefined, slides: deck.slides.map(s => ({ ...s, ready: false })) });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
 }
@@ -146,7 +146,7 @@ export async function redrawDeckIllustrations(id: string) {
   const plan = deck?.generated?.plan;
   if (!deck || !deck.generated || !plan || deck.state === "processing") throw new Error("Перемалювати можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null,
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
     generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, looked: _looked, ...slide }) => slide) } },
   });
   await schedule(familyId, id);
@@ -161,7 +161,7 @@ export async function remakeDeckWithTeam(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck || !deck.generated || deck.state === "processing") throw new Error("Переробити командою можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null,
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
     generated: { href: deck.generated.href, wishes: deck.generated.wishes },
   });
   await schedule(familyId, id);

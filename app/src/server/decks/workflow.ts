@@ -14,6 +14,8 @@ import { callVisionStructured } from "@/server/ai/router";
 import { audioHash } from "@/server/audiobooks/text";
 import { audioExists, saveAudioBytes } from "@/server/audiobooks/storage";
 import { requestNarration } from "@/server/lessons/narration";
+import { elevenLabsCharactersLeft } from "@/server/ai/providers/elevenlabs";
+import { getServerSecret } from "@/server/env";
 import { getUserAccessToken } from "@/server/drive/oauth";
 import { downloadFile } from "@/server/drive/google";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -134,10 +136,20 @@ async function prepareSlide(family: string, id: string) {
     if (!narration || narration.length > 4000) throw new Error("Текст лектора для слайда має некоректну довжину.");
     await updateDeck(family, id, deck, { retry: null, slides: deck.slides.map((s, i) => i === index ? { ...s, narration } : s) });
   } else {
+    // D-148: before the first recording, decide the voice for the whole deck. If ElevenLabs has
+    // fewer characters left this month than the remaining slides need, the lesson is voiced by
+    // OpenAI from the start (no stop, no mixed voices). A quota error mid-deck still falls back per call.
+    if (!deck.voice) {
+      const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration).length, 0);
+      const left = getServerSecret("ELEVENLABS_API_KEY") ? await elevenLabsCharactersLeft() : null;
+      const voice = left !== null && left < needed ? "openai" as const : "elevenlabs" as const;
+      await updateDeck(family, id, deck, { voice, retry: null });
+      return { requeue: true as const };
+    }
     const key = audioHash(slide.narration);
     if (!await audioExists(family, id, key)) {
       // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
-      const audio = await requestNarration(family, ref, speechText(slide.narration));
+      const audio = await requestNarration(family, ref, speechText(slide.narration), undefined, { openaiOnly: deck.voice === "openai" });
       if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
       await saveAudioBytes(family, id, key, audio.audioBase64);
     }

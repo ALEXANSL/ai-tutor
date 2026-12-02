@@ -66,6 +66,24 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
 }
 
 /**
+ * D-148: characters left in this month's ElevenLabs subscription, or null when unknown (no key,
+ * network error, unexpected answer). Reading it is free and does not spend characters.
+ */
+export async function elevenLabsCharactersLeft(fetchImpl: typeof fetch = fetch): Promise<number | null> {
+  const key = getServerSecret("ELEVENLABS_API_KEY");
+  if (!key) return null;
+  try {
+    const res = await fetchImpl("https://api.elevenlabs.io/v1/user/subscription", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const body = await res.json() as { character_count?: unknown; character_limit?: unknown };
+    const used = Number(body.character_count), limit = Number(body.character_limit);
+    return Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? Math.max(0, limit - used) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * ElevenLabs explains a refusal in `detail` ({status, message} or a validation list):
  * e.g. "missing_permissions", "voice_not_found", "quota_exceeded". Kept short for the AI log;
  * the response never echoes the key.

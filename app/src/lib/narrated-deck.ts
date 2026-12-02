@@ -19,6 +19,9 @@ export interface NarratedDeck {
   retryPolicyVersion?: number;
   audioLookupRecovered?: boolean;
   error: string;
+  /** D-148: chosen once before the first slide is voiced. "openai" when the ElevenLabs monthly
+   * characters left are fewer than the deck needs, so one lesson never mixes two voices. */
+  voice?: "elevenlabs" | "openai";
   /** Server-rendered MP4 (ADR-049): queued automatically once every slide is narrated. */
   video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string } | null;
 }
