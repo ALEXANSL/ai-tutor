@@ -28,9 +28,11 @@ export default async function ParentDashboard() {
     studioCatalog(familyId, { q: "", subject: "", page: 0 }).catch(() => null),
   ]);
   // Read-only: the overview never wakes or resumes Studio work.
-  const studioItems = studio?.items ?? [];
+  const requiresReview = (state: Parameters<typeof studioActive>[0]) => state === "ready" || state === "needs_changes";
+  const studioItems = (studio?.items ?? []).flatMap(({ versions }) =>
+    versions.find(item => requiresReview(item.state)) ?? versions.find(item => studioActive(item.state)) ?? []);
   const working = studioItems.filter(item => studioActive(item.state));
-  const review = studioItems.filter(item => item.state === "ready" || item.state === "needs_changes");
+  const review = studioItems.filter(item => requiresReview(item.state));
   const t = uk.parent.dashboard;
 
   return (
