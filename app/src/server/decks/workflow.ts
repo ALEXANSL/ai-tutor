@@ -16,6 +16,7 @@ import { audioExists, saveAudioBytes } from "@/server/audiobooks/storage";
 import { requestNarration } from "@/server/lessons/narration";
 import { elevenLabsCharactersLeft } from "@/server/ai/providers/elevenlabs";
 import { getServerSecret } from "@/server/env";
+import { defaultNarrationVoice } from "@/server/voice-settings";
 import { getUserAccessToken } from "@/server/drive/oauth";
 import { downloadFile } from "@/server/drive/google";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -143,13 +144,15 @@ async function prepareSlide(family: string, id: string) {
       const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration).length, 0);
       const left = getServerSecret("ELEVENLABS_API_KEY") ? await elevenLabsCharactersLeft() : null;
       const voice = left !== null && left < needed ? "openai" as const : "elevenlabs" as const;
-      await updateDeck(family, id, deck, { voice, retry: null });
+      // The parent sees a warning on the lesson and can re-voice it with ElevenLabs after a top-up.
+      const voiceId = deck.voiceId ?? await defaultNarrationVoice(family).catch(() => undefined);
+      await updateDeck(family, id, deck, { voice, ...(voiceId ? { voiceId } : {}), voiceNote: voice === "openai" ? { left: left ?? 0, needed, at: new Date().toISOString() } : null, retry: null });
       return { requeue: true as const };
     }
     const key = audioHash(slide.narration);
     if (!await audioExists(family, id, key)) {
       // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
-      const audio = await requestNarration(family, ref, speechText(slide.narration), undefined, { openaiOnly: deck.voice === "openai" });
+      const audio = await requestNarration(family, ref, speechText(slide.narration), undefined, { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId });
       if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
       await saveAudioBytes(family, id, key, audio.audioBase64);
     }

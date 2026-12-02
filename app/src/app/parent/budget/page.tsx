@@ -6,6 +6,10 @@ import { PageTitle, Panel } from "../ui";
 import { loadModelDiagnostics } from "@/server/budget/modelDiagnostics";
 import { ModelDiagnostics } from "@/components/parent/ModelDiagnostics";
 import { ElevenLabsCheck } from "@/components/parent/ElevenLabsCheck";
+import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
+import { DefaultVoiceForm } from "@/components/parent/DefaultVoiceForm";
+import { listElevenLabsVoices, elevenLabsVoiceId } from "@/server/ai/providers/elevenlabs";
+import { defaultNarrationVoice } from "@/server/voice-settings";
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
@@ -24,7 +28,7 @@ const STATE_BADGE: Record<string, string> = {
  */
 export default async function BudgetPage() {
   const { familyId } = await requireParentAccess();
-  const [data, diagnostics] = await Promise.all([loadBudgetDashboard(familyId), loadModelDiagnostics(familyId)]);
+  const [data, diagnostics, voices, savedVoice] = await Promise.all([loadBudgetDashboard(familyId), loadModelDiagnostics(familyId), listElevenLabsVoices(), defaultNarrationVoice(familyId).catch(() => undefined)]);
   const t = uk.parent.budget;
   const { forecast } = data;
   const trackPct = Math.min(forecast.pctOfLimit, 110);
@@ -36,7 +40,7 @@ export default async function BudgetPage() {
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
       <Panel title="Моделі за функціями та фактичні виклики"><ModelDiagnostics {...diagnostics} timeZone={data.timeZone} /></Panel>
-      <Panel title="Голос ElevenLabs"><ElevenLabsCheck /></Panel>
+      <Panel title="Голос ElevenLabs"><div className="space-y-4"><ElevenLabsQuota /><DefaultVoiceForm voices={voices} current={elevenLabsVoiceId(savedVoice)} /><ElevenLabsCheck /></div></Panel>
 
       <Panel title={t.monthPanelTitle}>
         <p className="mb-3 text-[13px] text-p-muted">{t.monthPanelDesc}</p>

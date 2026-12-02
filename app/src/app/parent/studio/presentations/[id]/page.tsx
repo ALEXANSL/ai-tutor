@@ -11,6 +11,10 @@ import { DECK_TEAM_STAGE, REVIEW_CRITERIA, REVIEW_LABELS, nextTeamRole } from "@
 import { deckImageEstimateUsd } from "@/server/decks/visuals";
 import { loadIllustrationFailures } from "@/server/decks/illustration-failures";
 import { parentButton, parentInput } from "@/app/parent/ui";
+import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
+import { voiceLabel } from "@/components/parent/DefaultVoiceForm";
+import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
+import { defaultNarrationVoice } from "@/server/voice-settings";
 export const maxDuration = 300;
 export default async function ParentDeckPage({ params }: { params: Promise<{id: string}> }) {
   const { familyId } = await requireParentAccess();
@@ -31,6 +35,8 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
   const failures = deck.state === "ready" && plan && illustrated < plan.slides.length ? await loadIllustrationFailures(familyId, id) : [];
   const team = deck.generated?.team;
   const options = deck.state === "processing" ? [] : await deckLessonOptions(familyId, deck.subjectId);
+  const voices = deck.state === "ready" ? await listElevenLabsVoices() : [];
+  const lessonVoice = deck.voiceId ?? elevenLabsVoiceId(await defaultNarrationVoice(familyId).catch(() => undefined));
   return <main className="mx-auto max-w-5xl space-y-5"><Link href="/parent/studio/presentations">← Мої презентації</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
@@ -44,7 +50,11 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
         : deck.video?.state === "error" ? <><p role="alert">Відео не вдалося зробити. {deck.video.error}</p><form action={remakeDeckVideo.bind(null, id)}><button className={parentButton}>Спробувати ще раз</button></form></>
         : <p role="status">Відео MP4 готується на сервері автоматично, зазвичай до хвилини. Сторінку можна закрити, файл з’явиться тут.</p>}
     </section>
-      <form action={revoiceDeck.bind(null, id)} className="space-y-1"><p className="text-sm">Переозвучити тим самим текстом поточним голосом (ElevenLabs, якщо налаштовано). Слайди й ілюстрації лишаться, відео збереться заново. Приблизно {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000)} тис. символів із місячного ліміту голосу.</p><button className={parentButton}>Переозвучити</button></form>
+      {deck.voice === "openai" && <p role="alert" className="font-bold">Цей урок озвучив запасний голос OpenAI: у ElevenLabs лишалось {Math.round((deck.voiceNote?.left ?? 0) / 1000)} тис. символів, а уроку потрібно {Math.round((deck.voiceNote?.needed ?? 0) / 1000)} тис. Після поповнення ElevenLabs натисніть «Переозвучити» нижче, і урок отримає голос ElevenLabs.</p>}
+      <form action={revoiceDeck.bind(null, id)} className="space-y-1"><p className="text-sm">Переозвучити тим самим текстом голосом ElevenLabs (якщо символів не вистачить — запасним голосом OpenAI). Слайди й ілюстрації лишаться, відео збереться заново. Приблизно {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000)} тис. символів із місячного ліміту голосу.</p>
+        <ElevenLabsQuota />
+        {voices.length > 0 && <label className="block text-sm">Голос уроку <select name="voiceId" className={parentInput} defaultValue={lessonVoice}>{voices.map(v => <option key={v.id} value={v.id}>{voiceLabel(v)}</option>)}</select></label>}
+        <button className={parentButton}>Переозвучити</button></form>
       {team?.review && <section aria-label="Як команда готувала урок" className="space-y-1 text-sm"><p className="font-semibold">Рецензія команди ШІ{team.edited ? " (зауваження виправлено редактором)" : ""}</p><p>{team.review.summary}</p><p>{REVIEW_CRITERIA.map(key => `${REVIEW_LABELS[key]} ${team.review!.scores[key]}/5`).join(" · ")}</p>{team.models && <p className="opacity-70">Моделі: {Object.entries(team.models).map(([role, model]) => `${role} — ${model}`).join(", ")}</p>}</section>}
       {deck.generated && <form action={remakeDeckWithTeam.bind(null, id)} className="space-y-1"><p className="text-sm">Переробити урок командою ШІ (аналітик, педагогічна рада з психологом, учитель-оповідач, художній директор, незалежний рецензент). Новий сценарій, картинки й озвучення; приблизно до $1 і {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000) || 7} тис. символів голосу.</p><button className={parentButton}>Переробити командою ШІ</button></form>}
       {plan && <form action={redrawDeckIllustrations.bind(null, id)} className="space-y-1"><p className="text-sm">Ілюстрації за темою: {illustrated} із {plan.slides.length} слайдів. Можна намалювати їх заново: сценарій і озвучка лишаться, оплачуються лише нові картинки{redrawCost ? ` (приблизно ${"$" + redrawCost.toFixed(2)})` : ""}.</p>{failures.length > 0 && <div role="status" className="text-sm"><p>Чому частина слайдів без ілюстрацій:</p><ul className="list-disc pl-5">{failures.map(f => <li key={`${f.provider}-${f.model}-${f.code}`}>{f.provider} / {f.model}: {f.code ? `HTTP ${f.code}, ` : ""}{f.reason} ({f.count})</li>)}</ul></div>}<button className={parentButton}>Перемалювати ілюстрації</button></form>}

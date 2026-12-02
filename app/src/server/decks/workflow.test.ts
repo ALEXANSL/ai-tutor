@@ -23,6 +23,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ stor
 vi.mock("@/server/ai/router", () => ({ callVisionStructured: f.vision }));
 vi.mock("@/server/lessons/narration", () => ({ requestNarration: f.voice }));
 vi.mock("@/server/audiobooks/storage", () => ({ audioExists: f.exists, saveAudioBytes: f.save }));
+vi.mock("@/server/voice-settings", () => ({ defaultNarrationVoice: async () => "Xx7Usst6zGAQKLjgeyV7" }));
 vi.mock("@/server/ai/providers/elevenlabs", () => ({ elevenLabsCharactersLeft: f.left }));
 vi.mock("@/server/env", () => ({ getServerSecret: (name: string) => name === "ELEVENLABS_API_KEY" ? "key" : undefined }));
 import { registerDeckJobs } from "./workflow";
@@ -149,7 +150,9 @@ it("voices the whole lesson with OpenAI when ElevenLabs has too few characters l
   expect(deck.voice).toBe("openai");
   expect(f.voice).not.toHaveBeenCalled();
   await run(); await run();
-  expect(f.voice.mock.calls.map(c => c[4])).toEqual([{ openaiOnly: true }, { openaiOnly: true }]);
+  expect(f.voice.mock.calls.map(c => c[4].openaiOnly)).toEqual([true, true]);
+  // The parent sees why the backup voice was used.
+  expect(deck.voiceNote).toMatchObject({ left: 10, needed: expect.any(Number) });
   expect(deck.state).toBe("ready");
 });
 
@@ -158,5 +161,5 @@ it("keeps ElevenLabs when its characters are enough or unknown", async () => {
   f.left.mockResolvedValue(null);
   await run(); await run();
   expect(deck.voice).toBe("elevenlabs");
-  expect(f.voice.mock.calls[0]![4]).toEqual({ openaiOnly: false });
+  expect(f.voice.mock.calls[0]![4]).toEqual({ openaiOnly: false, voiceId: "Xx7Usst6zGAQKLjgeyV7" });
 });

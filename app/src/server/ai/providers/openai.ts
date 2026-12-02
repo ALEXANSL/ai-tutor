@@ -320,7 +320,8 @@ export async function openaiTts(req: OpenAiTtsRequest, fetchImpl: typeof fetch =
       body: JSON.stringify({
         model: req.model,
         input: req.text,
-        voice: req.voiceId ?? "alloy",
+        // An ElevenLabs voice id (20 characters) means OpenAI is only the fallback: use its own voice.
+        voice: req.voiceId && !/^[A-Za-z0-9]{20}$/.test(req.voiceId) ? req.voiceId : "alloy",
         ...(req.model.startsWith("gpt-") ? { instructions: req.instructions ?? "Читай тепло й спокійно, українською, як аудіокнигу — не як озвучений слайд." } : {}),
         response_format: "mp3",
         // D-111 п.5: PO reported narration felt too slow and asked for

@@ -65,22 +65,53 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
   return { data: { audioBase64: bytes.toString("base64"), mimeType: "audio/mpeg" }, usage: { inputTokens: 0, outputTokens: 0 } };
 }
 
-/**
- * D-148: characters left in this month's ElevenLabs subscription, or null when unknown (no key,
- * network error, unexpected answer). Reading it is free and does not spend characters.
- */
-export async function elevenLabsCharactersLeft(fetchImpl: typeof fetch = fetch): Promise<number | null> {
+/** D-148: about one 15–20 minute narrated lesson in characters; below two lessons the parent is warned. */
+export const ELEVENLABS_LESSON_CHARS = 19_000;
+export const ELEVENLABS_LOW_CHARS = 2 * ELEVENLABS_LESSON_CHARS;
+
+export interface ElevenLabsVoice { id: string; name: string; gender: string; language: string; description: string; previewUrl: string }
+
+/** D-148: voices in the account's "My Voices" (premade and added library voices), Ukrainian first. */
+export async function listElevenLabsVoices(fetchImpl: typeof fetch = fetch): Promise<ElevenLabsVoice[]> {
+  const key = getServerSecret("ELEVENLABS_API_KEY");
+  if (!key) return [];
+  try {
+    const res = await fetchImpl("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return [];
+    const body = await res.json() as { voices?: { voice_id?: unknown; name?: unknown; labels?: Record<string, unknown>; description?: unknown; preview_url?: unknown; verified_languages?: { language?: unknown }[] }[] };
+    const voices = (body.voices ?? []).flatMap(v => {
+      if (!isElevenLabsVoiceId(String(v.voice_id))) return [];
+      const language = String(v.labels?.language ?? v.verified_languages?.[0]?.language ?? "");
+      return [{ id: String(v.voice_id), name: String(v.name ?? "").slice(0, 80), gender: String(v.labels?.gender ?? ""), language, description: String(v.description ?? v.labels?.descriptive ?? "").slice(0, 160), previewUrl: typeof v.preview_url === "string" && v.preview_url.startsWith("https://") ? v.preview_url : "" }];
+    });
+    return voices.sort((a, b) => Number(b.language === "uk") - Number(a.language === "uk") || a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+}
+
+/** D-148: characters used and the monthly limit, or null when unknown. */
+export async function elevenLabsQuota(fetchImpl: typeof fetch = fetch): Promise<{ used: number; limit: number; left: number; resetsAt: string | null } | null> {
   const key = getServerSecret("ELEVENLABS_API_KEY");
   if (!key) return null;
   try {
     const res = await fetchImpl("https://api.elevenlabs.io/v1/user/subscription", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;
-    const body = await res.json() as { character_count?: unknown; character_limit?: unknown };
-    const used = Number(body.character_count), limit = Number(body.character_limit);
-    return Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? Math.max(0, limit - used) : null;
+    const body = await res.json() as { character_count?: unknown; character_limit?: unknown; next_character_count_reset_unix?: unknown };
+    const used = Number(body.character_count), limit = Number(body.character_limit), reset = Number(body.next_character_count_reset_unix);
+    if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) return null;
+    return { used, limit, left: Math.max(0, limit - used), resetsAt: Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000).toISOString() : null };
   } catch {
     return null;
   }
+}
+
+/**
+ * D-148: characters left in this month's ElevenLabs subscription, or null when unknown (no key,
+ * network error, unexpected answer). Reading it is free and does not spend characters.
+ */
+export async function elevenLabsCharactersLeft(fetchImpl: typeof fetch = fetch): Promise<number | null> {
+  return (await elevenLabsQuota(fetchImpl))?.left ?? null;
 }
 
 /**
