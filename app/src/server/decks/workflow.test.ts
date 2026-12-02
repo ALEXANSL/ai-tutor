@@ -163,3 +163,15 @@ it("keeps ElevenLabs when its characters are enough or unknown", async () => {
   expect(deck.voice).toBe("elevenlabs");
   expect(f.voice.mock.calls[0]![4]).toEqual({ openaiOnly: false, voiceId: "Xx7Usst6zGAQKLjgeyV7" });
 });
+
+it("reflows a finished presentation without regenerating its script, pictures or audio", async () => {
+  const slides = [{ notes: "", narration: "Перший", ready: true }, { notes: "", narration: "Другий", ready: true }];
+  const planned = { heading: "Тема", takeaway: "Пояснення", caption: "", photoQuery: "", narration: "Перший", visualType: "illustration" as const, visual: { kind: "ai" as const, path: "image" } };
+  deck = { ...deck, slides, published: true, generated: { href: "/lesson", wishes: "", layoutOnly: true, plan: { slides: [planned, planned] } } };
+  await run();
+  expect(deck.generated).toMatchObject({ layoutOnly: true, layoutChecked: true, pptxReady: true });
+  await run();
+  expect(deck).toMatchObject({ state: "ready", published: true, slides, video: { state: "pending" } });
+  expect(deck.generated?.layoutOnly).toBeUndefined();
+  for (const unused of [f.team, f.author, f.visual, f.look, f.vision, f.voice, f.save]) expect(unused).not.toHaveBeenCalled();
+});

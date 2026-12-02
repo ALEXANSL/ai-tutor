@@ -48,15 +48,15 @@ async function prepareSlide(family: string, id: string) {
   if (!deck || deck.state !== "processing") return;
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);
-  if (!deck.slides.length) {
-    const generated = deck.generated;
+  const generated = deck.generated;
+  if (!deck.slides.length || generated?.layoutOnly) {
     // ADR-052: a team of roles writes the plan, one saved step per model call.
     if (generated && !generated.plan) return runDeckTeamStep(family, id, deck, generated);
     if (generated?.plan && !generated.pptxReady) {
       const plan = generated.plan;
       // Plans saved before ADR-051 have no visual type: choose the visuals once for the whole deck
       // (text, narration and saved voice stay as they are).
-      if (plan.slides.some(slide => slide.visualType === undefined)) {
+      if (!generated.layoutOnly && plan.slides.some(slide => slide.visualType === undefined)) {
         const answer = await callHomeworkModel({
           schema: slideVisualsSchema,
           system: "Для кожного наданого слайда шкільної презентації заповни visuals[i] у тому самому порядку: visualType, places, photoQuery, imagePrompt, caption. " + IMAGE_RULES,
@@ -74,7 +74,7 @@ async function prepareSlide(family: string, id: string) {
         return { requeue: true as const };
       }
       const pending = plan.slides.flatMap((slide, index) => slide.visual ? [] : [index]).slice(0, DECK_IMAGES_PER_STEP);
-      if (pending.length) {
+      if (!generated.layoutOnly && pending.length) {
         const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!)));
         const slides = [...plan.slides];
         pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
@@ -83,7 +83,7 @@ async function prepareSlide(family: string, id: string) {
       }
       // D-147: before the voice is recorded, check every picture against what the narration says about it.
       const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
-      if (unlooked.length) {
+      if (!generated.layoutOnly && unlooked.length) {
         const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!)));
         const slides = [...plan.slides];
         unlooked.forEach((index, n) => { slides[index] = looked[n]!; });
@@ -95,7 +95,7 @@ async function prepareSlide(family: string, id: string) {
       const bytes = await buildLessonPptx(deck.title, generated.plan, pictures);
       const saved = await destination.upload(pptxPath(family, id), bytes, { contentType: PPTX_MIME, upsert: true });
       if (saved.error) throw storageFailure("Збереження PowerPoint", saved.error);
-      await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET }, retry: null });
+      await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET, layoutChecked: true }, retry: null });
       return { requeue: true as const };
     }
     const token = await getUserAccessToken(family);
@@ -110,9 +110,15 @@ async function prepareSlide(family: string, id: string) {
     const notes = speakerNotes(original);
     const pdf = await renderDeckPdf(original, token);
     const doc = await PDFDocument.load(pdf);
-    if (doc.getPageCount() !== notes.length) throw new Error("Після перетворення кількість слайдів змінилася. Публікацію зупинено.");
+    if (doc.getPageCount() !== notes.length || (generated?.layoutOnly && deck.slides.length !== notes.length)) throw new Error("Після перетворення кількість слайдів змінилася. Публікацію зупинено.");
     const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true });
     if (saved.error) throw storageFailure("Збереження PDF для перегляду", saved.error);
+    if (generated?.layoutOnly) {
+      await updateDeck(family, id, deck, {
+        state: "ready", retry: null, video: { state: "pending" }, generated: { ...generated, layoutOnly: undefined },
+      });
+      return { requeue: true as const };
+    }
     await updateDeck(family, id, deck, { retry: null, slides: notes.map((note, i) => ({ notes: note, narration: generated?.plan?.slides[i]?.narration ?? "", ready: false })) });
     return { requeue: true as const };
   }

@@ -6,7 +6,7 @@ import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, retryDeck, revoiceDeck } from "@/app/actions/narrated-decks";
+import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck } from "@/app/actions/narrated-decks";
 import { REVIEW_CRITERIA, REVIEW_LABELS } from "@/lib/deck-team";
 import { deckProgressView } from "@/lib/deck-progress";
 import { deckImageEstimateUsd } from "@/server/decks/visuals";
@@ -55,8 +55,20 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
         {voices.length > 0 && <label className="block text-sm">Голос уроку <select name="voiceId" className={parentInput} defaultValue={lessonVoice}>{voices.map(v => <option key={v.id} value={v.id}>{voiceLabel(v)}</option>)}</select></label>}
         <button className={parentButton}>Переозвучити</button></form>
       {team?.review && <section aria-label="Як команда готувала урок" className="space-y-1 text-sm"><p className="font-semibold">Рецензія команди ШІ{team.edited ? " (зауваження виправлено редактором)" : ""}</p><p>{team.review.summary}</p><p>{REVIEW_CRITERIA.map(key => `${REVIEW_LABELS[key]} ${team.review!.scores[key]}/5`).join(" · ")}</p>{team.models && <p className="opacity-70">Моделі: {Object.entries(team.models).map(([role, model]) => `${role} — ${model}`).join(", ")}</p>}</section>}
-      {deck.generated && <form action={remakeDeckWithTeam.bind(null, id)} className="space-y-1"><p className="text-sm">Переробити урок командою ШІ (аналітик, педагогічна рада з психологом, учитель-оповідач, художній директор, незалежний рецензент). Новий сценарій, картинки й озвучення; приблизно до $1 і {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000) || 7} тис. символів голосу.</p><button className={parentButton}>Переробити командою ШІ</button></form>}
+      {plan && <form action={reformatDeck.bind(null, id)} className="space-y-2">
+        {deck.generated?.layoutChecked && <p className="text-sm font-semibold">Текстові поля перевірено під час складання презентації.</p>}
+        <p className="text-sm">Зібрати презентацію заново зі збереженим текстом, ілюстраціями та озвученням.</p>
+        <button className={parentButton}>Виправити форматування</button>
+      </form>}
       {plan && <form action={redrawDeckIllustrations.bind(null, id)} className="space-y-1"><p className="text-sm">Ілюстрації за темою: {illustrated} із {plan.slides.length} слайдів. Можна намалювати їх заново: сценарій і озвучка лишаться, оплачуються лише нові картинки{redrawCost ? ` (приблизно ${"$" + redrawCost.toFixed(2)})` : ""}.</p>{failures.length > 0 && <div role="status" className="text-sm"><p>Чому частина слайдів без ілюстрацій:</p><ul className="list-disc pl-5">{failures.map(f => <li key={`${f.provider}-${f.model}-${f.code}`}>{f.provider} / {f.model}: {f.code ? `HTTP ${f.code}, ` : ""}{f.reason} ({f.count})</li>)}</ul></div>}<button className={parentButton}>Перемалювати ілюстрації</button></form>}
     </>}
+    {deck.state !== "processing" && deck.generated && <form action={remakeDeckWithTeam.bind(null, id)} className="space-y-2">
+        <label className="block text-sm font-bold">Зауваження до перероблення
+          <textarea className={`${parentInput} mt-1 w-full`} name="remarks" rows={3} maxLength={3000} placeholder="Наприклад, на слайді 7 заголовок завеликий. На слайді 12 поясни схему простіше." />
+        </label>
+        {deck.generated.revisionNotes && <details className="text-sm"><summary className="cursor-pointer">Попередні зауваження</summary><p className="whitespace-pre-wrap break-words">{deck.generated.revisionNotes}</p></details>}
+        <p className="text-sm">Команда врахує зауваження під час підготовки нового сценарію, ілюстрацій та озвучення. Генерація використовує бюджет сім’ї.</p>
+        <button className={parentButton}>Переробити командою ШІ</button>
+      </form>}
   </main>;
 }
