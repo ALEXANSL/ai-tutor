@@ -20,18 +20,21 @@ function wrapWords(value: string, fits: (line: string) => boolean) {
   for (const paragraph of value.trim().split(/\r?\n/)) {
     let line = "";
     for (const word of paragraph.trim().split(/\s+/u)) {
-      if (!fits(word)) return null;
-      const combined = line ? `${line} ${word}` : word;
-      if (line && !fits(combined)) {
-        lines.push(line);
-        line = word;
-      } else line = combined;
+      const parts = fits(word) ? [word] : word.split(/(?<=[-‐])/u).filter(Boolean);
+      if (parts.some(part => !fits(part))) return null;
+      parts.forEach((part, index) => {
+        const combined = line ? line + (index === 0 ? " " : "") + part : part;
+        if (line && !fits(combined)) {
+          lines.push(line);
+          line = part;
+        } else line = combined;
+      });
     }
     lines.push(line);
   }
   // Avoid leaving one short word dangling, when both lines can still fit.
   const last = lines.at(-1), previous = lines.at(-2);
-  if (last && previous && !last.includes(" ") && previous.split(" ").length >= 3 && !value.includes("\n")) {
+  if (last && previous && !/[-‐]$/u.test(previous) && !last.includes(" ") && previous.split(" ").length >= 3 && !value.includes("\n")) {
     const word = previous.slice(previous.lastIndexOf(" ") + 1);
     if (fits(`${word} ${last}`)) {
       lines[lines.length - 2] = previous.slice(0, -word.length - 1);

@@ -62,3 +62,28 @@ it("exports explicitly placed lines and disables the renderer's automatic wrap",
   expect(xml).toContain('wrap="none"');
   expect(speakerNotes(bytes)).toEqual([slide.narration]);
 });
+
+it("exports slide 48 with the saved compound label in a five-step diagram", async () => {
+  const slide: LessonSlidePlan["slides"][number] = {
+    heading: "Мультимедіа", takeaway: "Підготуй проєкт", caption: "", photoQuery: "", narration: "Збережене пояснення.",
+    visualType: "diagram", diagram: { layout: "steps", items: ["Вступ", "Зображення", "Слайд-тренування", "Озвучення", "Відео"].map(title => ({ title, note: "" })) },
+  };
+  const plain = { ...slide, diagram: undefined, visualType: "none" as const };
+  const bytes = await buildLessonPptx("Інформатика", { slides: [...Array.from({ length: 47 }, () => plain), slide] });
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide48.xml"]!);
+  expect(xml).toMatch(/Слайд-(?:тренування|<\/a:t>[\s\S]*<a:t>тренування)/u);
+  expect(xml).toContain("48 / 48");
+  expect(speakerNotes(bytes)[47]).toBe(slide.narration);
+});
+
+it("lays out a step diagram as wider rows if a word will not fit in a column", async () => {
+  const slide: LessonSlidePlan["slides"][number] = {
+    heading: "Мультимедіа", takeaway: "Підготуй проєкт", caption: "", photoQuery: "", narration: "Сценарій.",
+    visualType: "diagram", diagram: { layout: "steps", items: ["Вступ", "Зображення", "надзвичайномультимедійний", "Озвучення", "Відео"].map(title => ({ title, note: "Збережена інструкція" })) },
+  };
+  const bytes = await buildLessonPptx("Інформатика", { slides: [slide] });
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  expect(xml).toContain("надзвичайномультимедійний");
+  expect(xml).not.toContain(">→<");
+  expect(xml.match(/>Збережена інструкція</g)).toHaveLength(5);
+});

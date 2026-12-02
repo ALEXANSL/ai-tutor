@@ -13,7 +13,7 @@ function slideText(page: Page, slide: number): SlideText {
   return (value, x, y, w, h, size, options = {}) => {
     const fit = fitSlideText(value, w, h, size, options.bold);
     if (!fit || x < 0 || y < 0 || x + w > 13.334 || y + h > 7.5) {
-      throw new Error(`Слайд ${slide}: текстове поле завелике. Скороти заголовок, підпис або фрагмент «${value.slice(0, 80)}».`);
+      throw new Error(`Слайд ${slide}: після адаптації макета не вміщується фрагмент «${value.slice(0, 80)}».`);
     }
     const start = options.valign === "top" ? y : y + (h - fit.lines.length * fit.lineHeight) / 2;
     fit.lines.forEach((line, index) => page.addText(line, {
@@ -46,12 +46,28 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
     return;
   }
   const gap = diagram.layout === "steps" ? 0.55 : 0.3, w = (width - gap * (n - 1)) / n;
+  const heading = (item: SlideDiagram["items"][number], index: number) => diagram.layout === "steps" ? `${index + 1}. ${item.title}` : item.title;
+  const titleSize = n > 3 ? 20 : 24, noteSize = n > 3 ? 17 : 20;
+  // A five-column diagram can be too narrow even for ordinary compounds. Give
+  // those diagrams full-width rows before attempting to place any text.
+  const fitsColumns = items.every((item, index) =>
+    fitSlideText(heading(item, index), w - 0.44, 1.1, titleSize, true) &&
+    fitSlideText(item.note, w - 0.44, height - 1.8, noteSize));
+  if (!fitsColumns) {
+    const rowGap = 0.10, rowHeight = (height - rowGap * (n - 1)) / n;
+    items.forEach((item, index) => {
+      const y = top + index * (rowHeight + rowGap);
+      page.addShape(deck.ShapeType.roundRect, { x: left, y, w: width, h: rowHeight, fill: { color: palette.card }, line: { color: accents[index % accents.length]!, width: 1.5 } });
+      fit(heading(item, index), left + 0.22, y + 0.06, 3.95, rowHeight - 0.12, titleSize, { bold: true });
+      fit(item.note, left + 4.36, y + 0.06, width - 4.60, rowHeight - 0.12, noteSize);
+    });
+    return;
+  }
   items.forEach((item, i) => {
     const x = left + i * (w + gap);
     box(x, top, w, height, accents[i]!);
-    const title = diagram.layout === "steps" ? `${i + 1}. ${item.title}` : item.title;
-    words(title, x + 0.22, top + 0.45, w - 0.44, 1.1, n > 3 ? 20 : 24, true);
-    words(item.note, x + 0.22, top + 1.6, w - 0.44, height - 1.8, n > 3 ? 17 : 20);
+    words(heading(item, i), x + 0.22, top + 0.45, w - 0.44, 1.1, titleSize, true);
+    words(item.note, x + 0.22, top + 1.6, w - 0.44, height - 1.8, noteSize);
     if (diagram.layout === "steps" && i < n - 1) page.addText("→", { x: x + w, y: top + height / 2 - 0.35, w: gap, h: 0.7, fontFace: "Aptos", fontSize: 30, bold: true, color: palette.teal, align: "center", valign: "middle", margin: 0 });
   });
 }

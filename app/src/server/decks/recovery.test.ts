@@ -38,3 +38,19 @@ it("queues a server video once for a finished deck that has none (ADR-049)", asy
   await reconcileDeck("family", "deck", { ...ready, video: { state: "error", error: "x" } });
   expect(f.enqueue).not.toHaveBeenCalled(); expect(f.update).not.toHaveBeenCalled();
 });
+
+it("adopts a saved layout failure and never restarts unchecked or newly rejected slides", async () => {
+  const saved = { ...draft, state: "error" as const, error: "Слайд 48: текстове поле завелике. Скороти фрагмент «3. Слайд-тренування».", retryPolicyVersion: 1,
+    generated: { href: "/lesson", wishes: "", plan: { slides: [{ heading: "Кроки", takeaway: "", caption: "", photoQuery: "", narration: "Готово", visualType: "diagram" as const, visual: { kind: "diagram" as const } }] } } };
+  const next = await reconcileDeck("family", "deck", saved);
+  expect(next).toMatchObject({ slides: saved.slides, generated: saved.generated, state: "processing", error: "" });
+  expect(f.enqueue).toHaveBeenCalledOnce();
+  expect(f.kick).toHaveBeenCalledOnce();
+  expect(f.row).not.toHaveBeenCalled();
+
+  const unchecked = { ...saved, generated: { ...saved.generated, plan: { slides: [{ ...saved.generated.plan.slides[0]!, visual: { kind: "ai" as const } }] } } };
+  expect(await reconcileDeck("family", "deck", unchecked)).toBe(unchecked);
+  const rejected = { ...saved, error: "Слайд 48: після адаптації макета не вміщується фрагмент «…»." };
+  expect(await reconcileDeck("family", "deck", rejected)).toBe(rejected);
+  expect(f.enqueue).toHaveBeenCalledOnce();
+});
