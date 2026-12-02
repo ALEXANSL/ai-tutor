@@ -1,0 +1,48 @@
+import Link from "next/link";
+import { studioActive, studioStateLabels } from "@/lib/studio";
+import type { StudioCatalogItem, StudioCatalogTopic } from "@/server/studio/catalog";
+import { StudioAccessButton } from "./StudioAccessButton";
+
+const formatLabel: Record<StudioCatalogItem["format"], string> = {
+  presentation: "Озвучена презентація", practice: "Текстова практика й тести", combo: "Урок і презентація", text: "Текстовий урок",
+};
+const day = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" });
+
+function VersionDetails({ item, latest }: { item: StudioCatalogItem; latest: boolean }) {
+  return <>
+    <p className="text-xs font-semibold text-p-muted">
+      {item.visible ? "Доступна дитині" : item.published ? "Доступ дитини вимкнено" : studioStateLabels[item.state]}
+      {item.visible && item.state !== "published" && ` · ${studioStateLabels[item.state]}`}
+      {latest && " · Найновіша"}
+    </p>
+    <p className="text-sm text-p-muted">
+      {formatLabel[item.format]} · <time dateTime={item.createdAt}>{day.format(new Date(item.createdAt))}</time>
+      {item.lessonCount > 1 && ` · Уроків: ${item.lessonCount}`}{ ` · враховано $${item.spentUsd.toFixed(3)}` }
+    </p>
+    <div className="flex flex-wrap gap-3">
+      <Link href={`/parent/studio/${item.id}`} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відкрити</Link>
+      {["ready", "needs_changes", "published", "withdrawn"].includes(item.state) && item.format !== "presentation" &&
+        <Link href={`/parent/studio/${item.id}?edit=1`} className="inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold">Редагувати</Link>}
+      {item.published && <StudioAccessButton id={item.id} revision={item.revision} visible={item.visible} disabled={studioActive(item.state)} />}
+    </div>
+  </>;
+}
+
+export function StudioCatalogCard({ topic }: { topic: StudioCatalogTopic }) {
+  const { primary, versions } = topic;
+  const latest = versions[0]!;
+  const visibleCount = versions.filter(version => version.visible).length;
+  const others = versions.filter(version => version.id !== primary.id && version.id !== latest.id);
+  return <li className="min-w-0 space-y-3 rounded-2xl border border-p-line bg-p-surface p-5">
+    <h3 className="break-words text-lg font-bold">{primary.title}</h3>
+    {visibleCount > 1 && <p className="text-sm font-semibold">Дитині доступно версій: {visibleCount}</p>}
+    <VersionDetails item={primary} latest={primary.id === latest.id} />
+    {primary.id !== latest.id && <div className="space-y-2 rounded-xl border border-p-line p-3"><VersionDetails item={latest} latest /></div>}
+    {others.length > 0 && <details className="rounded-xl border border-p-line p-3">
+      <summary className="cursor-pointer text-sm font-bold">Інші версії ({others.length})</summary>
+      <ul className="mt-3 space-y-3">{others.map(item => <li key={item.id} className="space-y-2 border-t border-p-line pt-3">
+        <VersionDetails item={item} latest={false} />
+      </li>)}</ul>
+    </details>}
+  </li>;
+}
