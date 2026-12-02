@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { studioProjectFixture, studioPlanFixture, studioLessonFixture, studioVisualFixture } from "@/server/studio/__fixtures__/project";
 import type { StudioProject as Project, StudioActivity } from "@/lib/studio";
 const f = vi.hoisted(() => ({ command: vi.fn(), poll: vi.fn(), pause: vi.fn(), access: vi.fn(), save: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => { const router = { refresh: vi.fn() }; return { useRouter: () => router }; });
 vi.mock("@/app/actions/studio", () => ({ commandStudioAction: f.command, pollStudioAction: f.poll, pauseStudioAction: f.pause, withdrawStudioAction: vi.fn(), setStudioAccessAction: f.access, saveStudioLessonAction: f.save }));
 vi.mock("./StudioPreview", () => ({ StudioPreview: () => <p>Попередній матеріал уроку</p> }));
 import { StudioProject } from "./StudioProject";

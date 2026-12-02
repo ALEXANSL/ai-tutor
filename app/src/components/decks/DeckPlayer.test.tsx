@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { DeckPlayer, SLIDE_BREATH_MS } from "./DeckPlayer";
 
+const explain = vi.hoisted(() => vi.fn());
+vi.mock("@/app/actions/deck-explain", () => ({ explainDeckSlide: explain }));
+
 vi.mock("@/components/child/pdfEngine", () => ({
   loadPdfDocument: async () => ({}),
   renderPdfPage: async () => {},
@@ -76,6 +79,30 @@ it("fills the screen without cropping and refreshes a narration link that stoppe
     expect(container.querySelector("[role=alert]")).toBeNull();
     await act(async () => audio().dispatchEvent(new Event("error")));
     expect(container.querySelector("[role=alert]")?.textContent).toBe("Не вдалося завантажити озвучення.");
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("pauses on the current slide and shows its separate explanation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  explain.mockResolvedValue({ explanation: "Мультимедіа поєднує зображення і звук." });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["Перший", "Другий"]} />));
+    await act(async () => { container.querySelectorAll("nav button")[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    pause.mockClear();
+    const button = [...container.querySelectorAll("nav button")].find(item => item.textContent === "Пояснити")!;
+    await act(async () => { button.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(pause).toHaveBeenCalledOnce();
+    expect(explain).toHaveBeenCalledWith("deck", 1, false);
+    expect(container.querySelector("canvas")?.getAttribute("aria-label")).toBe("Слайд 2");
+    expect(container.querySelector("input[type=checkbox]")).toHaveProperty("checked", false);
+    expect(container.textContent).toContain("Мультимедіа поєднує зображення і звук.");
   } finally {
     act(() => root.unmount());
     vi.restoreAllMocks();

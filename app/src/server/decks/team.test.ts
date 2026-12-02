@@ -55,7 +55,10 @@ describe("lesson team (ADR-052)", () => {
     // The reviewer sees the whole lesson, not only the analyst's summary.
     expect(JSON.parse(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
     expect(f.call.mock.calls[4]![1].system).toContain("незалежний рецензент");
-    expect(deck.generated?.plan?.slides).toEqual([{ ...written, ...visual, imagePrompt: "" }]);
+    expect(deck.generated?.plan?.slides).toEqual([
+      expect.objectContaining({ cover: true, heading: deck.title, visual: { kind: "none" }, narration: expect.stringContaining(deck.title) }),
+      { ...written, ...visual, imagePrompt: "" },
+    ]);
     // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).
     expect(JSON.parse(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
     expect(deck.generated?.team?.edited).toBeUndefined();
@@ -70,7 +73,7 @@ describe("lesson team (ADR-052)", () => {
     expect(f.call.mock.calls.at(-1)![0]).toBe("deck.editor");
     expect(JSON.parse(f.call.mock.calls.at(-1)![1].prompt).review.fixes).toHaveLength(1);
     expect(deck.generated?.team?.edited).toBe(true);
-    expect(deck.generated?.plan?.slides[0]).toMatchObject({ narration: "А як думаєш?", visualType: "photo", places: [] });
+    expect(deck.generated?.plan?.slides[1]).toMatchObject({ narration: "А як думаєш?", visualType: "photo", places: [] });
   });
 
   it("retries a temporary failure once, then hands the role to its reserve model", async () => {
@@ -114,7 +117,7 @@ describe("lesson team (ADR-052)", () => {
     for (let i = 0; i < 10; i++) await step();
     expect(teacherCalls).toEqual([{ from: 1, to: 10, previous: 0 }, { from: 11, to: 20, previous: 10 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
-    const slides = deck.generated?.plan?.slides ?? [];
+    const slides = deck.generated?.plan?.slides.slice(1) ?? [];
     expect(slides).toHaveLength(20);
     // Only the part with slide 12 went to the editor; the other parts kept their text.
     expect(f.call.mock.calls.filter(c => c[0] === "deck.editor")).toHaveLength(1);
@@ -138,7 +141,14 @@ describe("lesson team (ADR-052)", () => {
     answers["deck.art"] = { visuals: [{ ...visual, visualType: "diagram", places: [], imagePrompt: "", diagram: steps }] };
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
-    expect(deck.generated?.plan?.slides[0]).toMatchObject({ visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Вкладка «Вставлення»" }, { title: "Аудіо" }] } });
+    expect(deck.generated?.plan?.slides[1]).toMatchObject({ visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Вкладка «Вставлення»" }, { title: "Аудіо" }] } });
     expect(cleanDiagram({ layout: "compare", items: [{ title: "Пауза", note: "" }] }).items).toEqual([]);
   });
+});
+
+it("uses saved lesson materials directly for a presentation without a text lesson", async () => {
+  deck.generated = { href: "", wishes: "", source: "Витяг із підручника про мультимедіа" };
+  await step();
+  expect(f.material).not.toHaveBeenCalled();
+  expect(JSON.parse(f.call.mock.calls[0]![1].prompt).lesson).toContain("Витяг із підручника");
 });

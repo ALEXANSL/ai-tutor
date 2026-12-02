@@ -65,6 +65,7 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
       {hasMathCourseV2 && <MathCourseV2Search subjectId={subject.id} textbook={textbook} />}
       {hasLiteratureV2 && <LiteratureV2Search subjectId={subject.id} textbook={literatureTextbook} />}
       {hasLiteratureV3 && <LiteratureV3Search subjectId={subject.id} />}
+      {standalone.length > 0 && <section className="my-6 space-y-2"><h2 className="text-xl font-bold">Уроки з озвученням</h2>{standalone.map(deck => <Link key={deck.id} className="block rounded-2xl border border-line bg-surface p-4 font-bold text-primary" href={`/presentations/${deck.id}`}>{deck.title} →</Link>)}</section>}
       {topics.length > 0 ? (
         <div className="space-y-3">
           <p className="text-sm text-muted">{ts.topicsSubtitle}</p>
@@ -85,8 +86,8 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
                 const extended = publications.filter(item => item.mode !== "revision" && item.baseTopicId === topic.id).flatMap(item => item.lessons);
                 const more = decks.length - Math.min(decks.length, 1) + audio.length + extended.length + (topic.hasVideoLesson ? 1 : 0);
                 return <div className="flex flex-wrap items-center gap-2.5">
-                  <Link href={topicHref(topic)} className="inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 text-base font-bold text-white">{ts.openLesson}</Link>
-                  {decks[0] && <Link href={`/presentations/${decks[0].id}`} className="inline-flex min-h-12 items-center rounded-2xl border-2 border-secondary px-4 font-bold">▶ Презентація з озвучкою</Link>}
+                  {decks[0] && <Link href={`/presentations/${decks[0].id}`} className="inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 font-bold text-white">▶ Презентація з озвучкою</Link>}
+                  <Link href={topicHref(topic)} className={`inline-flex min-h-12 items-center rounded-2xl px-5 font-bold ${decks.length ? "border-2 border-secondary" : "bg-primary text-white"}`}>{decks.length ? "Текстовий матеріал" : ts.openLesson}</Link>
                   {more > 0 && <details className="basis-full"><summary className="inline-flex min-h-12 cursor-pointer items-center font-bold text-primary">Інші формати ({more})</summary><div className="mt-2 flex flex-wrap gap-2.5">
                     {audio.map(({ kind, item }) => <Link key={kind} href={`/audiobooks/${item.id}`} className="inline-flex min-h-12 items-center rounded-2xl border-2 border-secondary bg-surface px-4 font-bold">{kind === "reading" ? "🎧 Слухати твір" : "🎧 Аудіоурок"}</Link>)}
                     {decks.slice(1).map(deck => <Link key={deck.id} href={`/presentations/${deck.id}`} className="inline-flex min-h-12 items-center rounded-2xl border-2 border-secondary px-4 font-bold">Презентація: {deck.title}</Link>)}
@@ -99,10 +100,9 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
             </LastLessonHighlight>
           ))}
         </div>
-      ) : (
-        <p className="text-sm text-muted">{presentations.length ? "Додаткові уроки доступні нижче." : "Готових уроків поки немає. Тато ще не додав матеріали цього предмета."}</p>
+      ) : !presentations.length && (
+        <p className="text-sm text-muted">Готових уроків поки немає. Тато ще не додав матеріали цього предмета.</p>
       )}
-      {standalone.length > 0 && <section className="my-6 space-y-2"><h2 className="text-xl font-bold">Додаткові матеріали предмета</h2>{standalone.map(deck => <Link key={deck.id} className="block rounded-2xl border border-line bg-surface p-4 font-bold" href={`/presentations/${deck.id}`}>{deck.title} →</Link>)}</section>}
       <SubjectVideoLessons familyId={ctx.familyId} subjectId={subject.id} />
     </div>
   );

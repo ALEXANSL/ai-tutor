@@ -124,6 +124,10 @@ export async function publishDeck(id: string, published: boolean) {
   z.boolean().parse(published);
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.ready && s.narration)) throw new Error("Публікація доступна після озвучення всіх слайдів.");
+  if (published && deck.generated?.standaloneCourse) {
+    const activated = await forFamily(familyId).update("subjects", { active: true }).eq("id", deck.subjectId).eq("kind", "course");
+    if (activated.error) throw new Error("Не вдалося активувати курс для презентації.");
+  }
   await updateDeck(familyId, id, deck, { published });
   revalidatePath(`/parent/studio/presentations/${id}`);
   revalidatePath(`/subject/${deck.subjectId}`);
@@ -165,7 +169,7 @@ export async function remakeDeckWithTeam(id: string) {
   if (!deck || !deck.generated || deck.state === "processing") throw new Error("Переробити командою можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
-    generated: { href: deck.generated.href, wishes: deck.generated.wishes },
+    generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse },
   });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);

@@ -11,13 +11,13 @@ export async function scheduleDeck(family: string, id: string) {
   await kickDeck(family, id);
 }
 
-export interface LessonDeckRequest { key: unknown[]; subjectId: string; topicId: string | null; title: string; href: string; wishes: string }
+export interface LessonDeckRequest { key: unknown[]; subjectId: string; topicId: string | null; title: string; href: string; wishes: string; source?: string; standaloneCourse?: boolean }
 
 /** Queue a narrated presentation generated from an existing lesson. The id is
  * derived from `key`, so repeating the same request never pays twice. */
 export async function queueLessonDeck(family: string, request: LessonDeckRequest) {
   const id = documentId(JSON.stringify(request.key));
-  const deck: NarratedDeck = { title: request.title, topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim() }, state: "processing", revision: 0, slides: [], published: false, error: "" };
+  const deck: NarratedDeck = { title: request.title, topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim(), ...(request.source ? { source: request.source } : {}), ...(request.standaloneCourse ? { standaloneCourse: true } : {}) }, state: "processing", revision: 0, slides: [], published: false, error: "" };
   const result = await forFamily(family).insert("jobs", { id, type: DECK_TYPE, status: "done", payload: deck });
   if (result.error && result.error.code !== "23505") throw new Error("Не вдалося зберегти презентацію.");
   let existing = result.error ? await getDeck(family, id) : null;

@@ -44,6 +44,7 @@ export const slideVisualSchema = z.object({
 });
 export type SlideVisual = z.infer<typeof slideVisualSchema>;
 export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
+  cover: z.literal(true).optional(),
   visualType: slideVisualTypeSchema.optional(),
   places: z.array(place).optional(),
   imagePrompt: z.string().optional(),

@@ -24,6 +24,7 @@ const queueSchema = z.object({
     homeworkIds: z.array(z.string().uuid()).max(6),
     wish: z.string().max(2000),
     narratedDeck: z.boolean(),
+    output: z.enum(["presentation", "practice"]).optional(),
     base: z.object({ topicId: z.string().uuid(), extend: z.boolean(), predicted: z.boolean() }).strict().nullable().optional(),
   }).strict().refine(item => item.lessonId || item.homeworkIds.length, "empty")).min(1).max(SCHOOL_WEEK_QUEUE_MAX),
 }).strict();
@@ -48,7 +49,7 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
   const scope = forFamily(familyId);
   const [year, subjectRows] = await Promise.all([
     scope.select("academic_years", "grade").eq("status", "active").limit(1).maybeSingle<{ grade: number }>(),
-    scope.select("subjects", "id,name").eq("kind", "school_subject").eq("active", true).returns<{ id: string; name: string }[]>(),
+    scope.select("subjects", "id,name:name_uk").eq("kind", "school_subject").eq("active", true).returns<{ id: string; name: string }[]>(),
   ]);
   const baseTopics = new Map<string, Awaited<ReturnType<typeof subjectBaseTopics>>>();
   const grade = year.data?.grade ?? 6;
@@ -77,7 +78,7 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
         base = { topicId: topic.id, title: topic.title, extend: item.base.extend, predicted: item.base.predicted };
       }
       const wish = [item.wish.trim(), input.commonWish.trim()].filter(Boolean).join("\n");
-      const request = studioRequestSchema.parse(schoolPrepRequest(lesson, homework, { wish, narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade, subjectId, base }));
+      const request = studioRequestSchema.parse({ ...schoolPrepRequest(lesson, homework, { wish, narratedDeck: item.narratedDeck, budgetUsd: input.budgetUsd, grade, subjectId, base }), ...(item.output ? { output: item.output } : {}) });
       const projectId = await startStudio(familyId, request, uuidFrom(`school-week:${familyId}:${input.queueId}:${index}:${item.lessonId ?? item.homeworkIds.join(",")}`));
       kickStudio(familyId, projectId);
       results.push({ index, label, status: "ok", projectId });

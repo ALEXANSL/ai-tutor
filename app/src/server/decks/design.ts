@@ -66,6 +66,13 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
     // D-147: up to ~48 micro-slides must stay under Google Drive's 10 MB PDF export limit.
     const bytes = pictures[i] && await sharp(pictures[i]).resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
     const visual = s.visual;
+    if (s.cover) {
+      page.background = { color: palette.ink };
+      page.addShape(deck.ShapeType.rect, { x: 0.88, y: 1.54, w: 1.15, h: 0.1, fill: { color: "67D4C2" }, line: { transparency: 100 } });
+      page.addText(s.heading, { x: 0.88, y: 2, w: 11.35, h: 3.65, fontFace: "Aptos", fontSize: 54, bold: true, color: "FAF6EB", margin: 0, fit: "shrink", valign: "middle" });
+      page.addNotes(s.narration);
+      continue;
+    }
     if (s.visualType === "diagram" && s.diagram && s.diagram.items.length >= 2) {
       page.addShape(deck.ShapeType.rect, { x: 0.68, y: 0.5, w: 0.85, h: 0.09, fill: { color: palette.teal }, line: { transparency: 100 } });
       text(s.heading, 0.68, 0.7, 11.9, 0.95, 32, true);
