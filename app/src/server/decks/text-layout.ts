@@ -34,7 +34,7 @@ function wrapWords(value: string, fits: (line: string) => boolean) {
   }
   // Avoid leaving one short word dangling, when both lines can still fit.
   const last = lines.at(-1), previous = lines.at(-2);
-  if (last && previous && !last.includes(" ") && previous.split(" ").length >= 3 && !value.includes("\n")) {
+  if (last && previous && !/[-‐]$/u.test(previous) && !last.includes(" ") && previous.split(" ").length >= 3 && !value.includes("\n")) {
     const word = previous.slice(previous.lastIndexOf(" ") + 1);
     if (fits(`${word} ${last}`)) {
       lines[lines.length - 2] = previous.slice(0, -word.length - 1);
