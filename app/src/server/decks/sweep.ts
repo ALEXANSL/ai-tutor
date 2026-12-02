@@ -2,7 +2,7 @@ import "server-only";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck } from "./store";
 import { reconcileDeck } from "./recovery";
-import { legacyDeckRetry } from "./retry";
+import { legacyDeckLayoutError, legacyDeckRetry } from "./retry";
 
 /** Adopt presentations created before durable deliveries, even with all tabs closed. */
 export async function recoverDeckQueue() {
@@ -15,7 +15,7 @@ export async function recoverDeckQueue() {
     const { data, error } = await query.returns<{ id: string; family_id: string; state: string; error: string }[]>();
     if (error) throw new Error("Presentation queue recovery lookup failed");
     for (const row of data) {
-      if (row.state === "error" && !legacyDeckRetry(row.error)) continue;
+      if (row.state === "error" && !legacyDeckRetry(row.error) && !legacyDeckLayoutError(row.error)) continue;
       try {
         const deck = await getDeck(row.family_id, row.id);
         if (deck) await reconcileDeck(row.family_id, row.id, deck);

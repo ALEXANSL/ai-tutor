@@ -27,3 +27,5 @@ export function legacyDeckRetry(message: string) {
     /(?:openai|anthropic|gemini).*(?:network|timeout|request did not complete|response incomplete|error (429|5\d\d))/i.test(message) ||
     !!deckRetry(new Error(message), 0);
 }
+
+export const legacyDeckLayoutError = (message: string) => /^Слайд \d+: текстове поле завелике\./u.test(message);

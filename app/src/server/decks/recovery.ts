@@ -4,7 +4,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { enqueueJob } from "@/server/jobs/runner";
 import { kickDeck } from "./kick";
 import { WORK_TYPE, updateDeck } from "./store";
-import { legacyDeckRetry } from "./retry";
+import { legacyDeckLayoutError, legacyDeckRetry } from "./retry";
 interface WorkState {
   status: string;
   run_after: string;
@@ -24,7 +24,7 @@ export async function reconcileDeck(family: string, id: string, deck: NarratedDe
   }
   if (deck.state === "error") {
     const savedPlan = deck.generated?.plan;
-    const needsLayoutUpgrade = /^Слайд \d+: текстове поле завелике\./u.test(deck.error)
+    const needsLayoutUpgrade = legacyDeckLayoutError(deck.error)
       && !deck.generated?.pptxReady && !!savedPlan?.slides.length
       && (deck.generated?.layoutOnly || savedPlan.slides.every(slide => slide.visualType !== undefined && slide.visual
         && (!["ai", "photo"].includes(slide.visual.kind) || slide.looked)));
