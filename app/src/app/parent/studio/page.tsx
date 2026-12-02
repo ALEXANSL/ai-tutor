@@ -17,6 +17,7 @@ import { schoolToday } from "@/lib/eschool";
 import { listPrepQueues } from "@/server/studio/prep-queue";
 import { weekPrepDays } from "@/server/studio/week-prep";
 import { WeekPrep } from "@/components/parent/studio/WeekPrep";
+import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
 import { PrepQueueList } from "@/components/parent/studio/PrepQueueList";
 export const maxDuration = 300;
 export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
@@ -49,6 +50,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>
       <p className="mb-5 max-w-3xl text-sm text-p-muted">Познач уроки, які треба підготувати, допиши побажання й запусти чергу. Для кожного уроку ШІ сам візьме тему й ДЗ зі щоденника та підручник предмета. Якщо урок теми вже є в нашій базі, обери: розширений урок на його основі або новий. Буде повноцінний урок на 20–30 хвилин з розбором ДЗ і презентація. Можна запустити ввечері: зранку уроки чекатимуть на перегляд.</p>
       <p role={stale ? "status" : undefined} className={`mb-5 max-w-3xl text-sm ${stale ? "font-bold" : "text-p-muted"}`}>{synced ? `Розклад і ДЗ імпортовано ${new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kiev" }).format(synced)}.` : "Розклад ще не імпортовано."}{stale && " Учителі додають теми й ДЗ щодня, тож нових записів тут може не бути. "}{stale && <Link href="/parent/school" className="text-p-primary">Оновити імпорт у «Школі» →</Link>}</p>
+      <ElevenLabsQuota compact />
       <WeekPrep key={week.monday} days={days} />
     </div>;
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ELEVENLABS_VOICE_ID, elevenLabsVoiceId, elevenlabsTts, isElevenLabsVoiceId } from "./elevenlabs";
+import { DEFAULT_ELEVENLABS_VOICE_ID, elevenLabsCharactersLeft, listElevenLabsVoices, elevenLabsVoiceId, elevenlabsTts, isElevenLabsVoiceId } from "./elevenlabs";
 import { AiNotConfiguredError, ProviderError } from "../types";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -45,5 +45,29 @@ describe("voice selection", () => {
     expect(elevenLabsVoiceId("shimmer")).toBe(DEFAULT_ELEVENLABS_VOICE_ID);
     vi.stubEnv("ELEVENLABS_VOICE_ID", "ZyXwVuTsRqPoNmLkJiHg");
     expect(elevenLabsVoiceId()).toBe("ZyXwVuTsRqPoNmLkJiHg");
+  });
+});
+
+describe("monthly characters left (D-148)", () => {
+  it("reads the subscription and returns limit minus used, or null when unknown", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "secret-key");
+    const ok = vi.fn(async () => Response.json({ character_count: 34887, character_limit: 131000 }));
+    await expect(elevenLabsCharactersLeft(ok as unknown as typeof fetch)).resolves.toBe(96113);
+    await expect(elevenLabsCharactersLeft(vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch)).resolves.toBeNull();
+    await expect(elevenLabsCharactersLeft(vi.fn(async () => { throw new Error("down"); }) as unknown as typeof fetch)).resolves.toBeNull();
+  });
+});
+
+describe("voices to choose from (D-148)", () => {
+  it("lists My Voices with Ukrainian ones first and skips broken entries", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "secret-key");
+    const voices = [
+      { voice_id: "JBFqnCBsd6RMkjVDRZzb", name: "George", labels: { gender: "male", language: "en" }, preview_url: "https://x/g.mp3" },
+      { voice_id: "2o2uQnlGaNuV3ObRpxXt", name: "Anna Stepanenko", labels: { gender: "female", language: "uk" }, preview_url: "https://x/a.mp3" },
+      { voice_id: "bad", name: "Broken" },
+    ];
+    const list = await listElevenLabsVoices(vi.fn(async () => Response.json({ voices })) as unknown as typeof fetch);
+    expect(list.map(v => [v.name, v.gender, v.language])).toEqual([["Anna Stepanenko", "female", "uk"], ["George", "male", "en"]]);
+    await expect(listElevenLabsVoices(vi.fn(async () => new Response("", { status: 401 })) as unknown as typeof fetch)).resolves.toEqual([]);
   });
 });

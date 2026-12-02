@@ -117,11 +117,12 @@ export function narrationDeps(secret: typeof getServerSecret = getServerSecret, 
 }
 
 /** Background jobs need typed provider and budget errors for scheduling. */
-export async function requestNarration(familyId: string, ref: { table: string; id: string } | { sessionId: string }, text: string, language?: string): Promise<NarrationAudio> {
+export async function requestNarration(familyId: string, ref: { table: string; id: string } | { sessionId: string }, text: string, language?: string, options: { openaiOnly?: boolean; voiceId?: string } = {}): Promise<NarrationAudio> {
   const trimmed = text.trim().slice(0, MAX_NARRATION_CHARS);
   const ctx = "sessionId" in ref ? { familyId, sessionId: ref.sessionId } : { familyId, ref };
   const instructions = language?.startsWith("en") ? "Read verbatim in natural English. Do not translate. Speak clearly for a school learner." : language?.startsWith("de") ? "Lies den Text auf natürlichem Deutsch wortgetreu vor. Nicht übersetzen. Sprich deutlich für ein Schulkind." : "Читай дослівно, тепло й спокійно. Пояснення українською; англійські й німецькі слова та фрази вимовляй природно мовою оригіналу. Не перекладай і не транслітеруй.";
-  const res = await callAudio("passive_narration", { text: trimmed, instructions }, ctx, narrationDeps());
+  // D-148: openaiOnly skips ElevenLabs (its monthly characters ran out) and uses the family's own voice route.
+  const res = await callAudio("passive_narration", { text: trimmed, instructions, ...(options.voiceId ? { voiceId: options.voiceId } : {}) }, ctx, options.openaiOnly ? undefined : narrationDeps());
   return res.result;
 }
 

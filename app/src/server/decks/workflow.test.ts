@@ -6,7 +6,7 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(),
 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
 vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () => "family/slides.pdf", pptxPath: () => "family/lesson.pptx", WORK_TYPE: "presentation.prepare" }));
@@ -23,6 +23,9 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ stor
 vi.mock("@/server/ai/router", () => ({ callVisionStructured: f.vision }));
 vi.mock("@/server/lessons/narration", () => ({ requestNarration: f.voice }));
 vi.mock("@/server/audiobooks/storage", () => ({ audioExists: f.exists, saveAudioBytes: f.save }));
+vi.mock("@/server/voice-settings", () => ({ defaultNarrationVoice: async () => "Xx7Usst6zGAQKLjgeyV7" }));
+vi.mock("@/server/ai/providers/elevenlabs", () => ({ elevenLabsCharactersLeft: f.left }));
+vi.mock("@/server/env", () => ({ getServerSecret: (name: string) => name === "ELEVENLABS_API_KEY" ? "key" : undefined }));
 import { registerDeckJobs } from "./workflow";
 
 let deck: NarratedDeck, handler: JobHandler;
@@ -32,7 +35,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   registerDeckJobs();
   handler = f.register.mock.calls[0]![1];
-  deck = { driveId: "original", subjectId: "subject", state: "processing", title: "test", revision: 0, slides: [], error: "", published: false };
+  deck = { driveId: "original", subjectId: "subject", state: "processing", title: "test", revision: 0, slides: [], error: "", published: false, voice: "elevenlabs" };
   f.get.mockImplementation(() => deck);
   f.update.mockImplementation((_family, _id, prev, patch) => { deck = { ...prev, ...patch, revision: prev.revision + 1 }; return deck; });
   const pdf = await PDFDocument.create(); pdf.addPage(); pdf.addPage();
@@ -138,4 +141,25 @@ it("chooses map, photo or scene once for a plan saved before ADR-051, keeping th
   await run();
   expect(f.visual.mock.calls[0]![3]).toMatchObject({ visualType: "map", places });
   expect(deck.generated.plan?.slides[0]?.visual).toEqual({ kind: "map", path: "m.jpg", labels: [] });
+});
+
+it("voices the whole lesson with OpenAI when ElevenLabs has too few characters left this month (D-148)", async () => {
+  deck = { ...deck, voice: undefined, slides: [{ notes: "", narration: "Перший слайд уроку.", ready: false }, { notes: "", narration: "Другий слайд уроку.", ready: false }] };
+  f.left.mockResolvedValue(10);
+  await run();
+  expect(deck.voice).toBe("openai");
+  expect(f.voice).not.toHaveBeenCalled();
+  await run(); await run();
+  expect(f.voice.mock.calls.map(c => c[4].openaiOnly)).toEqual([true, true]);
+  // The parent sees why the backup voice was used.
+  expect(deck.voiceNote).toMatchObject({ left: 10, needed: expect.any(Number) });
+  expect(deck.state).toBe("ready");
+});
+
+it("keeps ElevenLabs when its characters are enough or unknown", async () => {
+  deck = { ...deck, voice: undefined, slides: [{ notes: "", narration: "Слайд.", ready: false }] };
+  f.left.mockResolvedValue(null);
+  await run(); await run();
+  expect(deck.voice).toBe("elevenlabs");
+  expect(f.voice.mock.calls[0]![4]).toEqual({ openaiOnly: false, voiceId: "Xx7Usst6zGAQKLjgeyV7" });
 });

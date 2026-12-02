@@ -255,6 +255,13 @@ describe("openaiTts (mocked fetch)", () => {
     expect(JSON.parse(init.body)).toMatchObject({ model: "gpt-4o-mini-tts", input: "Привіт", speed: 1.1 });
   });
 
+  it("uses its own voice when it stands in for an ElevenLabs voice (D-148)", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }));
+    await openaiTts({ model: "gpt-4o-mini-tts", text: "Привіт", voiceId: "2o2uQnlGaNuV3ObRpxXt", params: {} }, fetchMock);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).voice).toBe("alloy");
+  });
+
   it("rejects empty text without calling the API", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
     const fetchMock = vi.fn();

@@ -105,13 +105,16 @@ export async function remakeDeckVideo(id: string) {
 /** ADR-049: voice the same lecture text again with the current narration voice
  * (ElevenLabs once configured). Saved voice files are keyed by the text only,
  * so they are deleted first; slides, pictures and script stay as they are. */
-export async function revoiceDeck(id: string) {
+export async function revoiceDeck(id: string, form?: FormData) {
   const { familyId } = await requireParentAccess();
   z.string().uuid().parse(id);
+  // D-148: the parent may pick another ElevenLabs voice for this lesson.
+  const picked = form?.get("voiceId");
+  const voiceId = typeof picked === "string" && /^[A-Za-z0-9]{20}$/.test(picked) ? picked : undefined;
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.narration)) throw new Error("Переозвучити можна лише готову презентацію.");
   await deleteAudioBytes(familyId, id, deck.slides.map(s => audioHash(s.narration)));
-  await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null, video: null, slides: deck.slides.map(s => ({ ...s, ready: false })) });
+  await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null, video: null, voice: undefined, voiceNote: null, ...(voiceId ? { voiceId } : {}), slides: deck.slides.map(s => ({ ...s, ready: false })) });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
 }
@@ -146,7 +149,7 @@ export async function redrawDeckIllustrations(id: string) {
   const plan = deck?.generated?.plan;
   if (!deck || !deck.generated || !plan || deck.state === "processing") throw new Error("Перемалювати можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null,
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
     generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, looked: _looked, ...slide }) => slide) } },
   });
   await schedule(familyId, id);
@@ -161,7 +164,7 @@ export async function remakeDeckWithTeam(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck || !deck.generated || deck.state === "processing") throw new Error("Переробити командою можна лише готову презентацію, створену з уроку.");
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null,
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
     generated: { href: deck.generated.href, wishes: deck.generated.wishes },
   });
   await schedule(familyId, id);
