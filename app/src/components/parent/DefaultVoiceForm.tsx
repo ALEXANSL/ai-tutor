@@ -5,16 +5,10 @@ import { saveDefaultVoiceAction } from "@/app/actions/elevenlabs";
 import { idleState } from "@/app/actions/state";
 import { parentButton, parentInput } from "@/app/parent/ui";
 
-export type VoiceOption = { id: string; name: string; gender: string; language: string; description: string; previewUrl: string };
-
-export function voiceLabel(v: VoiceOption) {
-  const gender = v.gender === "female" ? "жіночий" : v.gender === "male" ? "чоловічий" : "";
-  const lang = v.language === "uk" ? "українська" : v.language ? v.language : "";
-  return [v.name, [gender, lang].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
-}
+import { voiceLabel, type ElevenLabsVoice } from "@/lib/elevenlabs-voice";
 
 /** D-148: choose the default ElevenLabs voice for new narrated lessons, with a short preview. */
-export function DefaultVoiceForm({ voices, current }: { voices: VoiceOption[]; current: string }) {
+export function DefaultVoiceForm({ voices, current }: { voices: ElevenLabsVoice[]; current: string }) {
   const [state, action, pending] = useActionState(saveDefaultVoiceAction, idleState);
   const [picked, setPicked] = useState(current || voices[0]?.id || "");
   const preview = voices.find(v => v.id === picked)?.previewUrl;

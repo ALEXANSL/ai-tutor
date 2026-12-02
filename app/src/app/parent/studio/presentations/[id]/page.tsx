@@ -12,7 +12,7 @@ import { deckImageEstimateUsd } from "@/server/decks/visuals";
 import { loadIllustrationFailures } from "@/server/decks/illustration-failures";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
-import { voiceLabel } from "@/components/parent/DefaultVoiceForm";
+import { voiceLabel } from "@/lib/elevenlabs-voice";
 import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
 export const maxDuration = 300;
