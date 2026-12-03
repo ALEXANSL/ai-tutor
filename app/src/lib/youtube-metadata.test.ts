@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPlaylist, playlistGrade, playlistKey, playlistTitle, prettySubject, videoDescription, videoTags, videoTitle } from "./youtube-metadata";
+import { isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, prettySubject, videoDescription, videoTags, videoTitle } from "./youtube-metadata";
 
 describe("youtube metadata (ADR-054)", () => {
   const channel = [
@@ -47,5 +47,19 @@ describe("youtube metadata (ADR-054)", () => {
     expect(videoTitle("<b>Урок</b>")).toBe("bУрок/b");
     expect(videoTitle("а".repeat(150)).length).toBe(100);
     expect(videoTags("Еволюція", "Історія", 6)).toEqual(["Історія", "6 клас", "урок", "НУШ", "українською", "Еволюція"]);
+  });
+
+  it("finds the lesson of a hand-uploaded video despite case and extra words", () => {
+    const lessons = [{ title: "Держави Стародавнього Сходу" }, { title: "Родина, дитинство й освіта на Стародавньому Сході" }, { title: "Форми рельєфу" }];
+    expect(matchLesson("ДЕРЖАВИ СТАРОДАВНЬОГО СХОДУ", lessons)?.title).toBe("Держави Стародавнього Сходу");
+    expect(matchLesson("Родина дитинство і освіта на Стародавньому Сході", lessons)?.title).toBe("Родина, дитинство й освіта на Стародавньому Сході");
+    expect(matchLesson("Форми рельєфу України", lessons)?.title).toBe("Форми рельєфу");
+    expect(matchLesson("Янгол Охоронець", lessons)).toBeUndefined();
+  });
+
+  it("replaces only its own descriptions written without the lesson plan", () => {
+    expect(isThinAutoDescription(videoDescription({ title: "Еволюція", subject: "Історія", headings: [], takeaways: [] }))).toBe(true);
+    expect(isThinAutoDescription(videoDescription({ title: "Еволюція", subject: "Історія", headings: ["Еволюція", "Дарвін"], takeaways: [] }))).toBe(false);
+    expect(isThinAutoDescription("Опис, який написав тато")).toBe(false);
   });
 });

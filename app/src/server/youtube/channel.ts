@@ -1,5 +1,5 @@
 import "server-only";
-import { matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -82,13 +82,13 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // 2. Videos: description, tags, category and the "made for kids" mark where missing.
   const videoSubject = new Map<string, string>();
   for (const playlist of playlists) for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
-  const byTitle = new Map((decks ?? []).map(d => [playlistKey(d.payload.title), d.payload]));
+  const lessons = (decks ?? []).map(d => d.payload).filter(d => d.generated?.plan?.slides.length);
   const videos = await myUploads(access);
   report.videos = videos.length;
   for (const video of videos) {
     const subject = videoSubject.get(video.id) || null;
-    if (!video.snippet.description?.trim()) {
-      const plan = byTitle.get(playlistKey(video.snippet.title))?.generated?.plan?.slides ?? [];
+    const plan = matchLesson(video.snippet.title, lessons)?.generated?.plan?.slides ?? [];
+    if (!video.snippet.description?.trim() || (plan.length && isThinAutoDescription(video.snippet.description))) {
       await updateVideoSnippet(access, video, {
         ...video.snippet,
         description: videoDescription({ title: video.snippet.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
