@@ -99,9 +99,11 @@ export async function remakeDeckVideo(id: string) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready") throw new Error("Відео можна зробити після озвучення всіх слайдів.");
-  if (deck.video?.state !== "pending") await updateDeck(familyId, id, deck, { video: { state: "pending" } });
+  if (deck.video?.state === "ready") return;
+  if (deck.video?.state !== "pending") await updateDeck(familyId, id, deck, { video: { ...deck.video, state: "pending", error: undefined } });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
+  revalidatePath("/parent/studio/presentations");
 }
 
 /** ADR-049: voice the same lecture text again with the current narration voice

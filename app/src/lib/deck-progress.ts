@@ -21,7 +21,11 @@ export function deckProgressView(deck: NarratedDeck): DeckProgressView {
 
   if (generated?.layoutOnly) return stage(3, "Перевіряємо текстові поля та оновлюємо файли презентації.");
 
-  if (deck.state === "ready") return stage(steps.length - 1, "Збираємо слайди й озвучення у відео MP4.");
+  if (deck.state === "ready") {
+    const rendered = deck.video?.rendered ?? 0;
+    return stage(steps.length - 1, rendered >= slides.length ? "З’єднуємо збережені частини й готуємо MP4 до завантаження." : "Збираємо слайди й озвучення у відео MP4.",
+      count(rendered, slides.length, "Слайдів зібрано у відео"));
+  }
 
   if (generated && !generated.plan) {
     const { team } = generated;

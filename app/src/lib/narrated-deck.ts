@@ -27,7 +27,7 @@ export interface NarratedDeck {
   /** D-148: why the backup voice was used — characters left vs needed, for the parent's warning. */
   voiceNote?: { left: number; needed: number; at: string } | null;
   /** Server-rendered MP4 (ADR-049): queued automatically once every slide is narrated. */
-  video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string } | null;
+  video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string; runId?: string; rendered?: number } | null;
   /** ADR-054: this lesson on the family's YouTube channel. */
   youtube?: DeckYouTube | null;
 }
