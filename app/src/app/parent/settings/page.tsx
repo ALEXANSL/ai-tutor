@@ -18,7 +18,7 @@ import { isEmailConfigured } from "@/server/notify/email";
 import { loadParentSettings } from "@/server/persona/service";
 import { PageTitle, Panel, parentButton } from "../ui";
 
-type Search = Promise<{ drive?: string; drive_error?: string; youtube?: string; youtube_error?: string; youtube_tidy?: string }>;
+type Search = Promise<{ drive?: string; drive_error?: string; youtube?: string; youtube_error?: string; youtube_tidy?: string; youtube_problem?: string }>;
 const KNOWN_ERRORS: DriveConnectQueryStatus[] = ["denied", "state", "not_configured", "failed"];
 
 // The content_qa sweep can process the whole library and take a while
@@ -113,7 +113,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
             } : null}
             connected={query.youtube === "connected"}
             error={query.youtube_error ?? null}
-            tidy={query.youtube_tidy && /^\d+(-\d+){4}$/.test(query.youtube_tidy) ? query.youtube_tidy.split("-").map(Number) : null}
+            tidy={query.youtube_tidy && /^\d+(-\d+){4,5}$/.test(query.youtube_tidy) ? query.youtube_tidy.split("-").map(Number) : null}
+            problem={query.youtube_problem?.slice(0, 200) ?? null}
           />
         ) : (
           <p className="text-sm">Підключити YouTube можна лише увійшовши своїм Google-акаунтом (не з режиму тата на планшеті).</p>

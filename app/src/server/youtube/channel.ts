@@ -48,13 +48,25 @@ export async function subjectPlaylist(access: string, family: string, settings: 
   return id;
 }
 
-export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; markedForKids: number; section: boolean; videos: number }
+export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
 
 /** "Навести порядок на каналі": house-format playlist names, a description for every
  * video that has none, the "made for kids" mark and the grade section. Changes text and
  * marks only: no video or playlist is deleted, privacy stays as the parent set it. */
 export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null): Promise<TidyReport> {
-  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, markedForKids: 0, section: false, videos: 0 };
+  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
+  // One video YouTube refuses (a scheduled premiere, a video under review) must not stop the rest.
+  const attempt = async (what: string, title: string, step: () => Promise<void>) => {
+    try {
+      await step();
+      return true;
+    } catch (error) {
+      console.error(`youtube tidy ${what} failed for "${title}": ${(error as Error).message}`);
+      report.failed++;
+      report.problem ??= `«${title}»: ${what} — ${(error as Error).message}`.slice(0, 200);
+      return false;
+    }
+  };
   const scope = forFamily(family);
   const { data: subjects } = await scope.select("subjects", "id,name_uk").returns<{ id: string; name_uk: string }[]>();
   const { data: decks } = await scope.select("jobs", "payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ payload: NarratedDeck }[]>();
@@ -70,8 +82,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     subjectOfPlaylist.set(playlist.id, name);
     if (!playlistKey(name)) continue;
     const wanted = playlistTitle(name, ownGrade);
-    if (playlist.title !== wanted) {
-      await renamePlaylist(access, playlist.id, wanted);
+    if (playlist.title !== wanted && await attempt("назва плейлиста", playlist.title, () => renamePlaylist(access, playlist.id, wanted))) {
       playlist.title = wanted;
       report.playlistsRenamed++;
     }
@@ -89,19 +100,18 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     const subject = videoSubject.get(video.id) || null;
     const plan = matchLesson(video.snippet.title, lessons)?.generated?.plan?.slides ?? [];
     if (!video.snippet.description?.trim() || (plan.length && isThinAutoDescription(video.snippet.description))) {
-      await updateVideoSnippet(access, video, {
+      const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, {
         ...video.snippet,
         description: videoDescription({ title: video.snippet.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
         tags: video.snippet.tags?.length ? video.snippet.tags : videoTags(video.snippet.title, subject, grade),
         categoryId: YOUTUBE_EDUCATION_CATEGORY,
         defaultLanguage: video.snippet.defaultLanguage ?? "uk",
         defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
-      });
-      report.descriptionsAdded++;
+      }));
+      if (ok) report.descriptionsAdded++;
     }
     if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
-      await markMadeForKids(access, video);
-      report.markedForKids++;
+      if (await attempt("позначка «для дітей»", video.snippet.title, () => markMadeForKids(access, video))) report.markedForKids++;
     }
   }
 

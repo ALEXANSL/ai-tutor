@@ -20,10 +20,12 @@ export interface YouTubePanelProps {
   connected: boolean;
   error: string | null;
   tidy: number[] | null;
+  /** YouTube's own words about what it refused, so the cause is visible without server logs. */
+  problem: string | null;
 }
 
 /** ADR-054: the family's YouTube channel: connect, automatic upload, tidy-up. */
-export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelProps) {
+export function YouTubePanel({ channel, connected, error, tidy, problem }: YouTubePanelProps) {
   const link = channel?.handle ? `https://www.youtube.com/${channel.handle}` : null;
   return (
     <div id="youtube" className="flex flex-col gap-3">
@@ -65,8 +67,10 @@ export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelPr
       {tidy && (
         <p role="status" className="rounded-xl border-2 border-p-success px-3 py-2 text-[14px] font-bold text-p-success">
           Готово. Відео на каналі: {tidy[0]}. Додано описів: {tidy[1]}. Перейменовано плейлистів: {tidy[2]}. Позначено як дитячі: {tidy[3]}. {tidy[4] ? "Розділ класу на головній оновлено." : "Розділ класу на головній YouTube не дозволив створити."}
+          {tidy[5] ? ` Не вдалося змінити: ${tidy[5]}.` : ""}
         </p>
       )}
+      {problem && <p className="text-[13px] text-p-muted">Відповідь YouTube: {problem}</p>}
       {error && <p role="alert" className="text-[13px] font-bold text-p-danger">{ERRORS[error] ?? ERRORS.failed}</p>}
     </div>
   );
