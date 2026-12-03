@@ -17,7 +17,7 @@ import { IMAGE_RULES } from "./image-rules";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
 
-type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
+export type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
 const OPUS: Model = { provider: "anthropic", model: "claude-opus-5-5" };
 const GPT: Model = { provider: "openai", model: "gpt-5.4" };
 const GEMINI: Model = { provider: "gemini", model: "gemini-3.1-flash-lite" };
@@ -69,18 +69,22 @@ export function deckTeamSystem(role: DeckTeamRole) {
 }
 
 async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRoute> {
+  return seededRoute(familyId, `deck.${role}`, DECK_TEAM_ROUTES[role]);
+}
+
+/** Seeds a family's route for `role` once (an edited `model_routes` row wins) and reads it back. */
+export async function seededRoute(familyId: string, role: string, plan: { primary: Model; fallback: Model; maxTokens: number }, timeoutMs = TIMEOUT_MS): Promise<ModelRoute> {
   const db = createServiceClient();
-  const plan = DECK_TEAM_ROUTES[role];
   const prices = await db.from("model_prices").upsert(PRICES, { onConflict: "provider,model", ignoreDuplicates: true });
   if (prices.error) throw new AiNotConfiguredError("deck_team_price");
   const seeded = await db.from("model_routes").upsert({
-    family_id: familyId, role: `deck.${role}`,
+    family_id: familyId, role,
     primary_provider: plan.primary.provider, primary_model: plan.primary.model,
     fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model,
-    params: { max_tokens: plan.maxTokens, effort: "medium", timeout_ms: TIMEOUT_MS, budget_policy: "primary" },
+    params: { max_tokens: plan.maxTokens, effort: "medium", timeout_ms: timeoutMs, budget_policy: "primary" },
   }, { onConflict: "family_id,role", ignoreDuplicates: true });
   if (seeded.error) throw new AiNotConfiguredError("deck_team_route");
-  const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", `deck.${role}`).maybeSingle<ModelRoute>();
+  const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", role).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("deck_team_route_read");
   // Rows seeded before D-145 hold smaller output limits; a longer deck needs at least the plan's.
   const maxTokens = Math.max(Number(data.params?.max_tokens) || 0, plan.maxTokens);

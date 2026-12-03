@@ -32,7 +32,8 @@ export interface NarratedDeck {
   youtube?: DeckYouTube | null;
 }
 export interface DeckYouTube {
-  state: "pending" | "ready" | "error";
+  /** "held": the quality check (D-150) found problems it could not fix itself; not uploaded. */
+  state: "pending" | "ready" | "error" | "held";
   videoId?: string;
   /** `video.at` of the MP4 that was uploaded: a re-rendered video is uploaded again. */
   videoAt?: string;
@@ -44,4 +45,20 @@ export interface DeckYouTube {
   failures?: number;
   error?: string;
   at?: string;
+  /** D-150: the independent check of the video `videoAt` before upload. */
+  quality?: DeckQuality;
+  /** D-150: automatic narration fixes made after a failed check. */
+  autoFixes?: number;
+  /** The parent asked to upload anyway (button on the lesson): no check for this upload. */
+  override?: boolean;
+}
+export interface DeckQuality {
+  videoAt: string;
+  verdict: "publish" | "fix" | "hold";
+  summary: string;
+  scores: Record<string, number>;
+  issues: { slide: number; severity: "critical" | "minor"; problem: string }[];
+  reasons?: string[];
+  model: string;
+  at: string;
 }
