@@ -4,6 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { loadPdfDocument, renderPdfPage, isRenderCancelledError, type PdfRenderTaskLike, type PdfPageProxyLike } from "@/components/child/pdfEngine";
 
 const AUDIO_ERROR = "Не вдалося завантажити озвучення.";
+const SOUND_KEY = "deck-player-sound";
+type Sound = { volume: number; muted: boolean };
+
+/** Alex 2026-12-03: the volume the listener chose stays for every next slide (and next visit). */
+function savedSound(): Sound | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SOUND_KEY) ?? "null") as Sound | null;
+    return s && typeof s.volume === "number" && s.volume >= 0 && s.volume <= 1 ? { volume: s.volume, muted: !!s.muted } : null;
+  } catch { return null; }
+}
 export const SLIDE_BREATH_MS = 700;
 
 export function DeckPlayer({ id, scripts, preview = false }: { id: string; scripts: string[]; preview?: boolean }) {
@@ -21,6 +31,21 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   const viewer = useRef<HTMLElement>(null);
   const audio = useRef<HTMLAudioElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const continuePlaying = useRef(false), resumeAt = useRef(0), loadedOk = useRef(false);
+  // Each slide has its own <audio> element (keyed by slide), which starts at full volume:
+  // apply the chosen volume to every new element as soon as it mounts.
+  const sound = useRef<Sound | null | undefined>(undefined);
+  const attachAudio = (el: HTMLAudioElement | null) => {
+    audio.current = el;
+    if (!el) return;
+    if (sound.current === undefined) sound.current = savedSound();
+    if (sound.current) { el.volume = sound.current.volume; el.muted = sound.current.muted; }
+  };
+  function onVolumeChange() {
+    const el = audio.current;
+    if (!el) return;
+    sound.current = { volume: el.volume, muted: el.muted };
+    try { localStorage.setItem(SOUND_KEY, JSON.stringify(sound.current)); } catch { /* private mode: keep it for this visit */ }
+  }
   // D-147: a short breath between slides, so a sentence does not seem cut off by the next slide.
   const nextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (nextTimer.current) clearTimeout(nextTimer.current); }, []);
@@ -121,7 +146,7 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
       <p role="status" className="whitespace-pre-line">{explanations[index]?.text ?? explanations[index]?.error ?? "Готуємо пояснення…"}</p>
     </aside>}
     {error && <p role="alert" className="shrink-0">{error}</p>}
-    <audio key={`voice-${index}`} ref={audio} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
+    <audio key={`voice-${index}`} ref={attachAudio} onVolumeChange={onVolumeChange} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}
     {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;
