@@ -23,6 +23,16 @@ export async function updateDeck(family: string, id: string, deck: NarratedDeck,
   return next;
 }
 
+export async function listStudioDeckVideos(family: string) {
+  const { data, error } = await forFamily(family).select("jobs", "id,subjectId:payload->>subjectId,title:payload->>title,state:payload->>state,video:payload->video->>state,rendered:payload->video->>rendered")
+    .eq("type", DECK_TYPE).order("created_at", { ascending: false }).returns<{
+      id: string; subjectId: string; title: string; state: NarratedDeck["state"];
+      video: NonNullable<NarratedDeck["video"]>["state"] | null; rendered: string | null;
+    }[]>();
+  if (error) throw new Error("Не вдалося отримати список відеоуроків.");
+  return data ?? [];
+}
+
 export async function listDecks(family: string, publishedSubject?: string, topicId?: string) {
   let query = forFamily(family).select("jobs", "id,topicId:payload->>topicId,title:payload->>title,state:payload->>state,published:payload->>published").eq("type", DECK_TYPE);
   if (publishedSubject) query = query.eq("payload->>published", "true").eq("payload->>state", "ready").eq("payload->>subjectId", publishedSubject);

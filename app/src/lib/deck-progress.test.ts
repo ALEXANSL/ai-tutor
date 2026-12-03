@@ -26,5 +26,5 @@ it("tracks recorded audio and then switches to the MP4 stage", () => {
   expect(narration.count).toMatchObject({ done: 1, total: 2 });
   const video = deckProgressView({ ...deck, state: "ready", slides, video: { state: "pending" } });
   expect(video.steps[video.active]).toBe("Відео");
-  expect(video.count).toBeUndefined();
+  expect(video.count).toMatchObject({ done: 0, total: 2 });
 });

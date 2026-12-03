@@ -16,10 +16,10 @@ export interface JobRow {
   max_attempts: number;
 }
 
-export type JobOutcome = void | { requeue: true; /** Extra delay before `run_after` (e.g. a concurrency-limit backoff, ADR-023). */ delaySeconds?: number };
+export type JobOutcome = void | { requeue: true; resetAttempts?: boolean; /** Extra delay before `run_after` (e.g. a concurrency-limit backoff, ADR-023). */ delaySeconds?: number };
 
 export interface JobHandler {
-  run(job: JobRow, ctx: { deadline: number }): Promise<JobOutcome>;
+  run(job: JobRow, ctx: { deadline: number; targeted?: boolean }): Promise<JobOutcome>;
   /** Called once when the job is given up (non-retryable or out of attempts). */
   onGiveUp?(job: JobRow, error: unknown): Promise<void>;
   /** Decides whether an error is worth another attempt later. */
@@ -99,12 +99,12 @@ export async function runJobs(opts: { budgetMs?: number; maxJobs?: number; targe
       continue;
     }
     try {
-      const outcome = await handler.run(job, { deadline });
+      const outcome = await handler.run(job, { deadline, ...(opts.target ? { targeted: true } : {}) });
       if (outcome && "requeue" in outcome) {
         const runAfter = new Date(Date.now() + (outcome.delaySeconds ?? 0) * 1000);
         await db
           .from("jobs")
-          .update({ status: "queued", attempts: Math.max(0, job.attempts - 1), run_after: runAfter.toISOString(), locked_until: null })
+          .update({ status: "queued", attempts: outcome.resetAttempts ? 0 : Math.max(0, job.attempts - 1), run_after: runAfter.toISOString(), locked_until: null })
           .eq("id", job.id);
       } else {
         await db.from("jobs").update({ status: "done", locked_until: null, last_error: null }).eq("id", job.id);

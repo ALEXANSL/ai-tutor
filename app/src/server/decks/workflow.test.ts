@@ -6,7 +6,7 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(),
 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
 vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () => "family/slides.pdf", pptxPath: () => "family/lesson.pptx", WORK_TYPE: "presentation.prepare" }));
@@ -26,6 +26,7 @@ vi.mock("@/server/audiobooks/storage", () => ({ audioExists: f.exists, saveAudio
 vi.mock("@/server/voice-settings", () => ({ defaultNarrationVoice: async () => "Xx7Usst6zGAQKLjgeyV7" }));
 vi.mock("@/server/ai/providers/elevenlabs", () => ({ elevenLabsCharactersLeft: f.left }));
 vi.mock("@/server/env", () => ({ getServerSecret: (name: string) => name === "ELEVENLABS_API_KEY" ? "key" : undefined }));
+vi.mock("./video", () => ({ renderDeckVideoStep: f.video, cleanDeckVideoParts: f.cleanup, VideoToolMissing: class extends Error {} }));
 import { registerDeckJobs } from "./workflow";
 
 let deck: NarratedDeck, handler: JobHandler;
@@ -174,4 +175,26 @@ it("reflows a finished presentation without regenerating its script, pictures or
   expect(deck).toMatchObject({ state: "ready", published: true, slides, video: { state: "pending" } });
   expect(deck.generated?.layoutOnly).toBeUndefined();
   for (const unused of [f.team, f.author, f.visual, f.look, f.vision, f.voice, f.save]) expect(unused).not.toHaveBeenCalled();
+});
+
+it("restarts a legacy pending MP4 in bounded steps and uses the saved checkpoint", async () => {
+  deck.state = "ready";
+  deck.slides = Array.from({ length: 47 }, () => ({ notes: "", narration: "Готовий запис", ready: true }));
+  deck.video = { state: "pending" };
+  const next = () => handler.run(job, { deadline: Date.now() + 240000, targeted: true });
+  expect(await run()).toEqual({ requeue: true, delaySeconds: 10 });
+  expect(f.video).not.toHaveBeenCalled();
+  expect(await next()).toEqual({ requeue: true, resetAttempts: true });
+  const runId = deck.video.runId;
+  expect(runId).toBeTruthy();
+  f.video.mockResolvedValueOnce({ rendered: 3 }).mockResolvedValueOnce({ bytes: 120, paths: ["part"] });
+  f.cleanup.mockResolvedValue(undefined);
+  expect(await next()).toEqual({ requeue: true, resetAttempts: true });
+  expect(deck.video).toMatchObject({ state: "pending", rendered: 3, runId });
+  deck.video.rendered = 47;
+  await next();
+  expect(f.video.mock.calls.map(call => call[3])).toEqual([{ runId, rendered: 0 }, { runId, rendered: 47 }]);
+  expect(deck.video).toMatchObject({ state: "ready", bytes: 120 });
+  expect(f.cleanup).toHaveBeenCalledWith(["part"]);
+  expect(f.voice).not.toHaveBeenCalled();
 });

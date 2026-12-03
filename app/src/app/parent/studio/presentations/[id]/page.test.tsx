@@ -12,7 +12,7 @@ vi.mock("@/server/decks/visuals", () => ({ deckImageEstimateUsd: vi.fn() }));
 vi.mock("@/server/decks/illustration-failures", () => ({ loadIllustrationFailures: vi.fn() }));
 vi.mock("@/server/voice-settings", () => ({ defaultNarrationVoice: async () => voice.id }));
 vi.mock("@/server/ai/providers/elevenlabs", () => ({ listElevenLabsVoices: async () => [voice], elevenLabsVoiceId: (id: string) => id }));
-vi.mock("@/app/actions/narrated-decks", () => ({ changeDeckPlacement: vi.fn(), publishDeck: vi.fn(), revoiceDeck: vi.fn() }));
+vi.mock("@/app/actions/narrated-decks", () => ({ changeDeckPlacement: vi.fn(), publishDeck: vi.fn(), remakeDeckVideo: vi.fn(), revoiceDeck: vi.fn() }));
 vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: () => null }));
 vi.mock("@/components/parent/ElevenLabsQuota", () => ({ ElevenLabsQuota: () => null }));
 vi.mock("@/components/parent/DefaultVoiceForm", () => ({
