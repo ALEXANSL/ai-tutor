@@ -8,6 +8,7 @@ import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
 import { speechText } from "./speech";
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
 import { callVisionStructured } from "@/server/ai/router";
@@ -25,26 +26,40 @@ import { getDeck, pdfPath, pptxPath, updateDeck, WORK_TYPE } from "./store";
 import { speakerNotes } from "./notes";
 import { deckRetry } from "./retry";
 import { renderDeckPdf } from "./convert";
-import { renderDeckVideo, VideoToolMissing } from "./video";
+import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./video";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
+  const video = deck.video!;
+  if (!video.runId) {
+    await updateDeck(family, id, deck, { video: { state: "pending", runId: randomUUID(), rendered: 0, at: new Date().toISOString() } });
+    return { requeue: true as const, resetAttempts: true };
+  }
   try {
-    const bytes = await renderDeckVideo(family, id, deck);
+    const result = await renderDeckVideoStep(family, id, deck, { runId: video.runId, rendered: video.rendered ?? 0 });
     const fresh = await getDeck(family, id);
-    if (fresh) await updateDeck(family, id, fresh, { video: { state: "ready", bytes, at: new Date().toISOString() } });
+    if (fresh?.state !== "ready" || fresh.video?.state !== "pending" || fresh.video.runId !== video.runId) return;
+    const at = new Date().toISOString();
+    if ("bytes" in result) {
+      await updateDeck(family, id, fresh, { video: { state: "ready", bytes: result.bytes, at } });
+      await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
+      return;
+    }
+    await updateDeck(family, id, fresh, { video: { ...fresh.video, rendered: result.rendered, at } });
+    return { requeue: true as const, resetAttempts: true };
   } catch (error) {
-    // Rendered by the queue function that bundles ffmpeg; any other worker hands it back.
-    if (error instanceof VideoToolMissing) return { requeue: true as const, delaySeconds: 20 };
-    console.error(`deck video failed: ${(error as Error).message}`);
-    const fresh = await getDeck(family, id);
-    if (fresh) await updateDeck(family, id, fresh, { video: { state: "error", error: ((error as Error).message || "Не вдалося зробити відео.").slice(0, 300) } });
+    if (error instanceof VideoToolMissing) throw new Error("Сервер збірки MP4 не має доступу до відеокодера.");
+    throw error;
   }
 }
 
-async function prepareSlide(family: string, id: string) {
+async function prepareSlide(family: string, id: string, targeted: boolean, exhausted: boolean) {
   const deck = await getDeck(family, id);
-  if (deck?.state === "ready" && deck.video?.state === "pending") return prepareVideo(family, id, deck);
+  if (deck?.state === "ready" && deck.video?.state === "pending") {
+    // Only the dedicated queue function bundles the native video tools.
+    if (targeted && exhausted && deck.video.runId) throw new Error("Сервер не завершив складання останньої частини MP4. Можна продовжити зі збережених частин.");
+    return targeted ? prepareVideo(family, id, deck) : { requeue: true as const, delaySeconds: 10 };
+  }
   if (!deck || deck.state !== "processing") return;
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);
@@ -171,12 +186,13 @@ async function prepareSlide(family: string, id: string) {
 
 export function registerDeckJobs() {
   registerJobHandler(WORK_TYPE, {
-    async run(job) {
+    async run(job, ctx) {
       const id = z.string().uuid().parse(job.payload.deckId);
       try {
-        return await prepareSlide(job.family_id, id);
+        return await prepareSlide(job.family_id, id, !!ctx.targeted, job.attempts > job.max_attempts);
       } catch (error) {
         const deck = await getDeck(job.family_id, id);
+        if (deck?.state === "ready" && deck.video?.state === "pending") throw error;
         if (!deck || deck.state !== "processing") return;
         const failures = deck.retry?.failures ?? 0;
         const policy = deckRetry(error, failures);
@@ -190,6 +206,11 @@ export function registerDeckJobs() {
     onGiveUp: async (job, error) => {
       const id = String(job.payload.deckId);
       const deck = await getDeck(job.family_id, id);
+      if (deck?.state === "ready" && deck.video?.state === "pending") {
+        console.warn("Deck MP4 stopped", id, error instanceof Error ? error.message : "");
+        await updateDeck(job.family_id, id, deck, { video: { ...deck.video, state: "error",
+          error: error instanceof Error ? error.message.slice(0, 220) : "Не вдалося зібрати MP4." } });
+      }
       if (deck?.state === "processing") await updateDeck(job.family_id, id, deck, { state: "error", error: error instanceof Error ? error.message.slice(0, 350) : "Помилка підготовки слайда." });
     },
   });

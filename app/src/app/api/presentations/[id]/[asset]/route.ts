@@ -11,13 +11,14 @@ import { signedVideoUrl } from "@/server/decks/video";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string; asset: string }> }) {
   const { id, asset } = await params;
   if (!z.string().uuid().safeParse(id).success) return new Response(null, { status: 404 });
-  const result = await accessibleDeck(id, new URL(req.url).searchParams.get("preview") === "1");
+  const query = new URL(req.url).searchParams;
+  const result = await accessibleDeck(id, query.get("preview") === "1");
   if (!result) return new Response(null, { status: 404 });
   const { deck, familyId } = result;
   let url: string;
   if (asset === "lesson.mp4") {
     if (deck.video?.state !== "ready") return new Response(null, { status: 404 });
-    url = await signedVideoUrl(familyId, id, deck.title).catch(() => "");
+    url = await signedVideoUrl(familyId, id, deck.title, query.get("play") !== "1").catch(() => "");
     if (!url) return new Response(null, { status: 503 });
   } else if (asset === "slides.pdf" || (asset === "lesson.pptx" && deck.generated?.pptxReady)) {
     const bucket = asset === "lesson.pptx" && deck.generated?.pptxBucket === PPTX_BUCKET ? PPTX_BUCKET : "course_assets";
