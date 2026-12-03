@@ -11,10 +11,16 @@ import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { listUnlinkedMaterials } from "@/server/materials/other";
 import { createUserClient } from "@/server/supabase/clients";
 import { dayPartForHour, hourInTimeZone } from "@/server/time/dayPart";
+import { subjectBrand } from "@/lib/subject-brand";
+import { SubjectIcon } from "@/components/brand/SubjectIcon";
+import { Vohnyk } from "@/components/brand/Vohnyk";
 
 registerAll();
 
 const tileBase = "flex min-h-24 flex-col items-center justify-center rounded-2xl border-2 border-transparent bg-surface-alt px-3 py-3.5 text-center";
+/** Brand book v1: a subject tile is tinted with its subject colour, icon in a solid circle. */
+const subjectTile = "flex min-h-32 flex-col items-center justify-center gap-2 rounded-3xl border-b-4 px-3 py-4 text-center transition-transform active:scale-[.97]";
+const tint = (color: string) => ({ background: `color-mix(in srgb, ${color} 14%, var(--surface))`, borderColor: color });
 
 /**
  * "Today" (mockup 02): greeting by nickname, empty plan for now, subject
@@ -57,9 +63,12 @@ export default async function TodayPage() {
   return (
     <div className="pb-28">
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-2 pr-40">
-        <div>
+        <div className="flex items-center gap-3.5">
+          <Vohnyk mood="joy" className="h-16 w-16 flex-none" />
+          <div>
           <h1 className="mb-1 text-2xl font-extrabold">{t.greeting(profile.nickname ?? "", dayPart)}</h1>
           <p className="text-sm text-muted">{t.subtitle}</p>
+          </div>
         </div>
       </header>
 
@@ -108,17 +117,16 @@ export default async function TodayPage() {
           <p className="mb-3.5 text-sm text-muted">{t.subjectsSubtitle}</p>
           <div className="grid grid-cols-2 gap-2.5 min-[1200px]:grid-cols-3">
             {schoolSubjects.map((s) => {
+              const brand = subjectBrand(s.name_uk);
               const label = (
                 <>
-                  <span className="mb-1.5 block text-2xl" aria-hidden="true">
-                    {s.config.icon ?? "📘"}
-                  </span>
-                  <b className="block text-[14px]">{s.config.shortNameUk ?? s.name_uk}</b>
+                  <SubjectIcon icon={brand.icon} color={brand.color} />
+                  <b className="block text-[17px] leading-tight">{s.config.shortNameUk ?? s.name_uk}</b>
                 </>
               );
               if (s.is_stub) {
                 return (
-                  <Link key={s.id} href={`/soon/${s.code}`} className={`${tileBase} opacity-60`}>
+                  <Link key={s.id} href={`/soon/${s.code}`} className={`${subjectTile} opacity-60`} style={tint(brand.color)}>
                     {label}
                     <span className="text-[14px] text-muted">{t.soon}</span>
                   </Link>
@@ -128,7 +136,7 @@ export default async function TodayPage() {
                 // S4: an activated subject opens the child's own minimal subject
                 // screen — "Почати урок" (the S3 "тато-only" restriction is lifted).
                 return (
-                  <Link key={s.id} href={`/subject/${s.id}`} className={`${tileBase} border-secondary`}>
+                  <Link key={s.id} href={`/subject/${s.id}`} className={subjectTile} style={tint(brand.color)}>
                     {label}
                   </Link>
                 );
@@ -152,17 +160,18 @@ export default async function TodayPage() {
               <h2 className="mt-5 mb-1 text-lg font-bold">{t.coursesTitle}</h2>
               <p className="mb-3.5 text-sm text-muted">{t.coursesSubtitle}</p>
               <div className="grid grid-cols-2 gap-2.5 min-[1200px]:grid-cols-3">
-                {courses.map((c) => (
-                  <Link key={c.id} href={`/subject/${c.id}`} className={`${tileBase} relative border-secondary`}>
+                {courses.map((c) => {
+                  const brand = subjectBrand(c.name_uk);
+                  return (
+                  <Link key={c.id} href={`/subject/${c.id}`} className={`${subjectTile} relative`} style={tint(brand.color)}>
                     <span className="absolute top-1.5 right-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[14px] font-bold text-primary">
                       {t.courseBadge}
                     </span>
-                    <span className="mb-1.5 block text-2xl" aria-hidden="true">
-                      {c.config.icon ?? "🧩"}
-                    </span>
-                    <b className="block text-[14px]">{c.config.shortNameUk ?? c.name_uk}</b>
+                    <SubjectIcon icon={brand.icon} color={brand.color} />
+                    <b className="block text-[17px] leading-tight">{c.config.shortNameUk ?? c.name_uk}</b>
                   </Link>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}

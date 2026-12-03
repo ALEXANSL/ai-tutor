@@ -1,6 +1,7 @@
 "use client";
 import { explainDeckSlide } from "@/app/actions/deck-explain";
 import { useEffect, useRef, useState } from "react";
+import { Vohnyk } from "@/components/brand/Vohnyk";
 import { loadPdfDocument, renderPdfPage, isRenderCancelledError, type PdfRenderTaskLike, type PdfPageProxyLike } from "@/components/child/pdfEngine";
 
 const AUDIO_ERROR = "Не вдалося завантажити озвучення.";
@@ -22,6 +23,8 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   const [openExplanation, setOpenExplanation] = useState<number | null>(null);
   const explaining = useRef(new Set<number>());
   const [auto, setAuto] = useState(true);
+  const [playing, setPlaying] = useState(false), [time, setTime] = useState(0), [dur, setDur] = useState(0);
+  const [vol, setVol] = useState(1), [muted, setMuted] = useState(false);
   // `full` covers both the real Fullscreen API and the in-page fallback used where
   // the API is missing (iPhone Safari): in both cases the player fills the screen.
   const [full, setFull] = useState(false);
@@ -40,10 +43,13 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     if (sound.current === undefined) sound.current = savedSound();
     if (sound.current) { el.volume = sound.current.volume; el.muted = sound.current.muted; }
   };
+  // The custom volume controls follow the element: applying the saved sound above fires
+  // "volumechange", which onVolumeChange mirrors into vol/muted.
   function onVolumeChange() {
     const el = audio.current;
     if (!el) return;
     sound.current = { volume: el.volume, muted: el.muted };
+    setVol(el.volume); setMuted(el.muted);
     try { localStorage.setItem(SOUND_KEY, JSON.stringify(sound.current)); } catch { /* private mode: keep it for this visit */ }
   }
   // D-147: a short breath between slides, so a sentence does not seem cut off by the next slide.
@@ -84,7 +90,7 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
   function go(n: number, play = audio.current?.paused === false) {
     if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
     setOpenExplanation(null);
-    audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setIndex(n);
+    audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setTime(0); setDur(0); setPlaying(false); setIndex(n);
   }
   async function explain() {
     if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
@@ -133,20 +139,69 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     if (el && resumeAt.current) { el.currentTime = resumeAt.current; resumeAt.current = 0; }
     if (el && continuePlaying.current && drawn === index) { continuePlaying.current = false; void el.play().catch(() => {}); }
   }
-  // In fullscreen this sits in the top bar so the slide gets the most height (phones in landscape).
-  const autoToggle = <div className="shrink-0"><label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Автоперехід після озвучення</label></div>;
-  const button = (full ? "min-h-10 px-3" : "min-h-12 px-4") + " rounded-xl border border-current disabled:opacity-40";
-  return <section ref={viewer} data-full={full || undefined} className={full ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col gap-2 bg-black p-2 text-white sm:gap-3 sm:p-3" : "flex flex-col gap-3 bg-surface p-3"} aria-label="Презентація з озвученням">
-    <nav aria-label="Переходи між слайдами" className="flex shrink-0 flex-wrap items-center gap-2"><button className={button} disabled={!index} onClick={() => go(index - 1)}>← Назад</button><label>Слайд <select className={button + " bg-transparent"} value={index} onChange={e => go(Number(e.target.value))}>{scripts.map((_, i) => <option key={i} value={i} className="text-black">{i + 1} із {scripts.length}</option>)}</select></label><button className={button} disabled={index + 1 >= scripts.length} onClick={() => go(index + 1)}>Далі →</button>
-    <button type="button" className={button} onClick={() => void explain()}>Пояснити</button>
-    <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}</nav>
-    <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
-    {openExplanation === index && <aside className="max-h-[30dvh] shrink-0 space-y-2 overflow-auto rounded-xl border border-current p-3" aria-label="Пояснення до слайда">
+  // Brand book v1 (2026-12-03): a child-friendly player instead of the browser's own
+  // controls — big round play button with Вогник, slide dots, a styled switch.
+  const fmt = (t: number) => Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00";
+  function togglePlay() {
+    const el = audio.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => setError("Натисни відтворення, щоб продовжити слухати."));
+    else el.pause();
+  }
+  function setVolume(v: number) {
+    const el = audio.current;
+    if (!el) return;
+    el.volume = v; el.muted = v === 0;
+  }
+  function toggleMute() { const el = audio.current; if (el) el.muted = !el.muted; }
+  const autoToggle = <label className="inline-flex shrink-0 cursor-pointer items-center gap-2.5 font-bold">
+    <input type="checkbox" className="peer sr-only" checked={auto} onChange={e => setAuto(e.target.checked)} />
+    <span aria-hidden="true" className="relative h-7 w-12 rounded-full bg-current/25 transition-colors peer-checked:bg-secondary peer-focus-visible:outline-3 peer-focus-visible:outline-focus after:absolute after:top-1 after:left-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
+    Автоперехід після озвучення
+  </label>;
+  const button = (full ? "min-h-11 px-4" : "min-h-12 px-5") + " inline-flex items-center gap-2 rounded-full border-2 border-current/30 font-bold transition active:scale-95 disabled:opacity-35";
+  const primary = (full ? "min-h-11 px-5" : "min-h-12 px-6") + " inline-flex items-center gap-2 rounded-full bg-primary font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-35";
+  const progress = dur ? Math.min(100, (time / dur) * 100) : 0;
+  return <section ref={viewer} data-full={full || undefined} className={full ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col gap-2 bg-black p-2 text-white sm:gap-3 sm:p-3" : "flex flex-col gap-3 rounded-3xl bg-surface p-3 sm:p-4"} aria-label="Презентація з озвученням">
+    <nav aria-label="Переходи між слайдами" className="flex shrink-0 flex-wrap items-center gap-2">
+      <button className={button} disabled={!index} onClick={() => go(index - 1)}>← Назад</button>
+      <button className={primary} disabled={index + 1 >= scripts.length} onClick={() => go(index + 1)}>Далі →</button>
+      <span className="grow" />
+      <button type="button" className={button} onClick={() => void explain()}>Пояснити</button>
+      <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}
+    </nav>
+    <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-2xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
+    <div role="group" aria-label={`Слайд ${index + 1} із ${scripts.length}`} className="flex shrink-0 flex-wrap items-center justify-center gap-1.5">
+      {scripts.map((_, i) => <button key={i} type="button" data-slide={i} aria-label={`Перейти до слайда ${i + 1}`} aria-current={i === index ? "step" : undefined} onClick={() => go(i)} className="grid h-8 min-w-8 place-items-center">
+        <span aria-hidden="true" className={"block h-3 rounded-full transition-all " + (i === index ? "w-8 bg-primary" : i < index ? "w-3 bg-secondary" : "w-3 bg-current/25")} />
+      </button>)}
+      <span className="ml-2 text-sm font-bold tabular-nums opacity-70">{index + 1} / {scripts.length}</span>
+    </div>
+    {openExplanation === index && <aside className="max-h-[30dvh] shrink-0 space-y-2 overflow-auto rounded-2xl border-2 border-voice/40 p-3" aria-label="Пояснення до слайда">
       <div className="flex items-center justify-between gap-2"><strong>Пояснення до слайда {index + 1}</strong><button type="button" className="min-h-10 underline" onClick={() => setOpenExplanation(null)}>Закрити</button></div>
       <p role="status" className="whitespace-pre-line">{explanations[index]?.text ?? explanations[index]?.error ?? "Готуємо пояснення…"}</p>
     </aside>}
     {error && <p role="alert" className="shrink-0">{error}</p>}
-    <audio key={`voice-${index}`} ref={attachAudio} onVolumeChange={onVolumeChange} controls preload="metadata" className="w-full shrink-0" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady} onEnded={() => { if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
+    <div className={"flex shrink-0 items-center gap-3 rounded-2xl p-2 " + (full ? "bg-white/10" : "bg-surface-alt")}>
+      <button type="button" onClick={togglePlay} aria-label={playing ? "Пауза" : "Слухати"} className="grid h-14 w-14 flex-none place-items-center rounded-full bg-primary text-white shadow-md transition active:scale-95">
+        {playing
+          ? <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor" /></svg>
+          : <svg viewBox="0 0 24 24" className="ml-0.5 h-6 w-6" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor" /></svg>}
+      </button>
+      <Vohnyk mood={playing ? "joy" : "calm"} sparks={false} className={"h-11 w-11 flex-none " + (playing ? "motion-safe:animate-bounce" : "")} />
+      <div className="min-w-0 flex-1">
+        <input type="range" aria-label="Перемотати озвучення" min={0} max={dur || 0} step={0.1} value={Math.min(time, dur || 0)} onChange={e => { const el = audio.current; if (el) el.currentTime = Number(e.target.value); }}
+          className="h-2 w-full cursor-pointer appearance-none rounded-full accent-[var(--primary)]" style={{ background: `linear-gradient(to right, var(--primary) ${progress}%, color-mix(in srgb, currentColor 20%, transparent) ${progress}%)` }} />
+        <div className="mt-1 flex justify-between text-xs tabular-nums opacity-70"><span>{fmt(time)}</span><span>{fmt(dur)}</span></div>
+      </div>
+      <button type="button" onClick={toggleMute} aria-label={muted ? "Увімкнути звук" : "Вимкнути звук"} className="grid h-11 w-11 flex-none place-items-center rounded-full">
+        <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{muted ? <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /> : <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none" />}</svg>
+      </button>
+      <input type="range" aria-label="Гучність" min={0} max={1} step={0.05} value={muted ? 0 : vol} onChange={e => setVolume(Number(e.target.value))} className="hidden w-24 accent-[var(--primary)] sm:block" />
+    </div>
+    <audio key={`voice-${index}`} ref={attachAudio} onVolumeChange={onVolumeChange} preload="metadata" className="hidden" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onDurationChange={e => setDur(e.currentTarget.duration || 0)}
+      onEnded={() => { setPlaying(false); if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}
     {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;

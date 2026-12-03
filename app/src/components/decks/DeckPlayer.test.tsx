@@ -33,11 +33,9 @@ it("replaces the current slide and narration for next, previous, jump and automa
     checkSlide(2);
     await act(async () => (previous as HTMLButtonElement).click());
     checkSlide(1);
-    const select = container.querySelector("select")!;
-    await act(async () => {
-      select.value = "2";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const dot = container.querySelector<HTMLButtonElement>("button[data-slide='2']")!;
+    expect(dot.getAttribute("aria-label")).toBe("Перейти до слайда 3");
+    await act(async () => dot.click());
     checkSlide(3);
     await act(async () => container.querySelector("audio")!.dispatchEvent(new Event("ended")));
     // A short breath before the next slide, so the sentence is not cut off (D-147).
