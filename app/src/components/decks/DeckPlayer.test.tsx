@@ -109,3 +109,32 @@ it("pauses on the current slide and shows its separate explanation", async () =>
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps the volume the listener chose for the next slides and the next visit", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  localStorage.clear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["А", "Б", "В"]} />));
+    const first = container.querySelector("audio")!;
+    expect(first.volume).toBe(1);
+    await act(async () => { first.volume = 0.3; first.dispatchEvent(new Event("volumechange")); });
+    const next = container.querySelectorAll("nav button")[1] as HTMLButtonElement;
+    await act(async () => next.click());
+    const second = container.querySelector("audio")!;
+    expect(second).not.toBe(first);
+    expect(second.volume).toBeCloseTo(0.3);
+    await act(async () => root.unmount());
+    const again = createRoot(container);
+    await act(async () => again.render(<DeckPlayer id="deck" scripts={["А", "Б", "В"]} />));
+    expect(container.querySelector("audio")!.volume).toBeCloseTo(0.3);
+    await act(async () => again.unmount());
+  } finally {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
