@@ -204,13 +204,19 @@ export async function playlistVideoIds(access: string, playlistId: string, fetch
 
 /** Fills in the text of a video; every other snippet field is sent back unchanged (YouTube replaces the whole part). */
 export async function updateVideoSnippet(access: string, video: ChannelVideo, snippet: ChannelVideo["snippet"], fetchImpl: typeof fetch = fetch) {
-  await call(access, "PUT", "videos?part=snippet", { id: video.id, snippet: { ...video.snippet, ...snippet, categoryId: snippet.categoryId ?? video.snippet.categoryId ?? EDUCATION_CATEGORY } }, fetchImpl);
+  const next = { ...video.snippet, ...snippet };
+  await call(access, "PUT", "videos?part=snippet", { id: video.id, snippet: {
+    title: next.title, description: next.description ?? "", tags: next.tags ?? [], categoryId: next.categoryId ?? EDUCATION_CATEGORY,
+    ...(next.defaultLanguage ? { defaultLanguage: next.defaultLanguage } : {}), ...(next.defaultAudioLanguage ? { defaultAudioLanguage: next.defaultAudioLanguage } : {}),
+  } }, fetchImpl);
 }
 
 /** Marks a video "made for kids", keeping its privacy and a scheduled premiere time as they are. */
 export async function markMadeForKids(access: string, video: ChannelVideo, fetchImpl: typeof fetch = fetch) {
   const { privacyStatus, publishAt, embeddable, license, publicStatsViewable } = video.status;
-  await call(access, "PUT", "videos?part=status", { id: video.id, status: { privacyStatus, ...(publishAt ? { publishAt } : {}), embeddable, license, publicStatsViewable, selfDeclaredMadeForKids: true } }, fetchImpl);
+  // A scheduled premiere keeps its time only while it is still in the future (YouTube refuses a past one).
+  const scheduled = publishAt && Date.parse(publishAt) > Date.now() ? { publishAt } : {};
+  await call(access, "PUT", "videos?part=status", { id: video.id, status: { privacyStatus, ...scheduled, embeddable, license, publicStatsViewable, selfDeclaredMadeForKids: true } }, fetchImpl);
 }
 
 export const YOUTUBE_EDUCATION_CATEGORY = EDUCATION_CATEGORY;

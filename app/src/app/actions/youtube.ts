@@ -31,11 +31,11 @@ export async function tidyYouTubeChannel() {
   let query: string;
   try {
     const r = await tidyChannel(await youtubeAccessToken(refresh), familyId, settings, await currentGrade(familyId));
-    query = `youtube_tidy=${[r.videos, r.descriptionsAdded, r.playlistsRenamed, r.markedForKids, r.section ? 1 : 0].join("-")}`;
+    query = `youtube_tidy=${[r.videos, r.descriptionsAdded, r.playlistsRenamed, r.markedForKids, r.section ? 1 : 0, r.failed].join("-")}${r.problem ? `&youtube_problem=${encodeURIComponent(r.problem)}` : ""}`;
   } catch (error) {
     console.error(`youtube tidy failed: ${(error as Error).message}`);
     const code = error instanceof YouTubeError ? error.code : "failed";
-    query = `youtube_error=${code === "quota" ? "quota" : code === "revoked" ? "revoked" : "tidy"}`;
+    query = `youtube_error=${code === "quota" ? "quota" : code === "revoked" ? "revoked" : "tidy"}&youtube_problem=${encodeURIComponent(((error as Error).message || "").slice(0, 200))}`;
   }
   redirect(`/parent/settings?${query}#youtube`);
 }

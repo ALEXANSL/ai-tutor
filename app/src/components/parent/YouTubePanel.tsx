@@ -1,4 +1,6 @@
 import { disconnectYouTube, saveYouTubeOptions, tidyYouTubeChannel } from "@/app/actions/youtube";
+import { parentButton } from "@/app/parent/ui";
+import { PendingButton } from "./PendingButton";
 import { YOUTUBE_PRIVACY, YOUTUBE_PRIVACY_LABELS, type YouTubePrivacy } from "@/lib/youtube-metadata";
 
 const ERRORS: Record<string, string> = {
@@ -18,10 +20,12 @@ export interface YouTubePanelProps {
   connected: boolean;
   error: string | null;
   tidy: number[] | null;
+  /** YouTube's own words about what it refused, so the cause is visible without server logs. */
+  problem: string | null;
 }
 
 /** ADR-054: the family's YouTube channel: connect, automatic upload, tidy-up. */
-export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelProps) {
+export function YouTubePanel({ channel, connected, error, tidy, problem }: YouTubePanelProps) {
   const link = channel?.handle ? `https://www.youtube.com/${channel.handle}` : null;
   return (
     <div id="youtube" className="flex flex-col gap-3">
@@ -31,7 +35,7 @@ export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelPr
       <p className="text-[13px] text-p-muted">
         Коли ви натискаєте «Опублікувати дитині», урок сам з’являється на каналі: з описом, у плейлисті предмета й класу (наприклад «Історія · клас дитини»). Якщо урок переозвучено, на канал піде нова версія, а стара стане приватною. Нічого не видаляється.
       </p>
-      <a href="/api/google/youtube/connect" className="inline-flex min-h-11 items-center justify-center self-start rounded-xl bg-p-primary px-4 text-[14px] font-bold text-white">
+      <a href="/api/google/youtube/connect" className={channel ? "inline-flex min-h-11 items-center justify-center self-start rounded-xl border-2 border-p-primary px-4 text-[14px] font-bold text-p-primary" : `${parentButton} self-start`}>
         {channel ? "Підключити YouTube знову" : "▶ Підключити YouTube"}
       </a>
       {channel && (
@@ -48,11 +52,11 @@ export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelPr
               </select>
             </label>
             <p className="text-[13px] text-p-muted">{channel.grade ? `Клас для плейлистів: ${channel.grade}-й (з поточного навчального року; новий рік — нові плейлисти).` : "Навчальний рік не задано, тому плейлисти будуть без класу."}</p>
-            <button type="submit" className="inline-flex min-h-11 items-center justify-center self-start rounded-xl border border-p-line px-4 font-bold">Зберегти</button>
+            <span className="self-start"><PendingButton className={parentButton} pending="Зберігаю…">Зберегти</PendingButton></span>
           </form>
           <form action={tidyYouTubeChannel} className="flex flex-col gap-2">
             <p className="text-[13px] text-p-muted">Навести порядок: плейлисти отримають назви «Предмет · {channel.grade ?? "N"}-й клас», відео без опису отримають опис, усі уроки позначаться як дитячі й освітні, на головній каналу з’явиться розділ класу. Нічого не видаляється, доступ до відео не змінюється. Безкоштовно.</p>
-            <button type="submit" className="inline-flex min-h-11 items-center justify-center self-start rounded-xl border border-p-line px-4 text-[14px] font-bold">Навести порядок на каналі</button>
+            <span className="self-start"><PendingButton className={parentButton} pending="Наводжу порядок…">🧹 Навести порядок на каналі</PendingButton></span>
           </form>
           <form action={disconnectYouTube}>
             <button type="submit" className="text-[13px] underline">Відключити YouTube</button>
@@ -61,10 +65,12 @@ export function YouTubePanel({ channel, connected, error, tidy }: YouTubePanelPr
       )}
       {connected && <p role="status" className="text-[13px] font-bold text-p-success">YouTube підключено.</p>}
       {tidy && (
-        <p role="status" className="text-[13px] font-bold text-p-success">
+        <p role="status" className="rounded-xl border-2 border-p-success px-3 py-2 text-[14px] font-bold text-p-success">
           Готово. Відео на каналі: {tidy[0]}. Додано описів: {tidy[1]}. Перейменовано плейлистів: {tidy[2]}. Позначено як дитячі: {tidy[3]}. {tidy[4] ? "Розділ класу на головній оновлено." : "Розділ класу на головній YouTube не дозволив створити."}
+          {tidy[5] ? ` Не вдалося змінити: ${tidy[5]}.` : ""}
         </p>
       )}
+      {problem && <p className="text-[13px] text-p-muted">Відповідь YouTube: {problem}</p>}
       {error && <p role="alert" className="text-[13px] font-bold text-p-danger">{ERRORS[error] ?? ERRORS.failed}</p>}
     </div>
   );

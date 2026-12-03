@@ -31,6 +31,31 @@ export interface LessonForDescription {
   takeaways: string[];
 }
 
+const AUTO_FOOTER = "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).";
+
+/** A description this app wrote without the lesson plan: may be replaced once the plan is found. */
+export function isThinAutoDescription(text: string | undefined) {
+  return !!text && text.includes(AUTO_FOOTER) && !text.includes("Про що урок:");
+}
+
+function words(text: string) {
+  return new Set(text.toLowerCase().split(/[^\p{L}\d]+/u).filter(w => w.length > 2));
+}
+
+/** The lesson a hand-uploaded video is: titles may differ in case, author names or extra words. */
+export function matchLesson<T extends { title: string }>(videoTitle: string, lessons: T[]): T | undefined {
+  const v = words(videoTitle);
+  let best: { lesson: T; score: number } | undefined;
+  for (const lesson of lessons) {
+    const l = words(lesson.title);
+    if (!v.size || !l.size) continue;
+    const shared = [...v].filter(w => l.has(w)).length;
+    const score = shared / Math.min(v.size, l.size);
+    if (score >= 0.75 && (!best || score > best.score)) best = { lesson, score };
+  }
+  return best?.lesson;
+}
+
 const DESCRIPTION_LIMIT = 4800; // YouTube's limit is 5000 bytes; Cyrillic counts as 2 bytes, see utf8Cut.
 
 function utf8Cut(text: string, bytes: number) {
@@ -53,7 +78,7 @@ export function videoDescription(lesson: LessonForDescription & { grade?: number
     `${clean(lesson.title)}${lesson.subject ? ` — урок з предмета «${prettySubject(lesson.subject)}»` : ""}${lesson.grade ? `, ${lesson.grade} клас` : ""}.`,
     takeaways.length ? `Головне з уроку:\n${takeaways.slice(0, 8).map(t => `• ${t}`).join("\n")}` : "",
     headings.length ? `Про що урок:\n${headings.map((h, i) => `${i + 1}. ${h}`).join("\n")}` : "",
-    "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).",
+    AUTO_FOOTER,
   ].filter(Boolean);
   return utf8Cut(parts.join("\n\n"), DESCRIPTION_LIMIT);
 }
