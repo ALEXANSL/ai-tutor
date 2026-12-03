@@ -77,8 +77,8 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
       {team?.review && <section aria-label="Як команда готувала урок" className="space-y-1 text-sm"><p className="font-semibold">Рецензія команди ШІ{team.edited ? " (зауваження виправлено редактором)" : ""}</p><p>{team.review.summary}</p><p>{REVIEW_CRITERIA.map(key => `${REVIEW_LABELS[key]} ${team.review!.scores[key]}/5`).join(" · ")}</p>{team.models && <p className="opacity-70">Моделі: {Object.entries(team.models).map(([role, model]) => `${role} — ${model}`).join(", ")}</p>}</section>}
       {plan && <form action={reformatDeck.bind(null, id)} className="space-y-2">
         {deck.generated?.layoutChecked && <p className="text-sm font-semibold">Текстові поля перевірено під час складання презентації.</p>}
-        <p className="text-sm">Зібрати презентацію заново зі збереженим текстом, ілюстраціями та озвученням.</p>
-        <button className={parentButton}>Виправити форматування</button>
+        <p className="text-sm">Зібрати презентацію заново в новому яскравому дизайні зі збереженим текстом, ілюстраціями та озвученням. Безкоштовно; відео збирається заново.</p>
+        <button className={parentButton}>Оновити вигляд</button>
       </form>}
       {plan && <form action={redrawDeckIllustrations.bind(null, id)} className="space-y-1"><p className="text-sm">Ілюстрації за темою: {illustrated} із {plan.slides.length} слайдів. Можна намалювати їх заново: сценарій і озвучка лишаться, оплачуються лише нові картинки{redrawCost ? ` (приблизно ${"$" + redrawCost.toFixed(2)})` : ""}.</p>{failures.length > 0 && <div role="status" className="text-sm"><p>Чому частина слайдів без ілюстрацій:</p><ul className="list-disc pl-5">{failures.map(f => <li key={`${f.provider}-${f.model}-${f.code}`}>{f.provider} / {f.model}: {f.code ? `HTTP ${f.code}, ` : ""}{f.reason} ({f.count})</li>)}</ul></div>}<button className={parentButton}>Перемалювати ілюстрації</button></form>}
     </>}

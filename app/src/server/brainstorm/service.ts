@@ -1,0 +1,208 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { z } from "zod";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/server/ai/router";
+import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/ai/types";
+import { forFamily } from "@/server/db/family-scope";
+import { createServiceClient } from "@/server/supabase/clients";
+import { geminiStudio } from "@/server/studio/gemini";
+import {
+  AGENTS, BRAINSTORM_TYPE, afterRound, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
+  type Agent, type BrainstormMessage, type BrainstormSession,
+} from "@/lib/brainstorm";
+
+/**
+ * D-152: «Мозковий штурм ШІ». Sessions are `jobs` rows (type `brainstorm.session`, status "done",
+ * so the job runner never claims them), like the catalog archive: no SQL migration.
+ * One server call runs one round: the three AIs answer in parallel (each sees all earlier rounds),
+ * so a round stays well inside the 300 s worker limit. The page calls the next round itself.
+ */
+
+type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
+/** Strongest model of each provider, with a reserve if the primary is down or unknown.
+ * Seeded once into `model_routes` (role `brainstorm.<agent>`); an edited row there wins. */
+export const BRAINSTORM_ROUTES: Record<Agent | "summary", { primary: Model; fallback: Model; maxTokens: number }> = {
+  claude: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 4000 },
+  gpt: { primary: { provider: "openai", model: "gpt-5.4" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 6000 },
+  // Gemini Pro thinks before answering; the thinking counts against the output allowance.
+  gemini: { primary: { provider: "gemini", model: "gemini-3.1-pro-preview" }, fallback: { provider: "gemini", model: "gemini-3.1-flash-lite" }, maxTokens: 12000 },
+  summary: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "openai", model: "gpt-5.4" }, maxTokens: 4000 },
+};
+const PRICES = [
+  { provider: "openai", model: "gpt-5.4", input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 <=272K tokens; docs/03." },
+  { provider: "anthropic", model: "claude-opus-5-5", input_usd_per_mtok: 4, output_usd_per_mtok: 20, cache_read_usd_per_mtok: 0.2, notes: "docs/03 2.1" },
+  { provider: "anthropic", model: "claude-sonnet-5", input_usd_per_mtok: 2, output_usd_per_mtok: 10, notes: "docs/03" },
+  { provider: "gemini", model: "gemini-3.1-pro-preview", input_usd_per_mtok: 2, output_usd_per_mtok: 12, cache_read_usd_per_mtok: 0.2, notes: "Gemini 3.1 Pro preview, <=200K prompt; ai.google.dev/pricing, D-152." },
+  { provider: "gemini", model: "gemini-3.1-flash-lite", input_usd_per_mtok: 0.25, output_usd_per_mtok: 1.5, notes: "Workshop source and design, docs/03." },
+];
+const TIMEOUT_MS = 150_000;
+
+let prompts: Record<string, string> | undefined;
+function promptSection(name: "participant" | "summary") {
+  if (!prompts) {
+    const text = readFileSync(join(process.cwd(), "prompts/brainstorm.md"), "utf8");
+    prompts = Object.fromEntries(text.split(/^## /m).slice(1).map(part => {
+      const nl = part.indexOf("\n");
+      return [part.slice(0, nl).trim(), part.slice(nl + 1).trim()];
+    }));
+  }
+  const own = prompts[name];
+  if (!own) throw new Error(`prompts/brainstorm.md has no "${name}" section.`);
+  return own;
+}
+
+async function route(familyId: string, who: Agent | "summary"): Promise<ModelRoute> {
+  const plan = BRAINSTORM_ROUTES[who], role = `brainstorm.${who}`;
+  const db = createServiceClient();
+  const prices = await db.from("model_prices").upsert(PRICES, { onConflict: "provider,model", ignoreDuplicates: true });
+  if (prices.error) throw new AiNotConfiguredError("brainstorm_price");
+  const seeded = await db.from("model_routes").upsert({
+    family_id: familyId, role,
+    primary_provider: plan.primary.provider, primary_model: plan.primary.model,
+    fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model,
+    params: { max_tokens: plan.maxTokens, effort: "medium", timeout_ms: TIMEOUT_MS, budget_policy: "primary" },
+  }, { onConflict: "family_id,role", ignoreDuplicates: true });
+  if (seeded.error) throw new AiNotConfiguredError("brainstorm_route");
+  const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", role).maybeSingle<ModelRoute>();
+  if (error || !data) throw new AiNotConfiguredError("brainstorm_route_read");
+  return data;
+}
+
+/** The workshop's Gemini adapter answers with an envelope; a failed answer is a provider error here. */
+const gemini: ProviderAdapters["structured"][string] = async req => {
+  const { data, usage } = await geminiStudio(req);
+  if (data.failure) throw new ProviderError(`gemini ${data.failure.code}`, "gemini", 200, true);
+  return { data: data.result, usage };
+};
+const deps = { ...defaultRouterDeps, providers: { ...defaultRouterDeps.providers, structured: { ...defaultRouterDeps.providers.structured, gemini } } };
+
+async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Agent | "summary", prompt: string, schema: S) {
+  const r = await route(familyId, who);
+  const answer = await callStructured(r.role, { system: promptSection(who === "summary" ? "summary" : "participant"), prompt, schema },
+    { familyId, ref: { table: "jobs", id: sessionId } }, { ...deps, loadRoute: async () => r });
+  return { result: schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}`, costUsd: answer.costUsd };
+}
+
+// ---------- storage ----------
+
+export async function listSessions(familyId: string) {
+  const { data, error } = await forFamily(familyId)
+    .select("jobs", "id, created_at, question:payload->>question, state:payload->>state, round:payload->round, cost:payload->costUsd")
+    .eq("type", BRAINSTORM_TYPE).order("created_at", { ascending: false }).limit(50)
+    .returns<{ id: string; created_at: string; question: string; state: string; round: number; cost: number }[]>();
+  if (error) throw new Error("Не вдалося прочитати сесії.");
+  return data ?? [];
+}
+
+export async function loadSession(familyId: string, id: string): Promise<BrainstormSession | null> {
+  const { data, error } = await forFamily(familyId).select("jobs", "payload").eq("type", BRAINSTORM_TYPE).eq("id", id).maybeSingle<{ payload: BrainstormSession }>();
+  if (error) throw new Error("Не вдалося прочитати сесію.");
+  return data ? { ...data.payload, id } : null;
+}
+
+/** Saves only if nobody else saved meanwhile (`updatedAt` is the version), so two tabs never double-pay. */
+async function save(familyId: string, s: BrainstormSession, expectUpdated: string) {
+  const { data, error } = await forFamily(familyId).update("jobs", { payload: s })
+    .eq("type", BRAINSTORM_TYPE).eq("id", s.id).eq("payload->>updatedAt", expectUpdated).select("id");
+  if (error) throw new Error("Не вдалося зберегти сесію.");
+  return (data?.length ?? 0) > 0;
+}
+
+export async function createSession(familyId: string, question: string, rounds: number) {
+  const id = randomUUID();
+  const s = newSession(id, question, rounds, new Date().toISOString());
+  const { error } = await forFamily(familyId).insert("jobs", { id, type: BRAINSTORM_TYPE, status: "done", payload: s });
+  if (error) throw new Error("Не вдалося створити сесію.");
+  return s;
+}
+
+export async function deleteSession(familyId: string, id: string) {
+  const { error } = await forFamily(familyId).delete("jobs").eq("type", BRAINSTORM_TYPE).eq("id", id);
+  if (error) throw new Error("Не вдалося видалити сесію.");
+}
+
+// ---------- the discussion ----------
+
+/** A round in flight holds the session this long (the worker limit is 300 s). */
+const ROUND_LEASE_MS = 290_000;
+
+/** Runs the next round if the session is running; returns the saved session. */
+export async function runRound(familyId: string, id: string): Promise<BrainstormSession> {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  if (s.state !== "running") return s;
+  if (s.busyUntil && Date.parse(s.busyUntil) > Date.now()) return s;
+  // Claim the round first so a second tab does not start the same paid round.
+  const claimedAt = new Date().toISOString();
+  const claimed: BrainstormSession = { ...s, busyUntil: new Date(Date.now() + ROUND_LEASE_MS).toISOString(), updatedAt: claimedAt };
+  if (!(await save(familyId, claimed, s.updatedAt))) return (await loadSession(familyId, id)) ?? s;
+  const round = s.round + 1;
+  const turns = await Promise.all(AGENTS.map(async (agent): Promise<BrainstormMessage> => {
+    const at = () => new Date().toISOString();
+    try {
+      const { result, model, costUsd } = await ask(familyId, id, agent, roundPrompt(s, agent, round), turnSchema);
+      return { round, speaker: agent, text: result.message.trim(), position: result.position.trim(), agree: result.agree, consensus: result.agree ? result.consensus.trim() : "", model, costUsd, at: at() };
+    } catch (e) {
+      console.error(`brainstorm ${agent} failed`, e);
+      return { round, speaker: agent, text: "", error: e instanceof Error ? e.message.slice(0, 200) : "помилка", at: at() };
+    }
+  }));
+  const cost = turns.reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
+  // Alex may have paused meanwhile: the paid round is still kept, on top of the latest version.
+  let base = claimed;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let next = afterRound({ ...base, busyUntil: undefined }, round, turns, cost);
+    if (base.state !== "running" && next.state === "running") next = { ...next, state: base.state };
+    if (next.state === "consensus") next = await withSummary(familyId, next);
+    next = { ...next, updatedAt: new Date().toISOString() };
+    if (await save(familyId, next, base.updatedAt)) return next;
+    const latest = await loadSession(familyId, id);
+    if (!latest || latest.round !== s.round) return latest ?? next;
+    base = latest;
+  }
+  throw new Error("Не вдалося зберегти раунд. Оновіть сторінку.");
+}
+
+async function withSummary(familyId: string, s: BrainstormSession): Promise<BrainstormSession> {
+  try {
+    const { result, model, costUsd } = await ask(familyId, s.id, "summary", summaryPrompt(s), summarySchema);
+    return { ...s, summary: { ...result, model, costUsd }, costUsd: round6(s.costUsd + costUsd) };
+  } catch (e) {
+    console.error("brainstorm summary failed", e);
+    return { ...s, note: "Підсумок не вдався. Натисніть «Завершити й підсумувати» ще раз." };
+  }
+}
+
+export async function continueSession(familyId: string, id: string, comment: string, rounds: number) {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  if (s.state === "running") return s;
+  const next = continueWith(s, comment, rounds, new Date().toISOString());
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  return next;
+}
+
+/** Stops the discussion and writes the final summary. */
+export async function finishSession(familyId: string, id: string) {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  if (s.state === "running") throw new Error("Дочекайтеся кінця раунду або натисніть «Пауза».");
+  if (!s.messages.some(m => m.speaker !== "alex" && !m.error)) return s;
+  const done = await withSummary(familyId, s);
+  const next: BrainstormSession = { ...done, state: done.summary ? "finished" : s.state, updatedAt: new Date().toISOString() };
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  return next;
+}
+
+/** Pause: the current round finishes, no new round starts. */
+export async function pauseSession(familyId: string, id: string) {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  if (s.state !== "running") return s;
+  const next: BrainstormSession = { ...s, state: "paused", pauseAt: s.round, note: "Пауза на ваше прохання.", updatedAt: new Date().toISOString() };
+  // A round in flight keeps its answers and then respects the pause (see runRound).
+  if (!(await save(familyId, next, s.updatedAt))) return pauseSession(familyId, id);
+  return next;
+}
