@@ -1,0 +1,184 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  continueBrainstormAction, deleteBrainstormAction, finishBrainstormAction, pauseBrainstormAction, runBrainstormRoundAction,
+  type BrainstormResult,
+} from "@/app/actions/brainstorm";
+import { parentButton, parentInput } from "@/app/parent/ui";
+import { AGENTS, AGENT_LABEL, MAX_ROUNDS_PER_CYCLE, money, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { STATE_LABEL } from "./labels";
+
+const COLOR: Record<Speaker, string> = {
+  claude: "border-l-[#d97757]",
+  gpt: "border-l-[#10a37f]",
+  gemini: "border-l-[#4285f4]",
+  alex: "border-l-p-primary",
+};
+const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
+
+/** D-152: the live discussion. While the session runs, the page asks the server for one round at a time. */
+export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
+  const [s, setS] = useState(initial);
+  const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [comment, setComment] = useState("");
+  const [rounds, setRounds] = useState(initial.roundsPerCycle);
+  const inFlight = useRef(false);
+  const [tick, setTick] = useState(0);
+
+  const apply = (r: BrainstormResult) => {
+    if (r.status === "ok") { setS(r.session); setError(null); return r.session; }
+    setError(r.message);
+    return null;
+  };
+
+  useEffect(() => {
+    if (s.state !== "running" || inFlight.current || error) return;
+    let cancelled = false;
+    const otherTab = s.busyUntil && Date.parse(s.busyUntil) > Date.now();
+    const timer = setTimeout(async () => {
+      inFlight.current = true;
+      setBusy("round");
+      try {
+        const next = apply(await runBrainstormRoundAction(s.id));
+        // Another tab holds this round: wait and look again instead of spinning.
+        if (next && next.round === s.round && next.state === "running" && !cancelled) await new Promise(r => setTimeout(r, 8000));
+      } catch {
+        setError("Зв’язок із сервером перервався. Натисніть «Спробувати ще раз».");
+      } finally {
+        inFlight.current = false;
+        setBusy(null);
+        if (!cancelled) setTick(t => t + 1);
+      }
+    }, otherTab ? 8000 : 50);
+    return () => { cancelled = true; clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.state, s.round, s.updatedAt, error, tick]);
+
+  const byRound = new Map<number, BrainstormMessage[]>();
+  for (const m of s.messages) {
+    const key = m.speaker === "alex" ? m.round + 0.5 : m.round;
+    byRound.set(key, [...(byRound.get(key) ?? []), m]);
+  }
+  const running = s.state === "running";
+  const canFinish = !running && !s.summary && s.messages.some(m => m.speaker !== "alex" && !m.error);
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5">
+        <p className="mb-1 text-[12px] font-bold text-p-muted">Питання</p>
+        <p className="whitespace-pre-wrap text-[15px] font-semibold">{s.question}</p>
+        <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
+          <span className="rounded-full bg-p-primary/15 px-2.5 py-0.5 font-bold text-p-primary" role="status">{STATE_LABEL[s.state]}</span>
+          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Раунд {s.round}{running ? ` із ${s.pauseAt}` : ""}</span>
+          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Витрачено {money(s.costUsd)} (ліміт сесії {money(s.costCapUsd)})</span>
+        </div>
+      </section>
+
+      {s.summary ? (
+        <section className="rounded-2xl border-2 border-p-success bg-p-surface px-5 py-4.5" aria-label="Підсумок">
+          <h2 className="mb-2 text-[16px] font-bold">{s.state === "consensus" ? "Згоди досягнуто: підсумок" : "Підсумок обговорення"}</h2>
+          <p className="mb-3 whitespace-pre-wrap text-[14px]">{s.summary.verdict}</p>
+          <SummaryList title="З чим погодились усі" items={s.summary.agreed} />
+          <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
+          <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
+          <p className="mt-2 text-[11px] text-p-muted">Підсумок: {s.summary.model} · {money(s.summary.costUsd)}</p>
+        </section>
+      ) : null}
+
+      {[...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([key, list]) => (
+        <section key={key} aria-label={Number.isInteger(key) ? `Раунд ${key}` : "Коментар Алекса"}>
+          {Number.isInteger(key) ? <h2 className="mb-2 text-[14px] font-bold text-p-muted">Раунд {key}</h2> : null}
+          <div className={Number.isInteger(key) ? "grid gap-3 min-[1100px]:grid-cols-3" : ""}>
+            {list.map((m, i) => <MessageCard key={`${key}-${m.speaker}-${i}`} m={m} />)}
+          </div>
+        </section>
+      ))}
+
+      {busy === "round" ? (
+        <p role="status" className="animate-pulse rounded-xl bg-p-surface px-4 py-3 text-[14px] font-semibold">
+          Раунд {s.round + 1}: {AGENTS.map(a => AGENT_LABEL[a]).join(", ")} думають… (зазвичай 30–90 секунд)
+        </p>
+      ) : null}
+      {s.note ? <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p> : null}
+      {error ? (
+        <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">
+          {error}{" "}
+          <button type="button" className="font-bold underline" onClick={() => setError(null)}>Спробувати ще раз</button>
+        </div>
+      ) : null}
+
+      {running ? (
+        <button type="button" className={secondary} disabled={busy === "pause"} onClick={async () => { setBusy("pause"); apply(await pauseBrainstormAction(s.id)); setBusy(b => (b === "pause" ? null : b)); }}>
+          Пауза після цього раунду
+        </button>
+      ) : (
+        <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5">
+          <h2 className="mb-2 text-[15px] font-semibold">{s.summary ? "Продовжити обговорення?" : "Ваш коментар"}</h2>
+          <textarea
+            value={comment}
+            onChange={e => setComment(e.target.value)}
+            rows={3}
+            maxLength={8000}
+            placeholder="Що врахувати, з чим ви не згодні, що уточнити (можна залишити порожнім)"
+            className={`${parentInput} block min-h-24 py-2`}
+            aria-label="Коментар для ШІ"
+          />
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="text-[13px] font-bold">
+              Ще раундів
+              <input type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} value={rounds} onChange={e => setRounds(Number(e.target.value))} className={`${parentInput} mt-1 block w-24`} />
+            </label>
+            <button type="button" className={parentButton} disabled={busy !== null} onClick={async () => {
+              setBusy("continue");
+              if (apply(await continueBrainstormAction(s.id, comment, rounds))) setComment("");
+              setBusy(null);
+            }}>{busy === "continue" ? "Зачекайте…" : "Продовжити"}</button>
+            {canFinish ? (
+              <button type="button" className={secondary} disabled={busy !== null} onClick={async () => { setBusy("finish"); apply(await finishBrainstormAction(s.id)); setBusy(null); }}>
+                {busy === "finish" ? "Пишу підсумок…" : "Завершити й підсумувати"}
+              </button>
+            ) : null}
+          </div>
+        </section>
+      )}
+
+      <form action={deleteBrainstormAction.bind(null, s.id)}>
+        <button type="submit" disabled={running} className="min-h-11 text-[13px] font-bold text-p-danger disabled:opacity-50">Видалити це обговорення</button>
+      </form>
+    </div>
+  );
+}
+
+function MessageCard({ m }: { m: BrainstormMessage }) {
+  return (
+    <article className={`rounded-xl border border-p-line border-l-4 bg-p-surface px-4 py-3 ${COLOR[m.speaker]}`}>
+      <header className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[14px] font-bold">{m.speaker === "alex" ? "Ваш коментар" : AGENT_LABEL[m.speaker]}</span>
+        {m.agree ? <span className="rounded-full bg-p-success/15 px-2 py-0.5 text-[11px] font-bold text-p-success">Згоден</span> : null}
+      </header>
+      {m.error ? (
+        <p className="text-[13px] text-p-muted">Не відповів у цьому раунді (сервіс недоступний). Обговорення йде далі без нього.</p>
+      ) : (
+        <>
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.text}</p>
+          {m.position ? <p className="mt-2 text-[13px]"><b>Позиція:</b> {m.position}</p> : null}
+          {m.agree && m.consensus ? <p className="mt-1 text-[13px]"><b>Спільне рішення:</b> {m.consensus}</p> : null}
+        </>
+      )}
+      {m.model ? <p className="mt-2 text-[11px] text-p-muted">{m.model} · {money(m.costUsd ?? 0)}</p> : null}
+    </article>
+  );
+}
+
+function SummaryList({ title, items, ordered }: { title: string; items: string[]; ordered?: boolean }) {
+  if (!items.length) return null;
+  const List = ordered ? "ol" : "ul";
+  return (
+    <div className="mb-2">
+      <h3 className="text-[13px] font-bold">{title}</h3>
+      <List className={`${ordered ? "list-decimal" : "list-disc"} pl-5 text-[14px]`}>{items.map((x, i) => <li key={i}>{x}</li>)}</List>
+    </div>
+  );
+}
