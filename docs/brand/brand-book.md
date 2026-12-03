@@ -1,6 +1,6 @@
 # Брендбук AI-TUTOR — v1.0 (2026-12-03)
 
-Повна візуальна версія (сторінка з прикладами): https://claude.ai/artifact/X19d9brkuhPBoh7JCkQtqe
+Повна візуальна версія (сторінка з прикладами): https://claude.ai/artifact/X19d9brkuhPBoh7JCkQtqe (джерело: `docs/brand/brandbook.html`)
 Варіанти логотипу: `docs/brand/logo-concepts.png`. Векторний знак: `app/public/brand/vohnyk.svg`, компонент `app/src/components/brand/Vohnyk.tsx`.
 
 > Статус: логотип на виборі в Алекса (рекомендовано «Вогник»). До рішення в застосунку стоїть «Вогник»; інший вибір замінює лише знак, решта брендбука не змінюється.
