@@ -8,6 +8,7 @@ import {
   upsertPlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
+import { writeVideoDescription } from "./describe";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -93,23 +94,34 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // 2. Videos: description, tags, category and the "made for kids" mark where missing.
   const videoSubject = new Map<string, string>();
   for (const playlist of playlists) for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
-  const lessons = (decks ?? []).map(d => d.payload).filter(d => d.generated?.plan?.slides.length);
+  const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length);
   const videos = await myUploads(access);
   report.videos = videos.length;
-  for (const video of videos) {
+  // D-151: every video without a real description gets one written from its lesson (in parallel,
+  // so a nightly run stays short); a failed writer falls back to the plain template.
+  const thin = videos.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description)).slice(0, 15);
+  await Promise.all(thin.map(async video => {
     const subject = videoSubject.get(video.id) || null;
-    const plan = matchLesson(video.snippet.title, lessons)?.generated?.plan?.slides ?? [];
-    if (!video.snippet.description?.trim() || (plan.length && isThinAutoDescription(video.snippet.description))) {
-      const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, {
-        ...video.snippet,
-        description: videoDescription({ title: video.snippet.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
-        tags: video.snippet.tags?.length ? video.snippet.tags : videoTags(video.snippet.title, subject, grade),
-        categoryId: YOUTUBE_EDUCATION_CATEGORY,
-        defaultLanguage: video.snippet.defaultLanguage ?? "uk",
-        defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
-      }));
-      if (ok) report.descriptionsAdded++;
-    }
+    const deck = matchLesson(video.snippet.title, lessons);
+    const plan = deck?.generated?.plan?.slides ?? [];
+    const written = await writeVideoDescription(family, { title: video.snippet.title, subject, grade, deck }).catch(error => {
+      console.error(`youtube description writer failed for "${video.snippet.title}": ${(error as Error).message}`);
+      return null;
+    });
+    const description = written?.description
+      ?? videoDescription({ title: video.snippet.title, subject, grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
+    if (description === video.snippet.description) return;
+    const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, {
+      ...video.snippet,
+      description,
+      tags: videoTags(video.snippet.title, subject, grade, [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
+      categoryId: YOUTUBE_EDUCATION_CATEGORY,
+      defaultLanguage: video.snippet.defaultLanguage ?? "uk",
+      defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
+    }));
+    if (ok) report.descriptionsAdded++;
+  }));
+  for (const video of videos) {
     if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
       if (await attempt("позначка «для дітей»", video.snippet.title, () => markMadeForKids(access, video))) report.markedForKids++;
     }
