@@ -7,6 +7,7 @@ import { getServiceAccountEmail } from "@/server/drive/service";
 import { DriveError } from "@/server/drive/google";
 import { YOUTUBE_STATE_COOKIE, YouTubeError } from "@/server/youtube/client";
 import { connectYouTube } from "@/server/youtube/connect";
+import { keepChannelTidy } from "@/server/youtube/agent";
 
 function statesMatch(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -50,6 +51,8 @@ export async function GET(request: NextRequest) {
       const kind = e instanceof YouTubeError ? e.code : "failed";
       return back(`youtube_error=${kind === "not_found" ? "no_channel" : kind === "not_configured" ? "not_configured" : kind === "revoked" ? "scope" : "failed"}`);
     }
+    // D-150: the channel is tidied at once, the parent presses nothing.
+    await keepChannelTidy(familyId);
     return back("youtube=connected");
   }
 

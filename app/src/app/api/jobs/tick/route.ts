@@ -6,6 +6,7 @@ import { isCronAuthorized } from "@/server/jobs/cron-auth";
 import { ensureJobHandlers } from "@/server/jobs/kick";
 import { enqueueJob, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
+import { keepAllChannelsTidy } from "@/server/youtube/agent";
 
 /**
  * Background tick (ADR-015). Called by Vercel Cron (daily "check the folder",
@@ -26,6 +27,8 @@ async function tick(request: Request) {
     await recoverDeckQueue().catch(() => console.warn("Presentation queue sweep deferred"));
     const { data } = await createServiceClient().from("families").select("id").returns<{ id: string }[]>();
     for (const f of data ?? []) await enqueueJob(f.id, JOB.sync, {}, { dedupeKey: JOB.sync });
+    // D-150: the nightly YouTube channel keeper (no button for the parent to press).
+    await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
   }
   const { processed } = await runJobs({ budgetMs: 270_000 });
   return NextResponse.json({ processed });

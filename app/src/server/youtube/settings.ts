@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { forFamily } from "@/server/db/family-scope";
 import { getServerSecret } from "@/server/env";
 import type { YouTubePrivacy } from "@/lib/youtube-metadata";
+import type { TidyReport } from "./channel";
 
 /**
  * ADR-054: the family's YouTube connection, one key-value row in `jobs` (like the
@@ -24,6 +25,10 @@ export interface YouTubeSettings {
   privacy: YouTubePrivacy;
   /** "grade:subjectId" -> playlist on the channel (the grade comes from the active academic year). */
   playlists: Record<string, string>;
+  /** D-150: the last automatic tidy-up (after connecting and every night). */
+  upkeep?: { at: string; report?: TidyReport; error?: string };
+  /** D-150: the one-off check of finished lessons that were not on the channel yet. */
+  audit?: { version: number; at: string; queued: number; linked: number };
 }
 
 function rowId(familyId: string) {

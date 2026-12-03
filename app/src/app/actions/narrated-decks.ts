@@ -205,7 +205,8 @@ export async function uploadDeckToYouTube(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck) throw new Error("Презентацію не знайдено.");
   if (!youtubeUploadWanted(deck, await getYouTubeSettings(familyId), true)) throw new Error("Викласти на YouTube можна, коли канал підключено й відео уроку готове.");
-  await updateDeck(familyId, id, deck, youtubePending(deck));
+  // D-150: on a lesson the quality check held back, this button is the parent's "upload anyway".
+  await updateDeck(familyId, id, deck, youtubePending(deck, deck.youtube?.state === "held"));
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
 }

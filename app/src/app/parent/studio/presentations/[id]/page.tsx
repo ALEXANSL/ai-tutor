@@ -49,8 +49,15 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
       {deck.video?.state === "ready" && <div aria-label="YouTube" className="space-y-1">
         {yt?.state === "pending" ? <p role="status">Урок викладається на YouTube у фоні. Сторінку можна закрити.{yt.error ? ` ${yt.error}` : ""}</p>
           : yt?.state === "ready" && yt.videoId && yt.videoAt === deck.video.at ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/watch?v=${yt.videoId}`} target="_blank" rel="noreferrer">дивитися урок</a>{yt.privacy === "unlisted" ? " (за посиланням)" : yt.privacy === "private" ? " (приватне)" : ""}</p>
-          : yt?.state === "error" ? <p role="alert">{yt.error}</p> : null}
-        {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
+          : yt?.state === "error" ? <p role="alert">{yt.error}</p>
+          : yt?.state === "held" ? <div role="alert" className="space-y-1">
+              <p className="font-bold">Незалежний рецензент не пропустив цей урок на YouTube. Дитині урок доступний як і раніше.</p>
+              {yt.quality?.summary && <p>{yt.quality.summary}</p>}
+              {!!yt.quality?.reasons?.length && <ul className="list-disc pl-5 text-sm">{yt.quality.reasons.map(r => <li key={r}>{r}</li>)}</ul>}
+              <p className="text-sm">Можна переробити урок з цими зауваженнями або викласти як є.</p>
+            </div> : null}
+        {yt?.quality?.verdict === "publish" && yt.quality.videoAt === deck.video.at && <p className="text-sm">Перевірку якості пройдено: {yt.quality.summary}</p>}
+        {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.state === "held" ? "Викласти на YouTube все одно" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
         {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
       </div>}
     </section>}

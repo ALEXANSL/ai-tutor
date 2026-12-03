@@ -1,0 +1,107 @@
+import "server-only";
+import { createServiceClient } from "@/server/supabase/clients";
+import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
+import { scheduleDeck } from "@/server/decks/lesson-deck";
+import { forFamily } from "@/server/db/family-scope";
+import { matchLesson } from "@/lib/youtube-metadata";
+import type { NarratedDeck } from "@/lib/narrated-deck";
+import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
+import { youtubePending } from "./publish";
+import { tidyChannel, type TidyReport } from "./channel";
+import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
+
+/**
+ * D-150: the channel keeper. Alex (2026-12-03) should never press "Навести порядок":
+ * the same tidy-up runs by itself right after the channel is connected and every night
+ * from the daily cron, and its last result is saved for the Settings panel.
+ * Text and marks only: nothing is deleted, privacy stays as the parent set it.
+ */
+export interface ChannelUpkeep { at: string; report?: TidyReport; error?: string }
+
+/** Bump to audit every finished lesson once more (Alex 2026-12-03: "audit the finished video
+ * lessons, the ones fit for publishing can be published"). */
+export const LESSON_AUDIT_VERSION = 1;
+
+/**
+ * D-150: every finished video lesson that is not on the channel yet goes through the
+ * independent quality check; the ones that pass are uploaded, the rest are held with the
+ * reasons on the lesson page. A lesson the parent already uploaded by hand is linked to its
+ * video instead of being uploaded twice. Each lesson runs as its own deck job (quota-safe).
+ */
+export async function auditLessonsForYouTube(familyId: string, access: string) {
+  const uploads = await myUploads(access);
+  const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ id: string; payload: NarratedDeck }[]>();
+  const result = { queued: 0, linked: 0 };
+  const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
+  for (const row of data ?? []) {
+    const deck = await getDeck(familyId, row.id);
+    const at = deck?.video?.state === "ready" ? deck.video.at : undefined;
+    if (!deck || deck.state !== "ready" || !at || !deck.slides.length) continue;
+    const y = deck.youtube;
+    if (y?.state === "pending" || y?.videoAt === at || y?.quality?.videoAt === at) continue;
+    const own = !y?.videoId ? uploads.find(v => !taken.has(v.id) && matchLesson(v.snippet.title, [deck])) : undefined;
+    if (own) {
+      await updateDeck(familyId, row.id, deck, { youtube: { state: "ready", videoId: own.id, videoAt: at, at: new Date().toISOString() } });
+      taken.add(own.id);
+      result.linked++;
+      continue;
+    }
+    await updateDeck(familyId, row.id, deck, youtubePending(deck));
+    await scheduleDeck(familyId, row.id);
+    result.queued++;
+  }
+  return result;
+}
+
+function reason(error: unknown) {
+  const code = error instanceof YouTubeError ? error.code : null;
+  if (code === "quota") return "YouTube тимчасово обмежив кількість змін на сьогодні. Наступна спроба завтра вночі.";
+  if (code === "revoked" || code === "not_configured") return "Доступ до YouTube втрачено. Підключіть канал знову.";
+  return `Не вдалося навести порядок: ${(error as Error).message}`.slice(0, 240);
+}
+
+/** Tidies one family's channel and saves the result; never throws. */
+export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep | null> {
+  const settings = await getYouTubeSettings(familyId).catch(() => null);
+  if (!settings) return null;
+  let upkeep: ChannelUpkeep;
+  try {
+    const refresh = openToken(settings.token);
+    if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
+    const access = await youtubeAccessToken(refresh);
+    const report = await tidyChannel(access, familyId, settings, await currentGrade(familyId));
+    upkeep = { at: new Date().toISOString(), report };
+    if ((settings.audit?.version ?? 0) < LESSON_AUDIT_VERSION) {
+      const audit = await auditLessonsForYouTube(familyId, access);
+      await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
+    }
+  } catch (error) {
+    console.error(`youtube upkeep failed: ${(error as Error).message}`);
+    upkeep = { at: new Date().toISOString(), error: reason(error) };
+  }
+  await updateYouTubeSettings(familyId, { upkeep }).catch(e => console.error(`youtube upkeep not saved: ${(e as Error).message}`));
+  return upkeep;
+}
+
+/** Daily cron: every family with a connected channel. */
+export async function keepAllChannelsTidy() {
+  const { data } = await createServiceClient().from("jobs").select("family_id").eq("type", YOUTUBE_SETTINGS_TYPE).returns<{ family_id: string }[]>();
+  for (const row of data ?? []) await keepChannelTidy(row.family_id);
+}
+
+export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; passed: number }
+
+/** For the Settings panel: where each finished lesson stands on the way to the channel. */
+export async function channelLessons(familyId: string): Promise<ChannelLessons> {
+  const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).returns<{ id: string; payload: NarratedDeck }[]>();
+  const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], passed: 0 };
+  for (const { id, payload: d } of data ?? []) {
+    const y = d.youtube;
+    if (!y) continue;
+    if (y.state === "ready" && y.videoId) out.onChannel++;
+    else if (y.state === "held" && d.state === "ready") out.held.push({ id, title: d.title });
+    else if (y.state === "pending" || y.state === "held") out.checking++;
+    if (y.quality?.verdict === "publish") out.passed++;
+  }
+  return out;
+}

@@ -11,7 +11,6 @@ const ERRORS: Record<string, string> = {
   not_configured: "Підключення до Google ще не налаштовано на сервері.",
   revoked: "Доступ до YouTube втрачено. Натисніть «Підключити YouTube» ще раз.",
   quota: "YouTube тимчасово обмежив кількість змін на сьогодні. Спробуйте завтра.",
-  tidy: "Не вдалося навести порядок на каналі. Спробуйте ще раз трохи пізніше.",
   failed: "Не вдалося підключити YouTube. Спробуйте ще раз.",
 };
 
@@ -19,13 +18,24 @@ export interface YouTubePanelProps {
   channel: { title: string; handle: string | null; connectedAt: string | null; auto: boolean; privacy: YouTubePrivacy; grade: number | null } | null;
   connected: boolean;
   error: string | null;
-  tidy: number[] | null;
-  /** YouTube's own words about what it refused, so the cause is visible without server logs. */
-  problem: string | null;
+  /** D-150: the channel keeper's last run (after connecting and every night). */
+  lessons: { onChannel: number; checking: number; held: { id: string; title: string }[]; passed: number } | null;
+  upkeep: { when: string; report?: { videos: number; descriptionsAdded: number; playlistsRenamed: number; markedForKids: number; section: boolean; failed: number; problem?: string }; error?: string } | null;
+}
+
+function upkeepText(u: NonNullable<YouTubePanelProps["upkeep"]>) {
+  if (u.error) return u.error;
+  const r = u.report!;
+  const changes = [
+    r.descriptionsAdded ? `додано описів: ${r.descriptionsAdded}` : "",
+    r.playlistsRenamed ? `перейменовано плейлистів: ${r.playlistsRenamed}` : "",
+    r.markedForKids ? `позначено як дитячі: ${r.markedForKids}` : "",
+  ].filter(Boolean);
+  return `Відео на каналі: ${r.videos}. ${changes.length ? `Зроблено: ${changes.join(", ")}.` : "Усе вже було в порядку."}${r.failed ? ` YouTube не дозволив змінити: ${r.failed}${r.problem ? ` (${r.problem})` : ""}.` : ""}`;
 }
 
 /** ADR-054: the family's YouTube channel: connect, automatic upload, tidy-up. */
-export function YouTubePanel({ channel, connected, error, tidy, problem }: YouTubePanelProps) {
+export function YouTubePanel({ channel, connected, error, upkeep, lessons }: YouTubePanelProps) {
   const link = channel?.handle ? `https://www.youtube.com/${channel.handle}` : null;
   return (
     <div id="youtube" className="flex flex-col gap-3">
@@ -54,23 +64,37 @@ export function YouTubePanel({ channel, connected, error, tidy, problem }: YouTu
             <p className="text-[13px] text-p-muted">{channel.grade ? `Клас для плейлистів: ${channel.grade}-й (з поточного навчального року; новий рік — нові плейлисти).` : "Навчальний рік не задано, тому плейлисти будуть без класу."}</p>
             <span className="self-start"><PendingButton className={parentButton} pending="Зберігаю…">Зберегти</PendingButton></span>
           </form>
-          <form action={tidyYouTubeChannel} className="flex flex-col gap-2">
-            <p className="text-[13px] text-p-muted">Навести порядок: плейлисти отримають назви «Предмет · {channel.grade ?? "N"}-й клас», відео без опису отримають опис, усі уроки позначаться як дитячі й освітні, на головній каналу з’явиться розділ класу. Нічого не видаляється, доступ до відео не змінюється. Безкоштовно.</p>
-            <span className="self-start"><PendingButton className={parentButton} pending="Наводжу порядок…">🧹 Навести порядок на каналі</PendingButton></span>
-          </form>
+          <div className="flex flex-col gap-2 rounded-xl bg-p-bg px-3 py-3">
+            <p className="text-[14px] font-bold">🤖 Порядок на каналі підтримується автоматично</p>
+            <p className="text-[13px] text-p-muted">Щоночі й одразу після підключення: плейлисти «Предмет · {channel.grade ?? "N"}-й клас», опис до кожного відео, позначка «для дітей», розділ класу на головній. Перед викладанням кожен урок перевіряє незалежний ШІ-рецензент: факти, вік, картинки. Неточний урок виправляється сам або чекає. Нічого не видаляється.</p>
+            {upkeep && (
+              <p role="status" className={`text-[13px] font-bold ${upkeep.error ? "text-p-danger" : "text-p-success"}`}>
+                Остання перевірка {upkeep.when}: {upkeepText(upkeep)}
+              </p>
+            )}
+            {lessons && (
+              <div className="text-[13px]">
+                <p>Уроків на каналі: {lessons.onChannel}. Пройшли перевірку якості: {lessons.passed}.{lessons.checking ? ` Перевіряються або викладаються зараз: ${lessons.checking}.` : ""}</p>
+                {!!lessons.held.length && (
+                  <>
+                    <p className="font-bold">Рецензент не пропустив ({lessons.held.length}), причини на сторінці уроку:</p>
+                    <ul className="list-disc pl-5">
+                      {lessons.held.map(l => <li key={l.id}><a className="underline" href={`/parent/studio/presentations/${l.id}`}>{l.title}</a></li>)}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+            <form action={tidyYouTubeChannel} className="self-start">
+              <PendingButton className="text-[13px] underline" pending="Перевіряю канал…">Перевірити зараз</PendingButton>
+            </form>
+          </div>
           <form action={disconnectYouTube}>
             <button type="submit" className="text-[13px] underline">Відключити YouTube</button>
           </form>
         </>
       )}
       {connected && <p role="status" className="text-[13px] font-bold text-p-success">YouTube підключено.</p>}
-      {tidy && (
-        <p role="status" className="rounded-xl border-2 border-p-success px-3 py-2 text-[14px] font-bold text-p-success">
-          Готово. Відео на каналі: {tidy[0]}. Додано описів: {tidy[1]}. Перейменовано плейлистів: {tidy[2]}. Позначено як дитячі: {tidy[3]}. {tidy[4] ? "Розділ класу на головній оновлено." : "Розділ класу на головній YouTube не дозволив створити."}
-          {tidy[5] ? ` Не вдалося змінити: ${tidy[5]}.` : ""}
-        </p>
-      )}
-      {problem && <p className="text-[13px] text-p-muted">Відповідь YouTube: {problem}</p>}
       {error && <p role="alert" className="text-[13px] font-bold text-p-danger">{ERRORS[error] ?? ERRORS.failed}</p>}
     </div>
   );
