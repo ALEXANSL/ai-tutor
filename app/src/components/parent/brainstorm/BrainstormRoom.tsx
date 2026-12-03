@@ -79,7 +79,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
       {s.summary ? (
         <section className="rounded-2xl border-2 border-p-success bg-p-surface px-5 py-4.5" aria-label="Підсумок">
           <h2 className="mb-2 text-[16px] font-bold">{s.state === "consensus" ? "Згоди досягнуто: підсумок" : "Підсумок обговорення"}</h2>
-          <p className="mb-3 whitespace-pre-wrap text-[14px]">{s.summary.verdict}</p>
+          <p className="mb-3 whitespace-pre-wrap text-[14px]"><Rich text={s.summary.verdict} /></p>
           <SummaryList title="З чим погодились усі" items={s.summary.agreed} />
           <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
           <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
@@ -162,7 +162,7 @@ function MessageCard({ m }: { m: BrainstormMessage }) {
         <p className="text-[13px] text-p-muted">Не відповів у цьому раунді (сервіс недоступний). Обговорення йде далі без нього.</p>
       ) : (
         <>
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.text}</p>
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed"><Rich text={m.text} /></p>
           {m.position ? <p className="mt-2 text-[13px]"><b>Позиція:</b> {m.position}</p> : null}
           {m.agree && m.consensus ? <p className="mt-1 text-[13px]"><b>Спільне рішення:</b> {m.consensus}</p> : null}
         </>
@@ -178,7 +178,14 @@ function SummaryList({ title, items, ordered }: { title: string; items: string[]
   return (
     <div className="mb-2">
       <h3 className="text-[13px] font-bold">{title}</h3>
-      <List className={`${ordered ? "list-decimal" : "list-disc"} pl-5 text-[14px]`}>{items.map((x, i) => <li key={i}>{x}</li>)}</List>
+      <List className={`${ordered ? "list-decimal" : "list-disc"} pl-5 text-[14px]`}>{items.map((x, i) => <li key={i}><Rich text={x} /></li>)}</List>
     </div>
   );
+}
+
+/** Models write a little Markdown: **bold** shows as bold, single *stars* are dropped. */
+function Rich({ text }: { text: string }) {
+  return <>{text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b> : part.replace(/(^|\s)\*(\S[^*]*\S|\S)\*/g, "$1$2"),
+  )}</>;
 }
