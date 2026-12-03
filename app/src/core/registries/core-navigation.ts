@@ -12,6 +12,7 @@ export function registerCoreNavigation(): void {
   const items = [
     { key: "dashboard", label: n.dashboard, icon: "📊", href: "/parent", order: 10, badge: "unread_notifications" as const, match: ["/parent/notifications"] },
     { key: "studio", label: n.studio, icon: "✨", href: "/parent/studio", order: 20 },
+    { key: "brainstorm", label: n.brainstorm, icon: "🧠", href: "/parent/brainstorm", order: 25 },
     { key: "subjects", label: n.subjectsAndCourses, icon: "🎓", href: "/parent/subjects", order: 30, match: ["/parent/courses"] },
     { key: "school", label: n.school, icon: "📅", href: "/parent/school", order: 40 },
     { key: "books", label: n.library, icon: "📚", href: "/parent/catalog", order: 50, match: ["/parent/books", "/parent/library", "/parent/videos", "/parent/audiobooks", "/parent/audio-lessons"] },
