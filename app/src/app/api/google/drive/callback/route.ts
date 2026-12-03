@@ -5,6 +5,8 @@ import { getAppBaseUrl } from "@/server/env";
 import { connectGoogleDrive, STATE_COOKIE } from "@/server/drive/oauth";
 import { getServiceAccountEmail } from "@/server/drive/service";
 import { DriveError } from "@/server/drive/google";
+import { YOUTUBE_STATE_COOKIE, YouTubeError } from "@/server/youtube/client";
+import { connectYouTube } from "@/server/youtube/connect";
 
 function statesMatch(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -29,6 +31,28 @@ export async function GET(request: NextRequest) {
   };
 
   const params = request.nextUrl.searchParams;
+  // ADR-054: the YouTube consent comes back to this same registered URL.
+  const youtubeState = request.cookies.get(YOUTUBE_STATE_COOKIE)?.value;
+  const state0 = params.get("state");
+  if (youtubeState && state0 && statesMatch(state0, youtubeState)) {
+    const back = (query: string) => {
+      const res = to(query);
+      res.cookies.set(YOUTUBE_STATE_COOKIE, "", { path: "/api/google", maxAge: 0 });
+      return res;
+    };
+    if (params.get("error")) return back("youtube_error=denied");
+    const code = params.get("code");
+    if (!code) return back("youtube_error=state");
+    try {
+      await connectYouTube(familyId, code, `${base}/api/google/drive/callback`);
+    } catch (e) {
+      console.error(`connectYouTube failed: ${(e as Error).name}: ${(e as Error).message}`);
+      const kind = e instanceof YouTubeError ? e.code : "failed";
+      return back(`youtube_error=${kind === "not_found" ? "no_channel" : kind === "not_configured" ? "not_configured" : kind === "revoked" ? "scope" : "failed"}`);
+    }
+    return back("youtube=connected");
+  }
+
   if (params.get("error")) return to("drive_error=denied");
 
   const code = params.get("code");

@@ -27,12 +27,21 @@ import { deckRetry } from "./retry";
 import { renderDeckPdf } from "./convert";
 import { renderDeckVideo, VideoToolMissing } from "./video";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { publishDeckToYouTube, youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
+import { getYouTubeSettings } from "@/server/youtube/settings";
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
   try {
     const bytes = await renderDeckVideo(family, id, deck);
     const fresh = await getDeck(family, id);
-    if (fresh) await updateDeck(family, id, fresh, { video: { state: "ready", bytes, at: new Date().toISOString() } });
+    if (!fresh) return;
+    const video = { state: "ready" as const, bytes, at: new Date().toISOString() };
+    // ADR-054: a published lesson goes to YouTube (again, if its video was re-rendered).
+    const settings = await getYouTubeSettings(family).catch(() => null);
+    const next = { ...fresh, video };
+    const youtube = youtubeUploadWanted(next, settings) ? youtubePending(next) : {};
+    await updateDeck(family, id, fresh, { video, ...youtube });
+    if (youtube.youtube) return { requeue: true as const };
   } catch (error) {
     // Rendered by the queue function that bundles ffmpeg; any other worker hands it back.
     if (error instanceof VideoToolMissing) return { requeue: true as const, delaySeconds: 20 };
@@ -45,6 +54,7 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
 async function prepareSlide(family: string, id: string) {
   const deck = await getDeck(family, id);
   if (deck?.state === "ready" && deck.video?.state === "pending") return prepareVideo(family, id, deck);
+  if (deck?.state === "ready" && deck.youtube?.state === "pending") return publishDeckToYouTube(family, id, deck);
   if (!deck || deck.state !== "processing") return;
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);

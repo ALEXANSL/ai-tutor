@@ -1,0 +1,216 @@
+import "server-only";
+import { getServerSecret } from "@/server/env";
+import type { YouTubePrivacy } from "@/lib/youtube-metadata";
+
+/**
+ * ADR-054: YouTube Data API v3 for the family's own channel. Free (daily quota),
+ * reuses the Google OAuth client of the Drive connector (ADR-024) with the
+ * `youtube` scope: upload, playlists and privacy changes of this channel only.
+ */
+const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const API = "https://www.googleapis.com/youtube/v3";
+const UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos";
+export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube";
+/** Shared with the Drive callback route, which also finishes the YouTube consent (same registered redirect URI). */
+export const YOUTUBE_STATE_COOKIE = "youtube_oauth_state";
+/** Education (https://developers.google.com/youtube/v3/docs/videoCategories). */
+const EDUCATION_CATEGORY = "27";
+
+export type YouTubeErrorCode = "not_configured" | "revoked" | "quota" | "not_found" | "failed";
+export class YouTubeError extends Error {
+  constructor(message: string, readonly code: YouTubeErrorCode, readonly status: number | null = null) { super(message); }
+}
+
+function client() {
+  const clientId = getServerSecret("GOOGLE_OAUTH_CLIENT_ID");
+  const clientSecret = getServerSecret("GOOGLE_OAUTH_CLIENT_SECRET");
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+export function youtubeAuthorizeUrl(redirectUri: string, state: string): string | null {
+  const c = client();
+  if (!c) return null;
+  return `${AUTH_URL}?${new URLSearchParams({
+    client_id: c.clientId, redirect_uri: redirectUri, response_type: "code", scope: YOUTUBE_SCOPE,
+    access_type: "offline", prompt: "consent select_account", include_granted_scopes: "false", state,
+  })}`;
+}
+
+async function token(body: Record<string, string>, fetchImpl: typeof fetch) {
+  const c = client();
+  if (!c) throw new YouTubeError("Google OAuth client is not configured", "not_configured");
+  const res = await fetchImpl(TOKEN_URL, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ ...body, client_id: c.clientId, client_secret: c.clientSecret }), signal: AbortSignal.timeout(15_000),
+  });
+  const json = await res.json().catch(() => ({})) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; scope?: string };
+  if (!res.ok || !json.access_token) {
+    throw new YouTubeError(`token request rejected (${res.status} ${json.error ?? ""})`, json.error === "invalid_grant" ? "revoked" : "failed", res.status);
+  }
+  return json;
+}
+
+export async function exchangeYouTubeCode(code: string, redirectUri: string, fetchImpl: typeof fetch = fetch) {
+  const json = await token({ code, redirect_uri: redirectUri, grant_type: "authorization_code" }, fetchImpl);
+  if (!json.refresh_token) throw new YouTubeError("Google returned no refresh token", "failed");
+  if (json.scope && !json.scope.split(" ").includes(YOUTUBE_SCOPE)) throw new YouTubeError("YouTube permission was not granted", "revoked");
+  return { accessToken: json.access_token!, refreshToken: json.refresh_token };
+}
+
+export async function youtubeAccessToken(refreshToken: string, fetchImpl: typeof fetch = fetch) {
+  return (await token({ refresh_token: refreshToken, grant_type: "refresh_token" }, fetchImpl)).access_token!;
+}
+
+async function call<T>(access: string, method: string, path: string, body: unknown, fetchImpl: typeof fetch): Promise<T> {
+  const res = await fetchImpl(`${API}/${path}`, {
+    method, headers: { authorization: `Bearer ${access}`, ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000),
+  });
+  if (res.status === 204) return undefined as T;
+  const json = await res.json().catch(() => ({})) as T & { error?: { message?: string; errors?: { reason?: string }[] } };
+  if (!res.ok) throw apiError(res.status, json.error);
+  return json;
+}
+
+function apiError(status: number, error?: { message?: string; errors?: { reason?: string }[] }) {
+  const reason = error?.errors?.[0]?.reason ?? "";
+  const code: YouTubeErrorCode = status === 401 ? "revoked"
+    : /quota|uploadLimit|rateLimit/i.test(reason) ? "quota"
+    : status === 404 ? "not_found" : "failed";
+  return new YouTubeError(`YouTube API ${status} ${reason}: ${error?.message ?? ""}`.slice(0, 300), code, status);
+}
+
+export async function myChannel(access: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { id: string; snippet: { title: string; customUrl?: string } }[] }>(access, "GET", "channels?part=snippet&mine=true", null, fetchImpl);
+  const channel = json.items?.[0];
+  if (!channel) throw new YouTubeError("This Google account has no YouTube channel", "not_found");
+  return { id: channel.id, title: channel.snippet.title, handle: channel.snippet.customUrl ?? null };
+}
+
+export async function myPlaylists(access: string, fetchImpl: typeof fetch = fetch) {
+  const out: { id: string; title: string }[] = [];
+  let page = "";
+  for (let i = 0; i < 10; i++) {
+    const json = await call<{ items?: { id: string; snippet: { title: string } }[]; nextPageToken?: string }>(
+      access, "GET", `playlists?part=snippet&mine=true&maxResults=50${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, null, fetchImpl);
+    out.push(...(json.items ?? []).map(p => ({ id: p.id, title: p.snippet.title })));
+    if (!json.nextPageToken) break;
+    page = json.nextPageToken;
+  }
+  return out;
+}
+
+export async function createPlaylist(access: string, title: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ id: string }>(access, "POST", "playlists?part=snippet,status", {
+    snippet: { title, defaultLanguage: "uk" }, status: { privacyStatus: privacy },
+  }, fetchImpl);
+  return json.id;
+}
+
+export async function addToPlaylist(access: string, playlistId: string, videoId: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ id: string }>(access, "POST", "playlistItems?part=snippet", {
+    snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } },
+  }, fetchImpl);
+  return json.id;
+}
+
+export async function removeFromPlaylist(access: string, playlistItemId: string, fetchImpl: typeof fetch = fetch) {
+  await call(access, "DELETE", `playlistItems?id=${encodeURIComponent(playlistItemId)}`, null, fetchImpl);
+}
+
+/** Only the privacy changes; "made for kids" is restated because YouTube requires it on every status update. */
+export async function setVideoPrivacy(access: string, videoId: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch) {
+  await call(access, "PUT", "videos?part=status", { id: videoId, status: { privacyStatus: privacy, selfDeclaredMadeForKids: true } }, fetchImpl);
+}
+
+export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy }
+
+/** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
+export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
+  const start = await fetchImpl(`${UPLOAD}?uploadType=resumable&part=snippet,status`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${access}`, "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-type": "video/mp4", "x-upload-content-length": String(bytes.length),
+    },
+    body: JSON.stringify({
+      snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: EDUCATION_CATEGORY, defaultLanguage: "uk", defaultAudioLanguage: "uk" },
+      // Lessons are made for school children: YouTube requires the "made for kids" mark (COPPA).
+      status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: true, embeddable: true, license: "youtube" },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!start.ok) throw apiError(start.status, ((await start.json().catch(() => ({}))) as { error?: { message?: string; errors?: { reason?: string }[] } }).error);
+  const location = start.headers.get("location");
+  if (!location) throw new YouTubeError("YouTube did not return an upload address", "failed");
+  const put = await fetchImpl(location, {
+    method: "PUT", headers: { "content-type": "video/mp4", "content-length": String(bytes.length) },
+    body: bytes as unknown as BodyInit, signal: AbortSignal.timeout(240_000),
+  });
+  const json = await put.json().catch(() => ({})) as { id?: string; status?: { privacyStatus?: YouTubePrivacy; uploadStatus?: string }; error?: { message?: string; errors?: { reason?: string }[] } };
+  if (!put.ok || !json.id) throw apiError(put.status, json.error);
+  return { videoId: json.id, privacy: json.status?.privacyStatus ?? meta.privacy };
+}
+
+/** Playlist rename (YouTube's update replaces the whole snippet, so the language is restated). */
+export async function renamePlaylist(access: string, playlistId: string, title: string, fetchImpl: typeof fetch = fetch) {
+  await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, defaultLanguage: "uk" } }, fetchImpl);
+}
+
+/** A home-page shelf of the channel with these playlists (named after the grade), created or updated by title. */
+export async function upsertPlaylistSection(access: string, title: string, playlistIds: string[], fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { id: string; snippet: { type: string; title?: string; position?: number } }[] }>(access, "GET", "channelSections?part=snippet&mine=true", null, fetchImpl);
+  const existing = json.items?.find(s => s.snippet.type === "multiplePlaylists" && s.snippet.title === title);
+  const body = { snippet: { type: "multiplePlaylists", title, position: existing?.snippet.position ?? 0 }, contentDetails: { playlists: playlistIds.slice(0, 50) } };
+  if (existing) await call(access, "PUT", "channelSections?part=snippet,contentDetails", { id: existing.id, ...body }, fetchImpl);
+  else await call(access, "POST", "channelSections?part=snippet,contentDetails", body, fetchImpl);
+}
+
+export interface ChannelVideo {
+  id: string;
+  snippet: { title: string; description?: string; tags?: string[]; categoryId?: string; defaultLanguage?: string; defaultAudioLanguage?: string };
+  status: { privacyStatus: YouTubePrivacy; publishAt?: string; embeddable?: boolean; license?: string; publicStatsViewable?: boolean; selfDeclaredMadeForKids?: boolean; madeForKids?: boolean };
+}
+
+/** Every video uploaded to the channel (its "uploads" list), up to 500. */
+export async function myUploads(access: string, fetchImpl: typeof fetch = fetch): Promise<ChannelVideo[]> {
+  const channel = await call<{ items?: { contentDetails: { relatedPlaylists: { uploads: string } } }[] }>(access, "GET", "channels?part=contentDetails&mine=true", null, fetchImpl);
+  const uploads = channel.items?.[0]?.contentDetails.relatedPlaylists.uploads;
+  if (!uploads) return [];
+  const ids: string[] = [];
+  let page = "";
+  for (let i = 0; i < 10; i++) {
+    const json = await call<{ items?: { contentDetails: { videoId: string } }[]; nextPageToken?: string }>(access, "GET",
+      `playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(uploads)}${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, null, fetchImpl);
+    ids.push(...(json.items ?? []).map(item => item.contentDetails.videoId));
+    if (!json.nextPageToken) break;
+    page = json.nextPageToken;
+  }
+  const videos: ChannelVideo[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const json = await call<{ items?: ChannelVideo[] }>(access, "GET", `videos?part=snippet,status&id=${ids.slice(i, i + 50).join(",")}`, null, fetchImpl);
+    videos.push(...(json.items ?? []));
+  }
+  return videos;
+}
+
+/** Videos already in a playlist, to know which subject a hand-uploaded video belongs to. */
+export async function playlistVideoIds(access: string, playlistId: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { contentDetails: { videoId: string } }[] }>(access, "GET",
+    `playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(playlistId)}`, null, fetchImpl);
+  return (json.items ?? []).map(item => item.contentDetails.videoId);
+}
+
+/** Fills in the text of a video; every other snippet field is sent back unchanged (YouTube replaces the whole part). */
+export async function updateVideoSnippet(access: string, video: ChannelVideo, snippet: ChannelVideo["snippet"], fetchImpl: typeof fetch = fetch) {
+  await call(access, "PUT", "videos?part=snippet", { id: video.id, snippet: { ...video.snippet, ...snippet, categoryId: snippet.categoryId ?? video.snippet.categoryId ?? EDUCATION_CATEGORY } }, fetchImpl);
+}
+
+/** Marks a video "made for kids", keeping its privacy and a scheduled premiere time as they are. */
+export async function markMadeForKids(access: string, video: ChannelVideo, fetchImpl: typeof fetch = fetch) {
+  const { privacyStatus, publishAt, embeddable, license, publicStatsViewable } = video.status;
+  await call(access, "PUT", "videos?part=status", { id: video.id, status: { privacyStatus, ...(publishAt ? { publishAt } : {}), embeddable, license, publicStatsViewable, selfDeclaredMadeForKids: true } }, fetchImpl);
+}
+
+export const YOUTUBE_EDUCATION_CATEGORY = EDUCATION_CATEGORY;

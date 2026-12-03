@@ -16,7 +16,8 @@ export async function reconcileDeck(family: string, id: string, deck: NarratedDe
   const key = `${WORK_TYPE}:${id}`;
   if (deck.state === "ready") {
     // ADR-049: decks finished before server video existed get one automatically (no AI cost).
-    if (deck.video && deck.video.state !== "pending") return deck;
+    // ADR-054: a queued YouTube upload is recovered the same way as the video.
+    if (deck.video && deck.video.state !== "pending" && deck.youtube?.state !== "pending") return deck;
     if (!deck.video) deck = await updateDeck(family, id, deck, { video: { state: "pending" } });
     await enqueueJob(family, WORK_TYPE, { deckId: id }, { dedupeKey: key, maxAttempts: 2 });
     await kickDeck(family, id);

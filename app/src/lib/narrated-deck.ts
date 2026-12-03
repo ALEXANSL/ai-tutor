@@ -28,4 +28,20 @@ export interface NarratedDeck {
   voiceNote?: { left: number; needed: number; at: string } | null;
   /** Server-rendered MP4 (ADR-049): queued automatically once every slide is narrated. */
   video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string } | null;
+  /** ADR-054: this lesson on the family's YouTube channel. */
+  youtube?: DeckYouTube | null;
+}
+export interface DeckYouTube {
+  state: "pending" | "ready" | "error";
+  videoId?: string;
+  /** `video.at` of the MP4 that was uploaded: a re-rendered video is uploaded again. */
+  videoAt?: string;
+  privacy?: "public" | "unlisted" | "private";
+  playlistId?: string;
+  playlistItemId?: string;
+  /** The replaced upload, made private and taken out of the playlist once the new one is in. */
+  previous?: { videoId?: string; playlistItemId?: string };
+  failures?: number;
+  error?: string;
+  at?: string;
 }

@@ -6,7 +6,8 @@ import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck } from "@/app/actions/narrated-decks";
+import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { getYouTubeSettings } from "@/server/youtube/settings";
 import { REVIEW_CRITERIA, REVIEW_LABELS } from "@/lib/deck-team";
 import { deckProgressView } from "@/lib/deck-progress";
 import { deckImageEstimateUsd } from "@/server/decks/visuals";
@@ -34,6 +35,8 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
   const team = deck.generated?.team;
   const options = deck.state === "processing" ? [] : await deckLessonOptions(familyId, deck.subjectId);
   const voices = deck.state === "ready" ? await listElevenLabsVoices() : [];
+  const youtube = deck.state === "ready" ? await getYouTubeSettings(familyId).catch(() => null) : null;
+  const yt = deck.youtube;
   const lessonVoice = deck.voiceId ?? elevenLabsVoiceId(await defaultNarrationVoice(familyId).catch(() => undefined));
   return <main className="mx-auto max-w-5xl space-y-5"><Link href="/parent/studio/presentations">← Мої презентації</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
@@ -48,6 +51,13 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
       {deck.video?.state === "ready" ? <p><a className={`${parentButton} inline-flex items-center`} href={`/api/presentations/${id}/lesson.mp4?preview=1`}>Завантажити відео MP4</a>{deck.video.bytes ? <span className="ml-3 text-sm">{Math.max(1, Math.round(deck.video.bytes / 1048576))} МБ</span> : null}</p>
         : deck.video?.state === "error" ? <><p role="alert">Відео не вдалося зробити. {deck.video.error}</p><form action={remakeDeckVideo.bind(null, id)}><button className={parentButton}>Спробувати ще раз</button></form></>
         : null}
+      {deck.video?.state === "ready" && <div aria-label="YouTube" className="space-y-1">
+        {yt?.state === "pending" ? <p role="status">Урок викладається на YouTube у фоні. Сторінку можна закрити.{yt.error ? ` ${yt.error}` : ""}</p>
+          : yt?.state === "ready" && yt.videoId && yt.videoAt === deck.video.at ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/watch?v=${yt.videoId}`} target="_blank" rel="noreferrer">дивитися урок</a>{yt.privacy === "unlisted" ? " (за посиланням)" : yt.privacy === "private" ? " (приватне)" : ""}</p>
+          : yt?.state === "error" ? <p role="alert">{yt.error}</p> : null}
+        {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
+        {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
+      </div>}
     </section>
       {deck.voice === "openai" && <p role="alert" className="font-bold">Цей урок озвучив запасний голос OpenAI: у ElevenLabs лишалось {Math.round((deck.voiceNote?.left ?? 0) / 1000)} тис. символів, а уроку потрібно {Math.round((deck.voiceNote?.needed ?? 0) / 1000)} тис. Після поповнення ElevenLabs натисніть «Переозвучити» нижче, і урок отримає голос ElevenLabs.</p>}
       <form action={revoiceDeck.bind(null, id)} className="space-y-1"><p className="text-sm">Переозвучити тим самим текстом голосом ElevenLabs (якщо символів не вистачить — запасним голосом OpenAI). Слайди й ілюстрації лишаться, відео збереться заново. Приблизно {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000)} тис. символів із місячного ліміту голосу.</p>
