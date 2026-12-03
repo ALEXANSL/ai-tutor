@@ -6,7 +6,8 @@ import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck } from "@/app/actions/narrated-decks";
+import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { getYouTubeSettings } from "@/server/youtube/settings";
 import { REVIEW_CRITERIA, REVIEW_LABELS } from "@/lib/deck-team";
 import { deckProgressView } from "@/lib/deck-progress";
 import { deckImageEstimateUsd } from "@/server/decks/visuals";
@@ -34,6 +35,8 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
   const team = deck.generated?.team;
   const options = deck.state === "processing" ? [] : await deckLessonOptions(familyId, deck.subjectId);
   const voices = deck.state === "ready" ? await listElevenLabsVoices() : [];
+  const youtube = deck.state === "ready" ? await getYouTubeSettings(familyId).catch(() => null) : null;
+  const yt = deck.youtube;
   const lessonVoice = deck.voiceId ?? elevenLabsVoiceId(await defaultNarrationVoice(familyId).catch(() => undefined));
   return <main className="mx-auto max-w-5xl space-y-5"><Link href="/parent/studio/presentations">← Відеоуроки й презентації</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
@@ -43,6 +46,13 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
         : <form action={remakeDeckVideo.bind(null, id)}>
             <button className={parentButton}>{deck.video?.state === "pending" ? "Відновити збірку MP4" : "Зібрати MP4"}</button>
           </form>}
+      {deck.video?.state === "ready" && <div aria-label="YouTube" className="space-y-1">
+        {yt?.state === "pending" ? <p role="status">Урок викладається на YouTube у фоні. Сторінку можна закрити.{yt.error ? ` ${yt.error}` : ""}</p>
+          : yt?.state === "ready" && yt.videoId && yt.videoAt === deck.video.at ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/watch?v=${yt.videoId}`} target="_blank" rel="noreferrer">дивитися урок</a>{yt.privacy === "unlisted" ? " (за посиланням)" : yt.privacy === "private" ? " (приватне)" : ""}</p>
+          : yt?.state === "error" ? <p role="alert">{yt.error}</p> : null}
+        {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
+        {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
+      </div>}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
     {deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :

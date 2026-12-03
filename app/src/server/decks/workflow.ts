@@ -28,6 +28,8 @@ import { deckRetry } from "./retry";
 import { renderDeckPdf } from "./convert";
 import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./video";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { publishDeckToYouTube, youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
+import { getYouTubeSettings } from "@/server/youtube/settings";
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
   const video = deck.video!;
@@ -41,8 +43,14 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
     if (fresh?.state !== "ready" || fresh.video?.state !== "pending" || fresh.video.runId !== video.runId) return;
     const at = new Date().toISOString();
     if ("bytes" in result) {
-      await updateDeck(family, id, fresh, { video: { state: "ready", bytes: result.bytes, at } });
+      const ready = { state: "ready" as const, bytes: result.bytes, at };
+      // ADR-054: a published lesson goes to YouTube (again, if its video was re-rendered).
+      const settings = await getYouTubeSettings(family).catch(() => null);
+      const next = { ...fresh, video: ready };
+      const youtube = youtubeUploadWanted(next, settings) ? youtubePending(next) : {};
+      await updateDeck(family, id, fresh, { video: ready, ...youtube });
       await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
+      if (youtube.youtube) return { requeue: true as const, resetAttempts: true };
       return;
     }
     await updateDeck(family, id, fresh, { video: { ...fresh.video, rendered: result.rendered, at } });
@@ -60,6 +68,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
     if (targeted && exhausted && deck.video.runId) throw new Error("Сервер не завершив складання останньої частини MP4. Можна продовжити зі збережених частин.");
     return targeted ? prepareVideo(family, id, deck) : { requeue: true as const, delaySeconds: 10 };
   }
+  // ADR-054: the YouTube upload needs no native tools, any queue worker runs it.
+  if (deck?.state === "ready" && deck.youtube?.state === "pending") return publishDeckToYouTube(family, id, deck);
   if (!deck || deck.state !== "processing") return;
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);

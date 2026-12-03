@@ -1,0 +1,111 @@
+import "server-only";
+import { matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { forFamily } from "@/server/db/family-scope";
+import { DECK_TYPE } from "@/server/decks/store";
+import type { NarratedDeck } from "@/lib/narrated-deck";
+import {
+  createPlaylist, markMadeForKids, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, updateVideoSnippet,
+  upsertPlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
+} from "./client";
+import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
+
+/**
+ * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
+ * channel home has one section per grade that lists them. A playlist the
+ * parent made by hand for the same subject is reused and renamed, never
+ * duplicated.
+ */
+export const playlistSlot = (grade: number | null, subjectId: string) => `${grade ?? 0}:${subjectId}`;
+
+/** The home-page section of this grade lists every playlist of the grade (best effort). */
+export async function refreshGradeSection(access: string, grade: number | null, playlists?: { id: string; title: string }[]) {
+  if (!grade) return false;
+  const all = playlists ?? await myPlaylists(access);
+  const ids = all.filter(p => playlistGrade(p.title) === grade).map(p => p.id);
+  if (!ids.length) return false;
+  try {
+    await upsertPlaylistSection(access, sectionTitle(grade), ids);
+    return true;
+  } catch (error) {
+    console.error(`youtube section failed: ${(error as Error).message}`);
+    return false;
+  }
+}
+
+/** Finds (and renames to the house format) or creates the subject's playlist of the current grade. */
+export async function subjectPlaylist(access: string, family: string, settings: YouTubeSettings, grade: number | null, subjectId: string, subject: string) {
+  const playlists = await myPlaylists(access);
+  const wanted = playlistTitle(subject, grade);
+  let found = matchPlaylist(subject, grade, playlists);
+  if (found && found.title !== wanted) {
+    await renamePlaylist(access, found.id, wanted);
+    found = { ...found, title: wanted };
+  }
+  const id = found?.id ?? await createPlaylist(access, wanted, settings.privacy);
+  await updateYouTubeSettings(family, { playlists: { ...settings.playlists, [playlistSlot(grade, subjectId)]: id } });
+  const list = found ? playlists.map(p => p.id === id ? { ...p, title: wanted } : p) : [...playlists, { id, title: wanted }];
+  await refreshGradeSection(access, grade, list);
+  return id;
+}
+
+export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; markedForKids: number; section: boolean; videos: number }
+
+/** "Навести порядок на каналі": house-format playlist names, a description for every
+ * video that has none, the "made for kids" mark and the grade section. Changes text and
+ * marks only: no video or playlist is deleted, privacy stays as the parent set it. */
+export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null): Promise<TidyReport> {
+  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, markedForKids: 0, section: false, videos: 0 };
+  const scope = forFamily(family);
+  const { data: subjects } = await scope.select("subjects", "id,name_uk").returns<{ id: string; name_uk: string }[]>();
+  const { data: decks } = await scope.select("jobs", "payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ payload: NarratedDeck }[]>();
+
+  // 1. Playlists: rename ungraded/uppercase ones to the house format, remember which subject each holds.
+  const playlists = await myPlaylists(access);
+  const slots = { ...settings.playlists };
+  const subjectOfPlaylist = new Map<string, string>();
+  for (const playlist of playlists) {
+    const ownGrade = playlistGrade(playlist.title) ?? grade;
+    const subject = (subjects ?? []).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
+    const name = subject?.name_uk ?? playlist.title.replace(/\d{1,2}\s*-?\s*(й\s*)?клас\p{L}*|(^|\s)нуш(?=$|\s)/giu, " ").trim();
+    subjectOfPlaylist.set(playlist.id, name);
+    if (!playlistKey(name)) continue;
+    const wanted = playlistTitle(name, ownGrade);
+    if (playlist.title !== wanted) {
+      await renamePlaylist(access, playlist.id, wanted);
+      playlist.title = wanted;
+      report.playlistsRenamed++;
+    }
+    if (subject && !slots[playlistSlot(ownGrade, subject.id)]) slots[playlistSlot(ownGrade, subject.id)] = playlist.id;
+  }
+  await updateYouTubeSettings(family, { playlists: slots });
+
+  // 2. Videos: description, tags, category and the "made for kids" mark where missing.
+  const videoSubject = new Map<string, string>();
+  for (const playlist of playlists) for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
+  const byTitle = new Map((decks ?? []).map(d => [playlistKey(d.payload.title), d.payload]));
+  const videos = await myUploads(access);
+  report.videos = videos.length;
+  for (const video of videos) {
+    const subject = videoSubject.get(video.id) || null;
+    if (!video.snippet.description?.trim()) {
+      const plan = byTitle.get(playlistKey(video.snippet.title))?.generated?.plan?.slides ?? [];
+      await updateVideoSnippet(access, video, {
+        ...video.snippet,
+        description: videoDescription({ title: video.snippet.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
+        tags: video.snippet.tags?.length ? video.snippet.tags : videoTags(video.snippet.title, subject, grade),
+        categoryId: YOUTUBE_EDUCATION_CATEGORY,
+        defaultLanguage: video.snippet.defaultLanguage ?? "uk",
+        defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
+      });
+      report.descriptionsAdded++;
+    }
+    if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
+      await markMadeForKids(access, video);
+      report.markedForKids++;
+    }
+  }
+
+  // 3. The grade's section on the channel home page.
+  report.section = await refreshGradeSection(access, grade, playlists);
+  return report;
+}

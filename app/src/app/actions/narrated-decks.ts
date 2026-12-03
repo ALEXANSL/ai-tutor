@@ -11,6 +11,8 @@ import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { deleteAudioBytes } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
+import { getYouTubeSettings } from "@/server/youtube/settings";
+import { youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
 
 const schedule = scheduleDeck;
 
@@ -130,7 +132,11 @@ export async function publishDeck(id: string, published: boolean) {
     const activated = await forFamily(familyId).update("subjects", { active: true }).eq("id", deck.subjectId).eq("kind", "course");
     if (activated.error) throw new Error("Не вдалося активувати курс для презентації.");
   }
-  await updateDeck(familyId, id, deck, { published });
+  // ADR-054: publishing also puts the lesson on the family's YouTube channel (when connected).
+  const next = { ...deck, published };
+  const youtube = youtubeUploadWanted(next, await getYouTubeSettings(familyId).catch(() => null)) ? youtubePending(next) : {};
+  await updateDeck(familyId, id, deck, { published, ...youtube });
+  if (youtube.youtube) await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
   revalidatePath(`/subject/${deck.subjectId}`);
 }
@@ -189,6 +195,17 @@ export async function reformatDeck(id: string) {
     state: "processing", error: "", retry: null,
     generated: { ...deck.generated, pptxReady: false, layoutOnly: true, layoutChecked: undefined },
   });
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** ADR-054: put this lesson on YouTube now (or again, replacing the old upload). */
+export async function uploadDeckToYouTube(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, id);
+  if (!deck) throw new Error("Презентацію не знайдено.");
+  if (!youtubeUploadWanted(deck, await getYouTubeSettings(familyId), true)) throw new Error("Викласти на YouTube можна, коли канал підключено й відео уроку готове.");
+  await updateDeck(familyId, id, deck, youtubePending(deck));
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
 }
