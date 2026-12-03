@@ -16,7 +16,8 @@ it("places the stored picture with its credit and never draws decorative shapes"
   const xml = (n: number) => strFromU8(parts[`ppt/slides/slide${n}.xml`]!);
   expect(xml(1)).toContain("<p:pic>"); expect(xml(1)).toContain("CC BY 4.0");
   expect(xml(2)).toContain("<p:pic>"); expect(xml(2)).toContain("Ілюстрація створена ШІ");
-  expect(xml(3)).not.toContain("<p:pic>");
+  // The last slide has no lesson picture, only the brand character «Вогник» (D-153).
+  expect(xml(3).match(/<p:pic>/g)).toHaveLength(1); expect(xml(3)).toContain('descr="Вогник"');
   for (const n of [1, 2, 3]) expect(xml(n)).not.toContain('prst="triangle"');
   expect(speakerNotes(bytes)).toEqual([expect.stringContaining("CC BY 4.0"), "Розглянь грані.", "Розглянь грані."]);
 });
@@ -29,15 +30,15 @@ it("writes map place names as slide text next to the markers, not inside the pic
   expect(xml).toContain("<p:pic>"); expect(xml).toContain(">Афіни<"); expect(xml).toContain(">Крит<");
 });
 
-it("draws a diagram slide with real Ukrainian text and numbered steps, no picture (D-147)", async () => {
+it("draws a diagram slide with real Ukrainian text and numbered steps, no picture (D-147, D-153)", async () => {
   const slide: LessonSlidePlan["slides"][number] = { heading: "Як вставити звук", takeaway: "Чотири кроки", caption: "Кроки по черзі", photoQuery: "", imagePrompt: "", narration: "Крок за кроком.",
     visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Обери слайд", note: "де звук потрібен" }, { title: "Вставлення", note: "вкладка вгорі" }, { title: "Аудіо", note: "вкажи файл" }] }, visual: { kind: "diagram" } };
   const compare = { ...slide, diagram: { layout: "compare" as const, items: [{ title: "Пауза", note: "пам’ятає місце" }, { title: "Стоп", note: "почне спочатку" }] } };
   const parts = unzipSync(await buildLessonPptx("Інформатика", { slides: [slide, compare] }, [undefined, undefined]));
   const steps = strFromU8(parts["ppt/slides/slide1.xml"]!), pair = strFromU8(parts["ppt/slides/slide2.xml"]!);
   expect(steps).not.toContain("<p:pic>");
-  for (const text of ["1. Обери слайд", "2. Вставлення", "3. Аудіо", "вкажи файл", "→"]) expect(steps).toContain(text);
-  for (const text of ["Пауза", "Стоп", "почне спочатку", "≠"]) expect(pair).toContain(text);
+  for (const text of [">1<", ">2<", ">3<", "Обери слайд", "Вставлення", "Аудіо", "вкажи файл", 'prst="chevron"']) expect(steps).toContain(text);
+  for (const text of ["Пауза", "Стоп", "почне спочатку", ">VS<"]) expect(pair).toContain(text);
 });
 
 it("fits whole Ukrainian words in narrow text boxes and rejects unfit text", () => {
@@ -84,6 +85,32 @@ it("lays out a step diagram as wider rows if a word will not fit in a column", a
   const bytes = await buildLessonPptx("Інформатика", { slides: [slide] });
   const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
   expect(xml).toContain("надзвичайномультимедійний");
-  expect(xml).not.toContain(">→<");
+  expect(xml).not.toContain('prst="chevron"');
   expect(xml.match(/>Збережена інструкція</g)).toHaveLength(5);
+});
+
+it("varies picture layouts, colours the deck by subject and brings Вогник to the cover and questions (D-153)", async () => {
+  const jpeg = await sharp({ create: { width: 160, height: 90, channels: 3, background: "#5588AA" } }).jpeg().toBuffer();
+  const picture = (heading: string): LessonSlidePlan["slides"][number] => ({ heading, takeaway: "Коротка думка слайда.", caption: "", photoQuery: "", narration: "Голос.", visual: { kind: "ai", path: "a.jpg", credit: "Ілюстрація створена ШІ" } });
+  const slides = [{ ...picture("Давня Греція"), cover: true as const }, ...["Море", "Гори", "Оливи", "Гончар", "Кузня"].map(picture), picture("Чому греки стали мореплавцями?")];
+  const { pictureLayout } = await import("./design");
+  const layouts: string[] = [];
+  slides.slice(1).forEach((s, i) => layouts.push(pictureLayout(s, i, layouts.at(-1) as never)));
+  for (let i = 1; i < layouts.length; i++) expect(layouts[i]).not.toBe(layouts[i - 1]);
+  expect(new Set(layouts).size).toBeGreaterThanOrEqual(4);
+  expect(layouts.at(-1)).toBe("quiz");
+  const parts = unzipSync(await buildLessonPptx("Давня Греція", { slides }, slides.map(() => jpeg), { subject: "Історія" }));
+  const xml = (n: number) => strFromU8(parts[`ppt/slides/slide${n}.xml`]!);
+  expect(xml(1)).toContain('descr="Вогник"'); expect(xml(1)).toContain("C0662E");
+  expect(xml(7)).toContain('descr="Вогник"');
+  expect(xml(3)).not.toContain('descr="Вогник"');
+  for (let n = 2; n <= 7; n++) expect(xml(n)).toContain('typeface="Unbounded"');
+});
+
+it("puts the topic's picture beside a diagram when one was drawn (Alex 2026-12-03)", async () => {
+  const jpeg = await sharp({ create: { width: 160, height: 90, channels: 3, background: "#5588AA" } }).jpeg().toBuffer();
+  const slide: LessonSlidePlan["slides"][number] = { heading: "Олія", takeaway: "Три кроки", caption: "Оливковий гай", photoQuery: "", narration: "Кроки.",
+    visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Гай", note: "збирають" }, { title: "Прес", note: "вичавлюють" }, { title: "Порт", note: "везуть" }] }, visual: { kind: "diagram", path: "d.jpg", credit: "Ілюстрація створена ШІ" } };
+  const xml = strFromU8(unzipSync(await buildLessonPptx("Історія", { slides: [slide] }, [jpeg]))["ppt/slides/slide1.xml"]!);
+  expect(xml).toContain("<p:pic>"); expect(xml).toContain("Гай"); expect(xml).toContain('prst="chevron"');
 });

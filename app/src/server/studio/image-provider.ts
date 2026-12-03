@@ -17,14 +17,16 @@ async function boundedJson(response: Response) {
   try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 16 * 1024 * 1024) throw new ImageProviderError("Відповідь із зображенням завелика.", true, IMAGE_RESERVE_USD); chunks.push(part.value); } } finally { await reader.cancel(); }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-export async function generateLessonImage(provider: ImageProvider, prompt: string): Promise<GeneratedImage> {
+/** `wide` asks for a 16:9 picture (D-153: full-screen slide layouts). Gemini charges the same for any
+ * aspect at 1K; OpenAI keeps its square size so its price does not change. */
+export async function generateLessonImage(provider: ImageProvider, prompt: string, options: { wide?: boolean } = {}): Promise<GeneratedImage> {
   const key = providerKey(provider); if (!key) throw new ImageProviderError("Обраний сервіс не підключено. Обери інший або налаштуй його серверний API-ключ.", false);
   if (prompt.length > 10000 || Buffer.byteLength(prompt, "utf8") > 16000) throw new ImageProviderError("Опис ілюстрації завеликий.", false);
   let response: Response;
   try {
     response = await fetch(provider === "openai" ? "https://api.openai.com/v1/images/generations" : `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODELS.gemini}:generateContent`, {
       method: "POST", headers: { "content-type": "application/json", ...(provider === "openai" ? { authorization: `Bearer ${key}` } : { "x-goog-api-key": key }) },
-      body: JSON.stringify(provider === "openai" ? { model: IMAGE_MODELS.openai, prompt, n: 1, size: "1024x1024", quality: "medium", output_format: "png" } : { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { candidateCount: 1, maxOutputTokens: 4096, responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1", imageSize: "1K" } } }),
+      body: JSON.stringify(provider === "openai" ? { model: IMAGE_MODELS.openai, prompt, n: 1, size: "1024x1024", quality: "medium", output_format: "png" } : { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { candidateCount: 1, maxOutputTokens: 4096, responseModalities: ["IMAGE"], imageConfig: { aspectRatio: options.wide ? "16:9" : "1:1", imageSize: "1K" } } }),
       signal: AbortSignal.timeout(180000), redirect: "error",
     });
   } catch { throw new ImageProviderError("Сервіс не підтвердив результат. Списання можливе; автоматично повторювати запит не будемо.", true, IMAGE_RESERVE_USD); }

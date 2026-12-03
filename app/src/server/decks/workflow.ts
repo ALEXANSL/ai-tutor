@@ -21,6 +21,7 @@ import { defaultNarrationVoice } from "@/server/voice-settings";
 import { getUserAccessToken } from "@/server/drive/oauth";
 import { downloadFile } from "@/server/drive/google";
 import { createServiceClient } from "@/server/supabase/clients";
+import { forFamily } from "@/server/db/family-scope";
 import { registerJobHandler } from "@/server/jobs/runner";
 import { getDeck, pdfPath, pptxPath, updateDeck, WORK_TYPE } from "./store";
 import { speakerNotes } from "./notes";
@@ -117,7 +118,12 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       }
       const destination = await powerpointDestination();
       const pictures = await Promise.all(generated.plan.slides.map(slide => slide.visual?.path ? loadDeckImage(slide.visual.path) : undefined));
-      const bytes = await buildLessonPptx(deck.title, generated.plan, pictures);
+      // D-153: the subject's brand colour (band, chips, accents); a missing name only falls back to coral.
+      const subject = await (async () => {
+        try { return (await forFamily(family).select("subjects", "name_uk").eq("id", deck.subjectId).maybeSingle<{ name_uk: string }>()).data?.name_uk; }
+        catch { return undefined; }
+      })();
+      const bytes = await buildLessonPptx(deck.title, generated.plan, pictures, { subject });
       const saved = await destination.upload(pptxPath(family, id), bytes, { contentType: PPTX_MIME, upsert: true });
       if (saved.error) throw storageFailure("Збереження PowerPoint", saved.error);
       await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET, layoutChecked: true }, retry: null });

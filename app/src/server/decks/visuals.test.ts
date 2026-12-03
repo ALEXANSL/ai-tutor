@@ -25,13 +25,13 @@ beforeEach(() => {
 it("asks for a text-free, accurate, child-safe picture of the slide's scene", () => {
   const prompt = deckImagePrompt("Давня Греція", "Greek triremes in a rocky bay");
   expect(prompt).toContain("Давня Греція"); expect(prompt).toContain("Greek triremes");
-  expect(prompt).toMatch(/NO text/); expect(prompt).toMatch(/historical/); expect(prompt).toMatch(/classical iconography/); expect(prompt).toMatch(/central/); expect(prompt).toMatch(/suitable for a child/);
+  expect(prompt).toMatch(/NO text/); expect(prompt).toMatch(/historical/); expect(prompt).toMatch(/classical iconography/); expect(prompt).toMatch(/clearly recognisable subject/); expect(prompt).toMatch(/16:9/); expect(prompt).toMatch(/suitable for a child/);
 });
 
 it("generates, stores and logs the cost of an AI picture", async () => {
   f.generate.mockResolvedValue({ bytes: new Uint8Array([1, 2]), inputTokens: 100, outputTokens: 1000, costUsd: 0.03, estimated: false });
   const visual = await prepareSlideVisual("fam", "deck", "Давня Греція", slide);
-  expect(f.generate).toHaveBeenCalledWith("gemini", expect.stringContaining("Greek triremes"));
+  expect(f.generate).toHaveBeenCalledWith("gemini", expect.stringContaining("Greek triremes"), { wide: true });
   expect(visual).toMatchObject({ kind: "ai", path: expect.stringMatching(/^deck-images\/fam\/[0-9a-f]{64}\.jpg$/) });
   expect(f.upload).toHaveBeenCalledWith(visual.path, expect.any(Buffer), expect.objectContaining({ contentType: "image/jpeg" }));
   expect(f.record).toHaveBeenCalledWith("fam", expect.objectContaining({ role: "deck.illustration", status: "ok", cost_usd: 0.03, ref_id: "deck" }));
