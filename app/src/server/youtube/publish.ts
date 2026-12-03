@@ -2,6 +2,7 @@ import "server-only";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
 import { qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
+import { writeVideoDescription } from "./describe";
 import { videoDescription, videoTags, videoTitle } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -121,10 +122,15 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
       if (file.error || !file.data) throw new Error("Не вдалося прочитати відео уроку.");
       const plan = deck.generated?.plan?.slides ?? [];
+      // D-151: a rich description from the lesson itself; the plain template if the writer fails.
+      const written = await writeVideoDescription(family, { title: deck.title, subject, grade, deck, ref: id }).catch(e => {
+        console.error(`youtube description writer failed: ${(e as Error).message}`);
+        return null;
+      });
       const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
         title: videoTitle(deck.title),
-        description: videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
-        tags: videoTags(deck.title, subject, grade),
+        description: written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
+        tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });
       const previous = y.videoId && y.videoId !== uploaded.videoId ? { videoId: y.videoId, playlistItemId: y.playlistItemId } : y.previous;

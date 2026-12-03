@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, prettySubject, videoDescription, videoTags, videoTitle } from "./youtube-metadata";
+import { isThinAutoDescription, richDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, prettySubject, videoDescription, videoTags, videoTitle } from "./youtube-metadata";
 
 describe("youtube metadata (ADR-054)", () => {
   const channel = [
@@ -61,5 +61,24 @@ describe("youtube metadata (ADR-054)", () => {
     expect(isThinAutoDescription(videoDescription({ title: "Еволюція", subject: "Історія", headings: [], takeaways: [] }))).toBe(true);
     expect(isThinAutoDescription(videoDescription({ title: "Еволюція", subject: "Історія", headings: ["Еволюція", "Дарвін"], takeaways: [] }))).toBe(false);
     expect(isThinAutoDescription("Опис, який написав тато")).toBe(false);
+  });
+});
+
+describe("richDescription (D-151)", () => {
+  const written = {
+    hook: "Як люди навчилися вирощувати хліб біля великих річок?",
+    learn: ["Чому перші держави виникли в долинах Нілу, Тигру і Євфрату", "Що таке зрошувальне землеробство"],
+    terms: [{ term: "Цивілізація", meaning: "високий рівень розвитку суспільства" }],
+    forAdults: "Для 6 класу, тема «Стародавній Схід»: зручно для повторення.",
+    hashtags: ["історія", "6 клас", "#НУШ"],
+    tags: [],
+  };
+  it("has the sections a parent looks for and is no longer thin", () => {
+    const text = richDescription({ title: "Цивілізації річкових долин", subject: "ІСТОРІЯ", grade: 6 }, written);
+    expect(text).toContain("урок з предмета «Історія», 6 клас.");
+    expect(text).toContain("Що ви дізнаєтесь:\n• Чому перші держави");
+    expect(text).toContain("Ключові поняття:\n• Цивілізація — високий рівень розвитку суспільства");
+    expect(text).toContain("#історія #6клас #НУШ");
+    expect(isThinAutoDescription(text)).toBe(false);
   });
 });

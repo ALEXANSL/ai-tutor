@@ -35,7 +35,34 @@ const AUTO_FOOTER = "Урок з ілюстраціями й озвучення�
 
 /** A description this app wrote without the lesson plan: may be replaced once the plan is found. */
 export function isThinAutoDescription(text: string | undefined) {
-  return !!text && text.includes(AUTO_FOOTER) && !text.includes("Про що урок:");
+  return !!text && text.includes(AUTO_FOOTER) && !text.includes("Про що урок:") && !text.includes(LEARN_HEADING);
+}
+
+const LEARN_HEADING = "Що ви дізнаєтесь:";
+
+/** D-151: what the description writer returns (see prompts/deck_team.md `## youtube_description`). */
+export interface WrittenDescription {
+  hook: string;
+  learn: string[];
+  terms: { term: string; meaning: string }[];
+  forAdults: string;
+  hashtags: string[];
+  tags: string[];
+}
+
+/** A rich, searchable description: hook, what the child learns, key terms, a line for parents and teachers, hashtags. */
+export function richDescription(lesson: { title: string; subject: string | null; grade?: number | null }, w: WrittenDescription) {
+  const hashtags = [...new Set(w.hashtags.map(h => `#${h.replace(/[^\p{L}\d_]/gu, "")}`).filter(h => h.length > 2))].slice(0, 5);
+  const parts = [
+    `${clean(lesson.title)}${lesson.subject ? ` — урок з предмета «${prettySubject(lesson.subject)}»` : ""}${lesson.grade ? `, ${lesson.grade} клас` : ""}.`,
+    clean(w.hook),
+    w.learn.length ? `${LEARN_HEADING}\n${w.learn.map(clean).filter(Boolean).slice(0, 8).map(t => `• ${t}`).join("\n")}` : "",
+    w.terms.length ? `Ключові поняття:\n${w.terms.slice(0, 8).map(t => `• ${clean(t.term)} — ${clean(t.meaning)}`).join("\n")}` : "",
+    clean(w.forAdults),
+    AUTO_FOOTER,
+    hashtags.join(" "),
+  ].filter(Boolean);
+  return utf8Cut(parts.join("\n\n"), DESCRIPTION_LIMIT);
 }
 
 function words(text: string) {
@@ -83,8 +110,8 @@ export function videoDescription(lesson: LessonForDescription & { grade?: number
   return utf8Cut(parts.join("\n\n"), DESCRIPTION_LIMIT);
 }
 
-export function videoTags(title: string, subject: string | null, grade?: number | null) {
-  const tags = [subject ? prettySubject(subject) : "", grade ? `${grade} клас` : "", "урок", "НУШ", "українською", clean(title)].filter(Boolean);
+export function videoTags(title: string, subject: string | null, grade?: number | null, extra: string[] = []) {
+  const tags = [subject ? prettySubject(subject) : "", grade ? `${grade} клас` : "", "урок", "НУШ", "українською", clean(title), ...extra.map(clean)].filter(Boolean);
   const out: string[] = [];
   let length = 0;
   for (const tag of tags) {
