@@ -1,0 +1,4 @@
+Unbounded (Bold) — Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded).
+Licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org
+Used only to measure slide titles before layout (D-152); slides name the font "Unbounded" and the
+viewer (Google Slides / PDF) renders it from Google Fonts.
