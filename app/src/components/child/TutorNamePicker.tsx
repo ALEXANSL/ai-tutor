@@ -1,4 +1,5 @@
 "use client";
+import { Vohnyk } from "@/components/brand/Vohnyk";
 
 import { useActionState, useState } from "react";
 import type { FormState } from "@/app/actions/state";
@@ -62,7 +63,7 @@ export function TutorNamePicker({
                 className="sr-only"
               />
               <span className="tutor-avatar h-11 w-11 flex-none text-xl" aria-hidden="true">
-                <span className="tutor-avatar__core">✦</span>
+                <span className="tutor-avatar__core tutor-avatar__core--mascot"><Vohnyk sparks={false} className="h-full w-full" /></span>
               </span>
               <span>
                 <b className="block text-[17px]">{o.name}</b>
