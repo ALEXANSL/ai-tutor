@@ -112,3 +112,7 @@ it("makes unknown-response verification distinct from an explicit paid restart",
  const p=project({state:"failed",phase:"lesson_sources",canRestart:true,error:"STUDIO-AI-TIMEOUT",failureDiagnostic:{phase:"lesson_sources",code:"STUDIO-AI-TIMEOUT",provider:"openai",category:"processing",paths:[],at:"2026-11-18T12:00:00Z"}});
  f.poll.mockResolvedValue(observed(p,"none"));render(p);expect(container.textContent).toContain("попередній невизначений резерв збережеться");expect(container.textContent).not.toContain("Перевірити готовий урок повторно");await click("Перевірити отримання відповіді");expect(f.command.mock.calls[0]![0].command).toBe("retry");await click("Повторити запит ШІ (платно)");expect(f.command.mock.calls[1]![0].command).toBe("restart");
 });
+it("opens a ready presentation project, which has no text lessons to illustrate", () => {
+  render(project({ state: "ready", units: [], request: { ...studioProjectFixture().request, output: "presentation" } }));
+  expect(container.textContent).toContain("Презентації передано в чергу");
+});
