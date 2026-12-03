@@ -113,14 +113,14 @@ export default async function TodayPage() {
                   <span className="mb-1.5 block text-2xl" aria-hidden="true">
                     {s.config.icon ?? "📘"}
                   </span>
-                  <b className="block text-[13px]">{s.config.shortNameUk ?? s.name_uk}</b>
+                  <b className="block text-[14px]">{s.config.shortNameUk ?? s.name_uk}</b>
                 </>
               );
               if (s.is_stub) {
                 return (
                   <Link key={s.id} href={`/soon/${s.code}`} className={`${tileBase} opacity-60`}>
                     {label}
-                    <span className="text-[11px] text-muted">{t.soon}</span>
+                    <span className="text-[14px] text-muted">{t.soon}</span>
                   </Link>
                 );
               }
@@ -141,8 +141,8 @@ export default async function TodayPage() {
                 <span className="mb-1.5 block text-2xl" aria-hidden="true">
                   {tile.icon}
                 </span>
-                <b className="block text-[13px]">{tile.label}</b>
-                <span className="text-[11px] text-muted">{t.soon}</span>
+                <b className="block text-[14px]">{tile.label}</b>
+                <span className="text-[14px] text-muted">{t.soon}</span>
               </div>
             ))}
           </div>
@@ -154,13 +154,13 @@ export default async function TodayPage() {
               <div className="grid grid-cols-2 gap-2.5 min-[1200px]:grid-cols-3">
                 {courses.map((c) => (
                   <Link key={c.id} href={`/subject/${c.id}`} className={`${tileBase} relative border-secondary`}>
-                    <span className="absolute top-1.5 right-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                    <span className="absolute top-1.5 right-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[14px] font-bold text-primary">
                       {t.courseBadge}
                     </span>
                     <span className="mb-1.5 block text-2xl" aria-hidden="true">
                       {c.config.icon ?? "🧩"}
                     </span>
-                    <b className="block text-[13px]">{c.config.shortNameUk ?? c.name_uk}</b>
+                    <b className="block text-[14px]">{c.config.shortNameUk ?? c.name_uk}</b>
                   </Link>
                 ))}
               </div>
@@ -179,7 +179,7 @@ export default async function TodayPage() {
                     <span className="mb-1.5 block text-2xl" aria-hidden="true">
                       {sourceTypes.get(m.kind)?.icon ?? "📄"}
                     </span>
-                    <b className="block text-[13px]">{m.title ?? m.name}</b>
+                    <b className="block text-[14px]">{m.title ?? m.name}</b>
                   </Link>
                 ))}
               </div>

@@ -1,8 +1,12 @@
 import { uk } from "@/i18n/uk";
+import { Vohnyk, type VohnykMood } from "@/components/brand/Vohnyk";
 
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking" | "paused";
 
 const SIZES = { sm: "h-11 w-11 text-xl", md: "h-20 w-20 text-3xl", lg: "h-24 w-24 text-4xl" } as const;
+
+/** Voice state -> mascot face (brand book v1: calm / think / joy). */
+const MOOD: Record<VoiceState, VohnykMood> = { idle: "calm", listening: "calm", thinking: "think", speaking: "joy", paused: "calm" };
 
 /**
  * Tutor presenter for the MVP: the "flame" (вогник) — docs/04 §0, §5.1.
@@ -21,7 +25,7 @@ export function TutorAvatar({
     <div className="flex flex-col items-center gap-2">
       <div className={`tutor-avatar ${SIZES[size]}`} data-state={state} aria-hidden="true">
         <div className="tutor-avatar__ring" />
-        <div className="tutor-avatar__core">✦</div>
+        <div className="tutor-avatar__core tutor-avatar__core--mascot"><Vohnyk mood={MOOD[state]} sparks={size !== "sm"} className="h-full w-full" /></div>
       </div>
       {badge && <AiBadge />}
     </div>

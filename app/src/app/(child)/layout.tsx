@@ -16,7 +16,7 @@ export default async function ChildLayout({ children }: { children: React.ReactN
   // тата" can explain right away instead of after a guessed PIN attempt.
   const pinSet = isChild && ctx.kind === "user" ? !!(await loadParentSettings(forFamily(ctx.familyId))).pin_hash : false;
   return (
-    <HomeNavigationProvider><div className="min-h-screen bg-bg font-child text-text">
+    <HomeNavigationProvider><div className="child-scale min-h-screen bg-bg font-child text-text">
       <div data-child-theme className="fixed top-3.5 right-3.5 z-50">
         <ThemeToggle />
       </div>

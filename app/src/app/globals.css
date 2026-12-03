@@ -20,6 +20,18 @@
   --danger: #e5484d;
   --border: #e7e0d2;
   --focus-ring: #1d6fe0;
+  /* Brand book v1 (2026-12-03): extra brand colours + one colour per subject */
+  --sun: #ffc53d;
+  --sky: #3ba9ff;
+  --night: #1b1830;
+  --subj-math: #3ba9ff;
+  --subj-ukr-lang: #f2a900;
+  --subj-ukr-lit: #ff7a50;
+  --subj-world-lit: #7c6cf0;
+  --subj-history: #c0662e;
+  --subj-geography: #22a66e;
+  --subj-english: #e5487d;
+  --subj-german: #1fa89b;
   /* Parent cabinet — light */
   --p-bg: #f5f6f8;
   --p-surface: #ffffff;
@@ -104,6 +116,10 @@
   --color-p-danger: var(--p-danger);
   --color-p-line: var(--p-border);
   --font-child: var(--font-nunito), -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-sun: var(--sun);
+  --color-sky: var(--sky);
+  --color-night: var(--night);
+  --font-display: var(--font-unbounded), var(--font-nunito), -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-parent: var(--font-inter), -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -122,6 +138,26 @@ body {
 :focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* ---- Brand book v1: child type scale ---------------------------------------
+   docs/04 §2.1 says child text is never below 17px (captions/badges 14px), but
+   child screens used Tailwind's adult sizes (text-sm 14px, text-xs 12px). Inside
+   the child shell the same utilities resolve to the child scale. */
+.child-scale {
+  --text-xs: 0.875rem; /* 14px: caption, badge */
+  --text-xs--line-height: 1.4;
+  --text-sm: 1.0625rem; /* 17px: body */
+  --text-sm--line-height: 1.45;
+  --text-base: 1.1875rem; /* 19px: body-lg */
+  --text-base--line-height: 1.5;
+}
+.child-scale h1,
+.child-scale h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
 /* ---- Tutor "flame" avatar with voice states (docs/04 §5, §5.1) ----------- */
@@ -143,6 +179,12 @@ body {
   background: radial-gradient(circle at 35% 30%, var(--accent-voice), var(--primary));
   box-shadow: 0 0 40px color-mix(in srgb, var(--accent-voice) 45%, transparent);
   transition: transform 0.25s ease-out, opacity 0.2s;
+}
+/* Brand mascot «Вогник» replaces the plain orb: no disc behind it, soft glow. */
+.tutor-avatar__core--mascot {
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 14px color-mix(in srgb, var(--accent-voice) 40%, transparent));
 }
 .tutor-avatar__ring {
   position: absolute;

@@ -22,7 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
         <div className="mb-4">
           <TutorAvatar state="listening" badge={false} />
         </div>
-        <h1 className="mb-2 text-[26px] font-extrabold">{t.title}</h1>
+        <h1 className="mb-2 font-display text-[28px] font-extrabold tracking-tight">{t.title}</h1>
         <p className="mb-6 text-base leading-relaxed text-muted">{t.subtitle}</p>
 
         {error === "no_access" && (

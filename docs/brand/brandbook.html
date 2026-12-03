@@ -1,0 +1,296 @@
+<title>Брендбук AI-TUTOR</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Nunito:wght@500;600;700;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a children's learning brand, bright and warm, but the book itself is tidy enough for a parent to decide from
+   IDEA a real brand book: each section is a spread with the rule on the left and the thing drawn large on the right
+   PICTURE the mascot Vohnyk large in the hero, with its emotions; slides and a YouTube channel drawn as finished objects
+   COLOUR cream ground, coral leads, lilac supports, teal and sun as accents; night ink #1B1830 for dark bands
+   TYPE Unbounded (display, Cyrillic) + Nunito (text); Inter shown for the parent cabinet
+   LAYOUT hero: title left, mascot right; phone: title, mascot, then sections stacked */
+:root{color-scheme:light dark;--bg:light-dark(#FAF6EF,#15141C);--surf:light-dark(#FFFFFF,#1F1E28);--alt:light-dark(#F1ECE0,#2A2833);--ink:light-dark(#2B2A28,#F3F1EC);--mute:light-dark(#6B6862,#A9A6A0);--line:light-dark(#E7E0D2,#37353F);--coral:#FF7A50;--lilac:#7C6CF0;--teal:#2EC4B6;--sun:#FFC53D;--sky:#3BA9FF;--night:#1B1830}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3,.disp{font-family:Unbounded,Nunito,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h2{font-size:clamp(28px,3.4vw,40px);font-weight:800;margin-bottom:10px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:19px;color:var(--mute);max-width:62ch}
+.hero{background:linear-gradient(135deg,#FFE3D6,#EDE6FF);color:#2B2A28;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 3rem)}
+:root[data-theme=dark] .hero{background:linear-gradient(135deg,#3A2230,#26214A);color:#F3F1EC}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hero{background:linear-gradient(135deg,#3A2230,#26214A);color:#F3F1EC}}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:32px;align-items:center}
+.hero h1{font-size:clamp(40px,6vw,76px);font-weight:800}
+.hero h1 b{color:var(--coral)}
+.hero .lead{color:inherit;opacity:.8;margin-top:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.chip{background:rgba(255,255,255,.7);color:#2B2A28;border-radius:999px;padding:6px 14px;font-weight:700;font-size:15px}
+.mascot-hero{aspect-ratio:1;max-width:460px;width:100%;justify-self:center}
+nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surf);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px)}
+nav.toc a{white-space:nowrap;color:var(--ink);text-decoration:none;font-weight:700;font-size:15px;padding:6px 12px;border-radius:999px}
+nav.toc a:hover{background:var(--alt)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:24px;padding:22px}
+.logo-card .tiles{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+.tile{width:96px;height:96px;border-radius:24px;display:grid;place-items:center;background:#FAF6EF}
+.tile.dark{background:var(--night)}.tile.round{border-radius:50%;background:linear-gradient(135deg,#FFF1E6,#EDE9FF)}
+.rec{display:inline-block;background:var(--coral);color:#fff;font-weight:800;font-size:14px;border-radius:999px;padding:3px 12px;margin-bottom:8px}
+.lock{display:flex;align-items:center;gap:10px;border-radius:18px;padding:12px 16px;background:#FAF6EF;color:#2B2A28}
+.lock.dark{background:var(--night);color:#fff}
+.wm{font-family:Unbounded,sans-serif;font-weight:800;font-size:24px;letter-spacing:-.02em;line-height:1}
+.wm b{color:var(--coral)}.wm small{display:block;font:700 13px Nunito,sans-serif;opacity:.7;margin-top:5px}
+.emos{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.emo{text-align:center}.emo .face{background:var(--surf);border:1px solid var(--line);border-radius:22px;aspect-ratio:1;display:grid;place-items:center}
+.emo b{display:block;margin-top:8px}.emo span{font-size:14px;color:var(--mute)}
+.sw{border-radius:20px;overflow:hidden;border:1px solid var(--line);background:var(--surf)}
+.sw .c{height:92px}.sw div.t{padding:10px 14px}.sw b{display:block}.sw code{font-size:14px;color:var(--mute)}
+.subj{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.st{border-radius:20px;padding:16px;color:#fff;min-height:118px;display:flex;flex-direction:column;justify-content:space-between}
+.st svg{width:40px;height:40px}.st b{font-size:17px;line-height:1.2}.st code{font-size:13px;opacity:.85;color:inherit}
+.type-row{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid var(--line);align-items:baseline}
+.type-row span{color:var(--mute);font-size:15px}
+.slide{aspect-ratio:16/9;border-radius:18px;overflow:hidden;position:relative;box-shadow:0 2px 0 var(--line)}
+.slide svg{position:absolute;inset:0;width:100%;height:100%}
+.cap{font-size:15px;color:var(--mute);margin-top:8px}
+.rules{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.rules li{padding-left:34px;position:relative}
+.rules li::before{content:"";position:absolute;left:0;top:3px;width:22px;height:22px;border-radius:50%;background:var(--teal)}
+.rules.no li::before{background:var(--coral);border-radius:6px}
+.yt{background:#0F0F0F;color:#fff;border-radius:22px;overflow:hidden}
+.yt .ban{aspect-ratio:6.2/1;position:relative}.yt .ban svg{position:absolute;inset:0;width:100%;height:100%}
+.yt .row{display:flex;gap:16px;align-items:center;padding:16px 20px}
+.yt .av{width:84px;height:84px;border-radius:50%;flex:none;background:linear-gradient(135deg,#FFF1E6,#EDE9FF);display:grid;place-items:center}
+.yt .nm{font:700 22px Nunito,sans-serif}.yt .hd{color:#aaa;font-size:15px}
+.thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 20px 20px}
+.audit{display:grid;gap:12px}
+.f{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);gap:16px;background:var(--surf);border:1px solid var(--line);border-radius:20px;padding:16px 18px}
+.f .n{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:800 17px Unbounded,sans-serif;color:#fff}
+.f h3{font-size:17px}.f p{font-size:16px;margin:0}.f .fix{border-left:3px solid var(--teal);padding-left:14px}
+.f .fix b{color:var(--teal)}
+.hi{background:var(--coral)}.md{background:var(--lilac)}.lo{background:var(--sky)}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.steps .card h3{font-size:17px}
+.tone{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.say{border-radius:18px;padding:14px 18px;font-size:17px}
+.say.yes{background:color-mix(in srgb,var(--teal) 16%,var(--surf))}.say.no{background:color-mix(in srgb,var(--coral) 14%,var(--surf));text-decoration:line-through;text-decoration-color:var(--coral)}
+.dark-band{background:var(--night);color:#F3F1EC}
+.dark-band .lead{color:#C9C4E8}
+.dark-band .card{background:#25213F;border-color:#37325A;color:#F3F1EC}
+footer{font-size:15px;color:var(--mute)}
+@media (max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.grid4,.subj,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.f{grid-template-columns:44px minmax(0,1fr)}.f .fix{grid-column:2}.thumbs{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.grid2,.tone{grid-template-columns:minmax(0,1fr)}.emos{grid-template-columns:repeat(3,minmax(0,1fr))}.type-row{grid-template-columns:minmax(0,1fr)}.tile{width:76px;height:76px}}
+@media (prefers-reduced-motion:no-preference){.bob{animation:bob 3.2s ease-in-out infinite;transform-origin:50% 80%}@keyframes bob{50%{transform:translateY(-6px)}}}
+</style>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <h1><b>AI</b>-TUTOR<br>брендбук</h1>
+      <p class="lead">Яскравий ШІ-репетитор, який пояснює картинками, голосом і емоціями, а не стінами тексту. Цей документ задає, як виглядає все, що бачить дитина: застосунок, уроки-презентації, YouTube-канал.</p>
+      <div class="chips"><span class="chip">Версія 1.0 · 3 грудня 2026</span><span class="chip">Логотип: на вибір Алекса</span><span class="chip">Рекомендація: Вогник</span></div>
+    </div>
+    <svg class="mascot-hero" viewBox="0 0 200 200" id="heroMascot" role="img" aria-label="Вогник, персонаж AI-TUTOR"></svg>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Розділи">
+  <a href="#logo">Логотип</a><a href="#mascot">Вогник</a><a href="#color">Кольори</a><a href="#type">Шрифти</a><a href="#slides">Уроки</a><a href="#illus">Ілюстрації</a><a href="#youtube">YouTube</a><a href="#voice">Тон</a><a href="#audit">Аудит UI/UX</a><a href="#plan">План</a>
+</nav>
+
+<section class="band" id="logo"><div class="wrap">
+  <h2>Логотип: 4 варіанти</h2>
+  <p class="lead">Усі знаки намальовані вектором, тож однаково чіткі на іконці 48 px і на банері 2560 px. Обраний знак стане іконкою застосунку, аватаром обох YouTube-каналів і підписом на кожному уроці.</p>
+  <div class="grid2" id="logos"></div>
+  <div class="card" style="margin-top:20px">
+    <h3>Чому рекомендую «Вогник»</h3>
+    <p style="margin:0">У дизайн-системі репетитор уже описаний як «вогник», тож логотип і персонаж стають одним героєм. Його легко оживити: емоції, жести, реакції на слайдах і в мініатюрах YouTube. Для дорослих курсів EDU той самий знак іде на темному тлі зі спокійнішим підписом, тож бренд один, а аудиторії дві.</p>
+  </div>
+</div></section>
+
+<section class="band dark-band" id="mascot"><div class="wrap">
+  <h2>Вогник: персонаж-репетитор</h2>
+  <p class="lead">Дитина вчиться через образи, міміку й інтонацію. Вогник з'являється на кожному уроці: вітає, дивується, думає разом, радіє успіху. Не людина, не тварина і не схожий на відомих героїв мультфільмів.</p>
+  <div class="emos" id="emos"></div>
+  <div class="grid2" style="margin-top:22px">
+    <div class="card"><h3>Де живе Вогник</h3><ul class="rules"><li>Титульний і фінальний слайд уроку, великий</li><li>Слайд-питання: «думає» або «дивується», у кутку</li><li>Мініатюри YouTube: емоція, що відповідає темі</li><li>Застосунок: голосовий стан, похвала, порожні екрани</li></ul></div>
+    <div class="card"><h3>Чого не робимо</h3><ul class="rules no"><li>Не додаємо руки, ноги чи людське тіло</li><li>Не змінюємо пропорції й кольори градієнта</li><li>Не ставимо на кожен слайд: максимум 1 з 3</li><li>Не лякаємо: жодних сердитих чи сумних облич</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="color"><div class="wrap">
+  <h2>Кольори</h2>
+  <p class="lead">Чотири яскраві кольори на теплому молочному тлі. Кораловий веде (дії й акценти), бузковий підтримує (голос і Вогник), бірюзовий означає успіх, сонячний додає радості. Нові кольори: сонячний і небесний.</p>
+  <div class="grid4" id="core"></div>
+  <h3 style="margin-top:32px">Кольори предметів</h3>
+  <p style="color:var(--mute)">Кожен предмет має свій колір та іконку: на плитці, в обкладинці уроку, у смужці слайда й мініатюрі YouTube. Дитина впізнає предмет ще до того, як прочитає назву.</p>
+  <div class="subj" id="subj"></div>
+  <p class="cap">Червоний (#E5484D) зарезервований лише для кнопки «Тривога» й ніколи не використовується в уроках.</p>
+</div></section>
+
+<section class="band" id="type" style="background:var(--surf)"><div class="wrap">
+  <h2>Шрифти</h2>
+  <p class="lead">Unbounded для заголовків: сміливий, округлий, з повною українською кирилицею, його використовують сучасні українські бренди. Nunito для тексту: м'який і легкий для читання дітьми. Inter лише в кабінеті тата.</p>
+  <div class="type-row"><span>Заголовок уроку<br>Unbounded 800</span><div class="disp" style="font-size:clamp(30px,4vw,48px);font-weight:800">Як жили давні греки</div></div>
+  <div class="type-row"><span>Підзаголовок<br>Unbounded 700</span><div class="disp" style="font-size:26px;font-weight:700">Три моря навколо Еллади</div></div>
+  <div class="type-row"><span>Текст слайда<br>Nunito 700, ≥ 24 pt</span><div style="font-size:24px;font-weight:700">Греки жили біля моря, тому стали мореплавцями й торговцями.</div></div>
+  <div class="type-row"><span>Текст у застосунку<br>Nunito 500, ≥ 17 px</span><div style="font-size:19px;font-weight:500">Обери предмет і відкрий урок, який хочеш повторити.</div></div>
+  <div class="type-row"><span>Кабінет тата<br>Inter 400, 15 px</span><div style="font:400 15px Inter,sans-serif">Готових уроків: 50 · 11 презентацій чекають перегляду</div></div>
+</div></section>
+
+<section class="band" id="slides"><div class="wrap">
+  <h2>Уроки-презентації</h2>
+  <p class="lead">Головна зміна: картинка займає більшу частину слайда, текст коротший і більший, кожен предмет має свій колір, а Вогник веде урок. Нижче приклад двох слайдів у новому стилі і для порівняння теперішній.</p>
+  <div class="grid2">
+    <div><div class="slide" id="slideTitle"></div><p class="cap">Новий титульний слайд: велика сцена, колір предмета, Вогник вітає.</p></div>
+    <div><div class="slide" id="slideFacts"></div><p class="cap">Новий слайд-пояснення: три факти як картки з іконками замість абзацу.</p></div>
+  </div>
+  <div class="grid2" style="margin-top:20px">
+    <div><div class="slide" id="slideOld"></div><p class="cap">Зараз: дрібна картинка зліва, абзац тексту, однаковий вигляд для всіх предметів.</p></div>
+    <div class="card"><h3>Правила слайда</h3><ul class="rules">
+      <li>Одна думка на слайд, до 12 слів на екрані; решту каже голос</li>
+      <li>Картинка займає 60–100% слайда, без рамок-прямокутників</li>
+      <li>Заголовок Unbounded, текст Nunito від 24 pt</li>
+      <li>Смужка й акценти в кольорі предмета</li>
+      <li>Ритм: сцена → пояснення → питання → сцена; не 10 однакових</li>
+      <li>Кожні 3–4 слайди питання з Вогником, щоб дитина відповіла</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="illus" style="background:var(--surf)"><div class="wrap">
+  <h2>Ілюстрації</h2>
+  <p class="lead">Яскраві, з персонажами й емоціями, а для реальних об'єктів справжні фото. Точність понад красу: правильний одяг, епоха, карта.</p>
+  <div class="grid2">
+    <div class="card"><h3>Так</h3><ul class="rules">
+      <li>Сцена з дією: люди щось роблять, видно емоції</li>
+      <li>Один головний об'єкт, крупно, по центру</li>
+      <li>Теплий денний колорит, насичені кольори</li>
+      <li>Справжні фото пам'яток і портретів з Вікісховища</li>
+      <li>Карти малює код, підписи українською</li>
+      <li>Один стиль на весь урок</li>
+    </ul></div>
+    <div class="card"><h3>Ні</h3><ul class="rules no">
+      <li>Текст усередині згенерованої картинки</li>
+      <li>Порожні фони замість об'єкта (пустеля замість пірамід)</li>
+      <li>Сірі, бляклі, «пильні» тони</li>
+      <li>Страшні сцени, зброя крупним планом</li>
+      <li>Копії відомих мультфільмів чи ігор</li>
+      <li>Дрібні картинки в рамці з абзацом поруч</li>
+    </ul></div>
+  </div>
+  <div class="card" style="margin-top:20px"><h3>Стильовий блок для промптів</h3><p style="margin:0;font:15px/1.5 Inter,sans-serif;color:var(--mute)">Bright, warm, richly detailed illustration for an 11–13-year-old student, cinematic composition with one clear large subject, expressive people with readable emotions, saturated daylight colours with coral, teal, lilac and sunny-yellow accents, soft shadows, historically and scientifically accurate details, friendly and not scary. No text, no letters, no numbers, no captions, no watermark.</p></div>
+</div></section>
+
+<section class="band" id="youtube"><div class="wrap">
+  <h2>YouTube</h2>
+  <p class="lead">Два канали, один бренд. @AI-TUTOR-UA для школярів: яскравий, з Вогником. @AI-TUTOR-EDU для дорослих курсів: той самий знак на темному тлі. Плейлисти за класами, мініатюри в кольорі предмета.</p>
+  <div class="yt">
+    <div class="ban" id="banner"></div>
+    <div class="row"><div class="av" id="ytav"></div><div><div class="nm">AI-TUTOR · ШІ-репетитор</div><div class="hd">@AI-TUTOR-UA · Уроки 6 класу НУШ з картинками й голосом</div></div></div>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+  <p class="cap">Банер 2560×1440 з безпечною зоною 1546×423 по центру; аватар 800×800; мініатюра 1280×720. Готові файли зроблю після вибору логотипа.</p>
+</div></section>
+
+<section class="band" id="voice" style="background:var(--surf)"><div class="wrap">
+  <h2>Тон голосу</h2>
+  <p class="lead">Вогник говорить як старша подруга, якій цікаво: коротко, тепло, з питаннями. На «ти», без моралей і без «неправильно».</p>
+  <div class="tone">
+    <div class="say yes">Уяви, що ти грецький моряк. Куди попливеш спочатку?</div><div class="say no">У цьому уроці ми розглянемо особливості географічного положення.</div>
+    <div class="say yes">Майже! Подивись ще раз на карту, підказка в морі.</div><div class="say no">Неправильна відповідь. Спробуйте ще раз.</div>
+  </div>
+</div></section>
+
+<section class="band" id="audit"><div class="wrap">
+  <h2>Аудит UI/UX: 9 знахідок</h2>
+  <p class="lead">Перевірив код застосунку і скріншоти з продакшену (27–30 листопада). Відкрити продакшен напряму з мого середовища зараз не вдалося, тож свіжі скріншоти зроблю після виправлень. Від найважливішого.</p>
+  <div class="audit" id="auditList"></div>
+</div></section>
+
+<section class="band dark-band" id="plan"><div class="wrap">
+  <h2>План переходу на новий бренд</h2>
+  <p class="lead">Чотири кроки, кожен окремим оновленням на продакшені. Генерація нових ілюстрацій платна, тому для неї спершу спитаю дозволу з оцінкою вартості.</p>
+  <div class="steps">
+    <div class="card"><h3>1. Основа</h3><p>Логотип, іконка застосунку, шрифт Unbounded, кольори предметів, мінімальний розмір тексту для дитини.</p></div>
+    <div class="card"><h3>2. Екран дитини</h3><p>Плитки предметів з кольором і іконкою, Вогник на головній, власні іконки замість емодзі.</p></div>
+    <div class="card"><h3>3. Плеєр уроку</h3><p>Великі кнопки, крапки прогресу, Вогник з голосом замість стандартного аудіоплеєра.</p></div>
+    <div class="card"><h3>4. Презентації й YouTube</h3><p>Новий шаблон слайдів (разом з тредом про презентації), обкладинки, банер і аватари каналів.</p></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">AI-TUTOR · брендбук v1.0 · джерело правди для коду: docs/04-design-system.md і docs/brand/ у репозиторії.</div></footer>
+
+<script>
+{
+const C={coral:'#FF7A50',sun:'#FFC53D',teal:'#2EC4B6',lilac:'#7C6CF0',sky:'#3BA9FF',ink:'#2B2A28',night:'#1B1830'};
+let uid=0;
+const spark=(cx,cy,r,f)=>{const k=r*.18;return `<path d="M${cx},${cy-r} C${cx+k},${cy-k} ${cx+k},${cy-k} ${cx+r},${cy} C${cx+k},${cy+k} ${cx+k},${cy+k} ${cx},${cy+r} C${cx-k},${cy+k} ${cx-k},${cy+k} ${cx-r},${cy} C${cx-k},${cy-k} ${cx-k},${cy-k} ${cx},${cy-r} Z" fill="${f}"/>`};
+const cheeks=(x,y,c='#FF5C8A')=>`<ellipse cx="${x-33}" cy="${y+16}" rx="8" ry="5" fill="${c}" opacity=".45"/><ellipse cx="${x+33}" cy="${y+16}" rx="8" ry="5" fill="${c}" opacity=".45"/>`;
+const eyes=(x,y,ink=C.ink)=>`<ellipse cx="${x-17}" cy="${y}" rx="7" ry="10" fill="${ink}"/><ellipse cx="${x+17}" cy="${y}" rx="7" ry="10" fill="${ink}"/><circle cx="${x-15}" cy="${y-4}" r="2.6" fill="#fff"/><circle cx="${x+19}" cy="${y-4}" r="2.6" fill="#fff"/>`;
+const smile=(x,y)=>`<path d="M${x-13},${y+17} Q${x},${y+29} ${x+13},${y+17}" fill="none" stroke="${C.ink}" stroke-width="5" stroke-linecap="round"/>`;
+const faces={
+  calm:(x,y)=>eyes(x,y)+smile(x,y)+cheeks(x,y),
+  joy:(x,y)=>`<path d="M${x-25},${y+2} Q${x-17},${y-10} ${x-9},${y+2} M${x+9},${y+2} Q${x+17},${y-10} ${x+25},${y+2}" fill="none" stroke="${C.ink}" stroke-width="5.5" stroke-linecap="round"/><path d="M${x-16},${y+13} Q${x},${y+36} ${x+16},${y+13} Z" fill="${C.ink}"/><path d="M${x-8},${y+24} Q${x},${y+30} ${x+8},${y+24}" fill="#FF8FA3"/>`+cheeks(x,y),
+  think:(x,y)=>`<ellipse cx="${x-17}" cy="${y}" rx="7" ry="10" fill="${C.ink}"/><ellipse cx="${x+17}" cy="${y}" rx="7" ry="10" fill="${C.ink}"/><circle cx="${x-14}" cy="${y-6}" r="2.6" fill="#fff"/><circle cx="${x+20}" cy="${y-6}" r="2.6" fill="#fff"/><path d="M${x-6},${y+22} L${x+10},${y+19}" stroke="${C.ink}" stroke-width="5" stroke-linecap="round"/>`+cheeks(x,y),
+  wow:(x,y)=>`<ellipse cx="${x-18}" cy="${y-2}" rx="8.5" ry="12" fill="${C.ink}"/><ellipse cx="${x+18}" cy="${y-2}" rx="8.5" ry="12" fill="${C.ink}"/><circle cx="${x-15}" cy="${y-7}" r="3" fill="#fff"/><circle cx="${x+21}" cy="${y-7}" r="3" fill="#fff"/><ellipse cx="${x}" cy="${y+22}" rx="7" ry="8" fill="${C.ink}"/>`+cheeks(x,y),
+  wink:(x,y)=>`<ellipse cx="${x-17}" cy="${y}" rx="7" ry="10" fill="${C.ink}"/><circle cx="${x-15}" cy="${y-4}" r="2.6" fill="#fff"/><path d="M${x+9},${y+1} Q${x+17},${y-6} ${x+25},${y+1}" fill="none" stroke="${C.ink}" stroke-width="5.5" stroke-linecap="round"/>`+smile(x,y)+cheeks(x,y)
+};
+const extras={calm:'',joy:spark(30,60,12,C.sun)+spark(176,96,9,C.teal),think:`<circle cx="166" cy="70" r="7" fill="${C.lilac}" opacity=".5"/><circle cx="180" cy="48" r="10" fill="${C.lilac}" opacity=".35"/>`,wow:spark(28,70,10,C.sun),wink:spark(176,100,11,C.sun)};
+function vohnyk(mood='calm',night=false){const id='g'+(++uid);return `<defs><radialGradient id="${id}" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="${C.sun}"/><stop offset=".45" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.lilac}"/></radialGradient></defs><ellipse cx="100" cy="192" rx="52" ry="6" fill="#000" opacity="${night?.25:.08}"/><path d="M104,14 C112,40 128,52 146,72 C162,90 168,108 168,126 A68,68 0 0 1 32,126 C32,100 46,82 62,68 C64,84 72,92 82,96 C76,70 84,40 104,14 Z" fill="url(#${id})"/><ellipse cx="72" cy="104" rx="14" ry="20" fill="#fff" opacity=".28" transform="rotate(-25 72 104)"/>${faces[mood](100,128)}${mood==='calm'?spark(160,40,16,C.sun)+spark(178,70,7,C.teal):extras[mood]}`}
+function book(){const id='b'+(++uid);return `<defs><linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.teal}"/><stop offset="1" stop-color="#1E9E92"/></linearGradient><linearGradient id="${id}r" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.lilac}"/><stop offset="1" stop-color="#5B4BD6"/></linearGradient><radialGradient id="${id}s" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="${C.coral}"/></radialGradient></defs><path d="M100,150 C78,132 48,126 20,130 L20,72 C48,66 80,74 100,94 Z" fill="url(#${id}l)"/><path d="M100,150 C122,132 152,126 180,130 L180,72 C152,66 120,74 100,94 Z" fill="url(#${id}r)"/><path d="M100,94 L100,150" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".9"/><path d="M36,92 C54,90 72,94 86,104 M36,110 C54,108 72,112 86,122 M164,92 C146,90 128,94 114,104 M164,110 C146,108 128,112 114,122" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"/>${spark(100,52,36,`url(#${id}s)`)}${spark(146,30,9,C.sun)}${spark(58,38,6,C.coral)}`}
+function bubble(){const id='u'+(++uid);return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.coral}"/><stop offset="1" stop-color="#FF5C8A"/></linearGradient></defs><path d="M100,26 C150,26 182,56 182,96 C182,136 150,164 100,164 C90,164 80,163 71,160 L34,180 L44,146 C26,133 18,116 18,96 C18,56 50,26 100,26 Z" fill="url(#${id})"/><ellipse cx="66" cy="62" rx="22" ry="12" fill="#fff" opacity=".25" transform="rotate(-20 66 62)"/>${eyes(100,92)}${smile(100,92)}${cheeks(100,92,C.sun)}${spark(170,30,18,C.sun)}${spark(150,12,7,C.teal)}`}
+function mono(){const id='m'+(++uid);return `<defs><linearGradient id="${id}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${C.lilac}"/><stop offset=".55" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.sun}"/></linearGradient></defs><path d="M100,18 C110,18 116,24 120,34 L172,164 C176,174 170,182 160,182 C153,182 148,178 145,171 L100,58 L55,171 C52,178 47,182 40,182 C30,182 24,174 28,164 L80,34 C84,24 90,18 100,18 Z" fill="url(#${id})"/>${spark(100,128,30,C.teal)}${spark(150,46,10,C.sun)}`}
+const sym={vohnyk:()=>vohnyk(),book,bubble,mono};
+const svg=(inner,w)=>`<svg viewBox="0 0 200 200" width="${w}" height="${w}" aria-hidden="true">${inner}</svg>`;
+
+document.getElementById('heroMascot').innerHTML=`<g class="bob">${vohnyk('joy')}</g>`;
+
+const L=[['vohnyk','1. Вогник','Живий персонаж-репетитор з обличчям. Найбільш дитячий, легко анімувати й ставити на слайди.',1],['book','2. Книга-іскра','Відкрита книга, з якої злітає іскра ідеї. Спокійніший, пасує і дітям, і дорослим.'],['bubble','3. Бульбашка','Хмаринка розмови з обличчям: репетитор, який з тобою говорить. Впізнавана в малому розмірі.'],['mono','4. Літера А','Літера-ракета з іскрою замість перекладинки. Найбільш дорослий, універсальний знак.']];
+document.getElementById('logos').innerHTML=L.map(([k,t,d,r])=>`<div class="card logo-card">${r?'<span class="rec">Рекомендую</span>':''}<h3>${t}</h3><p style="color:var(--mute);margin:0">${d}</p><div class="tiles"><div class="tile">${svg(sym[k](),74)}</div><div class="tile dark">${svg(sym[k](),74)}</div><div class="tile round">${svg(sym[k](),80)}</div></div><div class="lock">${svg(sym[k](),48)}<div class="wm"><b>AI</b>-TUTOR<small>ШІ-репетитор для школи</small></div></div><div class="lock dark" style="margin-top:8px">${svg(sym[k](),48)}<div class="wm"><b>AI</b>-TUTOR <span style="color:#BDB8FF">EDU</span><small>курси для дорослих</small></div></div></div>`).join('');
+
+const E=[['calm','Привіт','звичайний стан'],['wow','Ого!','цікавий факт'],['think','Подумаймо','питання дитині'],['wink','Підказка','коли важко'],['joy','Молодець!','правильна відповідь']];
+document.getElementById('emos').innerHTML=E.map(([m,t,s])=>`<div class="emo"><div class="face" style="background:#25213F;border-color:#37325A">${svg(vohnyk(m,true),'78%')}</div><b>${t}</b><span style="color:#C9C4E8">${s}</span></div>`).join('');
+
+const core=[['Кораловий','#FF7A50','кнопки, головні дії'],['Бузковий','#7C6CF0','голос, Вогник'],['Бірюзовий','#2EC4B6','успіх, прогрес'],['Сонячний','#FFC53D','радість, нагороди · новий'],['Небесний','#3BA9FF','посилання, інфо · новий'],['Молочний','#FAF6EF','тло дня'],['Нічний','#1B1830','тло вечора, EDU'],['Чорнило','#2B2A28','текст']];
+document.getElementById('core').innerHTML=core.map(([n,h,u])=>`<div class="sw"><div class="c" style="background:${h}"></div><div class="t"><b>${n}</b><code>${h}</code><div style="font-size:14px;color:var(--mute)">${u}</div></div></div>`).join('');
+
+const ic={
+ math:'<path d="M20 8v24M8 20h24" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',
+ ukr:'<text x="20" y="29" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="22" fill="#fff">Аа</text>',
+ lit:'<path d="M20 12c-4-3-9-4-14-3v20c5-1 10 0 14 3 4-3 9-4 14-3V9c-5-1-10 0-14 3z" fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/><path d="M20 12v20" stroke="#fff" stroke-width="3"/>',
+ world:'<path d="M12 30c6-2 10-10 8-20M28 30c-6-2-10-10-8-20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="20" cy="9" r="4" fill="#fff"/>',
+ hist:'<path d="M8 32h24M10 14h20L20 7z M13 15v14M20 15v14M27 15v14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>',
+ geo:'<circle cx="20" cy="20" r="12" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M8 20h24M20 8c-6 7-6 17 0 24M20 8c6 7 6 17 0 24" fill="none" stroke="#fff" stroke-width="3"/>',
+ en:'<text x="20" y="28" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="17" fill="#fff">En</text>',
+ de:'<text x="20" y="28" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="17" fill="#fff">De</text>'};
+const S=[['Математика','#3BA9FF','math'],['Українська мова','#F2A900','ukr'],['Українська література','#FF7A50','lit'],['Зарубіжна література','#7C6CF0','world'],['Історія','#C0662E','hist'],['Географія','#22A66E','geo'],['Англійська','#E5487D','en'],['Німецька','#1FA89B','de']];
+document.getElementById('subj').innerHTML=S.map(([n,h,i])=>`<div class="st" style="background:${h}"><svg viewBox="0 0 40 40">${ic[i]}</svg><div><b>${n}</b><br><code>${h}</code></div></div>`).join('');
+
+const greeceScene=(id)=>`<defs><linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FD3FF"/><stop offset="1" stop-color="#D9F3FF"/></linearGradient><linearGradient id="${id}w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1FA2C9"/><stop offset="1" stop-color="#0B6F9C"/></linearGradient></defs><rect width="1600" height="900" fill="url(#${id}s)"/><circle cx="1320" cy="170" r="90" fill="#FFE08A"/><path d="M0 560 C200 470 420 470 640 540 C860 470 1100 430 1600 520 V900 H0Z" fill="#9BC88A"/><path d="M0 620 H1600 V900 H0Z" fill="url(#${id}w)"/><path d="M820 600 C900 470 1180 420 1400 600Z" fill="#E9C98B"/><path d="M880 600 C960 520 1130 500 1300 600Z" fill="#D8B070"/><g transform="translate(980 395)" fill="#FFF7E8" stroke="#C9A46A" stroke-width="4"><path d="M-20 70 L170 70 L75 18Z"/><rect x="-10" y="70" width="170" height="14"/>${[0,1,2,3,4,5].map(i=>`<rect x="${-2+i*28}" y="86" width="14" height="96"/>`).join('')}<rect x="-20" y="182" width="190" height="16"/></g>${[0,1,2,3,4,5,6,7].map(i=>`<path d="M${80+i*190} ${700+(i%3)*40} q30 -14 60 0" stroke="#BFEFFF" stroke-width="6" fill="none" stroke-linecap="round" opacity=".7"/>`).join('')}<g transform="translate(560 680)"><path d="M0 0 L220 0 L190 46 L30 46Z" fill="#8A4B24"/><path d="M110 -6 L110 -190" stroke="#5A3418" stroke-width="10"/><path d="M116 -186 C200 -150 200 -60 116 -30Z" fill="#FFF7E8"/><path d="M104 -180 C40 -140 40 -70 104 -40Z" fill="#FF7A50"/></g>`;
+document.getElementById('slideTitle').innerHTML=`<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">${greeceScene('t')}<rect x="0" y="0" width="1600" height="16" fill="#C0662E"/><g transform="translate(80 90)"><rect width="250" height="54" rx="27" fill="#C0662E"/><text x="125" y="37" text-anchor="middle" font-family="Nunito" font-weight="800" font-size="26" fill="#fff">Історія · 6 клас</text></g><text x="80" y="250" font-family="Unbounded" font-weight="800" font-size="92" fill="#1B1830" letter-spacing="-2">Як жили</text><text x="80" y="356" font-family="Unbounded" font-weight="800" font-size="92" fill="#1B1830" letter-spacing="-2">давні греки</text><g transform="translate(70 560) scale(1.5)">${vohnyk('wow')}</g><g transform="translate(370 610)"><rect width="380" height="96" rx="30" fill="#fff"/><path d="M0 60 L-26 80 L10 72Z" fill="#fff"/><text x="28" y="60" font-family="Nunito" font-weight="800" font-size="32" fill="#2B2A28">Вирушаймо в Елладу!</text></g></svg>`;
+document.getElementById('slideFacts').innerHTML=`<svg viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#FAF6EF"/><rect width="1600" height="16" fill="#C0662E"/><text x="80" y="150" font-family="Unbounded" font-weight="800" font-size="64" fill="#2B2A28" letter-spacing="-1.5">Чому греки стали</text><text x="80" y="230" font-family="Unbounded" font-weight="800" font-size="64" fill="#2B2A28" letter-spacing="-1.5">мореплавцями?</text>${[['Гори','мало поля','#22A66E','M20 70 L55 20 L75 48 L90 30 L120 70Z'],['Море','поруч усюди','#3BA9FF','M10 50 q20 -18 40 0 t40 0 t40 0 M10 72 q20 -18 40 0 t40 0 t40 0'],['Торгівля','олія й вино','#F2A900','M50 20 h30 l6 14 c10 10 10 34 0 46 h-42 c-10 -12 -10 -36 0 -46z']].map(([t,s,c,d],i)=>`<g transform="translate(${80+i*490} 320)"><rect width="440" height="430" rx="44" fill="#fff"/><circle cx="220" cy="150" r="100" fill="${c}"/><g transform="translate(155 95)"><path d="${d}" fill="${i===1?'none':'#fff'}" stroke="#fff" stroke-width="${i===1?9:0}" stroke-linecap="round" stroke-linejoin="round"/></g><text x="220" y="318" text-anchor="middle" font-family="Unbounded" font-weight="700" font-size="42" fill="#2B2A28">${t}</text><text x="220" y="372" text-anchor="middle" font-family="Nunito" font-weight="700" font-size="32" fill="#6B6862">${s}</text></g>`).join('')}<g transform="translate(1390 30) scale(.9)">${vohnyk('think')}</g></svg>`;
+document.getElementById('slideOld').innerHTML=`<svg viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#F8F4E8"/><rect x="110" y="150" width="660" height="600" rx="70" fill="#E3EDE3"/><rect x="160" y="170" width="560" height="560" fill="#C9B79A"/><path d="M160 560 L380 380 L520 500 L720 330 V730 H160Z" fill="#A08560"/><text x="140" y="800" font-family="Arial" font-size="24" fill="#2B2A28">Зверни увагу, що сама глина ще нічого не вирішує: лише праця й</text><rect x="860" y="150" width="110" height="10" fill="#2E7D73"/><text x="860" y="240" font-family="Arial" font-weight="700" font-size="54" fill="#244A48">Природа не</text><text x="860" y="305" font-family="Arial" font-weight="700" font-size="54" fill="#244A48">наказувала, а</text><text x="860" y="370" font-family="Arial" font-weight="700" font-size="54" fill="#244A48">відкривала</text>${['Однакові природні умови не робили','всіх мешканців однаковими. Історію','пояснює поєднання природи, праці,','техніки, знань, попиту, безпеки'].map((l,i)=>`<text x="860" y="${480+i*48}" font-family="Arial" font-size="34" fill="#2B2A28">${l}</text>`).join('')}</svg>`;
+
+document.getElementById('banner').innerHTML=`<svg viewBox="0 0 1550 250" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A50"/><stop offset=".55" stop-color="#B66BD6"/><stop offset="1" stop-color="#7C6CF0"/></linearGradient></defs><rect width="1550" height="250" fill="url(#bn)"/>${[[120,60,22],[300,190,12],[1250,50,16],[1460,180,24],[980,210,10],[620,40,9]].map(([x,y,r])=>spark(x,y,r,'#FFE08A')).join('')}<g transform="translate(330 20) scale(1.05)">${vohnyk('joy')}</g><text x="560" y="118" font-family="Unbounded" font-weight="800" font-size="64" fill="#fff" letter-spacing="-1.5">Вчимося з Вогником</text><text x="562" y="170" font-family="Nunito" font-weight="800" font-size="30" fill="#fff" opacity=".92">Уроки 6 класу з картинками, голосом і питаннями</text></svg>`;
+document.getElementById('ytav').innerHTML=svg(vohnyk(),70);
+const T=[['Історія','#C0662E','Як жили давні греки','wow'],['Математика','#3BA9FF','Дроби за 5 хвилин','think'],['Географія','#22A66E','Чому вивергаються вулкани','wow']];
+document.getElementById('thumbs').innerHTML=T.map(([s,c,t,m])=>`<div><div class="slide" style="box-shadow:none"><svg viewBox="0 0 1280 720"><rect width="1280" height="720" fill="${c}"/><circle cx="1050" cy="420" r="330" fill="#fff" opacity=".12"/><g transform="translate(780 200) scale(2.3)">${vohnyk(m)}</g><rect x="60" y="60" width="${s.length*26+70}" height="66" rx="33" fill="#fff"/><text x="95" y="105" font-family="Nunito" font-weight="800" font-size="34" fill="${c}">${s}</text>${t.split(' ').reduce((a,w)=>{const l=a[a.length-1];(l&&(l+' '+w).length<=13)?a[a.length-1]=l+' '+w:a.push(w);return a},[]).map((l,i)=>`<text x="60" y="${270+i*112}" font-family="Unbounded" font-weight="800" font-size="96" fill="#fff" letter-spacing="-2">${l}</text>`).join('')}</svg></div><div style="padding-top:8px;font-weight:700">${t}</div><div class="hd">AI-TUTOR · Плейлист «6 клас · ${s}»</div></div>`).join('');
+
+const A=[
+ ['hi','Дрібний текст для дитини','У дитячих екранах понад 400 місць з текстом 10–14 px, хоча дизайн-система вимагає від 17 px. На плитках предметів назви 13 px, підписи 11 px.','Підняти шкалу: мінімум 17 px, плитки 19 px, заголовки Unbounded.'],
+ ['hi','Немає впізнаваного стилю','210 емодзі в 52 файлах замість іконок. Усі плитки предметів однакові. Іконка застосунку (зірочка) не пов\'язана з репетитором, назви «ШІ-Репетитор» і «AI-TUTOR» розходяться.','Логотип і Вогник, кольори та власні іконки предметів, одна назва AI-TUTOR.'],
+ ['hi','Плеєр уроку виглядає як технічний інструмент','Стандартний випадний список «Слайд 10 із 10», стандартний аудіоплеєр браузера, дрібна галочка «Автоперехід», кнопка «Повний екран» як звичайна.','Великі кнопки назад/далі, крапки прогресу, кругла кнопка звуку з Вогником, автоперехід увімкнений за замовчуванням.'],
+ ['hi','Слайди одноманітні','Шрифт Arial, темно-зелений заголовок, маленька картинка зліва в рамці й абзац тексту справа. Однакові для всіх предметів і всіх 10 слайдів.','Новий шаблон з цього брендбука: велика сцена, колір предмета, картки-факти, Вогник. Передаю треду про презентації.'],
+ ['md','Кабінет тата перевантажений','У списку уроків предмета 50 рядків, у кожному 4 однаково помітні кнопки й чекбокс; текст 12–13 px.','Одна головна кнопка «Відкрити», решта в меню «⋯»; статус кольоровою міткою.'],
+ ['md','Червоний лічильник 4440','Біля «Огляд» горить червоний бейдж 4440. Таке число не означає дію і привчає ігнорувати сповіщення.','Рахувати лише те, що потребує рішення тата, і показувати нейтральним кольором.'],
+ ['md','«Режим тата» тричі на екрані','Пігулка вгорі по центру, кнопка внизу бічного меню і плаваюча кнопка праворуч.','Залишити одну позначку в шапці.'],
+ ['lo','Порожні обкладинки в каталозі','Картки без зображення показують емодзі на суцільному тлі.','Автообкладинка в кольорі предмета з іконкою та Вогником.'],
+ ['lo','Кабінет і дитячий екран як два різні продукти','Кабінет тата має свою синю палітру, це правильно, але шапка й логотип у двох частинах різні.','Однаковий логотип в обох частинах, різниця лише в акцентному кольорі.']];
+document.getElementById('auditList').innerHTML=A.map(([p,t,w,f],i)=>`<div class="f"><div class="n ${p}">${i+1}</div><div><h3>${t}</h3><p>${w}</p></div><div class="fix"><p><b>Виправлення:</b> ${f}</p></div></div>`).join('');
+}
+</script>

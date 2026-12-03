@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Nunito } from "next/font/google";
+import { Inter, Nunito, Unbounded } from "next/font/google";
 import { uk } from "@/i18n/uk";
 import { AudioNavigationBoundary } from "@/components/shared/AudioNavigationBoundary";
 import "./globals.css";
@@ -8,6 +8,13 @@ const nunito = Nunito({
   subsets: ["latin", "cyrillic"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-nunito",
+  display: "swap",
+});
+// Brand book v1 (docs/brand/brand-book.md): display face for child headings and the AI-TUTOR wordmark.
+const unbounded = Unbounded({
+  subsets: ["latin", "cyrillic"],
+  weight: ["600", "700", "800"],
+  variable: "--font-unbounded",
   display: "swap",
 });
 const inter = Inter({
@@ -47,7 +54,7 @@ const themeScript = `try{var t=localStorage.getItem('theme');if(t==='light'||t==
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="uk" suppressHydrationWarning className={`${nunito.variable} ${inter.variable}`}>
+    <html lang="uk" suppressHydrationWarning className={`${nunito.variable} ${inter.variable} ${unbounded.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

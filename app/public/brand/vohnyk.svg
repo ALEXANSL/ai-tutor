@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <radialGradient id="vg" cx="38%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#FFC53D"/><stop offset=".45" stop-color="#FF7A50"/><stop offset="1" stop-color="#7C6CF0"/>
+    </radialGradient>
+  </defs>
+  <path d="M104,14 C112,40 128,52 146,72 C162,90 168,108 168,126 A68,68 0 0 1 32,126 C32,100 46,82 62,68 C64,84 72,92 82,96 C76,70 84,40 104,14 Z" fill="url(#vg)"/>
+  <ellipse cx="72" cy="104" rx="14" ry="20" fill="#fff" opacity=".28" transform="rotate(-25 72 104)"/>
+  
+  <ellipse cx="83" cy="128" rx="7" ry="10" fill="#2B2A28"/>
+  <ellipse cx="117" cy="128" rx="7" ry="10" fill="#2B2A28"/>
+  <circle cx="85" cy="124" r="2.6" fill="#fff"/>
+  <circle cx="119" cy="124" r="2.6" fill="#fff"/>
+  <path d="M87,145 Q100,157 113,145" fill="none" stroke="#2B2A28" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="67" cy="144" rx="8" ry="5" fill="#FF5C8A" opacity=".45"/>
+  <ellipse cx="133" cy="144" rx="8" ry="5" fill="#FF5C8A" opacity=".45"/>
+  <path d="M160,24 C162.88,37.12 162.88,37.12 176,40 C162.88,42.88 162.88,42.88 160,56 C157.12,42.88 157.12,42.88 144,40 C157.12,37.12 157.12,37.12 160,24 Z" fill="#FFC53D"/><path d="M178,63 C179.26,68.74 179.26,68.74 185,70 C179.26,71.26 179.26,71.26 178,77 C176.74,71.26 176.74,71.26 171,70 C176.74,68.74 176.74,68.74 178,63 Z" fill="#2EC4B6"/></svg>

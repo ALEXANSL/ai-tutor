@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { NavItem } from "@/core/registries/navigation";
 import { uk } from "@/i18n/uk";
+import { Vohnyk } from "@/components/brand/Vohnyk";
 
 /**
  * Cabinet menu from the navigation registry (docs/04 §11.2, mockup 10).
@@ -48,8 +49,12 @@ export function Sidebar({
             ✕
           </button>
         </div>
-        <div className="flex items-center gap-2.5 px-2.5 pb-4 text-base font-extrabold">
-          <span className="h-2.5 w-2.5 rounded-full bg-p-primary" /> {uk.app.name}
+        <div className="flex items-center gap-2.5 px-2.5 pb-4">
+          <Vohnyk sparks={false} className="h-9 w-9 flex-none" />
+          <span className="leading-tight">
+            <b className="block font-display text-[17px] font-extrabold tracking-tight"><span className="text-[#FF7A50]">AI</span>-TUTOR</b>
+            <span className="block text-xs text-p-muted">{uk.app.name}</span>
+          </span>
         </div>
         <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label={t.menu}>
           {items.map((item) =>
