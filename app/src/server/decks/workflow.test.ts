@@ -6,7 +6,7 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), free: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(),
 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
 vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () => "family/slides.pdf", pptxPath: () => "family/lesson.pptx", WORK_TYPE: "presentation.prepare" }));
@@ -14,7 +14,7 @@ vi.mock("@/server/homework/model", () => ({ callHomeworkModel: f.author }));
 vi.mock("./team", async original => ({ cleanDiagram: (await original<typeof import("./team")>()).cleanDiagram, runDeckTeamStep: f.team }));
 vi.mock("./look", () => ({ DECK_LOOKS_PER_STEP: 4, lookAtSlide: f.look }));
 vi.mock("./design", () => ({ buildLessonPptx: f.design }));
-vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, loadDeckImage: f.image }));
+vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, freeSlidePhoto: f.free, loadDeckImage: f.image }));
 vi.mock("./notes", () => ({ speakerNotes: f.notes }));
 vi.mock("./convert", () => ({ renderDeckPdf: f.render }));
 vi.mock("@/server/drive/google", async original => ({ ...await original<typeof import("@/server/drive/google")>(), downloadFile: f.source }));
@@ -175,6 +175,19 @@ it("reflows a finished presentation without regenerating its script, pictures or
   expect(deck).toMatchObject({ state: "ready", published: true, slides, video: { state: "pending" } });
   expect(deck.generated?.layoutOnly).toBeUndefined();
   for (const unused of [f.team, f.author, f.visual, f.look, f.vision, f.voice, f.save]) expect(unused).not.toHaveBeenCalled();
+});
+
+it("D-155: re-laying out an old deck without saved pictures fetches only free photos for them", async () => {
+  const slides = [{ notes: "", narration: "Перший", ready: true }, { notes: "", narration: "Другий", ready: true }];
+  const old = { heading: "Тема", takeaway: "Пояснення", caption: "", photoQuery: "clay tablet", narration: "Перший" };
+  deck = { ...deck, slides, generated: { href: "/lesson", wishes: "", layoutOnly: true, plan: { slides: [old, { ...old, visual: { kind: "ai" as const, path: "image" } }] } } };
+  f.free.mockResolvedValueOnce({ kind: "photo", path: "photo", credit: "Commons" });
+  await run();
+  expect(f.free).toHaveBeenCalledTimes(1);
+  expect(deck.generated?.plan?.slides[0]?.visual).toEqual({ kind: "photo", path: "photo", credit: "Commons" });
+  await run();
+  expect(deck.generated).toMatchObject({ pptxReady: true });
+  for (const unused of [f.team, f.author, f.visual, f.look, f.vision, f.voice]) expect(unused).not.toHaveBeenCalled();
 });
 
 it("restarts a legacy pending MP4 in bounded steps and uses the saved checkpoint", async () => {
