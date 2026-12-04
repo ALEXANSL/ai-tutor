@@ -26,7 +26,7 @@ const pages={
    <div style="font-family:Unbounded;color:#fff">
     <div style="font-size:120px;font-weight:800;letter-spacing:-.03em;line-height:1">${word(SUN,'#fff')}</div>
     <div style="font-size:64px;font-weight:700;margin-top:22px;line-height:1.1;letter-spacing:-.01em">Вчимося з Вогником</div>
-    <div style="font-family:Nunito;font-size:40px;font-weight:800;margin-top:20px;opacity:.95">Уроки для школярів за програмою НУШ</div>
+    <div style="font-family:Nunito;font-size:37px;font-weight:800;margin-top:22px;line-height:1.3;white-space:nowrap;opacity:.97">Тато створює уроки для доньки<br>і ділиться ними з дітьми України по всьому світу</div>
    </div></div></body>`],
  'edu-banner.png':[2560,1440,`<body style="width:2560px;height:1440px;position:relative;background:radial-gradient(ellipse at 30% 50%,#2E2856 0%,${NIGHT} 65%)">
   ${deco(2560,1440,[TEAL,LILAC,SUN,CORAL],11,80)}
