@@ -2,7 +2,7 @@ import { PPTX_BUCKET, PPTX_MIME, powerpointDestination, storageFailure } from ".
 import { buildLessonPptx } from "./design";
 import { callHomeworkModel } from "@/server/homework/model";
 import { slideVisualsSchema } from "@/lib/lesson-slide-plan";
-import { DECK_IMAGES_PER_STEP, loadDeckImage, prepareSlideVisual } from "./visuals";
+import { DECK_IMAGES_PER_STEP, freeSlidePhoto, loadDeckImage, prepareSlideVisual } from "./visuals";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
@@ -102,6 +102,13 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       const pending = plan.slides.flatMap((slide, index) => slide.visual ? [] : [index]).slice(0, DECK_IMAGES_PER_STEP);
       if (!generated.layoutOnly && pending.length) {
         const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!)));
+        const slides = [...plan.slides];
+        pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
+        await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
+        return { requeue: true as const };
+      }
+      if (generated.layoutOnly && pending.length) {
+        const visuals = await Promise.all(pending.map(i => freeSlidePhoto(family, plan.slides[i]!)));
         const slides = [...plan.slides];
         pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });

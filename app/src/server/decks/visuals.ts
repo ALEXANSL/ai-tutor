@@ -110,6 +110,15 @@ async function placeMap(family: string, slide: LessonSlide): Promise<SlideVisual
   } catch { return; }
 }
 
+/** D-155: re-laying out an old deck (no paid pictures) still keeps its real photos: a slide saved
+ * without any picture gets a free Wikimedia Commons photo by its saved search words. */
+export async function freeSlidePhoto(family: string, slide: LessonSlide): Promise<SlideVisual> {
+  if (slide.visualType === "none" || !slide.photoQuery?.trim()) return slide.visualType === "diagram" ? { kind: "diagram" } : { kind: "none" };
+  const picture = await commonsPhoto(family, slide.photoQuery);
+  if (slide.visualType === "diagram") return picture?.path ? { kind: "diagram", path: picture.path, credit: picture.credit } : { kind: "diagram" };
+  return picture ?? { kind: "none" };
+}
+
 /** Picks the slide's picture by what it must explain (ADR-051): a map for places, a real
  * photo for a real object, a scene for events and ideas. AI pictures and Commons photos
  * back each other up; no picture at all rather than decorative shapes. */
