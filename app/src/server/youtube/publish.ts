@@ -3,12 +3,12 @@ import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck
 import { qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
 import { writeVideoDescription } from "./describe";
-import { titleKey, videoDescription, videoTags, videoTitle } from "@/lib/youtube-metadata";
+import { searchTitle, titleKey, videoDescription, videoTags } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
-import { getDeck, updateDeck } from "@/server/decks/store";
+import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
-import { addToPlaylist, myUploads, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 
@@ -128,18 +128,20 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         return null;
       });
       const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
-        title: videoTitle(deck.title),
+        title: searchTitle(written?.title ?? deck.title, subject, grade),
         description: written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }),
         tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });
-      // One lesson, one video: an older public copy with the same title (another version of
-      // this topic) becomes private, never deleted; its lesson now points at the new video.
-      const key = titleKey(videoTitle(deck.title));
-      const twins = (await myUploads(access).catch(() => [])).filter(v => v.id !== uploaded.videoId && v.id !== y.videoId && v.status.privacyStatus !== "private" && titleKey(v.snippet.title) === key);
+      // One lesson, one video: another version of this topic already on the channel becomes
+      // private (never deleted) and its lesson now points at the new video.
+      const key = titleKey(deck.title);
+      const { data: siblings } = await forFamily(family).select("jobs", "id,payload").eq("type", DECK_TYPE).neq("id", id).returns<{ id: string; payload: NarratedDeck }[]>();
+      const twins = [...new Set((siblings ?? []).filter(r => r.payload.youtube?.videoId && titleKey(r.payload.title) === key).map(r => r.payload.youtube!.videoId!))]
+        .filter(v => v !== uploaded.videoId && v !== y.videoId);
       for (const twin of twins) {
-        await setVideoPrivacy(access, twin.id, "private").catch(e => console.error(`youtube twin retire failed: ${(e as Error).message}`));
-        if (uploaded.videoId) await relinkDecks(family, twin.id, uploaded.videoId).catch(() => undefined);
+        await setVideoPrivacy(access, twin, "private").catch(e => console.error(`youtube twin retire failed: ${(e as Error).message}`));
+        if (uploaded.videoId) await relinkDecks(family, twin, uploaded.videoId).catch(() => undefined);
       }
       const previous = y.videoId && y.videoId !== uploaded.videoId ? { videoId: y.videoId, playlistItemId: y.playlistItemId } : y.previous;
       await save(family, id, { ...y, state: "pending", override: undefined, videoId: uploaded.videoId, videoAt: deck.video.at, privacy: uploaded.privacy, playlistId: undefined, playlistItemId: undefined, previous, error: undefined, failures: 0 });

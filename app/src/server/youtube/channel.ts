@@ -1,15 +1,14 @@
 import "server-only";
-import { duplicateUploads, isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { NOT_OFFICIAL, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import {
-  createPlaylist, markMadeForKids, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, setVideoPrivacy, updateVideoSnippet,
+  createPlaylist, describePlaylist, markMadeForKids, tuneChannelSearch, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, setVideoPrivacy, updateVideoSnippet,
   upsertPlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
-import { videoTitle } from "@/lib/youtube-metadata";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -17,6 +16,17 @@ import { videoTitle } from "@/lib/youtube-metadata";
  * parent made by hand for the same subject is reused and renamed, never
  * duplicated.
  */
+/** Bump to rewrite every video's title and description once more (2026-12-04: titles name the real topic). */
+export const SEO_VERSION = 1;
+
+/** Alex 2026-12-04: the channel's "About" tells his story; no "за програмою НУШ" claim. */
+export const CHANNEL_ABOUT = [
+  "Привіт! Я тато, і створюю ці уроки для своєї доньки-шестикласниці, з допомогою штучного інтелекту. А потім з радістю ділюся ними з усіма українськими дітьми, які зараз живуть у різних куточках світу і не мають доступу до української школи.",
+  "Тут короткі відеоуроки українською: історія, географія, математика, інформатика, українська та зарубіжна література. Кожен урок з ілюстраціями, картами й озвученням, щоб тему було легко зрозуміти й запам'ятати. Усі уроки безкоштовні.",
+  "Плейлисти зібрані за предметами й класами, нові уроки з'являються щотижня. Разом із донькою ми ростемо клас за класом, тож наступного року тут будуть уроки 7 класу.",
+  `Важливо: ${NOT_OFFICIAL.charAt(0).toLowerCase()}${NOT_OFFICIAL.slice(1)} Я не педагог, тому кожен урок перед публікацією проходить перевірку фактів, але помилки можливі. Якщо помітили неточність, напишіть у коментарях, я виправлю.`,
+].join("\n\n");
+
 export const playlistSlot = (grade: number | null, subjectId: string) => `${grade ?? 0}:${subjectId}`;
 
 /** The home-page section of this grade lists every playlist of the grade (best effort). */
@@ -50,14 +60,14 @@ export async function subjectPlaylist(access: string, family: string, settings: 
   return id;
 }
 
-export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
+export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; searchTuned?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
 
 /** "Навести порядок на каналі": house-format playlist names, a description for every
  * video that has none, readable titles, the "made for kids" mark and the grade section.
  * Nothing is deleted. The only privacy change: an older duplicate of a lesson (same title)
  * becomes private, the way an old version of a re-made lesson already does. */
 export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null): Promise<TidyReport> {
-  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, titlesFixed: 0, duplicatesHidden: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
+  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, titlesFixed: 0, duplicatesHidden: 0, searchTuned: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
   // One video YouTube refuses (a scheduled premiere, a video under review) must not stop the rest.
   const attempt = async (what: string, title: string, step: () => Promise<void>) => {
     try {
@@ -90,6 +100,12 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       report.playlistsRenamed++;
     }
     if (subject && !slots[playlistSlot(ownGrade, subject.id)]) slots[playlistSlot(ownGrade, subject.id)] = playlist.id;
+    // Search: a playlist says what it is in words people type ("історія 6 клас").
+    const about = playlistDescription(name, ownGrade);
+    if (playlist.description !== about && await attempt("опис плейлиста", playlist.title, () => describePlaylist(access, playlist.id, playlist.title, about))) {
+      playlist.description = about;
+      report.searchTuned!++;
+    }
   }
   await updateYouTubeSettings(family, { playlists: slots });
 
@@ -99,25 +115,51 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length);
   const videos = await myUploads(access);
   report.videos = videos.length;
-  // D-151: every video without a real description gets one written from its lesson (in parallel,
-  // so a nightly run stays short); a failed writer falls back to the plain template.
-  const thin = videos.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description)).slice(0, 15);
-  await Promise.all(thin.map(async video => {
+
+  // The same lesson uploaded twice: the newest copy stays public, older ones become private
+  // (never deleted). By title, and by lesson: two versions of one topic in the app.
+  const retire = async (old: string, keep: string) => {
+    const video = videos.find(v => v.id === old);
+    if (!video || video.status.privacyStatus === "private") return;
+    if (!await attempt("повтор уроку", video.snippet.title, () => setVideoPrivacy(access, old, "private"))) return;
+    video.status.privacyStatus = "private";
+    report.duplicatesHidden!++;
+    await relinkDecks(family, old, keep);
+  };
+  for (const { keep, retire: olds } of duplicateUploads(videos)) for (const old of olds) await retire(old.id, keep.id);
+  const versions = new Map<string, NarratedDeck[]>();
+  for (const d of lessons) if (d.youtube?.videoId) versions.set(titleKey(d.title), [...versions.get(titleKey(d.title)) ?? [], d]);
+  for (const group of versions.values()) {
+    const ids = [...new Set(group.sort((a, b) => (b.video?.at ?? "").localeCompare(a.video?.at ?? "")).map(d => d.youtube!.videoId!))];
+    for (const old of ids.slice(1)) await retire(old, ids[0]!);
+  }
+
+  // D-151 + Alex 2026-12-04: a video gets a title naming its real topic (no "Урок 19", no
+  // "діагностична №4") and a description written from its lesson: every video without a real
+  // description, and once every video already on the channel (SEO_VERSION). In batches, so a
+  // nightly run stays short; the rest continue the next night. A failed writer falls back to the template.
+  const seoDone = new Set(settings.seo?.version === SEO_VERSION ? settings.seo.done : []);
+  const live = videos.filter(v => v.status.privacyStatus !== "private");
+  const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)).slice(0, 30);
+  for (let i = 0; i < toWrite.length; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
     const subject = videoSubject.get(video.id) || null;
-    const deck = matchLesson(video.snippet.title, lessons);
+    const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
     const plan = deck?.generated?.plan?.slides ?? [];
-    const written = await writeVideoDescription(family, { title: video.snippet.title, subject, grade, deck }).catch(error => {
+    const base = deck?.title ?? video.snippet.title;
+    const written = await writeVideoDescription(family, { title: base, subject, grade, deck }).catch(error => {
       console.error(`youtube description writer failed for "${video.snippet.title}": ${(error as Error).message}`);
       return null;
     });
     const description = written?.description
-      ?? videoDescription({ title: video.snippet.title, subject, grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
-    if (description === video.snippet.description && videoTitle(video.snippet.title) === video.snippet.title) return;
+      ?? videoDescription({ title: base, subject, grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
+    const title = searchTitle(written?.title ?? video.snippet.title, subject, grade);
+    if (written) seoDone.add(video.id);
+    if (description === video.snippet.description && title === video.snippet.title) return;
     const snippet = {
       ...video.snippet,
-      title: videoTitle(video.snippet.title),
+      title,
       description,
-      tags: videoTags(video.snippet.title, subject, grade, [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
+      tags: videoTags(title, subject, grade, [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
       categoryId: YOUTUBE_EDUCATION_CATEGORY,
       defaultLanguage: video.snippet.defaultLanguage ?? "uk",
       defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
@@ -127,24 +169,23 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       if (snippet.title !== video.snippet.title) report.titlesFixed!++;
       video.snippet = snippet;
       report.descriptionsAdded++;
-    }
+    } else seoDone.delete(video.id);
   }));
-  // File-style titles ("Урок_17_Хмарна_Безпека") get spaces.
-  for (const video of videos) {
-    const title = videoTitle(video.snippet.title);
-    if (title === video.snippet.title) continue;
-    if (await attempt("назва відео", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title }))) {
-      video.snippet.title = title;
-      report.titlesFixed!++;
-    }
-  }
-  // The same lesson uploaded twice: the newest copy stays public, older ones become private (never deleted).
-  for (const { keep, retire } of duplicateUploads(videos)) {
-    for (const old of retire) {
-      if (!await attempt("повтор уроку", old.snippet.title, () => setVideoPrivacy(access, old.id, "private"))) continue;
-      old.status.privacyStatus = "private";
-      report.duplicatesHidden!++;
-      await relinkDecks(family, old.id, keep.id);
+  await updateYouTubeSettings(family, { seo: { version: SEO_VERSION, done: [...seoDone].slice(-500) } });
+
+  // Titles: no "Урок N", no "_", and the search words "Предмет N клас" at the end; tags with
+  // the phrases people search for (Alex 2026-12-04: reach more children).
+  for (const video of live) {
+    const subject = videoSubject.get(video.id) || null;
+    const title = searchTitle(video.snippet.title, subject, grade);
+    const phrase = searchPhrases(subject, grade)[0]!;
+    const tagged = (video.snippet.tags ?? []).includes(phrase);
+    if (title === video.snippet.title && tagged) continue;
+    const tags = tagged ? video.snippet.tags : videoTags(title, subject, grade, video.snippet.tags ?? []);
+    if (await attempt("назва й ключові слова", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title, tags, categoryId: YOUTUBE_EDUCATION_CATEGORY }))) {
+      if (title !== video.snippet.title) report.titlesFixed!++;
+      if (!tagged) report.searchTuned!++;
+      video.snippet = { ...video.snippet, title, tags };
     }
   }
   for (const video of videos) {
@@ -155,6 +196,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
 
   // 3. The grade's section on the channel home page.
   report.section = await refreshGradeSection(access, grade, playlists);
+  // 4. Channel keywords for search (the parent's own description and keywords stay).
+  const names = [...new Set([...subjectOfPlaylist.values()].filter(n => playlistKey(n)))];
+  if (await attempt("ключові слова каналу", "канал", async () => { if (await tuneChannelSearch(access, channelKeywords(names, grade), CHANNEL_ABOUT)) report.searchTuned!++; })) { /* counted above */ }
   return report;
 }
 

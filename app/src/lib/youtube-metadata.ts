@@ -26,6 +26,51 @@ export function videoTitle(title: string) {
   return text.length <= 100 ? text : `${text.slice(0, 99).trimEnd()}…`;
 }
 
+/** The writer's title, guarded: no school-specific numbering, no subject/grade tail, short enough. */
+export function cleanWrittenTitle(title: string | undefined) {
+  const t = videoTitle((title ?? "").replace(/["«»]/g, "").replace(/\s+\|\s+[^|]*$/u, ""));
+  if (t === "Урок" || t.length < 8 || t.length > 90) return "";
+  if (/(діагностичн|контрольн|самостійн)\p{L}*\s+(робот\p{L}*\s*)?№?\s*\d/iu.test(t) || /^§/u.test(t)) return "";
+  return t;
+}
+
+/** The words people type into search ("історія 6 клас") go into the title (Alex 2026-12-04:
+ * reach more children): "Природа Давньої Греції | Історія 6 клас", when it fits in 100 characters. */
+export function searchTitle(title: string, subject: string | null, grade?: number | null) {
+  const base = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, ""));
+  if (!subject) return base;
+  const tail = `${prettySubject(subject)}${grade ? ` ${grade} клас` : ""}`;
+  const withTail = `${base} | ${tail}`;
+  return withTail.length <= 100 ? withTail : base;
+}
+
+/** Search phrases of a subject and grade: what parents and children type on YouTube. */
+export function searchPhrases(subject: string | null, grade?: number | null) {
+  if (!subject) return ["відеоурок", "урок українською"];
+  const s = prettySubject(subject);
+  const low = s.toLowerCase();
+  const g = grade ? ` ${grade} клас` : "";
+  return [`${low}${g}`, `${low}${g} відеоурок`, `${low} для дітей`, `${low} українською`, ...(grade ? [`${grade} клас`] : []), "відеоурок", "дистанційне навчання", "українська школа за кордоном"];
+}
+
+/** A playlist's description: what it is, for whom, and the search phrases in plain sentences. */
+export function playlistDescription(subject: string, grade: number | null) {
+  const s = prettySubject(subject);
+  const g = grade ? `${grade} клас` : "";
+  return [
+    `Відеоуроки з предмета «${s}» українською${g ? ` для учнів, ${g}` : ""}.`,
+    `Кожен урок — коротка презентація з ілюстраціями, картами й озвученням: тему пояснено просто, з прикладами й головними висновками. Підходить, щоб повторити пропущене, підготуватися до уроку або вчитися дистанційно.`,
+    FAMILY_STORY,
+    `${s.toLowerCase()}${g ? ` ${g}` : ""} · ${s.toLowerCase()} українською · відеоуроки для дітей`,
+  ].join("\n\n");
+}
+
+/** Channel keywords for search (YouTube Studio → Settings → Channel → Keywords). */
+export function channelKeywords(subjects: string[], grade: number | null) {
+  const g = grade ? ` ${grade} клас` : "";
+  return [...new Set(["відеоуроки", "уроки українською", "українські діти за кордоном", "дистанційне навчання", "уроки для дітей", ...(grade ? [`${grade} клас`] : []), ...subjects.map(s => `${prettySubject(s).toLowerCase()}${g}`)])];
+}
+
 export interface LessonForDescription {
   title: string;
   subject: string | null;
@@ -35,17 +80,23 @@ export interface LessonForDescription {
   takeaways: string[];
 }
 
-const AUTO_FOOTER = "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).";
+/** Alex 2026-12-04: no "за програмою НУШ" claim (he is a parent, not a teacher); his story instead. */
+export const NOT_OFFICIAL = "Матеріали не є офіційним джерелом освіти й не замінюють підручника та вчителя.";
+export const FAMILY_STORY = `Ці уроки створює тато для своєї доньки, а потім з радістю ділиться ними з українськими дітьми по всьому світу, які зараз не мають доступу до української школи. ${NOT_OFFICIAL}`;
+const AUTO_FOOTER = FAMILY_STORY;
+/** The footer of descriptions written before 2026-12-04 (still recognised as "thin"). */
+const OLD_FOOTER = "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).";
 
 /** A description this app wrote without the lesson plan: may be replaced once the plan is found. */
 export function isThinAutoDescription(text: string | undefined) {
-  return !!text && text.includes(AUTO_FOOTER) && !text.includes("Про що урок:") && !text.includes(LEARN_HEADING);
+  return !!text && (text.includes(AUTO_FOOTER) || text.includes(OLD_FOOTER)) && !text.includes("Про що урок:") && !text.includes(LEARN_HEADING);
 }
 
 const LEARN_HEADING = "Що ви дізнаєтесь:";
 
 /** D-151: what the description writer returns (see prompts/deck_team.md `## youtube_description`). */
 export interface WrittenDescription {
+  title?: string;
   hook: string;
   learn: string[];
   terms: { term: string; meaning: string }[];
@@ -75,7 +126,7 @@ function words(text: string) {
 
 /** Two titles name the same lesson on the channel when this key is equal (case, "_" and punctuation aside). */
 export function titleKey(title: string) {
-  return title.toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean).join(" ");
+  return title.replace(/\s+\|\s+[^|]*$/u, "").toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean).join(" ");
 }
 
 /**
@@ -140,7 +191,7 @@ export function videoDescription(lesson: LessonForDescription & { grade?: number
 }
 
 export function videoTags(title: string, subject: string | null, grade?: number | null, extra: string[] = []) {
-  const tags = [subject ? prettySubject(subject) : "", grade ? `${grade} клас` : "", "урок", "НУШ", "українською", clean(title), ...extra.map(clean)].filter(Boolean);
+  const tags = [subject ? prettySubject(subject) : "", grade ? `${grade} клас` : "", ...searchPhrases(subject, grade), videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")), "урок", "українською", ...extra.map(clean)].filter(Boolean);
   const out: string[] = [];
   let length = 0;
   for (const tag of tags) {

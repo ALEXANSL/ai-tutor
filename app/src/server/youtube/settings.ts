@@ -29,6 +29,8 @@ export interface YouTubeSettings {
   upkeep?: { at: string; report?: TidyReport; error?: string };
   /** D-150: the one-off check of finished lessons that were not on the channel yet. */
   audit?: { version: number; at: string; queued: number; linked: number };
+  /** Videos whose title and description were rewritten for search in this SEO_VERSION. */
+  seo?: { version: number; done: string[] };
 }
 
 function rowId(familyId: string) {
