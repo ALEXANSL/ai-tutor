@@ -18,8 +18,8 @@ import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOU
  */
 export interface ChannelUpkeep { at: string; report?: TidyReport; error?: string }
 
-/** Bump to audit every finished lesson once more (Alex 2026-12-03: "audit the finished video
- * lessons, the ones fit for publishing can be published"). */
+/** Recorded with each audit (Alex 2026-12-03: "audit the finished video lessons, the ones fit
+ * for publishing can be published"); the audit itself now runs on every keeper run. */
 export const LESSON_AUDIT_VERSION = 1;
 
 /**
@@ -77,10 +77,11 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
     const access = await youtubeAccessToken(refresh);
     const report = await tidyChannel(access, familyId, settings, await currentGrade(familyId));
     upkeep = { at: new Date().toISOString(), report };
-    if ((settings.audit?.version ?? 0) < LESSON_AUDIT_VERSION) {
-      const audit = await auditLessonsForYouTube(familyId, access);
-      await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
-    }
+    // Every run (Alex 2026-12-04: "I generated a pile of lessons today"): each finished video
+    // lesson not on the channel yet is checked and, if it passes, uploaded the same night,
+    // whether or not it was published to the child. Already checked videos are skipped.
+    const audit = await auditLessonsForYouTube(familyId, access);
+    await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
   } catch (error) {
     console.error(`youtube upkeep failed: ${(error as Error).message}`);
     upkeep = { at: new Date().toISOString(), error: reason(error) };
