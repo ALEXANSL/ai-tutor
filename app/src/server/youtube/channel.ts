@@ -1,14 +1,15 @@
 import "server-only";
-import { isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { duplicateUploads, isThinAutoDescription, matchLesson, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
-import { DECK_TYPE } from "@/server/decks/store";
+import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import {
-  createPlaylist, markMadeForKids, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, updateVideoSnippet,
+  createPlaylist, markMadeForKids, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, setVideoPrivacy, updateVideoSnippet,
   upsertPlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
+import { videoTitle } from "@/lib/youtube-metadata";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -49,13 +50,14 @@ export async function subjectPlaylist(access: string, family: string, settings: 
   return id;
 }
 
-export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
+export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
 
 /** "Навести порядок на каналі": house-format playlist names, a description for every
- * video that has none, the "made for kids" mark and the grade section. Changes text and
- * marks only: no video or playlist is deleted, privacy stays as the parent set it. */
+ * video that has none, readable titles, the "made for kids" mark and the grade section.
+ * Nothing is deleted. The only privacy change: an older duplicate of a lesson (same title)
+ * becomes private, the way an old version of a re-made lesson already does. */
 export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null): Promise<TidyReport> {
-  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
+  const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, titlesFixed: 0, duplicatesHidden: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
   // One video YouTube refuses (a scheduled premiere, a video under review) must not stop the rest.
   const attempt = async (what: string, title: string, step: () => Promise<void>) => {
     try {
@@ -110,17 +112,41 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     });
     const description = written?.description
       ?? videoDescription({ title: video.snippet.title, subject, grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
-    if (description === video.snippet.description) return;
-    const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, {
+    if (description === video.snippet.description && videoTitle(video.snippet.title) === video.snippet.title) return;
+    const snippet = {
       ...video.snippet,
+      title: videoTitle(video.snippet.title),
       description,
       tags: videoTags(video.snippet.title, subject, grade, [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
       categoryId: YOUTUBE_EDUCATION_CATEGORY,
       defaultLanguage: video.snippet.defaultLanguage ?? "uk",
       defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
-    }));
-    if (ok) report.descriptionsAdded++;
+    };
+    const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, snippet));
+    if (ok) {
+      if (snippet.title !== video.snippet.title) report.titlesFixed!++;
+      video.snippet = snippet;
+      report.descriptionsAdded++;
+    }
   }));
+  // File-style titles ("Урок_17_Хмарна_Безпека") get spaces.
+  for (const video of videos) {
+    const title = videoTitle(video.snippet.title);
+    if (title === video.snippet.title) continue;
+    if (await attempt("назва відео", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title }))) {
+      video.snippet.title = title;
+      report.titlesFixed!++;
+    }
+  }
+  // The same lesson uploaded twice: the newest copy stays public, older ones become private (never deleted).
+  for (const { keep, retire } of duplicateUploads(videos)) {
+    for (const old of retire) {
+      if (!await attempt("повтор уроку", old.snippet.title, () => setVideoPrivacy(access, old.id, "private"))) continue;
+      old.status.privacyStatus = "private";
+      report.duplicatesHidden!++;
+      await relinkDecks(family, old.id, keep.id);
+    }
+  }
   for (const video of videos) {
     if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
       if (await attempt("позначка «для дітей»", video.snippet.title, () => markMadeForKids(access, video))) report.markedForKids++;
@@ -130,4 +156,13 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // 3. The grade's section on the channel home page.
   report.section = await refreshGradeSection(access, grade, playlists);
   return report;
+}
+
+/** A lesson whose copy was retired as a duplicate now points at the copy that stays. */
+export async function relinkDecks(family: string, from: string, to: string) {
+  const { data } = await forFamily(family).select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->youtube->>videoId", from).returns<{ id: string; payload: NarratedDeck }[]>();
+  for (const row of data ?? []) {
+    const deck = await getDeck(family, row.id);
+    if (deck?.youtube?.videoId === from) await updateDeck(family, row.id, deck, { youtube: { ...deck.youtube, videoId: to, playlistItemId: undefined } });
+  }
 }

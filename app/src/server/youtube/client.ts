@@ -169,7 +169,7 @@ export async function upsertPlaylistSection(access: string, title: string, playl
 
 export interface ChannelVideo {
   id: string;
-  snippet: { title: string; description?: string; tags?: string[]; categoryId?: string; defaultLanguage?: string; defaultAudioLanguage?: string };
+  snippet: { title: string; publishedAt?: string; description?: string; tags?: string[]; categoryId?: string; defaultLanguage?: string; defaultAudioLanguage?: string };
   status: { privacyStatus: YouTubePrivacy; publishAt?: string; embeddable?: boolean; license?: string; publicStatsViewable?: boolean; selfDeclaredMadeForKids?: boolean; madeForKids?: boolean };
 }
 

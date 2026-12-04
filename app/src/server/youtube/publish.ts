@@ -3,14 +3,14 @@ import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck
 import { qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
 import { writeVideoDescription } from "./describe";
-import { videoDescription, videoTags, videoTitle } from "@/lib/youtube-metadata";
+import { titleKey, videoDescription, videoTags, videoTitle } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck } from "@/server/decks/store";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
-import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { addToPlaylist, myUploads, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
-import { playlistSlot, subjectPlaylist } from "./channel";
+import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 
 /**
  * ADR-054: a published narrated lesson goes to the family's YouTube channel by
@@ -133,6 +133,14 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });
+      // One lesson, one video: an older public copy with the same title (another version of
+      // this topic) becomes private, never deleted; its lesson now points at the new video.
+      const key = titleKey(videoTitle(deck.title));
+      const twins = (await myUploads(access).catch(() => [])).filter(v => v.id !== uploaded.videoId && v.id !== y.videoId && v.status.privacyStatus !== "private" && titleKey(v.snippet.title) === key);
+      for (const twin of twins) {
+        await setVideoPrivacy(access, twin.id, "private").catch(e => console.error(`youtube twin retire failed: ${(e as Error).message}`));
+        if (uploaded.videoId) await relinkDecks(family, twin.id, uploaded.videoId).catch(() => undefined);
+      }
       const previous = y.videoId && y.videoId !== uploaded.videoId ? { videoId: y.videoId, playlistItemId: y.playlistItemId } : y.previous;
       await save(family, id, { ...y, state: "pending", override: undefined, videoId: uploaded.videoId, videoAt: deck.video.at, privacy: uploaded.privacy, playlistId: undefined, playlistItemId: undefined, previous, error: undefined, failures: 0 });
       return { requeue: true as const };
