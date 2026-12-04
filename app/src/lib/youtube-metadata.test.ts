@@ -82,3 +82,25 @@ describe("richDescription (D-151)", () => {
     expect(isThinAutoDescription(text)).toBe(false);
   });
 });
+
+describe("one lesson, one video (2026-12-04)", () => {
+  it("gives file-style titles spaces", async () => {
+    const { videoTitle, titleKey } = await import("./youtube-metadata");
+    expect(videoTitle("Урок_17_Хмарна_Безпека")).toBe("Урок 17 Хмарна Безпека");
+    expect(titleKey("Урок_17_Хмарна_Безпека")).toBe(titleKey("урок 17. Хмарна безпека"));
+  });
+
+  it("keeps the newest public copy of a doubled lesson and retires the rest", async () => {
+    const { duplicateUploads } = await import("./youtube-metadata");
+    const v = (id: string, title: string, at: string, privacyStatus = "public") => ({ id, snippet: { title, publishedAt: at }, status: { privacyStatus } });
+    const groups = duplicateUploads([
+      v("a", "Урок 1. Безпека і мультимедіа", "2026-12-04T03:50:00Z"),
+      v("b", "Урок 1. Безпека і мультимедіа", "2026-12-04T04:02:00Z"),
+      v("c", "Урок 1. Безпека і мультимедіа", "2026-12-01T00:00:00Z", "private"),
+      v("d", "Інший урок", "2026-12-04T04:00:00Z"),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.keep.id).toBe("b");
+    expect(groups[0]!.retire.map(r => r.id)).toEqual(["a"]);
+  });
+});

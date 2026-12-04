@@ -3,7 +3,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
 import { forFamily } from "@/server/db/family-scope";
-import { matchLesson } from "@/lib/youtube-metadata";
+import { matchLesson, titleKey } from "@/lib/youtube-metadata";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
@@ -33,7 +33,10 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
   const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ id: string; payload: NarratedDeck }[]>();
   const result = { queued: 0, linked: 0 };
   const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
-  for (const row of data ?? []) {
+  // Two versions of one topic: only the newest goes to the channel (Alex saw doubles on 2026-12-04).
+  const rows = [...data ?? []].sort((a, b) => (b.payload.video?.at ?? "").localeCompare(a.payload.video?.at ?? ""));
+  const sent = new Map((data ?? []).filter(r => r.payload.youtube?.videoId || r.payload.youtube?.state === "pending").map(r => [titleKey(r.payload.title), r.id]));
+  for (const row of rows) {
     const deck = await getDeck(familyId, row.id);
     const at = deck?.video?.state === "ready" ? deck.video.at : undefined;
     if (!deck || deck.state !== "ready" || !at || !deck.slides.length) continue;
@@ -46,6 +49,9 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
       result.linked++;
       continue;
     }
+    const owner = sent.get(titleKey(deck.title));
+    if (owner && owner !== row.id) continue;
+    sent.set(titleKey(deck.title), row.id);
     await updateDeck(familyId, row.id, deck, youtubePending(deck));
     await scheduleDeck(familyId, row.id);
     result.queued++;

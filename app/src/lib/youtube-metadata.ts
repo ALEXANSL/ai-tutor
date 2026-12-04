@@ -18,7 +18,8 @@ function clean(text: string) {
 }
 
 export function videoTitle(title: string) {
-  const text = clean(title) || "Урок";
+  // File-style names ("Урок_17_Хмарна_Безпека") read badly on the channel.
+  const text = clean(title.replace(/_+/g, " ")) || "Урок";
   return text.length <= 100 ? text : `${text.slice(0, 99).trimEnd()}…`;
 }
 
@@ -67,6 +68,31 @@ export function richDescription(lesson: { title: string; subject: string | null;
 
 function words(text: string) {
   return new Set(text.toLowerCase().split(/[^\p{L}\d]+/u).filter(w => w.length > 2));
+}
+
+/** Two titles name the same lesson on the channel when this key is equal (case, "_" and punctuation aside). */
+export function titleKey(title: string) {
+  return title.toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean).join(" ");
+}
+
+/**
+ * The same lesson uploaded more than once (two versions of one topic, both passed the check):
+ * the newest copy stays, the older public/unlisted ones are retired. Private videos are ignored.
+ */
+export function duplicateUploads<T extends { id: string; snippet: { title: string; publishedAt?: string }; status: { privacyStatus: string } }>(videos: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const v of videos) {
+    if (v.status.privacyStatus === "private") continue;
+    const key = titleKey(v.snippet.title);
+    if (key) groups.set(key, [...groups.get(key) ?? [], v]);
+  }
+  const out: { keep: T; retire: T[] }[] = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const sorted = [...group].sort((a, b) => (b.snippet.publishedAt ?? "").localeCompare(a.snippet.publishedAt ?? ""));
+    out.push({ keep: sorted[0]!, retire: sorted.slice(1) });
+  }
+  return out;
 }
 
 /** The lesson a hand-uploaded video is: titles may differ in case, author names or extra words. */
