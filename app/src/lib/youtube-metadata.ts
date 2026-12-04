@@ -19,7 +19,10 @@ function clean(text: string) {
 
 export function videoTitle(title: string) {
   // File-style names ("Урок_17_Хмарна_Безпека") read badly on the channel.
-  const text = clean(title.replace(/_+/g, " ")) || "Урок";
+  // Lessons are not numbered on the channel (Alex 2026-12-04): "Урок 19. Від слайда…" → "Від слайда…".
+  const spaced = clean(title.replace(/_+/g, " "));
+  const unnumbered = spaced.replace(/^урок\s*№?\s*\d+[a-zа-я]?\s*[.:,\-–—)]*\s*/iu, "").trim();
+  const text = (unnumbered && unnumbered !== spaced ? unnumbered.charAt(0).toUpperCase() + unnumbered.slice(1) : spaced) || "Урок";
   return text.length <= 100 ? text : `${text.slice(0, 99).trimEnd()}…`;
 }
 

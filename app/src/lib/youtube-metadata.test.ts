@@ -86,7 +86,11 @@ describe("richDescription (D-151)", () => {
 describe("one lesson, one video (2026-12-04)", () => {
   it("gives file-style titles spaces", async () => {
     const { videoTitle, titleKey } = await import("./youtube-metadata");
-    expect(videoTitle("Урок_17_Хмарна_Безпека")).toBe("Урок 17 Хмарна Безпека");
+    expect(videoTitle("Урок_17_Хмарна_Безпека")).toBe("Хмарна Безпека");
+    expect(videoTitle("Урок 19. Від слайда до короткого відео")).toBe("Від слайда до короткого відео");
+    expect(videoTitle("Урок 1. Безпека і мультимедіа")).toBe("Безпека і мультимедіа");
+    expect(videoTitle("Урок 5")).toBe("Урок 5");
+    expect(videoTitle("§ 17. Життя в річкових долинах")).toBe("§ 17. Життя в річкових долинах");
     expect(titleKey("Урок_17_Хмарна_Безпека")).toBe(titleKey("урок 17. Хмарна безпека"));
   });
 
