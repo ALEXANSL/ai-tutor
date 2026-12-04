@@ -165,8 +165,9 @@ export async function describePlaylist(access: string, playlistId: string, title
 
 /**
  * Channel keywords and language/country for search. The update replaces all of brandingSettings,
- * so the current settings are read and sent back. The family story goes on top of the parent's own
- * description (never replacing it, added once); their own keywords stay.
+ * so the current settings are read and sent back. An empty description or an earlier version of the
+ * family story ("Я тато…") is set to the current one; any other text of the parent's stays, with the
+ * story added on top once. Their own keywords stay.
  */
 export async function tuneChannelSearch(access: string, keywords: string[], description: string, fetchImpl: typeof fetch = fetch) {
   type Branding = { channel?: Record<string, unknown> & { keywords?: string; description?: string }; [k: string]: unknown };
@@ -184,7 +185,7 @@ export async function tuneChannelSearch(access: string, keywords: string[], desc
     quoted.push(q);
     length += q.length + 1;
   }
-  const channel = { ...current, keywords: quoted.join(" "), description: !current.description?.trim() ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
+  const channel = { ...current, keywords: quoted.join(" "), description: !current.description?.trim() || /я тато/iu.test(current.description) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
   if (channel.keywords === current.keywords && channel.description === current.description && current.defaultLanguage === "uk") return false;
   await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
   return true;
