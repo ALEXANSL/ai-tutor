@@ -89,12 +89,12 @@ export async function myChannel(access: string, fetchImpl: typeof fetch = fetch)
 }
 
 export async function myPlaylists(access: string, fetchImpl: typeof fetch = fetch) {
-  const out: { id: string; title: string }[] = [];
+  const out: { id: string; title: string; description?: string }[] = [];
   let page = "";
   for (let i = 0; i < 10; i++) {
-    const json = await call<{ items?: { id: string; snippet: { title: string } }[]; nextPageToken?: string }>(
+    const json = await call<{ items?: { id: string; snippet: { title: string; description?: string } }[]; nextPageToken?: string }>(
       access, "GET", `playlists?part=snippet&mine=true&maxResults=50${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, null, fetchImpl);
-    out.push(...(json.items ?? []).map(p => ({ id: p.id, title: p.snippet.title })));
+    out.push(...(json.items ?? []).map(p => ({ id: p.id, title: p.snippet.title, description: p.snippet.description })));
     if (!json.nextPageToken) break;
     page = json.nextPageToken;
   }
@@ -156,6 +156,38 @@ export async function uploadVideo(access: string, bytes: Uint8Array, meta: Video
 /** Playlist rename (YouTube's update replaces the whole snippet, so the language is restated). */
 export async function renamePlaylist(access: string, playlistId: string, title: string, fetchImpl: typeof fetch = fetch) {
   await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, defaultLanguage: "uk" } }, fetchImpl);
+}
+
+/** Playlist title and description together (the update replaces the whole snippet). */
+export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch) {
+  await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, description, defaultLanguage: "uk" } }, fetchImpl);
+}
+
+/**
+ * Channel keywords and language/country for search. The update replaces all of brandingSettings,
+ * so the current settings are read and sent back. The family story goes on top of the parent's own
+ * description (never replacing it, added once); their own keywords stay.
+ */
+export async function tuneChannelSearch(access: string, keywords: string[], description: string, fetchImpl: typeof fetch = fetch) {
+  type Branding = { channel?: Record<string, unknown> & { keywords?: string; description?: string }; [k: string]: unknown };
+  const json = await call<{ items?: { id: string; brandingSettings?: Branding }[] }>(access, "GET", "channels?part=brandingSettings&mine=true", null, fetchImpl);
+  const item = json.items?.[0];
+  if (!item) return false;
+  const current = item.brandingSettings?.channel ?? {};
+  const own = (current.keywords ?? "").match(/"[^"]+"|\S+/g)?.map(k => k.replace(/"/g, "")) ?? [];
+  const all = [...new Set([...own, ...keywords])];
+  const quoted: string[] = [];
+  let length = 0;
+  for (const k of all) {
+    const q = /\s/.test(k) ? `"${k}"` : k;
+    if (length + q.length + 1 > 480) break;
+    quoted.push(q);
+    length += q.length + 1;
+  }
+  const channel = { ...current, keywords: quoted.join(" "), description: !current.description?.trim() ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
+  if (channel.keywords === current.keywords && channel.description === current.description && current.defaultLanguage === "uk") return false;
+  await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
+  return true;
 }
 
 /** A home-page shelf of the channel with these playlists (named after the grade), created or updated by title. */
