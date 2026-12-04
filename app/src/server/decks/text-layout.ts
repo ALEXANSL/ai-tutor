@@ -6,7 +6,7 @@ import opentype, { type Font } from "opentype.js";
 const fonts: Record<string, Font> = {};
 const load = (file: string) => fonts[file] ??= opentype.parse(Uint8Array.from(readFileSync(join(process.cwd(), "assets/fonts", file))).buffer);
 
-/** Width in points. D-153/D-154: both brand fonts are measured with their real metrics (Unbounded Bold
+/** Width in points. D-153/D-155: both brand fonts are measured with their real metrics (Unbounded Bold
  * for titles, Nunito Bold for text), so a line that visibly fits is never shrunk. */
 export function measuredWidth(text: string, size: number, display = false) {
   const font = load(display ? "Unbounded-Bold.ttf" : "Nunito-Bold.ttf");
@@ -45,7 +45,7 @@ function wrapWords(value: string, fits: (line: string) => boolean) {
 }
 
 /** Width and height are inches; PowerPoint font sizes are in points. A little room is kept for
- * renderer differences. D-154 (Alex 2026-12-04): the text keeps the size it is given whenever it
+ * renderer differences. D-155 (Alex 2026-12-04): the text keeps the size it is given whenever it
  * fits; a short last line is fixed by moving words, never by shrinking the font. Only text that
  * really does not fit gets the largest smaller size that does. */
 export function fitSlideText(value: string, width: number, height: number, preferred: number, _bold = false, display = false) {

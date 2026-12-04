@@ -28,7 +28,7 @@ const W = 13.333, H = 7.5;
 type Page = ReturnType<pptxgen["addSlide"]>;
 type TextOptions = pptxgen.TextPropsOptions & { display?: boolean };
 type SlideText = (value: string, x: number, y: number, w: number, h: number, size: number | Role, options?: TextOptions) => void;
-/** D-154 (Alex 2026-12-04: "sizes jump as if frightened"): one type scale for the whole deck. Every
+/** D-155 (Alex 2026-12-04: "sizes jump as if frightened"): one type scale for the whole deck. Every
  * heading of a deck has one size, every text one size, and so on. A deck whose longest text needs a
  * smaller size gets that size on every slide alike (down to the floor), so sizes never jump between
  * slides; only a rare outlier below the floor shrinks on its own. */
@@ -71,7 +71,7 @@ function slideText(page: Page, slide: number, pass: Pass): SlideText {
   };
 }
 export const fits = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || !!fitSlideText(value, w, h, size, true, display);
-/** True when the text fits at exactly this size, without any shrinking (D-154). */
+/** True when the text fits at exactly this size, without any shrinking (D-155). */
 const fitsAt = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || fitSlideText(value, w, h, size, true, display)?.fontSize === size;
 
 // ---------- pictures (prepared with sharp, baked so every PDF renderer shows the same thing) ----------
@@ -225,14 +225,14 @@ export function pictureLayout(slide: Slide, turn: number, previous?: PictureLayo
   if (layout === previous) layout = ROTATION[(turn + 1) % ROTATION.length]!;
   // A full-screen picture carries only a short thought; longer text needs a panel of its own.
   if ((layout === "full" || layout === "side") && (slide.takeaway.length > 130 || slide.heading.length > 55)) layout = "half";
-  // D-154: the text must fit at the deck's full scale; otherwise a roomier layout, not a smaller font.
+  // D-155: the text must fit at the deck's full scale; otherwise a roomier layout, not a smaller font.
   const room = (l: PictureLayout) => { const [hw, hh, tw, th] = ROOM[l]; return fitsAt(slide.heading, hw, hh, TYPE_SCALE.heading, true) && fitsAt(slide.takeaway, tw, th, TYPE_SCALE.body); };
   if (!room(layout)) layout = (["half", "side", "quiz", "poster"] as PictureLayout[]).find(l => l !== previous && (l !== "quiz" || isQuestion(slide)) && room(l)) ?? "half";
   return layout;
 }
 
 /** Lays out a generated deck. `pictures[i]` holds the stored picture of slide i (ADR-050);
- * a slide without one gets a bold colour layout instead of decorative pictures. D-154: the deck is
+ * a slide without one gets a bold colour layout instead of decorative pictures. D-155: the deck is
  * laid out twice; the first pass only measures what size each text role needs, the second draws
  * every slide with the deck's one type scale. */
 export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[] = [], options: { subject?: string } = {}) {

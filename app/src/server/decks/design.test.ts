@@ -122,14 +122,14 @@ function sizesOf(bytes: Buffer) {
     .map(f => [...strFromU8(files[f]!).matchAll(/<a:rPr lang="en-US" sz="(\d+)"[^>]*>(?:(?!<\/a:rPr>).)*?typeface="(\w+)"/g)].map(m => `${m[2]}:${+m[1]! / 100}`));
 }
 
-it("D-154: keeps a text at its size when it fits, and moves words instead of shrinking for a short last line", () => {
+it("D-155: keeps a text at its size when it fits, and moves words instead of shrinking for a short last line", () => {
   const fit = fitSlideText("Море між островами — це стіна чи дорога?", 6.0, 2.6, 24, true)!;
   expect(fit.fontSize).toBe(24);
   const narrow = fitSlideText("Еллада лежала на півдні Балканського півострова", 5.33, 3.2, 24, true)!;
   expect(narrow.fontSize).toBe(24);
 });
 
-it("D-154: one heading size and one text size on every slide of a deck", async () => {
+it("D-155: one heading size and one text size on every slide of a deck", async () => {
   const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#447777" } }).jpeg().toBuffer();
   const slides: LessonSlidePlan["slides"] = [
     "Через гори чи морем?", "Загадка уроку: море розділяє чи з’єднує?", "Еллада — світ давніх греків", "Пелопоннес", "Чому греки стали мореплавцями", "Що ми дізналися",
@@ -140,7 +140,7 @@ it("D-154: one heading size and one text size on every slide of a deck", async (
   expect([...body]).toEqual([`Nunito:${TYPE_SCALE.body}`]);
 });
 
-it("D-154: a deck whose longest heading needs a smaller size uses that size on every slide", () => {
+it("D-155: a deck whose longest heading needs a smaller size uses that size on every slide", () => {
   expect(deckSizes({ heading: 29 }).heading).toBe(29);
   expect(deckSizes({ heading: 12 }).heading).toBe(26);
   expect(deckSizes({}).body).toBe(TYPE_SCALE.body);

@@ -46,7 +46,7 @@ describe("youtube metadata (ADR-054)", () => {
   it("keeps titles and tags valid", () => {
     expect(videoTitle("<b>Урок</b>")).toBe("bУрок/b");
     expect(videoTitle("а".repeat(150)).length).toBe(100);
-    expect(videoTags("Еволюція", "Історія", 6)).toEqual(["Історія", "6 клас", "урок", "НУШ", "українською", "Еволюція"]);
+    expect(videoTags("Еволюція", "Історія", 6)).toEqual(["Історія", "6 клас", "історія 6 клас", "історія 6 клас відеоурок", "історія для дітей", "історія українською", "відеоурок", "дистанційне навчання", "українська школа за кордоном", "Еволюція", "урок", "українською"]);
   });
 
   it("finds the lesson of a hand-uploaded video despite case and extra words", () => {
@@ -106,5 +106,37 @@ describe("one lesson, one video (2026-12-04)", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0]!.keep.id).toBe("b");
     expect(groups[0]!.retire.map(r => r.id)).toEqual(["a"]);
+  });
+});
+
+describe("search titles (2026-12-04)", () => {
+  it("adds the subject and grade people search for, and keeps duplicates detectable", async () => {
+    const { searchTitle, titleKey } = await import("./youtube-metadata");
+    expect(searchTitle("Урок 1. Безпека і мультимедіа", "ІНФОРМАТИКА", 6)).toBe("Безпека і мультимедіа | Інформатика 6 клас");
+    expect(searchTitle("Безпека і мультимедіа | Інформатика 6 клас", "Інформатика", 6)).toBe("Безпека і мультимедіа | Інформатика 6 клас");
+    expect(titleKey("Безпека і мультимедіа | Інформатика 6 клас")).toBe(titleKey("Безпека і мультимедіа"));
+    expect(searchTitle("а".repeat(95), "Історія", 6)).toBe("а".repeat(95));
+  });
+
+  it("refuses written titles with school-specific numbering", async () => {
+    const { cleanWrittenTitle } = await import("./youtube-metadata");
+    expect(cleanWrittenTitle("Підготовка до діагностичної роботи №4")).toBe("");
+    expect(cleanWrittenTitle("«Відношення, пропорції й масштаб: як не помилитися»")).toBe("Відношення, пропорції й масштаб: як не помилитися");
+    expect(cleanWrittenTitle("Урок 3. Вітер")).toBe("");
+  });
+});
+
+describe("no official-curriculum claim (Alex 2026-12-04)", () => {
+  it("descriptions carry the family story and the not-official note, never 'за програмою НУШ'", async () => {
+    const { richDescription, videoDescription, playlistDescription, NOT_OFFICIAL } = await import("./youtube-metadata");
+    const texts = [
+      richDescription({ title: "Вітер", subject: "Географія", grade: 6 }, { hook: "h", learn: ["a"], terms: [], forAdults: "f", hashtags: ["вітер"], tags: [] }),
+      videoDescription({ title: "Вітер", subject: "Географія", grade: 6, headings: [], takeaways: [] }),
+      playlistDescription("Географія", 6),
+    ];
+    for (const t of texts) {
+      expect(t).toContain(NOT_OFFICIAL);
+      expect(t).not.toContain("НУШ");
+    }
   });
 });
