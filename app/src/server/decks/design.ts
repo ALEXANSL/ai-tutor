@@ -1,7 +1,7 @@
 import "server-only";
 import pptxgen from "pptxgenjs";
 import sharp from "sharp";
-import { fitSlideText } from "./text-layout";
+import { fitSlideText, measuredWidth } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram } from "@/lib/lesson-slide-plan";
 import { mascotPng, type MascotMood } from "./mascot";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
@@ -27,7 +27,22 @@ const T = DECK_THEME;
 const W = 13.333, H = 7.5;
 type Page = ReturnType<pptxgen["addSlide"]>;
 type TextOptions = pptxgen.TextPropsOptions & { display?: boolean };
-type SlideText = (value: string, x: number, y: number, w: number, h: number, size: number, options?: TextOptions) => void;
+type SlideText = (value: string, x: number, y: number, w: number, h: number, size: number | Role, options?: TextOptions) => void;
+/** D-154 (Alex 2026-12-04: "sizes jump as if frightened"): one type scale for the whole deck. Every
+ * heading of a deck has one size, every text one size, and so on. A deck whose longest text needs a
+ * smaller size gets that size on every slide alike (down to the floor), so sizes never jump between
+ * slides; only a rare outlier below the floor shrinks on its own. */
+export const TYPE_SCALE = { title: 50, heading: 32, body: 24, cardTitle: 24, cardNote: 22, label: 16 } as const;
+export type Role = keyof typeof TYPE_SCALE;
+const FLOOR: Record<Role, number> = { title: 40, heading: 26, body: 20, cardTitle: 20, cardNote: 18, label: 13 };
+type Sizes = Record<Role, number>;
+/** While measuring, the size each role needs on each slide is recorded instead of drawing. */
+interface Pass { sizes: Sizes; need?: Partial<Sizes> }
+/** The deck's sizes: the largest size at which every text of a role fits, but not below its floor. */
+export function deckSizes(need: Partial<Sizes>): Sizes {
+  return Object.fromEntries(Object.entries(TYPE_SCALE).map(([role, size]) =>
+    [role, Math.max(FLOOR[role as Role], Math.min(size, need[role as Role] ?? size))])) as Sizes;
+}
 type Slide = LessonSlidePlan["slides"][number];
 export function subjectColor(subject = "") { return T.subjects.find(([re]) => re.test(subject))?.[1] ?? T.coral; }
 /** White text on dark colours, ink on light ones (sun, gold). */
@@ -36,10 +51,15 @@ function textOn(hex: string) {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.3 ? T.ink : T.white;
 }
 
-function slideText(page: Page, slide: number): SlideText {
+function slideText(page: Page, slide: number, pass: Pass): SlideText {
   return (value, x, y, w, h, size, options = {}) => {
     const { display, ...rest } = options;
-    const fit = fitSlideText(value, w, h, size, display || options.bold, display);
+    const role = typeof size === "string" ? size : undefined;
+    const fit = fitSlideText(value, w, h, role ? pass.sizes[role] : size as number, display || options.bold, display);
+    if (pass.need) {
+      if (role && value.trim()) pass.need[role] = Math.min(pass.need[role] ?? Infinity, fit?.fontSize ?? FLOOR[role]);
+      return;
+    }
     if (!fit || x < 0 || y < 0 || x + w > W + 0.001 || y + h > H + 0.001) {
       throw new Error(`Слайд ${slide}: після адаптації макета не вміщується фрагмент «${value.slice(0, 80)}».`);
     }
@@ -50,7 +70,9 @@ function slideText(page: Page, slide: number): SlideText {
     }));
   };
 }
-const fits = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || !!fitSlideText(value, w, h, size, true, display);
+export const fits = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || !!fitSlideText(value, w, h, size, true, display);
+/** True when the text fits at exactly this size, without any shrinking (D-154). */
+const fitsAt = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || fitSlideText(value, w, h, size, true, display)?.fontSize === size;
 
 // ---------- pictures (prepared with sharp, baked so every PDF renderer shows the same thing) ----------
 const PX = 96; // pixels per inch for baked pictures (1280×720 full screen): sharp on a tablet, and ~48 pictured slides stay under Drive's 10 MB PDF limit
@@ -82,7 +104,11 @@ async function rounded(bytes: Buffer, w: number, h: number, background: string, 
   return jpeg(sharp(await sharp(cut).composite(edge).png().toBuffer()).flatten({ background: "#" + background }));
 }
 /** The whole picture without cropping, scaled into the box (for maps, whose labels sit on known points). */
-async function contain(bytes: Buffer, w: number, h: number) {
+async function contain(bytes: Buffer, w: number, h: number, sizeOnly = false) {
+  if (sizeOnly) {
+    const meta = await sharp(bytes).metadata(), scale = Math.min(w * PX / meta.width!, h * PX / meta.height!);
+    return { bytes: Buffer.alloc(0), w: Math.round(meta.width! * scale) / PX, h: Math.round(meta.height! * scale) / PX };
+  }
   const out = await sharp(bytes).resize(Math.round(w * PX), Math.round(h * PX), { fit: "inside", withoutEnlargement: false }).toBuffer();
   const meta = await sharp(out).metadata();
   return { bytes: await jpeg(sharp(out)), w: meta.width! / PX, h: meta.height! / PX };
@@ -114,6 +140,14 @@ export const isQuestion = (s: Pick<Slide, "heading" | "takeaway">) =>
 
 /** D-147: a graphic explanation drawn with real slide text (steps, a comparison or parts of a
  * whole). D-153: white fact cards with round coloured number badges (brand book), never colour alone. */
+/** Columns only when every card's text fits them at the full scale; otherwise full-width rows, so
+ * the cards never shrink their own text (checked at the scale, so both passes decide alike). */
+function diagramColumnsFit(diagram: SlideDiagram, top: number, width: number) {
+  const n = diagram.items.length, height = H - 0.75 - top;
+  if (diagram.layout === "compare") return true;
+  const w = (width - (diagram.layout === "steps" ? 0.55 : 0.35) * (n - 1)) / n, d = Math.min(1.1, w * 0.5);
+  return diagram.items.every(item => fitsAt(item.title, w - 0.4, 0.85, TYPE_SCALE.cardTitle, true) && fitsAt(item.note, w - 0.4, height - d - 1.25, TYPE_SCALE.cardNote));
+}
 function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: number, fit: SlideText, left = 0.6, width = W - 1.2) {
   const items = diagram.items, n = items.length, height = H - 0.75 - top;
   const card = (x: number, y: number, w: number, h: number) => page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.3, fill: { color: T.white }, line: { transparency: 100 },
@@ -129,18 +163,15 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
       const x = left + i * (w + gap);
       card(x, top + 0.5, w, height - 0.5);
       badge(x + w / 2 - 0.55, top, i === 0 ? "1" : "2", i === 0 ? 0 : 2, 1.1);
-      fit(item.title, x + 0.35, top + 1.75, w - 0.7, 1.0, 28, { display: true, valign: "top", align: "center" });
-      fit(item.note, x + 0.35, top + 2.85, w - 0.7, height - 3.0, 24, { bold: true, color: "6B6862", valign: "top", align: "center" });
+      fit(item.title, x + 0.35, top + 1.35, w - 0.7, 0.9, "cardTitle", { display: true, valign: "top", align: "center" });
+      fit(item.note, x + 0.35, top + 2.3, w - 0.7, height - 2.45, "cardNote", { bold: true, color: "6B6862", valign: "top", align: "center" });
     });
     page.addShape(deck.ShapeType.ellipse, { x: left + w + gap / 2 - 0.55, y: top + height / 2 - 0.3, w: 1.1, h: 1.1, fill: { color: T.night }, line: { color: T.white, width: 4 } });
     fit("VS", left + w + gap / 2 - 0.55, top + height / 2 - 0.3, 1.1, 1.1, 22, { display: true, color: T.sun, align: "center" });
     return;
   }
   const gap = diagram.layout === "steps" ? 0.55 : 0.35, w = (width - gap * (n - 1)) / n;
-  const titleSize = n > 3 ? 20 : 24, noteSize = n > 3 ? 18 : 22;
-  // A five-column diagram can be too narrow even for ordinary compounds. Give
-  // those diagrams full-width rows before attempting to place any text.
-  const fitsColumns = items.every(item => fitSlideText(item.title, w - 0.4, 1.1, titleSize, true, true) && fitSlideText(item.note, w - 0.4, height - 2.6, noteSize, true));
+  const d = Math.min(1.1, w * 0.5), fitsColumns = diagramColumnsFit(diagram, top, width);
   const mark = (index: number) => diagram.layout === "steps" ? String(index + 1) : "★";
   if (!fitsColumns) {
     const rowGap = 0.14, rowHeight = (height - rowGap * (n - 1)) / n;
@@ -148,17 +179,17 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
       const y = top + index * (rowHeight + rowGap), size = Math.min(0.66, rowHeight - 0.12);
       card(left, y, width, rowHeight);
       badge(left + 0.2, y + (rowHeight - size) / 2, mark(index), index, size);
-      fit(item.title, left + 0.45 + size, y + 0.06, 3.6, rowHeight - 0.12, titleSize, { display: true });
-      fit(item.note, left + 4.5 + size, y + 0.06, width - 4.75 - size, rowHeight - 0.12, noteSize, { bold: true, color: "6B6862" });
+      fit(item.title, left + 0.45 + size, y + 0.06, 3.6, rowHeight - 0.12, "cardTitle", { display: true });
+      fit(item.note, left + 4.5 + size, y + 0.06, width - 4.75 - size, rowHeight - 0.12, "cardNote", { bold: true, color: "6B6862" });
     });
     return;
   }
   items.forEach((item, i) => {
-    const x = left + i * (w + gap), d = Math.min(1.5, w * 0.55);
+    const x = left + i * (w + gap);
     card(x, top + d / 2, w, height - d / 2);
     badge(x + (w - d) / 2, top, mark(i), i, d);
-    fit(item.title, x + 0.2, top + d + 0.25, w - 0.4, 1.1, titleSize, { display: true, valign: "top", align: "center" });
-    fit(item.note, x + 0.2, top + d + 1.4, w - 0.4, height - d - 1.6, noteSize, { bold: true, color: "6B6862", valign: "top", align: "center" });
+    fit(item.title, x + 0.2, top + d + 0.2, w - 0.4, 0.85, "cardTitle", { display: true, valign: "top", align: "center" });
+    fit(item.note, x + 0.2, top + d + 1.1, w - 0.4, height - d - 1.25, "cardNote", { bold: true, color: "6B6862", valign: "top", align: "center" });
     if (diagram.layout === "steps" && i < n - 1) {
       page.addShape(deck.ShapeType.chevron, { x: x + w + gap / 2 - 0.18, y: top + height / 2, w: 0.36, h: 0.5, fill: { color: T.night }, line: { transparency: 100 } });
     }
@@ -180,9 +211,9 @@ export async function slidePicture(query: string): Promise<Picture | undefined> 
 /** Picture layouts, used in turn so neighbouring slides never look the same (D-153). */
 export type PictureLayout = "full" | "side" | "half" | "poster" | "quiz" | "map";
 const ROTATION: PictureLayout[] = ["full", "half", "poster", "side", "half"];
-/** Room for [heading w, h, takeaway w, h] in each layout, checked at the smallest allowed sizes. */
+/** The exact [heading w, h, takeaway w, h] boxes of each layout (see buildLessonPptx). */
 const ROOM: Record<PictureLayout, [number, number, number, number]> = {
-  full: [11.6, 1.5, 11.6, 1.2], side: [6.0, 2.2, 6.0, 2.6], half: [5.0, 2.4, 5.0, 3.2], poster: [4.9, 2.2, 4.9, 2.9], quiz: [6.4, 1.6, 6.4, 2.6], map: [4.0, 2.2, 4.0, 3.2],
+  full: [11.6, 1.5, 11.6, 1.2], side: [6.0, 2.2, 6.0, 2.6], half: [5.33, 2.4, 5.33, 3.2], poster: [4.53, 2.2, 4.83, 2.9], quiz: [6.33, 1.85, 6.73, 2.9], map: [4.43, 2.3, 4.43, 3.2],
 };
 
 /** Chooses the layout of a picture slide: maps keep the whole picture, questions get the quiz
@@ -194,14 +225,27 @@ export function pictureLayout(slide: Slide, turn: number, previous?: PictureLayo
   if (layout === previous) layout = ROTATION[(turn + 1) % ROTATION.length]!;
   // A full-screen picture carries only a short thought; longer text needs a panel of its own.
   if ((layout === "full" || layout === "side") && (slide.takeaway.length > 130 || slide.heading.length > 55)) layout = "half";
-  const [hw, hh, tw, th] = ROOM[layout];
-  if (!fits(slide.heading, hw, hh, 20, true) || !fits(slide.takeaway, tw, th, 16)) layout = "half";
+  // D-154: the text must fit at the deck's full scale; otherwise a roomier layout, not a smaller font.
+  const room = (l: PictureLayout) => { const [hw, hh, tw, th] = ROOM[l]; return fitsAt(slide.heading, hw, hh, TYPE_SCALE.heading, true) && fitsAt(slide.takeaway, tw, th, TYPE_SCALE.body); };
+  if (!room(layout)) layout = (["half", "side", "quiz", "poster"] as PictureLayout[]).find(l => l !== previous && (l !== "quiz" || isQuestion(slide)) && room(l)) ?? "half";
   return layout;
 }
 
 /** Lays out a generated deck. `pictures[i]` holds the stored picture of slide i (ADR-050);
- * a slide without one gets a bold colour layout instead of decorative pictures. */
+ * a slide without one gets a bold colour layout instead of decorative pictures. D-154: the deck is
+ * laid out twice; the first pass only measures what size each text role needs, the second draws
+ * every slide with the deck's one type scale. */
 export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[] = [], options: { subject?: string } = {}) {
+  const need: Partial<Sizes> = {};
+  await layoutDeck(title, plan, pictures, options, { sizes: { ...TYPE_SCALE }, need });
+  const deck = await layoutDeck(title, plan, pictures, options, { sizes: deckSizes(need) });
+  return Buffer.from(await deck.write({ outputType: "nodebuffer" }) as Buffer);
+}
+
+const BLANK = "image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[], options: { subject?: string }, pass: Pass) {
+  // Measuring needs no pictures: skip the (slow) image work in the first pass.
+  const picture = async (make: () => Promise<Buffer>) => pass.need ? BLANK : data(await make());
   const deck = new pptxgen();
   deck.layout = "LAYOUT_WIDE";
   deck.title = title;
@@ -213,7 +257,7 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
   for (const [i, s] of plan.slides.entries()) {
     const page = deck.addSlide();
     page.background = { color: T.cream };
-    const fit = slideText(page, i + 1);
+    const fit = slideText(page, i + 1, pass);
     const bytes = pictures[i];
     const visual = s.visual;
     const last = i === total - 1 && total > 2;
@@ -231,14 +275,14 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
 
     if (s.cover) {
       // Cover: the lesson's first picture across the screen, the title large, Вогник says hello.
-      if (firstPicture) page.addImage({ data: data(await cover(firstPicture, W, H, "left")), x: 0, y: 0, w: W, h: H });
+      if (firstPicture) page.addImage({ data: await picture(() => cover(firstPicture, W, H, "left")), x: 0, y: 0, w: W, h: H });
       else { page.background = { color: T.night }; blob(deck, page, 9.4, -1.2, 5, accent, 55); blob(deck, page, -1.4, 5.0, 3.6, T.lilac, 55); }
       band(deck, page, accent);
       const chip = options.subject ? `${options.subject.slice(0, 30)}` : "Урок";
       const cw = Math.min(5.5, 0.6 + chip.length * 0.16);
       page.addShape(deck.ShapeType.roundRect, { x: 0.8, y: 0.85, w: cw, h: 0.56, rectRadius: 0.28, fill: { color: accent }, line: { transparency: 100 } });
       fit(chip, 0.8, 0.85, cw, 0.56, 18, { bold: true, color: textOn(accent), align: "center" });
-      fit(s.heading, 0.8, 1.75, 8.6, 3.4, 50, { display: true, color: T.white, valign: "top" });
+      fit(s.heading, 0.8, 1.75, 8.6, 3.4, "title", { display: true, color: T.white, valign: "top" });
       await mascot(page, "wow", 0.6, 4.85, 2.3);
       page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: 3.05, y: 5.45, w: 3.9, h: 0.95, fill: { color: T.white }, line: { transparency: 100 } });
       fit("Вирушаймо!", 3.25, 5.5, 3.5, 0.85, 26, { bold: true, align: "center" });
@@ -249,14 +293,16 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
     if (s.visualType === "diagram" && s.diagram && s.diagram.items.length >= 2) {
       // Diagram: the title on the cream page, fact cards with round badges; D-153 (Alex 2026-12-03,
       // "a picture on every slide"): the topic's picture fills a column on the left, edge to edge.
-      const pw = bytes ? 4.0 : 0, left = pw + 0.6, width = W - left - 0.6;
-      if (bytes) page.addImage({ data: data(await cover(bytes, pw, H)), x: 0, y: 0, w: pw, h: H, altText: s.caption });
+      // A narrower picture column when the cards need the room to keep their text at full size.
+      const pw = !bytes ? 0 : diagramColumnsFit(s.diagram, 2.95, W - 5.2) ? 4.0 : diagramColumnsFit(s.diagram, 2.95, W - 3.8) ? 2.6 : 4.0;
+      const left = pw + 0.6, width = W - left - 0.6;
+      if (bytes) page.addImage({ data: await picture(() => cover(bytes, pw, H)), x: 0, y: 0, w: pw, h: H, altText: s.caption });
       band(deck, page, accent);
       blob(deck, page, W - 2.0, -1.3, 3.2, accent, 82);
       pill(deck, page, left, 0.5, 1.0, accent);
-      fit(s.heading, left, 0.72, width - 0.8, 1.05, 32, { display: true });
-      fit(s.takeaway, left, 1.8, width, 0.75, 24, { bold: true, color: "6B6862" });
-      drawDiagram(deck, page, s.diagram, 2.75, fit, left, width);
+      fit(s.heading, left, 0.65, width - 0.8, 1.2, "heading", { display: true });
+      fit(s.takeaway, left, 1.9, width, 0.9, "body", { bold: true, color: "6B6862", valign: "top" });
+      drawDiagram(deck, page, s.diagram, 2.95, fit, left, width);
       creditLine(true, 0.2, Math.max(0.5, pw - 0.3));
       counter(deck, page, fit, i + 1, total, false);
       notes();
@@ -273,8 +319,8 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
       if (mood) await mascot(page, mood, W - 4.0, 2.2, 3.4);
       const tw = mood ? 8.2 : 11.6;
       pill(deck, page, 0.85, 1.0, 1.2, ink === T.white ? T.sun : T.night);
-      fit(s.heading, 0.85, 1.3, tw, 2.3, 44, { display: true, color: ink, valign: "bottom" });
-      fit(s.takeaway, 0.85, 3.85, tw, 2.9, 30, { bold: true, color: ink, valign: "top" });
+      fit(s.heading, 0.85, 1.3, tw, 2.3, "heading", { display: true, color: ink, valign: "bottom" });
+      fit(s.takeaway, 0.85, 3.85, tw, 2.9, "body", { bold: true, color: ink, valign: "top" });
       counter(deck, page, fit, i + 1, total, ink === T.white);
       notes();
       continue;
@@ -287,30 +333,30 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
     if (layout === "full" || layout === "side") {
       // The picture fills the whole screen; a soft dark gradient carries the white words.
       const full = layout === "full";
-      page.addImage({ data: data(await cover(bytes, W, H, full ? "bottom" : "left")), x: 0, y: 0, w: W, h: H, altText: s.caption });
+      page.addImage({ data: await picture(() => cover(bytes, W, H, full ? "bottom" : "left")), x: 0, y: 0, w: W, h: H, altText: s.caption });
       band(deck, page, accent);
       if (full) {
         pill(deck, page, 0.8, 4.0, 1.1, accent);
-        fit(s.heading, 0.8, 4.2, 11.6, 1.5, 40, { display: true, color: T.white, valign: "bottom" });
-        fit(s.takeaway, 0.8, 5.8, 11.6, 1.2, 26, { bold: true, color: T.white, valign: "top" });
+        fit(s.heading, 0.8, 4.2, 11.6, 1.5, "heading", { display: true, color: T.white, valign: "bottom" });
+        fit(s.takeaway, 0.8, 5.8, 11.6, 1.2, "body", { bold: true, color: T.white, valign: "top" });
       } else {
         pill(deck, page, 0.8, 1.2, 1.1, accent);
-        fit(s.heading, 0.8, 1.45, 6.0, 2.2, 38, { display: true, color: T.white, valign: "bottom" });
-        fit(s.takeaway, 0.8, 3.9, 6.0, 2.6, 26, { bold: true, color: T.white, valign: "top" });
+        fit(s.heading, 0.8, 1.45, 6.0, 2.2, "heading", { display: true, color: T.white, valign: "bottom" });
+        fit(s.takeaway, 0.8, 3.9, 6.0, 2.6, "body", { bold: true, color: T.white, valign: "top" });
       }
       if (last) await mascot(page, "joy", W - 2.9, H - 3.2, 2.5);
       creditLine(true);
       counter(deck, page, fit, i + 1, total, true);
     } else if (layout === "half") {
       // The picture fills more than half, edge to edge; the rest is a coloured panel.
-      const pictureLeft = turn % 2 === 0, pw = 7.4, px = pictureLeft ? 0 : W - pw, tx = pictureLeft ? pw + 0.45 : 0.55, tw = W - pw - 1.0;
+      const pictureLeft = turn % 2 === 0, pw = 7.0, px = pictureLeft ? 0 : W - pw, tx = pictureLeft ? pw + 0.45 : 0.55, tw = W - pw - 1.0;
       page.background = { color: panel };
-      page.addImage({ data: data(await cover(bytes, pw, H)), x: px, y: 0, w: pw, h: H, altText: s.caption });
+      page.addImage({ data: await picture(() => cover(bytes, pw, H)), x: px, y: 0, w: pw, h: H, altText: s.caption });
       band(deck, page, accent);
       blob(deck, page, pictureLeft ? W - 2.2 : pw - 3.0, -1.4, 3.2, T.white, 86);
       pill(deck, page, tx, 1.0, 1.0, ink === T.white ? T.sun : T.night);
-      fit(s.heading, tx, 1.25, tw, 2.4, 32, { display: true, color: ink, valign: "bottom" });
-      fit(s.takeaway, tx, 3.85, tw, 3.2, 24, { bold: true, color: ink, valign: "top" });
+      fit(s.heading, tx, 1.25, tw, 2.4, "heading", { display: true, color: ink, valign: "bottom" });
+      fit(s.takeaway, tx, 3.85, tw, 3.2, "body", { bold: true, color: ink, valign: "top" });
       if (last) await mascot(page, "joy", pictureLeft ? W - 2.3 : pw - 2.3, H - 2.3, 1.9);
       creditLine(false, px + 0.3, pw - 0.6);
       counter(deck, page, fit, i + 1, total, ink === T.white);
@@ -318,14 +364,14 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
       // Cream page, a big rounded picture and the title on a coloured sticker beside it.
       blob(deck, page, -1.7, -1.9, 5.4, accent, 80);
       blob(deck, page, W - 2.3, H - 2.5, 3.8, T.teal, 80);
-      const iw = 7.6, ih = 6.5, ix = 0.45, iy = 0.5;
-      page.addImage({ data: data(await rounded(bytes, iw, ih, T.cream, 0.45)), x: ix, y: iy, w: iw, h: ih, altText: s.caption });
+      const iw = 7.1, ih = 6.5, ix = 0.45, iy = 0.5;
+      page.addImage({ data: await picture(() => rounded(bytes, iw, ih, T.cream, 0.45)), x: ix, y: iy, w: iw, h: ih, altText: s.caption });
       band(deck, page, accent);
       const sx = ix + iw + 0.3, sw = W - sx - 0.45;
       page.addShape(deck.ShapeType.roundRect, { x: sx, y: 0.85, w: sw, h: 2.6, rectRadius: 0.3, fill: { color: panel }, line: { transparency: 100 }, rotate: -1.5,
         shadow: { type: "outer", blur: 8, offset: 3, angle: 90, color: "000000", opacity: 0.22 } });
-      fit(s.heading, sx + 0.25, 1.05, sw - 0.5, 2.2, 28, { display: true, color: ink });
-      fit(s.takeaway, sx + 0.1, 3.75, sw - 0.2, 2.9, 24, { bold: true, valign: "top" });
+      fit(s.heading, sx + 0.25, 1.05, sw - 0.5, 2.2, "heading", { display: true, color: ink });
+      fit(s.takeaway, sx + 0.1, 3.75, sw - 0.2, 2.9, "body", { bold: true, valign: "top" });
       if (last) await mascot(page, "joy", W - 2.0, H - 2.1, 1.7);
       creditLine(false, ix, iw);
       counter(deck, page, fit, i + 1, total, false);
@@ -335,27 +381,28 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
       band(deck, page, accent);
       blob(deck, page, W - 2.6, H - 2.4, 3.6, T.white, 88);
       const d = 4.86;
-      page.addImage({ data: data(await rounded(bytes, d, d, "5B4BD6", "circle", T.sun)), x: 0.52, y: 1.67, w: d, h: d, altText: s.caption });
+      page.addImage({ data: await picture(() => rounded(bytes, d, d, "5B4BD6", "circle", T.sun)), x: 0.52, y: 1.67, w: d, h: d, altText: s.caption });
       await mascot(page, "think", 3.9, 0.35, 1.9);
       const bx = 5.9, bw = W - bx - 0.5;
       page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: bx, y: 0.8, w: bw, h: 2.3, fill: { color: T.white }, line: { transparency: 100 } });
-      fit(s.heading, bx + 0.3, 0.95, bw - 0.6, 1.85, 30, { display: true });
-      fit(s.takeaway, bx + 0.1, 3.5, bw - 0.2, 2.9, 26, { bold: true, color: T.white, valign: "top" });
+      fit(s.heading, bx + 0.3, 0.95, bw - 0.6, 1.85, "heading", { display: true });
+      fit(s.takeaway, bx + 0.1, 3.5, bw - 0.2, 2.9, "body", { bold: true, color: T.white, valign: "top" });
       creditLine(true);
       counter(deck, page, fit, i + 1, total, true);
     } else {
       // Map: the whole map (labels sit on known points), text on a coloured side panel.
       page.background = { color: panel };
       band(deck, page, accent);
-      const box = await contain(bytes, 8.3, 6.6);
-      const ix = 0.45 + (8.3 - box.w) / 2, iy = 0.45 + (6.6 - box.h) / 2, w = box.w, h = box.h;
+      const box = await contain(bytes, 7.7, 6.6, !!pass.need);
+      const ix = 0.45 + (7.7 - box.w) / 2, iy = 0.45 + (6.6 - box.h) / 2, w = box.w, h = box.h;
       page.addShape(deck.ShapeType.roundRect, { x: ix - 0.1, y: iy - 0.1, w: w + 0.2, h: h + 0.2, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 },
         shadow: { type: "outer", blur: 10, offset: 4, angle: 90, color: "000000", opacity: 0.3 } });
-      page.addImage({ data: data(box.bytes), x: ix, y: iy, w, h, altText: s.caption });
+      page.addImage({ data: pass.need ? BLANK : data(box.bytes), x: ix, y: iy, w, h, altText: s.caption });
       // ADR-051: map labels are slide text next to each marker, never letters inside the picture.
       const placed: { x: number; y: number; w: number; h: number }[] = [];
       for (const label of visual?.kind === "map" ? visual.labels ?? [] : []) {
-        const lw = Math.min(2.8, 0.3 + label.name.length * 0.12), lh = 0.38;
+        // The chip is as wide as its words at the deck's label size, so every label has one size.
+        const lw = Math.min(w - 0.2, 0.3 + measuredWidth(label.name, pass.sizes.label) / 72 / 0.93), lh = 0.38;
         const dx = ix + label.x * w, dy = iy + label.y * h;
         const lx = dx + 0.16 + lw <= ix + w ? dx + 0.16 : Math.max(ix, dx - 0.16 - lw);
         let ly = Math.min(Math.max(dy - lh / 2, iy), iy + h - lh);
@@ -363,16 +410,16 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
         for (const step of [0.4, -0.4, 0.8, -0.8]) { if (!hits(ly)) break; const next = ly + step; if (next >= iy && next + lh <= iy + h && !hits(next)) ly = next; }
         placed.push({ x: lx, y: ly, w: lw, h: lh });
         page.addShape(deck.ShapeType.roundRect, { x: lx, y: ly, w: lw, h: lh, rectRadius: 0.19, fill: { color: T.white, transparency: 5 }, line: { color: accent, width: 1.5 } });
-        fit(label.name, lx, ly, lw, lh, 14, { bold: true, align: "center" });
+        fit(label.name, lx, ly, lw, lh, "label", { bold: true, align: "center" });
       }
-      const tx = 9.15, tw = W - tx - 0.4;
+      const tx = 8.5, tw = W - tx - 0.4;
       pill(deck, page, tx, 0.95, 1.0, ink === T.white ? T.sun : T.night);
-      fit(s.heading, tx, 1.2, tw, 2.3, 28, { display: true, color: ink, valign: "bottom" });
-      fit(s.takeaway, tx, 3.75, tw, 3.2, 22, { bold: true, color: ink, valign: "top" });
-      creditLine(ink === T.white, 0.45, 8.3);
+      fit(s.heading, tx, 1.2, tw, 2.3, "heading", { display: true, color: ink, valign: "bottom" });
+      fit(s.takeaway, tx, 3.75, tw, 3.2, "body", { bold: true, color: ink, valign: "top" });
+      creditLine(ink === T.white, 0.45, 7.7);
       counter(deck, page, fit, i + 1, total, ink === T.white);
     }
     notes();
   }
-  return Buffer.from(await deck.write({ outputType: "nodebuffer" }) as Buffer);
+  return deck;
 }

@@ -6,10 +6,10 @@ import opentype, { type Font } from "opentype.js";
 const fonts: Record<string, Font> = {};
 const load = (file: string) => fonts[file] ??= opentype.parse(Uint8Array.from(readFileSync(join(process.cwd(), "assets/fonts", file))).buffer);
 
-function measuredWidth(text: string, size: number, display = false) {
-  // D-153: slide titles use the brand display font (Unbounded), measured with its real metrics;
-  // body text is measured with the wide DejaVu Sans, which leaves room for Nunito and substitutes.
-  const font = load(display ? "Unbounded-Bold.ttf" : "DejaVuSans.ttf");
+/** Width in points. D-153/D-154: both brand fonts are measured with their real metrics (Unbounded Bold
+ * for titles, Nunito Bold for text), so a line that visibly fits is never shrunk. */
+export function measuredWidth(text: string, size: number, display = false) {
+  const font = load(display ? "Unbounded-Bold.ttf" : "Nunito-Bold.ttf");
   let units = 0;
   for (const character of text.normalize("NFC")) units += font.charToGlyph(character).advanceWidth ?? font.unitsPerEm;
   return units * size / font.unitsPerEm;
@@ -44,21 +44,18 @@ function wrapWords(value: string, fits: (line: string) => boolean) {
   return lines;
 }
 
-/** Width and height are inches; PowerPoint font sizes are in points. Reserve
- * space for bold and for font substitutions made by the PDF renderer. */
-export function fitSlideText(value: string, width: number, height: number, preferred: number, bold = false, display = false) {
+/** Width and height are inches; PowerPoint font sizes are in points. A little room is kept for
+ * renderer differences. D-154 (Alex 2026-12-04): the text keeps the size it is given whenever it
+ * fits; a short last line is fixed by moving words, never by shrinking the font. Only text that
+ * really does not fit gets the largest smaller size that does. */
+export function fitSlideText(value: string, width: number, height: number, preferred: number, _bold = false, display = false) {
   if (!value.trim()) return { lines: [], fontSize: preferred, lineHeight: 0 };
-  const maxWidth = width * 72 * (display ? 0.94 : bold ? 0.84 : 0.90);
+  const maxWidth = width * 72 * (display ? 0.94 : 0.93);
   const minimum = Math.min(preferred, preferred <= 14 ? 6 : 10);
-  let firstFit: { lines: string[]; fontSize: number; lineHeight: number } | null = null;
   for (let fontSize = preferred; fontSize >= minimum; fontSize--) {
-    if (firstFit && fontSize < firstFit.fontSize - 4) break;
     const lineHeight = fontSize * (display ? 1.22 : 1.28) / 72;
     const lines = wrapWords(value, line => measuredWidth(line, fontSize, display) <= maxWidth);
-    if (!lines || lines.length * lineHeight > height) continue;
-    const fit = { lines, fontSize, lineHeight };
-    if (lines.length === 1 || lines.at(-1)?.includes(" ") || value.includes("\n")) return fit;
-    firstFit ??= fit;
+    if (lines && lines.length * lineHeight <= height) return { lines, fontSize, lineHeight };
   }
-  return firstFit;
+  return null;
 }

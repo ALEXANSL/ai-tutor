@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import sharp from "sharp";
-import { buildLessonPptx } from "./design";
+import { buildLessonPptx, deckSizes, TYPE_SCALE } from "./design";
 import { fitSlideText } from "./text-layout";
 import { speakerNotes } from "./notes";
 import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
@@ -57,7 +57,7 @@ it("exports explicitly placed lines and disables the renderer's automatic wrap",
   const slide: LessonSlidePlan["slides"][number] = { heading, takeaway: "Приклад", caption: "", photoQuery: "", narration: "Текст для голосу." };
   const bytes = await buildLessonPptx("Інформатика", { slides: [slide] }, [jpeg]);
   const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
-  const fit = fitSlideText(heading, 5.56, 1.65, 36, true)!;
+  const fit = fitSlideText(heading, 5.33, 2.4, TYPE_SCALE.heading, true, true)!;
   expect(fit.lines.length).toBeGreaterThan(1);
   for (const line of fit.lines) expect(xml).toContain(`<a:t>${line}</a:t>`);
   expect(xml).toContain('wrap="none"');
@@ -113,4 +113,35 @@ it("puts the topic's picture beside a diagram when one was drawn (Alex 2026-12-0
     visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Гай", note: "збирають" }, { title: "Прес", note: "вичавлюють" }, { title: "Порт", note: "везуть" }] }, visual: { kind: "diagram", path: "d.jpg", credit: "Ілюстрація створена ШІ" } };
   const xml = strFromU8(unzipSync(await buildLessonPptx("Історія", { slides: [slide] }, [jpeg]))["ppt/slides/slide1.xml"]!);
   expect(xml).toContain("<p:pic>"); expect(xml).toContain("Гай"); expect(xml).toContain('prst="chevron"');
+});
+
+/** The font sizes of every slide text, per slide. */
+function sizesOf(bytes: Buffer) {
+  const files = unzipSync(bytes);
+  return Object.keys(files).filter(f => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => parseInt(a.slice(16)) - parseInt(b.slice(16)))
+    .map(f => [...strFromU8(files[f]!).matchAll(/<a:rPr lang="en-US" sz="(\d+)"[^>]*>(?:(?!<\/a:rPr>).)*?typeface="(\w+)"/g)].map(m => `${m[2]}:${+m[1]! / 100}`));
+}
+
+it("D-154: keeps a text at its size when it fits, and moves words instead of shrinking for a short last line", () => {
+  const fit = fitSlideText("Море між островами — це стіна чи дорога?", 6.0, 2.6, 24, true)!;
+  expect(fit.fontSize).toBe(24);
+  const narrow = fitSlideText("Еллада лежала на півдні Балканського півострова", 5.33, 3.2, 24, true)!;
+  expect(narrow.fontSize).toBe(24);
+});
+
+it("D-154: one heading size and one text size on every slide of a deck", async () => {
+  const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#447777" } }).jpeg().toBuffer();
+  const slides: LessonSlidePlan["slides"] = [
+    "Через гори чи морем?", "Загадка уроку: море розділяє чи з’єднує?", "Еллада — світ давніх греків", "Пелопоннес", "Чому греки стали мореплавцями", "Що ми дізналися",
+  ].map((heading, i) => ({ heading, takeaway: i % 2 ? "Коротка думка." : "Довша думка про те, як гори й море впливали на життя людей у Давній Греції.", caption: "", photoQuery: "", narration: "Текст." }));
+  const bytes = await buildLessonPptx("Історія", { slides }, slides.map((_, i) => i === 3 ? undefined : jpeg), { subject: "Історія" });
+  const headings = new Set(sizesOf(bytes).flatMap(s => s.filter(x => x.startsWith("Unbounded")))), body = new Set(sizesOf(bytes).flatMap(s => s.filter(x => /^Nunito:(2\d|3\d)$/.test(x))));
+  expect([...headings]).toEqual([`Unbounded:${TYPE_SCALE.heading}`]);
+  expect([...body]).toEqual([`Nunito:${TYPE_SCALE.body}`]);
+});
+
+it("D-154: a deck whose longest heading needs a smaller size uses that size on every slide", () => {
+  expect(deckSizes({ heading: 29 }).heading).toBe(29);
+  expect(deckSizes({ heading: 12 }).heading).toBe(26);
+  expect(deckSizes({}).body).toBe(TYPE_SCALE.body);
 });
