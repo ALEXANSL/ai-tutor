@@ -161,3 +161,38 @@ it("shows parent feedback and old slide references to all roles including the re
     expect(JSON.parse(request.prompt)).toMatchObject({ parentFeedback: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" });
   }
 });
+
+describe("maths modules (D-157)", () => {
+  const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }];
+  const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "" };
+  beforeEach(() => {
+    deck.generated = { href: "/math-course-v2/x", wishes: "", source: "Задача № 131 …", math: { format: "problems", problems: ["131"], figures: { figure_03: { path: "fam/f.webp", alt: "Малюнок 3" } } } };
+    answers["deck.teacher"] = { slides: [mathSlide, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }, { ...mathSlide, heading: "Неправильно", board: [{ note: "", tex: "7\\cdot 8=54" }] }] };
+    answers["deck.art"] = { visuals: [visual, visual, visual] };
+  });
+
+  it("gives every role the maths rules, keeps boards and textbook figures, and sends wrong arithmetic to the editor", async () => {
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
+    expect(f.call.mock.calls[2]![1].system).toContain("Розв’язування задач з підручника");
+    expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
+    expect(JSON.parse(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
+    const team = deck.generated!.team!;
+    expect(team.script!.slides[0]!.board).toEqual(board);
+    // 7 · 8 = 54 is computed by code: the review gets a fix for slide 3 and the editor runs.
+    expect(team.review!.verdict).toBe("revise");
+    expect(team.review!.fixes).toEqual([expect.objectContaining({ slide: 3, problem: expect.stringContaining("7\\cdot 8=54") })]);
+    expect(deck.generated!.plan).toBeUndefined();
+  });
+
+  it("draws board slides without paid pictures and a figure slide with the textbook picture", async () => {
+    answers["deck.teacher"] = { slides: [mathSlide, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }] };
+    answers["deck.art"] = { visuals: [visual, visual] };
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    const [, first, second] = deck.generated!.plan!.slides;
+    expect(first).toEqual(expect.objectContaining({ board, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
+    expect(second).toEqual(expect.objectContaining({ figure: "figure_03", visualType: "photo", visual: { kind: "photo", path: "fam/f.webp", credit: "Рисунок з підручника" }, caption: "Малюнок 3" }));
+  });
+});

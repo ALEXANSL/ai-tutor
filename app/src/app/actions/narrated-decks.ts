@@ -12,6 +12,8 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { deleteAudioBytes } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { getYouTubeSettings } from "@/server/youtube/settings";
+import { MATH_DECK_FORMATS, isMathSubject, parseProblemNumbers } from "@/lib/math-deck";
+import { mathLessonProblemNumbers, mathProblemsSource, mathSummarySource } from "@/server/decks/math/source";
 import { youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
 
 const schedule = scheduleDeck;
@@ -141,14 +143,51 @@ export async function publishDeck(id: string, published: boolean) {
   revalidatePath(`/subject/${deck.subjectId}`);
 }
 
-export async function generateLessonDeck(subjectId: string, topicId: string, wishes: string, requestId: string) {
+const mathChoice = z.object({
+  format: z.enum(MATH_DECK_FORMATS),
+  problems: z.string().max(200).optional(),
+  summaryTopicIds: z.array(z.string().uuid()).max(6).optional(),
+});
+
+/** D-157: what the maths form needs for a lesson — whether the subject is maths, and the numbers
+ * of the lesson's textbook problems when it is a lesson of the textbook package (Math V2). */
+export async function mathDeckOptionsAction(subjectId: string, topicId: string) {
+  const { familyId } = await requireParentAccess();
+  const ids = z.string().uuid();
+  const subject = await forFamily(familyId).select("subjects", "name_uk").eq("id", ids.parse(subjectId)).maybeSingle<{ name_uk: string }>();
+  if (!isMathSubject(subject.data?.name_uk ?? "")) return { math: false as const };
+  const lesson = (await deckLessonOptions(familyId, subjectId)).find(item => item.id === ids.parse(topicId));
+  const v2 = lesson?.href.match(/^\/math-course-v2\/([0-9a-f-]{36})$/u)?.[1];
+  return { math: true as const, problems: v2 ? await mathLessonProblemNumbers(familyId, v2) : [] };
+}
+
+export async function generateLessonDeck(subjectId: string, topicId: string, wishes: string, requestId: string, math?: z.input<typeof mathChoice>) {
   const { familyId } = await requireParentAccess();
   const ids = z.string().uuid();
   const options = await deckLessonOptions(familyId, ids.parse(subjectId));
   const topic = ids.parse(topicId);
   const lesson = options.find(item => item.id === topic);
   if (!lesson) throw new Error("Вибраний урок недоступний у цьому предметі.");
-  return queueLessonDeck(familyId, { key: ["lesson-deck", familyId, subjectId, topic, ids.parse(requestId)], subjectId, topicId: topic, title: lesson.title, href: lesson.href, wishes: z.string().max(2000).parse(wishes) });
+  const request = { key: ["lesson-deck", familyId, subjectId, topic, ids.parse(requestId)], subjectId, topicId: topic, title: lesson.title, href: lesson.href, wishes: z.string().max(2000).parse(wishes) };
+  if (!math) return queueLessonDeck(familyId, request);
+  const choice = mathChoice.parse(math);
+  // D-157: maths modules — theory, textbook problems № xxx–yyy, or a summary of adjacent topics.
+  if (choice.format === "problems") {
+    const v2 = lesson.href.match(/^\/math-course-v2\/([0-9a-f-]{36})$/u)?.[1];
+    if (!v2) throw new Error("Розбір задач доступний для уроків підручника з математики (пакет Істера).");
+    const source = await mathProblemsSource(familyId, v2, parseProblemNumbers(choice.problems ?? ""));
+    const numbers = source.numbers.length > 1 ? `№ ${source.numbers[0]}–${source.numbers.at(-1)}` : `№ ${source.numbers[0]}`;
+    return queueLessonDeck(familyId, { ...request, title: `Розв’язуємо задачі ${numbers}. ${lesson.title}`.slice(0, 160), source: source.text,
+      math: { format: "problems", problems: source.numbers, figures: source.figures } });
+  }
+  if (choice.format === "summary") {
+    const chosen = [...new Set([...(choice.summaryTopicIds ?? []), topic])];
+    const hrefs = chosen.map(id => options.find(o => o.id === id)).filter(o => o && /^\/math-course-v2\//u.test(o.href));
+    if (hrefs.length < 2) throw new Error("Для підсумку обери щонайменше дві теми з підручника.");
+    const source = await mathSummarySource(familyId, hrefs.map(o => o!.href.split("/")[2]!));
+    return queueLessonDeck(familyId, { ...request, title: `Підсумок: ${hrefs.map(o => o!.title).join(", ")}`.slice(0, 160), source, math: { format: "summary" } });
+  }
+  return queueLessonDeck(familyId, { ...request, math: { format: "theory" } });
 }
 
 /** ADR-050: rebuild a generated deck with a real picture on every slide. Keeps the
