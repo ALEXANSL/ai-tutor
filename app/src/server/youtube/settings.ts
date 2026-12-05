@@ -28,7 +28,7 @@ export interface YouTubeSettings {
   /** D-150: the last automatic tidy-up (after connecting and every night). */
   upkeep?: { at: string; report?: TidyReport; error?: string };
   /** D-150: the one-off check of finished lessons that were not on the channel yet. */
-  audit?: { version: number; at: string; queued: number; linked: number };
+  audit?: { version: number; at: string; queued: number; linked: number; approved?: number; error?: string };
   /** Videos whose title and description were rewritten for search in this SEO_VERSION. */
   seo?: { version: number; done: string[] };
 }

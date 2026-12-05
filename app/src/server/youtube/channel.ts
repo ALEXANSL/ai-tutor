@@ -1,5 +1,5 @@
 import "server-only";
-import { NOT_OFFICIAL, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -66,7 +66,7 @@ export interface TidyReport { playlistsRenamed: number; descriptionsAdded: numbe
  * video that has none, readable titles, the "made for kids" mark and the grade section.
  * Nothing is deleted. The only privacy change: an older duplicate of a lesson (same title)
  * becomes private, the way an old version of a re-made lesson already does. */
-export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null): Promise<TidyReport> {
+export async function tidyChannel(access: string, family: string, settings: YouTubeSettings, grade: number | null, deadline = Number.POSITIVE_INFINITY): Promise<TidyReport> {
   const report: TidyReport = { playlistsRenamed: 0, descriptionsAdded: 0, titlesFixed: 0, duplicatesHidden: 0, searchTuned: 0, markedForKids: 0, section: false, videos: 0, failed: 0 };
   // One video YouTube refuses (a scheduled premiere, a video under review) must not stop the rest.
   const attempt = async (what: string, title: string, step: () => Promise<void>) => {
@@ -141,7 +141,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const seoDone = new Set(settings.seo?.version === SEO_VERSION ? settings.seo.done : []);
   const live = videos.filter(v => v.status.privacyStatus !== "private");
   const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)).slice(0, 30);
-  for (let i = 0; i < toWrite.length; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
+  for (let i = 0; i < toWrite.length && Date.now() < deadline; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
     const subject = videoSubject.get(video.id) || null;
     const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
     const plan = deck?.generated?.plan?.slides ?? [];
@@ -173,19 +173,25 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   }));
   await updateYouTubeSettings(family, { seo: { version: SEO_VERSION, done: [...seoDone].slice(-500) } });
 
-  // Titles: no "Урок N", no "_", and the search words "Предмет N клас" at the end; tags with
-  // the phrases people search for (Alex 2026-12-04: reach more children).
+  // The same lesson twice under the same new title (the writer named both copies alike): the newest stays.
+  for (const { keep, retire: olds } of duplicateUploads(videos)) for (const old of olds) await retire(old.id, keep.id);
+
+  // Titles: no "Урок N", no "§ 17", no "_", and the search words "Предмет N клас" at the end; tags with
+  // the phrases people search for (Alex 2026-12-04: reach more children). Descriptions lose
+  // textbook paragraph numbers too (Alex 2026-12-05). No AI here: cheap, every video, every run.
   for (const video of live) {
+    if (video.status.privacyStatus === "private") continue;
     const subject = videoSubject.get(video.id) || null;
     const title = searchTitle(video.snippet.title, subject, grade);
+    const description = withoutParagraphNumbers(video.snippet.description ?? "");
     const phrase = searchPhrases(subject, grade)[0]!;
     const tagged = (video.snippet.tags ?? []).includes(phrase);
-    if (title === video.snippet.title && tagged) continue;
+    if (title === video.snippet.title && tagged && description === (video.snippet.description ?? "")) continue;
     const tags = tagged ? video.snippet.tags : videoTags(title, subject, grade, video.snippet.tags ?? []);
-    if (await attempt("назва й ключові слова", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title, tags, categoryId: YOUTUBE_EDUCATION_CATEGORY }))) {
+    if (await attempt("назва й ключові слова", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title, description, tags, categoryId: YOUTUBE_EDUCATION_CATEGORY }))) {
       if (title !== video.snippet.title) report.titlesFixed!++;
       if (!tagged) report.searchTuned!++;
-      video.snippet = { ...video.snippet, title, tags };
+      video.snippet = { ...video.snippet, title, description, tags };
     }
   }
   for (const video of videos) {

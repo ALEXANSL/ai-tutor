@@ -12,17 +12,28 @@ export const YOUTUBE_PRIVACY_LABELS: Record<YouTubePrivacy, string> = {
   private: "Приватні (бачите лише ви)",
 };
 
+/** Textbook paragraph numbers ("§ 17.", "(§ 17–18)", "параграф 17") differ between textbooks and
+ * schools, so they never reach the channel (Alex 2026-12-05). One line at a time, line breaks kept. */
+export function withoutParagraphNumbers(text: string) {
+  return text.split("\n").map(line => line
+    .replace(/\(\s*(§+|(?<!\p{L})параграф\p{L}*)\s*№?\s*\d+(\s*[,–—-]\s*\d+)*\s*\)/giu, " ")
+    .replace(/(§+|(?<!\p{L})параграф\p{L}*)\s*№?\s*\d+(\s*[,–—-]\s*\d+)*(\s*[.:,](?=\s))?/giu, " ")
+    .replace(/[ \t]{2,}/g, " ").replace(/\s+([.,:;!?])/g, "$1").trim()).join("\n");
+}
+
 /** YouTube refuses "<" and ">" in titles and descriptions and cuts titles at 100 characters. */
 function clean(text: string) {
-  return text.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  return withoutParagraphNumbers(text.replace(/[<>]/g, "").replace(/\s+/g, " ")).replace(/^[\s.:,\-–—]+/u, "").trim();
 }
 
 export function videoTitle(title: string) {
   // File-style names ("Урок_17_Хмарна_Безпека") read badly on the channel.
-  // Lessons are not numbered on the channel (Alex 2026-12-04): "Урок 19. Від слайда…" → "Від слайда…".
-  const spaced = clean(title.replace(/_+/g, " "));
+  // Lessons are not numbered on the channel (Alex 2026-12-04): "Урок 19. Від слайда…" → "Від слайда…",
+  // and neither are textbook paragraphs (Alex 2026-12-05): "§ 17. Життя…" → "Життя…".
+  const plain = title.replace(/[<>]/g, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  const spaced = clean(plain);
   const unnumbered = spaced.replace(/^урок\s*№?\s*\d+[a-zа-я]?\s*[.:,\-–—)]*\s*/iu, "").trim();
-  const text = (unnumbered && unnumbered !== spaced ? unnumbered.charAt(0).toUpperCase() + unnumbered.slice(1) : spaced) || "Урок";
+  const text = (unnumbered && unnumbered !== plain ? unnumbered.charAt(0).toUpperCase() + unnumbered.slice(1) : spaced) || "Урок";
   return text.length <= 100 ? text : `${text.slice(0, 99).trimEnd()}…`;
 }
 
@@ -30,7 +41,7 @@ export function videoTitle(title: string) {
 export function cleanWrittenTitle(title: string | undefined) {
   const t = videoTitle((title ?? "").replace(/["«»]/g, "").replace(/\s+\|\s+[^|]*$/u, ""));
   if (t === "Урок" || t.length < 8 || t.length > 90) return "";
-  if (/(діагностичн|контрольн|самостійн)\p{L}*\s+(робот\p{L}*\s*)?№?\s*\d/iu.test(t) || /^§/u.test(t)) return "";
+  if (/(діагностичн|контрольн|самостійн)\p{L}*\s+(робот\p{L}*\s*)?№?\s*\d/iu.test(t)) return "";
   return t;
 }
 

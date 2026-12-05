@@ -8,6 +8,10 @@
     {
       "path": "/api/jobs/tick?sync=1",
       "schedule": "47 3 * * *"
+    },
+    {
+      "path": "/api/jobs/tick?youtube=1",
+      "schedule": "20 12 * * *"
     }
   ],
   "functions": {
