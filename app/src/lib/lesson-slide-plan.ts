@@ -31,6 +31,10 @@ const outlineSlide = z.object({
   narration: z.string(),
 });
 export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
+/** D-159: one line of a maths "board" (a school notebook drawn by code): a formula in LaTeX and/or
+ * a short Ukrainian note before it ("Розв'язання", "Відповідь:"). Text in Cyrillic never goes into tex. */
+export const boardLineSchema = z.object({ note: z.string(), tex: z.string() });
+export type BoardLine = z.infer<typeof boardLineSchema>;
 /** Chooses the visuals for plans saved before ADR-051 (they have no visualType). */
 export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
@@ -49,6 +53,10 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   places: z.array(place).optional(),
   imagePrompt: z.string().optional(),
   diagram: slideDiagramSchema.optional(),
+  /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */
+  board: z.array(boardLineSchema).optional(),
+  /** D-159: the asset key of a textbook figure shown on the slide (its picture is `visual`). */
+  figure: z.string().optional(),
   /** D-147: the narration was checked against the picture actually placed on the slide. */
   looked: z.boolean().optional(),
   /** D-158: the narration is the author's text read verbatim; no model may shorten or rewrite it. */

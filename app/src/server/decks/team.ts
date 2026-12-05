@@ -8,11 +8,13 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
 import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
+import { boardArithmeticFixes } from "./math/arithmetic";
 import {
   deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
-import type { NarratedDeck } from "@/lib/narrated-deck";
+import type { MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
 import { IMAGE_RULES } from "./image-rules";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
@@ -46,19 +48,26 @@ const PRICES = [
   { provider: "gemini", model: "gemini-3.1-flash-lite", input_usd_per_mtok: 0.25, output_usd_per_mtok: 1.5, notes: "Workshop source and design, docs/03." },
 ];
 
-let sections: Record<string, string> | undefined;
-/** One `## name` section of prompts/deck_team.md (Alex edits the file as text). */
-export function deckPromptSection(name: string) {
-  if (!sections) {
-    const text = readFileSync(join(process.cwd(), "prompts/deck_team.md"), "utf8");
-    sections = Object.fromEntries(text.split(/^## /m).slice(1).map(part => {
-      const newline = part.indexOf("\n");
-      return [part.slice(0, newline).trim(), part.slice(newline + 1).trim()];
-    }));
-  }
-  const own = sections[name];
-  if (!own) throw new Error(`prompts/deck_team.md has no "${name}" section.`);
+const sections: Record<string, Record<string, string>> = {};
+function promptSection(file: string, name: string) {
+  sections[file] ??= Object.fromEntries(readFileSync(join(process.cwd(), "prompts", file), "utf8").split(/^## /m).slice(1).map(part => {
+    const newline = part.indexOf("\n");
+    return [part.slice(0, newline).trim(), part.slice(newline + 1).trim()];
+  }));
+  const own = sections[file]![name];
+  if (!own) throw new Error(`prompts/${file} has no "${name}" section.`);
   return own;
+}
+/** One `## name` section of prompts/deck_team.md (Alex edits the file as text). */
+export function deckPromptSection(name: string) { return promptSection("deck_team.md", name); }
+
+/** D-159: the maths rules of prompts/math_deck.md for a role of a maths module deck. */
+export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
+  const parts = [promptSection("math_deck.md", "common")];
+  if (role === "council" || role === "teacher" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", format));
+  if (role === "teacher" || role === "art" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "board"));
+  if (role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "review"));
+  return "\n\n" + parts.join("\n\n");
 }
 
 /** The charter plus the role's section of prompts/deck_team.md. */
@@ -125,14 +134,16 @@ type Generated = NonNullable<NarratedDeck["generated"]>;
 export async function runDeckTeamStep(family: string, id: string, deck: NarratedDeck, generated: Generated) {
   const team: DeckTeamState = generated.team ?? {};
   const material = generated.source ?? await lessonSlideSource(family, generated.href);
-  const base = { title: deck.title, wishes: generated.wishes };
+  const math = generated.math;
+  const figures = Object.entries(math?.figures ?? {}).map(([key, f]) => ({ key, alt: f.alt }));
+  const base = { title: deck.title, wishes: generated.wishes, ...(figures.length ? { figures } : {}) };
   const role: DeckTeamRole = !team.factSheet ? "analyst" : !team.brief ? "council" : !team.script ? "teacher" : !team.draft ? "art"
     : !team.review ? "review" : "editor";
   const reserve = !!team.fallback?.includes(role);
   const call = <S extends z.ZodType>(prompt: object, schema: S) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
-      system: deckTeamSystem(role) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      system: deckTeamSystem(role) + (math ? mathTeamAddendum(role, math.format) : "") + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
       prompt: JSON.stringify({ ...prompt, ...revision }), schema,
     });
   };
@@ -151,10 +162,15 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const parts = team.scriptParts ?? [];
       const from = parts.flat().length, total = Math.max(plan.length, 1);
       const to = Math.min(total, from + DECK_PART_SLIDES);
-      const written = parts.flat().map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen }));
+      const flat = parts.flat();
+      // D-159: the last boards go along, so a maths chain continues the same board line by line.
+      const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
       const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
-      const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } }, scriptSchema);
-      const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim() }));
+      const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
+      const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
+      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; board?: { note: string; tex: string }[]; figure?: string }[] } };
+      const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
+        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "" } : {}) }));
       if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
@@ -170,9 +186,11 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
       const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides, ...verbatimNote(team) }, deckReviewSchema);
-      const review = answer.result;
+      // D-159: every numeric equality on a maths board is also computed exactly by code.
+      const wrong = math ? boardArithmeticFixes(team.draft!.slides as { board?: { tex: string }[] }[]) : [];
+      const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review);
-      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides, team) : undefined);
+      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides, team, math) : undefined);
     } else {
       const all = team.draft!.slides;
       const done = team.editedParts ?? [];
@@ -183,14 +201,15 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       let edited: unknown[] = chunk, model = team.models?.editor;
       // Slides without fixes keep their text when no criterion was scored low: no paid call.
       if (fixes.length || lowScores || team.review!.verdict === "revise" && !team.review!.fixes.length) {
-        const answer = await call({ title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk, ...verbatimNote(team, from, to) }, outlineSchema);
+        const prompt = { title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk, ...verbatimNote(team, from, to) };
+        const answer = math ? await call(prompt, mathOutlineSchema) : await call(prompt, outlineSchema);
         const slides = answer.result.slides;
         if (slides.length !== chunk.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
         edited = slides; model = answer.model;
       }
       const next = [...done, edited];
       const finished = to >= all.length;
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat(), team) : undefined);
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat(), team, math) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a
@@ -211,9 +230,15 @@ function verbatimNote(team: DeckTeamState, from = 0, to = Infinity) {
   return slides.length ? { verbatimSlides: { slides, rule: "Ці слайди — дослівний текст твору: narration не змінюй і не скорочуй; можна змінювати лише heading, takeaway, caption і зображення." } } : {};
 }
 
-function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}): LessonSlidePlan {
+/** D-159: board lines without empty rows, at most 6 on a slide (the newest ones). */
+export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
+  return (board ?? []).map(l => ({ note: l.note.trim().slice(0, 140), tex: l.tex.trim().replace(/^\$+|\$+$/gu, "").trim().slice(0, 220) })).filter(l => l.note || l.tex).slice(-6);
+}
+
+export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
-  const parsed = outlineSchema.parse({ slides: slides.map(s => ({ diagram: NO_DIAGRAM, ...(s as object) })) });
+  const withDefaults = slides.map(s => ({ diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : {}), ...(s as object) }));
+  const parsed = math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
   // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
   const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
   parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
@@ -223,6 +248,16 @@ function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}): 
     narration: `Тема уроку — «${title}». Почнімо!`,
   };
   return { slides: [cover, ...parsed.slides.map(s => {
+    if (math && "board" in s) {
+      // D-159: a slide with a board is a notebook page; a textbook figure is its only picture.
+      const m = s as typeof s & { board: { note: string; tex: string }[]; figure: string };
+      const board = cleanBoard(m.board), figure = math.figures?.[m.figure];
+      if (board.length || figure) {
+        return { ...s, board, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), caption: figure ? (figure.alt || s.caption).trim() : s.caption.trim(),
+          diagram: NO_DIAGRAM, places: [], photoQuery: "", imagePrompt: "",
+          ...(figure ? { figure: m.figure, visualType: "photo" as const, visual: { kind: "photo" as const, path: figure.path, credit: "Рисунок з підручника" } } : { figure: undefined, visualType: "none" as const, visual: { kind: "none" as const } }) };
+      }
+    }
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;

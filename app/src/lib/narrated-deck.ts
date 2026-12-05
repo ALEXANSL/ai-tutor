@@ -1,5 +1,8 @@
 import type { LessonSlidePlan } from "./lesson-slide-plan";
 import type { DeckTeamState } from "./deck-team";
+import type { MathDeckFormat } from "./math-deck";
+/** D-159: what kind of maths module a deck is. */
+export interface MathDeckInfo { format: MathDeckFormat; problems?: string[]; figures?: Record<string, { path: string; alt: string }> }
 export interface DeckSlide {
   notes: string;
   narration: string;
@@ -10,7 +13,9 @@ export interface NarratedDeck {
   subjectId: string;
   topicId?: string | null;
   driveId: string;
-  generated?: { href: string; wishes: string; source?: string; standaloneCourse?: boolean; revisionNotes?: string; previousOutline?: string; layoutOnly?: boolean; layoutChecked?: true; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState };
+  generated?: { href: string; wishes: string; source?: string; standaloneCourse?: boolean; revisionNotes?: string; previousOutline?: string; layoutOnly?: boolean; layoutChecked?: true; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState;
+    /** D-159: a maths module (theory, textbook problems or a summary); absent for an ordinary lesson. */
+    math?: MathDeckInfo };
   slides: DeckSlide[];
   state: "processing" | "ready" | "error";
   published: boolean;
