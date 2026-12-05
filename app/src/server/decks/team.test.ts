@@ -25,7 +25,7 @@ const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, l
 const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
-  "deck.analyst": { subject: "Історія", topic: "Міфи", textbookGoals: [], keyFacts: [{ fact: "Олімп — гора", evidence: "гора Олімп" }], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [] },
+  "deck.analyst": { subject: "Історія", topic: "Міфи", textbookGoals: [], keyFacts: [{ fact: "Олімп — гора", evidence: "гора Олімп" }], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [], readings: [] },
   "deck.council": { goals: { know: [], understand: [], able: [] }, bigIdeas: ["Боги"], misconceptions: [], hook: "Загадка", associations: [], emotionalArc: "", ageNotes: "", expertNotes: "", slidePlan: [{ purpose: "гачок", idea: "Олімп", image: "Mount Olympus" }], checkQuestions: [] },
   "deck.teacher": { slides: [slide] },
   "deck.art": { visuals: [visual] },

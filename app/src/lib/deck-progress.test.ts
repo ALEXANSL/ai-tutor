@@ -8,7 +8,7 @@ it("shows the teacher's saved script parts before any rendered slides exist", ()
   const slide = { heading: "Формат", takeaway: "Відео складається з кадрів", screen: "Кадри", narration: "Погляньмо на кадри." };
   const generated: NonNullable<NarratedDeck["generated"]> = {
     href: "/studio/lesson/0", wishes: "", team: {
-      factSheet: { subject: "", topic: "", textbookGoals: [], keyFacts: [], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [] },
+      factSheet: { subject: "", topic: "", textbookGoals: [], keyFacts: [], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [], readings: [] },
       brief: { goals: { know: [], understand: [], able: [] }, bigIdeas: [], misconceptions: [], hook: "", associations: [],
         slidePlan: Array.from({ length: 12 }, () => ({ purpose: "", idea: "", image: "" })), emotionalArc: "", ageNotes: "", expertNotes: "", checkQuestions: [] },
       scriptParts: [Array.from({ length: 10 }, () => slide)],

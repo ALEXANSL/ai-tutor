@@ -14,8 +14,16 @@ export async function lessonSlideSource(family: string, href: string) {
   if (kind === "studio") {
     // D-144: a Studio lesson that is ready but not published yet (href /studio/<project>/<index>).
     const index = Number(href.split("/")[3]);
-    const unit = Number.isSafeInteger(index) ? (await readStudioProject(family, id))?.units[index] : undefined;
+    const project = Number.isSafeInteger(index) ? await readStudioProject(family, id) : null;
+    const unit = project?.units[index];
     if (unit) parts = [unit.content.title, ...unit.content.objectives, ...unit.content.blocks.map(b => `${b.title}\n${b.text}`), ...unit.content.questions.map(q => `${q.prompt}\n${q.explanation}`)];
+    // D-158: the original textbook/work text the lesson was written from, so the presentation can read
+    // the author's passages in full instead of the lesson's retelling.
+    if (unit && project) {
+      const ids = new Set(unit.sourceContext?.ids ?? project.lessonSources?.context?.ids ?? project.sources.map(source => source.id));
+      const originals = project.sources.filter(source => ids.has(source.id) && source.kind !== "summary" && source.audience !== "teacher" && source.text.trim());
+      if (originals.length) parts.push("Першоджерела уроку (оригінальний текст підручника чи твору):", ...originals.map(source => `${source.title}\n${source.text}`));
+    }
   } else if (kind === "literature-v3") {
     const lesson = await getLiteratureV3LessonView(family, id, { includeIllustrations: false });
     parts = lesson?.flow.map(s => s.kind === "quiz" ? s.question.displayMd : s.displayText) ?? [];

@@ -26,7 +26,7 @@ export async function checkLessonQuality(family: string, id: string, deck: Narra
       narration: s.narration,
       ...(p ? {
         heading: p.heading, takeaway: p.takeaway, caption: p.caption, visualType: p.visualType ?? "", imagePrompt: p.imagePrompt ?? "",
-        photoQuery: p.photoQuery, picture: p.visual?.kind ?? "none", credit: p.visual?.credit ?? "",
+        photoQuery: p.photoQuery, picture: p.visual?.kind ?? "none", credit: p.visual?.credit ?? "", ...(p.reading ? { reading: true } : {}),
       } : {}),
     };
   });
