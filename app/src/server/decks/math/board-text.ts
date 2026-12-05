@@ -1,4 +1,4 @@
-/** D-157: Cyrillic words never go into a rendered formula (the server has no fonts for them); a
+/** D-159: Cyrillic words never go into a rendered formula (the server has no fonts for them); a
  * `\text{грн}` or a stray word is moved to the line's note, where the slide font draws it. */
 export function splitCyrillic(tex: string): { tex: string; words: string } {
   const words: string[] = [];

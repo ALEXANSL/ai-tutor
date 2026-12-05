@@ -18,7 +18,7 @@ export interface LessonDeckRequest { key: unknown[]; subjectId: string; topicId:
  * derived from `key`, so repeating the same request never pays twice. */
 export async function queueLessonDeck(family: string, request: LessonDeckRequest) {
   const id = documentId(JSON.stringify(request.key));
-  // D-157: every maths lesson deck is at least a theory module (formulas on a notebook board).
+  // D-159: every maths lesson deck is at least a theory module (formulas on a notebook board).
   if (!request.math) {
     const subject = await forFamily(family).select("subjects", "name_uk").eq("id", request.subjectId).maybeSingle<{ name_uk: string }>().then(r => r.data?.name_uk ?? "", () => "");
     if (isMathSubject(subject)) request = { ...request, math: { format: "theory" } };

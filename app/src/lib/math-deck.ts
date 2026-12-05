@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { boardLineSchema, outlineSchema } from "./lesson-slide-plan";
 
-/** D-157 (Alex 2026-12-05): maths lessons as modules. "theory" — a bright lesson on one topic with
+/** D-159 (Alex 2026-12-05): maths lessons as modules. "theory" — a bright lesson on one topic with
  * worked examples; "problems" — textbook problems № xxx–yyy solved school-style on a board;
  * "summary" — once every few adjacent topics, the theory of all of them with examples. */
 export const MATH_DECK_FORMATS = ["theory", "problems", "summary"] as const;
@@ -14,7 +14,7 @@ export const MATH_FORMAT_LABELS: Record<MathDeckFormat, string> = {
 
 export const isMathSubject = (name: string) => /математ|алгебр|геометр/iu.test(name);
 
-/** D-157: 4–6 problems keep one deck at 10–15 minutes; more than 8 would not hold attention. */
+/** D-159: 4–6 problems keep one deck at 10–15 minutes; more than 8 would not hold attention. */
 export const MATH_PROBLEMS_RECOMMENDED = { min: 4, max: 6 } as const;
 export const MATH_PROBLEMS_MAX = 8;
 

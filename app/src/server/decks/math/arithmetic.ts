@@ -1,4 +1,4 @@
-/** D-157: a deterministic check of the numbers written on a maths board. Each line without letters
+/** D-159: a deterministic check of the numbers written on a maths board. Each line without letters
  * ("3/4 + 1/6 = 9/12 + 2/12 = 11/12", "50 000 · 0,08 = 4000") is computed exactly with fractions;
  * a line whose parts are not equal goes back to the editor as a fix. Lines with letters, %, ≈, <, >
  * or anything not understood are skipped (never a false alarm). */

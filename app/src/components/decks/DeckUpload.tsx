@@ -15,7 +15,7 @@ export function DeckUpload({ subjects, generate = false }: { generate?: boolean;
   const [topic, setTopic] = useState(""), [topics, setTopics] = useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = useState(false), [topicError, setTopicError] = useState(false);
   const [wishes, setWishes] = useState("");
-  // D-157: maths modules — theory, textbook problems, a summary of adjacent topics.
+  // D-159: maths modules — theory, textbook problems, a summary of adjacent topics.
   const [math, setMath] = useState<{ problems: string[] } | null>(null);
   const [format, setFormat] = useState<MathDeckFormat>("theory");
   const [problems, setProblems] = useState(""), [summary, setSummary] = useState<string[]>([]);

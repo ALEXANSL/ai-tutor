@@ -5,7 +5,7 @@ import { measuredWidth } from "../text-layout";
 import { renderTex, type RenderedTex } from "./tex";
 import { splitCyrillic } from "./board-text";
 
-/** D-157: a maths slide is a page of a school notebook: a white sheet in light-blue squares with
+/** D-159: a maths slide is a page of a school notebook: a white sheet in light-blue squares with
  * the lines of the solution. Lines new on this slide (not on the previous slide of the same chain)
  * get a coral marker, so the child sees which step the voice is explaining; the answer is
  * highlighted like a teacher's underline. */

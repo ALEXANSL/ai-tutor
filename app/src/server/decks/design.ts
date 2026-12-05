@@ -293,7 +293,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     if (s.board?.length) {
       // Loaded only for maths boards, so MathJax never touches other lessons' decks.
       const { BOARD_NOTE_PT, boardRows, boardScale, notebookSheet, rowWidth } = await import("./math/board");
-      // D-157: maths — a notebook page with the solution written line by line; a textbook figure
+      // D-159: maths — a notebook page with the solution written line by line; a textbook figure
       // (when the problem has one) sits beside it on a white card.
       band(deck, page, accent);
       blob(deck, page, W - 2.2, -1.5, 3.4, accent, 84);

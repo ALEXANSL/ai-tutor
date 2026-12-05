@@ -16,7 +16,7 @@ export const sampleBoards: Slide[] = [
   { ...base, heading: "Як думаєш, де помилка?", board: [{ note: "Учень написав:", tex: "\\frac{1}{2}+\\frac{1}{3}=\\frac{2}{5}" }, { note: "Подумай секунду…", tex: "" }] },
 ];
 
-it("draws a maths board as a notebook page with rendered formulas and no Cyrillic inside them (D-157)", async () => {
+it("draws a maths board as a notebook page with rendered formulas and no Cyrillic inside them (D-159)", async () => {
   const figure = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#E7D4B5" } }).jpeg().toBuffer();
   const slides: Slide[] = [...sampleBoards, { ...sampleBoards[0]!, heading: "Задача № 107", figure: "figure_03", caption: "Малюнок 3", visualType: "photo", visual: { kind: "photo", path: "f.webp", credit: "Рисунок з підручника" } }];
   const bytes = await buildLessonPptx("Відсотки", { slides }, [undefined, undefined, undefined, undefined, undefined, figure], { subject: "Математика" });

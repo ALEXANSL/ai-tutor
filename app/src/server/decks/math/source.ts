@@ -4,7 +4,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { getMathCourseV2LessonView } from "@/server/lessons/mathCourseV2View";
 import { MATH_PROBLEMS_MAX } from "@/lib/math-deck";
 
-/** D-157: what a problem-solving deck is built from — the textbook conditions and the package's
+/** D-159: what a problem-solving deck is built from — the textbook conditions and the package's
  * verified solutions (course_v2_exercise_solutions, read on the server only), plus the lesson's
  * theory for the reminder slides. The textbook figures of the chosen problems can be shown on slides. */
 export interface MathProblemsSource { text: string; numbers: string[]; missing: string[]; figures: Record<string, { path: string; alt: string }> }
@@ -72,7 +72,7 @@ export async function mathProblemsSource(family: string, lessonId: string, numbe
   return { text, numbers: chosen.map(r => r.original_number), missing, figures };
 }
 
-/** D-157: the source of a summary deck — the theory of several adjacent lessons. */
+/** D-159: the source of a summary deck — the theory of several adjacent lessons. */
 export async function mathSummarySource(family: string, lessonIds: string[]) {
   const parts: string[] = [];
   for (const id of lessonIds) {

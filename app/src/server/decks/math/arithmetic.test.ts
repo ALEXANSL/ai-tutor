@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boardArithmeticFixes, checkEquality } from "./arithmetic";
 
-describe("checkEquality (D-157)", () => {
+describe("checkEquality (D-159)", () => {
   it("accepts correct school arithmetic", () => {
     expect(checkEquality("\\frac{3}{4}+\\frac{1}{6}=\\frac{9}{12}+\\frac{2}{12}=\\frac{11}{12}")?.ok).toBe(true);
     expect(checkEquality("50\\,000\\cdot 0{,}08=4000")?.ok).toBe(true);

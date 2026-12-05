@@ -149,7 +149,7 @@ const mathChoice = z.object({
   summaryTopicIds: z.array(z.string().uuid()).max(6).optional(),
 });
 
-/** D-157: what the maths form needs for a lesson — whether the subject is maths, and the numbers
+/** D-159: what the maths form needs for a lesson — whether the subject is maths, and the numbers
  * of the lesson's textbook problems when it is a lesson of the textbook package (Math V2). */
 export async function mathDeckOptionsAction(subjectId: string, topicId: string) {
   const { familyId } = await requireParentAccess();
@@ -171,7 +171,7 @@ export async function generateLessonDeck(subjectId: string, topicId: string, wis
   const request = { key: ["lesson-deck", familyId, subjectId, topic, ids.parse(requestId)], subjectId, topicId: topic, title: lesson.title, href: lesson.href, wishes: z.string().max(2000).parse(wishes) };
   if (!math) return queueLessonDeck(familyId, request);
   const choice = mathChoice.parse(math);
-  // D-157: maths modules — theory, textbook problems № xxx–yyy, or a summary of adjacent topics.
+  // D-159: maths modules — theory, textbook problems № xxx–yyy, or a summary of adjacent topics.
   if (choice.format === "problems") {
     const v2 = lesson.href.match(/^\/math-course-v2\/([0-9a-f-]{36})$/u)?.[1];
     if (!v2) throw new Error("Розбір задач доступний для уроків підручника з математики (пакет Істера).");

@@ -66,6 +66,8 @@ export async function lookAtSlide(familyId: string, deckId: string, title: strin
       documents: [{ mediaType: "image/jpeg", data: image.toString("base64") }],
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
     const fixed = acceptLook(slide, lookSchema.parse(answer.result));
+    // D-158: the author's text is read as written; only the caption may follow the picture.
+    if (slide.reading) return { ...slide, caption: fixed.caption, looked: true };
     return { ...slide, ...fixed, looked: true };
   } catch (error) {
     console.error(`deck look skipped: ${(error as Error).message}`);

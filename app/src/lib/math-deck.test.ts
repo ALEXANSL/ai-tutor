@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isMathSubject, parseProblemNumbers } from "./math-deck";
 import { splitCyrillic } from "@/server/decks/math/board-text";
 
-describe("maths modules (D-157)", () => {
+describe("maths modules (D-159)", () => {
   it("reads problem numbers the way a parent writes them", () => {
     expect(parseProblemNumbers("131–134, 140")).toEqual(["131", "132", "133", "134", "140"]);
     expect(parseProblemNumbers("№ 107 - 109; 120.1")).toEqual(["107", "108", "109", "120.1"]);

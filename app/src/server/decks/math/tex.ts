@@ -8,7 +8,7 @@ import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
 import { AllPackages } from "mathjax-full/js/input/tex/AllPackages.js";
 import { splitCyrillic } from "./board-text";
 
-/** D-157: school formulas on a slide. MathJax turns LaTeX into an SVG of pure paths (no fonts needed
+/** D-159: school formulas on a slide. MathJax turns LaTeX into an SVG of pure paths (no fonts needed
  * on the server) and sharp bakes it into a PNG, so PowerPoint, the PDF and the MP4 show the same thing. */
 const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);

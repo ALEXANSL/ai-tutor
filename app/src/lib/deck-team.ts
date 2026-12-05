@@ -20,6 +20,8 @@ export const factSheetSchema = z.object({
   dates: z.array(z.object({ when: z.string(), what: z.string() })),
   quotes: z.array(z.string()),
   doubts: z.array(z.string()),
+  /** D-158: where each passage of the literary work starts and ends in the material (the code copies it verbatim). */
+  readings: z.array(z.object({ title: z.string(), startsWith: z.string(), endsWith: z.string(), scene: z.string() })),
 });
 export type FactSheet = z.infer<typeof factSheetSchema>;
 
@@ -71,6 +73,10 @@ export interface DeckTeamState {
   draft?: { slides: unknown[] };
   review?: DeckReview;
   edited?: boolean;
+  /** D-158: passages of the literary work, copied verbatim from the material, read in full. */
+  readings?: { title: string; scene: string; text: string }[];
+  /** D-158: which script slides hold the author's text (never edited by a model). */
+  verbatim?: boolean[];
   /** Roles whose primary model failed; the next attempt uses the role's reserve model. */
   fallback?: DeckTeamRole[];
   /** Model that actually answered for each finished role ("provider/model"). */
