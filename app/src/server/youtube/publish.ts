@@ -102,7 +102,9 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
           issues: quality.issues.map(i => ({ slide: i.slide, severity: i.severity, problem: i.problem.slice(0, 300) })).slice(0, 20),
           ...(decision.action === "hold" ? { reasons: decision.reasons } : {}), model, at: new Date().toISOString(),
         };
-        if (decision.action === "publish") {
+        // Alex 2026-12-05: a lesson published to the child is ready. The reviewer's remarks are
+        // shown to the parent (lesson page and Settings), but they never keep it off the channel.
+        if (decision.action === "publish" || (decision.action === "hold" && deck.published)) {
           await save(family, id, { ...y, quality: record, failures: 0, error: undefined });
           return { requeue: true as const };
         }
@@ -113,7 +115,7 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         await save(family, id, { ...y, state: "held", quality: record, failures: 0, error: undefined });
         return;
       }
-      if (y.quality.verdict !== "publish") {
+      if (y.quality.verdict !== "publish" && !deck.published) {
         await save(family, id, { ...y, state: "held", failures: 0, error: undefined });
         return;
       }

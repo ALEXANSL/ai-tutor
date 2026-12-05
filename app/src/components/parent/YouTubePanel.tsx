@@ -19,7 +19,7 @@ export interface YouTubePanelProps {
   connected: boolean;
   error: string | null;
   /** D-150: the channel keeper's last run (after connecting and every night). */
-  lessons: { onChannel: number; checking: number; held: { id: string; title: string }[]; passed: number } | null;
+  lessons: { onChannel: number; checking: number; held: { id: string; title: string }[]; remarks?: { id: string; title: string }[]; passed: number } | null;
   upkeep: { when: string; report?: { videos: number; descriptionsAdded: number; playlistsRenamed: number; markedForKids: number; section: boolean; failed: number; problem?: string }; error?: string } | null;
 }
 
@@ -75,6 +75,14 @@ export function YouTubePanel({ channel, connected, error, upkeep, lessons }: You
             {lessons && (
               <div className="text-[13px]">
                 <p>Уроків на каналі: {lessons.onChannel}. Пройшли перевірку якості: {lessons.passed}.{lessons.checking ? ` Перевіряються або викладаються зараз: ${lessons.checking}.` : ""}</p>
+                {!!lessons.remarks?.length && (
+                  <>
+                    <p className="font-bold">Викладено, але рецензент мав зауваження ({lessons.remarks.length}), звіт на сторінці уроку:</p>
+                    <ul className="list-disc pl-5">
+                      {lessons.remarks.map(l => <li key={l.id}><a className="underline" href={`/parent/studio/presentations/${l.id}`}>{l.title}</a></li>)}
+                    </ul>
+                  </>
+                )}
                 {!!lessons.held.length && (
                   <>
                     <p className="font-bold">Рецензент не пропустив ({lessons.held.length}), причини на сторінці уроку:</p>

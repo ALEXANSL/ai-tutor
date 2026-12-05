@@ -57,6 +57,11 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
               <p className="text-sm">Можна переробити урок з цими зауваженнями або викласти як є.</p>
             </div> : null}
         {yt?.quality?.verdict === "publish" && yt.quality.videoAt === deck.video.at && <p className="text-sm">Перевірку якості пройдено: {yt.quality.summary}</p>}
+        {yt?.state === "ready" && yt.quality?.verdict === "hold" && yt.quality.videoAt === deck.video.at && <div role="status" className="space-y-1 text-sm">
+          <p className="font-bold">Урок викладено (він опублікований дитині), але рецензент мав зауваження:</p>
+          {yt.quality.summary && <p>{yt.quality.summary}</p>}
+          {!!yt.quality.reasons?.length && <ul className="list-disc pl-5">{yt.quality.reasons.map(r => <li key={r}>{r}</li>)}</ul>}
+        </div>}
         {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.state === "held" ? "Викласти на YouTube все одно" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
         {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
       </div>}

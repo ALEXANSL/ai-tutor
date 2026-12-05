@@ -50,7 +50,7 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
     if (y?.state === "pending" || y?.videoAt === at) continue;
     // Alex 2026-12-05 watched the lessons he made on 2026-12-04 himself ("вони нормальної
     // якості"): the ones the check held back go up as his "upload anyway".
-    if (y?.state === "held" && !y.override && at >= PARENT_APPROVED.from && at < PARENT_APPROVED.to) {
+    if (y?.state === "held" && !y.override && (deck.published || (at >= PARENT_APPROVED.from && at < PARENT_APPROVED.to))) {
       await updateDeck(familyId, row.id, deck, youtubePending(deck, true));
       await scheduleDeck(familyId, row.id);
       result.approved++;
@@ -117,12 +117,12 @@ export async function keepAllChannelsTidy() {
   for (const row of data ?? []) await keepChannelTidy(row.family_id);
 }
 
-export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; passed: number }
+export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; remarks: { id: string; title: string }[]; passed: number }
 
 /** For the Settings panel: where each finished lesson stands on the way to the channel. */
 export async function channelLessons(familyId: string): Promise<ChannelLessons> {
   const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).returns<{ id: string; payload: NarratedDeck }[]>();
-  const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], passed: 0 };
+  const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], remarks: [], passed: 0 };
   for (const { id, payload: d } of data ?? []) {
     const y = d.youtube;
     if (!y) continue;
@@ -130,6 +130,7 @@ export async function channelLessons(familyId: string): Promise<ChannelLessons> 
     else if (y.state === "held" && d.state === "ready") out.held.push({ id, title: d.title });
     else if (y.state === "pending" || y.state === "held") out.checking++;
     if (y.quality?.verdict === "publish") out.passed++;
+    else if (y.state === "ready" && y.videoId && y.quality?.verdict === "hold") out.remarks.push({ id, title: d.title });
   }
   return out;
 }
