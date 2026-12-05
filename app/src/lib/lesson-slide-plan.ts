@@ -51,6 +51,8 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   diagram: slideDiagramSchema.optional(),
   /** D-147: the narration was checked against the picture actually placed on the slide. */
   looked: z.boolean().optional(),
+  /** D-158: the narration is the author's text read verbatim; no model may shorten or rewrite it. */
+  reading: z.boolean().optional(),
   drawing: z.array(mark).optional(),
   visual: slideVisualSchema.optional(),
 })) });

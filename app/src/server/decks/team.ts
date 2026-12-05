@@ -16,6 +16,7 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { IMAGE_RULES } from "./image-rules";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
+import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker } from "./readings";
 
 export type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
 const OPUS: Model = { provider: "anthropic", model: "claude-opus-5-5" };
@@ -140,7 +141,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   try {
     if (role === "analyst") {
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
-      await save({ factSheet: answer.result, models: { ...team.models, analyst: answer.model } });
+      const readings = extractReadings(material, answer.result.readings ?? []);
+      await save({ factSheet: answer.result, readings, models: { ...team.models, analyst: answer.model } });
     } else if (role === "council") {
       const answer = await call({ ...base, factSheet: team.factSheet, lesson: material.slice(0, 24000) }, teachingBriefSchema);
       await save({ brief: answer.result, models: { ...team.models, council: answer.model } });
@@ -150,12 +152,15 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const from = parts.flat().length, total = Math.max(plan.length, 1);
       const to = Math.min(total, from + DECK_PART_SLIDES);
       const written = parts.flat().map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen }));
-      const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet, part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } }, scriptSchema);
+      const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
+      const answer = await call({ ...base, brief: team.brief, factSheet: team.factSheet, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } }, scriptSchema);
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim() }));
       if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
-      await save({ scriptParts: next, ...(done ? { script: { slides: next.flat().slice(0, DECK_MAX_SLIDES) } } : {}), models: { ...team.models, teacher: answer.model } });
+      // D-158: the passages of the work go in verbatim, in full, where the teacher put their markers.
+      const placed = done ? placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), team.readings ?? []) : null;
+      await save({ scriptParts: next, ...(placed ? { script: { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim: placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS) } : {}), models: { ...team.models, teacher: answer.model } });
     } else if (role === "art") {
       const slides = team.script!.slides;
       const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides }, slideVisualsSchema);
@@ -164,10 +169,10 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const draft = slides.map((s, i) => ({ ...s, ...visuals[i]! }));
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
-      const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides }, deckReviewSchema);
+      const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides, ...verbatimNote(team) }, deckReviewSchema);
       const review = answer.result;
       const done = !needsEditing(review);
-      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides) : undefined);
+      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides, team) : undefined);
     } else {
       const all = team.draft!.slides;
       const done = team.editedParts ?? [];
@@ -178,14 +183,14 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       let edited: unknown[] = chunk, model = team.models?.editor;
       // Slides without fixes keep their text when no criterion was scored low: no paid call.
       if (fixes.length || lowScores || team.review!.verdict === "revise" && !team.review!.fixes.length) {
-        const answer = await call({ title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk }, outlineSchema);
+        const answer = await call({ title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk, ...verbatimNote(team, from, to) }, outlineSchema);
         const slides = answer.result.slides;
         if (slides.length !== chunk.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
         edited = slides; model = answer.model;
       }
       const next = [...done, edited];
       const finished = to >= all.length;
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat()) : undefined);
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat(), team) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a
@@ -200,9 +205,18 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
 
 const NO_DIAGRAM = { layout: "cards" as const, items: [] };
 
-function finalPlan(title: string, slides: unknown[]): LessonSlidePlan {
+/** D-158: tells the reviewer/editor which slides hold the author's verbatim text (numbers from 1). */
+function verbatimNote(team: DeckTeamState, from = 0, to = Infinity) {
+  const slides = (team.verbatim ?? []).flatMap((flag, i) => flag && i >= from && i < to ? [i + 1] : []);
+  return slides.length ? { verbatimSlides: { slides, rule: "Ці слайди — дослівний текст твору: narration не змінюй і не скорочуй; можна змінювати лише heading, takeaway, caption і зображення." } } : {};
+}
+
+function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const parsed = outlineSchema.parse({ slides: slides.map(s => ({ diagram: NO_DIAGRAM, ...(s as object) })) });
+  // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
+  const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
+  parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
   const cover: LessonSlidePlan["slides"][number] = {
     cover: true, heading: title, takeaway: "", caption: "", visualType: "none", visual: { kind: "none" },
     places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM,
