@@ -29,6 +29,9 @@ async function tick(request: Request) {
     for (const f of data ?? []) await enqueueJob(f.id, JOB.sync, {}, { dedupeKey: JOB.sync });
     // D-150: the nightly YouTube channel keeper (no button for the parent to press).
     await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
+  } else if (new URL(request.url).searchParams.get("youtube") === "1") {
+    // Alex 2026-12-05: lessons made during the day reach the channel the same afternoon too.
+    await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
   }
   const { processed } = await runJobs({ budgetMs: 270_000 });
   return NextResponse.json({ processed });

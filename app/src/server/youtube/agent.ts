@@ -22,6 +22,12 @@ export interface ChannelUpkeep { at: string; report?: TidyReport; error?: string
  * for publishing can be published"); the audit itself now runs on every keeper run. */
 export const LESSON_AUDIT_VERSION = 1;
 
+/** Lessons whose video was made in this window were reviewed by the parent himself (Kyiv day 2026-12-04). */
+export const PARENT_APPROVED = { from: "2026-12-03T22:00:00Z", to: "2026-12-05T12:00:00Z" };
+
+/** Tidying stops starting new rewrites after this long, so uploads and the job queue get their turn. */
+const TIDY_BUDGET_MS = 120_000;
+
 /**
  * D-150: every finished video lesson that is not on the channel yet goes through the
  * independent quality check; the ones that pass are uploaded, the rest are held with the
@@ -31,7 +37,7 @@ export const LESSON_AUDIT_VERSION = 1;
 export async function auditLessonsForYouTube(familyId: string, access: string) {
   const uploads = await myUploads(access);
   const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ id: string; payload: NarratedDeck }[]>();
-  const result = { queued: 0, linked: 0 };
+  const result = { queued: 0, linked: 0, approved: 0 };
   const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
   // Two versions of one topic: only the newest goes to the channel (Alex saw doubles on 2026-12-04).
   const rows = [...data ?? []].sort((a, b) => (b.payload.video?.at ?? "").localeCompare(a.payload.video?.at ?? ""));
@@ -41,8 +47,19 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
     const at = deck?.video?.state === "ready" ? deck.video.at : undefined;
     if (!deck || deck.state !== "ready" || !at || !deck.slides.length) continue;
     const y = deck.youtube;
-    if (y?.state === "pending" || y?.videoAt === at || y?.quality?.videoAt === at) continue;
-    const own = !y?.videoId ? uploads.find(v => !taken.has(v.id) && matchLesson(v.snippet.title, [deck])) : undefined;
+    if (y?.state === "pending" || y?.videoAt === at) continue;
+    // Alex 2026-12-05 watched the lessons he made on 2026-12-04 himself ("вони нормальної
+    // якості"): the ones the check held back go up as his "upload anyway".
+    if (y?.state === "held" && !y.override && (deck.published || (at >= PARENT_APPROVED.from && at < PARENT_APPROVED.to))) {
+      await updateDeck(familyId, row.id, deck, youtubePending(deck, true));
+      await scheduleDeck(familyId, row.id);
+      result.approved++;
+      continue;
+    }
+    if (y?.quality?.videoAt === at) continue;
+    // A hand-uploaded copy is uploaded after its video was made; an older video of a similar
+    // topic is another lesson (titles now share the "| Історія 6 клас" tail).
+    const own = !y?.videoId ? uploads.find(v => !taken.has(v.id) && (v.snippet.publishedAt ?? "") >= at && matchLesson(titleKey(v.snippet.title), [{ title: titleKey(deck.title) }])) : undefined;
     if (own) {
       await updateDeck(familyId, row.id, deck, { youtube: { state: "ready", videoId: own.id, videoAt: at, at: new Date().toISOString() } });
       taken.add(own.id);
@@ -75,13 +92,17 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
     const refresh = openToken(settings.token);
     if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
     const access = await youtubeAccessToken(refresh);
-    const report = await tidyChannel(access, familyId, settings, await currentGrade(familyId));
-    upkeep = { at: new Date().toISOString(), report };
-    // Every run (Alex 2026-12-04: "I generated a pile of lessons today"): each finished video
-    // lesson not on the channel yet is checked and, if it passes, uploaded the same night,
+    // New lessons first (Alex 2026-12-05: none went up on the night of 2026-12-05 because the long
+    // tidy-up ran first and the night run ended before the lessons were checked). Every run: each
+    // finished video lesson not on the channel yet is checked and, if it passes, uploaded,
     // whether or not it was published to the child. Already checked videos are skipped.
-    const audit = await auditLessonsForYouTube(familyId, access);
+    const audit = await auditLessonsForYouTube(familyId, access).catch(error => {
+      console.error(`youtube lesson audit failed: ${(error as Error).message}`);
+      return { queued: 0, linked: 0, approved: 0, error: (error as Error).message.slice(0, 200) };
+    });
     await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
+    const report = await tidyChannel(access, familyId, settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
+    upkeep = { at: new Date().toISOString(), report };
   } catch (error) {
     console.error(`youtube upkeep failed: ${(error as Error).message}`);
     upkeep = { at: new Date().toISOString(), error: reason(error) };
@@ -96,12 +117,12 @@ export async function keepAllChannelsTidy() {
   for (const row of data ?? []) await keepChannelTidy(row.family_id);
 }
 
-export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; passed: number }
+export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; remarks: { id: string; title: string }[]; passed: number }
 
 /** For the Settings panel: where each finished lesson stands on the way to the channel. */
 export async function channelLessons(familyId: string): Promise<ChannelLessons> {
   const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).returns<{ id: string; payload: NarratedDeck }[]>();
-  const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], passed: 0 };
+  const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], remarks: [], passed: 0 };
   for (const { id, payload: d } of data ?? []) {
     const y = d.youtube;
     if (!y) continue;
@@ -109,6 +130,7 @@ export async function channelLessons(familyId: string): Promise<ChannelLessons> 
     else if (y.state === "held" && d.state === "ready") out.held.push({ id, title: d.title });
     else if (y.state === "pending" || y.state === "held") out.checking++;
     if (y.quality?.verdict === "publish") out.passed++;
+    else if (y.state === "ready" && y.videoId && y.quality?.verdict === "hold") out.remarks.push({ id, title: d.title });
   }
   return out;
 }

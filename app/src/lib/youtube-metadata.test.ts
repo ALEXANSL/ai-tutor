@@ -90,7 +90,11 @@ describe("one lesson, one video (2026-12-04)", () => {
     expect(videoTitle("Урок 19. Від слайда до короткого відео")).toBe("Від слайда до короткого відео");
     expect(videoTitle("Урок 1. Безпека і мультимедіа")).toBe("Безпека і мультимедіа");
     expect(videoTitle("Урок 5")).toBe("Урок 5");
-    expect(videoTitle("§ 17. Життя в річкових долинах")).toBe("§ 17. Життя в річкових долинах");
+    expect(videoTitle("§ 17. Життя в річкових долинах")).toBe("Життя в річкових долинах");
+    expect(videoTitle("§17 життя в річкових долинах")).toBe("Життя в річкових долинах");
+    expect(videoTitle("Давня Греція (§ 20–21)")).toBe("Давня Греція");
+    expect(videoTitle("Параграф 5. Рельєф України")).toBe("Рельєф України");
+    expect(videoTitle("Урок 3. § 12. Вітер")).toBe("Вітер");
     expect(titleKey("Урок_17_Хмарна_Безпека")).toBe(titleKey("урок 17. Хмарна безпека"));
   });
 
@@ -138,5 +142,14 @@ describe("no official-curriculum claim (Alex 2026-12-04)", () => {
       expect(t).toContain(NOT_OFFICIAL);
       expect(t).not.toContain("НУШ");
     }
+  });
+});
+
+describe("paragraph numbers (Alex 2026-12-05)", () => {
+  it("never reach titles or descriptions", async () => {
+    const { withoutParagraphNumbers, cleanWrittenTitle } = await import("./youtube-metadata");
+    expect(withoutParagraphNumbers("Повторіть § 17 і § 18.\nДругий рядок (параграф 4)")).toBe("Повторіть і.\nДругий рядок");
+    expect(withoutParagraphNumbers("Ціна 17 гривень")).toBe("Ціна 17 гривень");
+    expect(cleanWrittenTitle("§ 17. Життя в річкових долинах")).toBe("Життя в річкових долинах");
   });
 });
