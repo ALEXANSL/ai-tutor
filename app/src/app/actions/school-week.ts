@@ -14,6 +14,7 @@ import { STUDIO_MAX_BUDGET, studioRequestSchema } from "@/lib/studio";
 import { SCHOOL_WEEK_QUEUE_MAX, schoolPrepRequest } from "@/lib/school-week";
 import { entrySubjectId, subjectBaseTopics } from "@/server/studio/week-prep";
 import type { SchoolEntry } from "@/lib/eschool";
+import { prepBudget, prepKey, recordPrepLaunch, type AutoPrepItem } from "@/server/studio/auto-prep";
 
 const queueSchema = z.object({
   queueId: z.string().uuid(),
@@ -57,6 +58,10 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
   const read = (id: string) => readSchoolDoc<SchoolEntry>(familyId, child.id, id, SCHOOL_ENTRY);
   const results: SchoolWeekResult[] = [];
   const dates: string[] = [];
+  // D-157a: the parent's monthly limit; items past it are not started (nearest first, as the parent listed them).
+  const month = await prepBudget(familyId).catch(() => null);
+  let left = month ? month.left : Infinity;
+  const started: Omit<AutoPrepItem, "createdAt">[] = [];
   for (const [index, item] of input.items.entries()) {
     let label = "Урок";
     try {
@@ -69,6 +74,7 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
       label = `${main.source.subject}${main.source.topic.trim() ? ` — ${main.source.topic.trim().slice(0, 80)}` : ""}`;
       // The textbook is the base: an unlinked diary subject is matched to the family's subject by name.
       const subjectId = entrySubjectId(main, subjects);
+      if (month && left < month.estimateUsd) throw new Error(`Не вміщується в місячний ліміт $${month.limit}. Його можна змінити в «Ліміт і предмети».`);
       // The chosen existing lesson must be a ready lesson of this subject.
       let base = null;
       if (item.base && lesson && subjectId) {
@@ -82,6 +88,8 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
       const projectId = await startStudio(familyId, request, uuidFrom(`school-week:${familyId}:${input.queueId}:${index}:${item.lessonId ?? item.homeworkIds.join(",")}`));
       kickStudio(familyId, projectId);
       results.push({ index, label, status: "ok", projectId });
+      if (month) left -= month.estimateUsd;
+      started.push({ key: prepKey(subjectId, lesson?.source.topic ?? "", item.lessonId ?? item.homeworkIds.join(",")), projectId, label, date: dates[index] ?? "" });
     } catch (error) {
       unstable_rethrow(error);
       results.push({ index, label, status: "error", message: error instanceof Error && error.message.length < 300 && !/secret|token|supabase|postgres/i.test(error.message) ? error.message : "Не вдалося поставити в чергу." });
@@ -90,6 +98,8 @@ export async function queueSchoolWeekAction(raw: unknown): Promise<{ status: "ok
   const items: PrepQueueItem[] = results.map(result => ({ label: result.label, date: dates[result.index] ?? "", projectId: result.status === "ok" ? result.projectId : null, error: result.status === "error" ? result.message : null }));
   try { await savePrepQueue(familyId, input.queueId, { version: 1, createdAt: new Date().toISOString(), budgetUsd: input.budgetUsd, items }); }
   catch (error) { console.error("prep queue record failed", error instanceof Error ? error.message : error); }
+  try { await recordPrepLaunch(familyId, started); }
+  catch (error) { console.error("prep ledger record failed", error instanceof Error ? error.message : error); }
   revalidatePath("/parent/studio");
   return { status: "ok", results };
 }

@@ -1,31 +1,28 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { setAutoPrepLimitAction } from "@/app/actions/auto-prep";
+import { setAutoPrepLimitAction, setAutoPrepSubjectsAction } from "@/app/actions/auto-prep";
 
-export interface AutoPrepView { monthlyUsd: number; spent: number; reserved: number; recent: { label: string; date: string; createdAt: string }[] }
-const LIMITS = [0, 100, 200, 300] as const;
-const usd = (value: number) => `$${value.toFixed(value >= 10 ? 0 : 2)}`;
+export interface AutoPrepView { monthlyUsd: number; spent: number; reserved: number; left: number; estimateUsd: number; subjects: { id: string; name: string; on: boolean }[] }
+const LIMITS = [100, 200, 300] as const;
+const usd = (value: number) => `$${value >= 10 || Number.isInteger(value) ? value.toFixed(0) : value.toFixed(2)}`;
 
-/** D-157: automatic preparation of the next two weeks of the school schedule, within a monthly limit. */
+/** D-157a: the monthly limit of «Підготовка на тиждень» and which subjects it pre-ticks. */
 export function AutoPrepPanel({ view }: { view: AutoPrepView }) {
   const router = useRouter();
-  const [pending, setPending] = useState(false); const [notice, setNotice] = useState(""); const [error, setError] = useState("");
-  async function choose(limit: number) {
-    if (pending || limit === view.monthlyUsd) return; setPending(true); setError(""); setNotice("");
-    try {
-      const result = await setAutoPrepLimitAction(limit);
-      if (result.status === "error") { setError(result.message); return; }
-      setNotice(limit ? `Збережено. ${result.launched ? `Уже запущено тем: ${result.launched}.` : "Нових тем із розкладу поки немає."}` : "Автопідготовку вимкнено. Уже запущені уроки доготуються.");
-      router.refresh();
-    } finally { setPending(false); }
+  const [pending, setPending] = useState(false); const [error, setError] = useState("");
+  async function run(work: () => Promise<{ status: string; message?: string }>) {
+    if (pending) return; setPending(true); setError("");
+    try { const result = await work(); if (result.status === "error") setError(result.message ?? "Не вдалося зберегти."); else router.refresh(); }
+    finally { setPending(false); }
   }
-  return <section className="mb-6 rounded-2xl border border-p-line bg-p-surface p-5" aria-labelledby="auto-prep-title">
-    <h2 id="auto-prep-title" className="text-lg font-bold">Автопідготовка уроків з розкладу</h2>
-    <p className="mt-1 max-w-3xl text-sm text-p-muted">Щоночі Майстерня бере теми з розкладу на найближчі два тижні й сама готує урок з озвученою презентацією, спершу найближчі. Кожна тема готується один раз. Одна тема коштує приблизно $3–5.</p>
-    <div role="group" aria-label="Ліміт на місяць" className="mt-3 flex flex-wrap gap-2">{LIMITS.map(limit => <button key={limit} type="button" disabled={pending} aria-pressed={view.monthlyUsd === limit} onClick={() => { void choose(limit); }} className={`min-h-11 rounded-xl border px-4 text-sm font-bold ${view.monthlyUsd === limit ? "border-p-primary bg-p-primary text-white" : "border-p-line"}`}>{limit ? `До ${usd(limit)} на місяць` : "Вимкнено"}</button>)}</div>
-    {view.monthlyUsd > 0 && <p className="mt-3 text-sm">Цього місяця витрачено {usd(view.spent)}{view.reserved ? `, ще ${usd(view.reserved)} зарезервовано на уроки, що готуються` : ""} з {usd(view.monthlyUsd)}.</p>}
-    {view.recent.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer font-bold">Останні запущені теми: {view.recent.length}</summary><ul className="mt-2 list-disc space-y-1 pl-5">{view.recent.map(item => <li key={`${item.label}${item.createdAt}`}>{item.date} · {item.label}</li>)}</ul></details>}
-    {error && <p role="alert" className="mt-2 text-sm text-p-danger">{error}</p>}{notice && <p role="status" className="mt-2 text-sm font-bold text-p-primary">{notice}</p>}
-  </section>;
+  const toggle = (id: string) => run(() => setAutoPrepSubjectsAction(view.subjects.filter(s => s.id === id ? !s.on : s.on).map(s => s.id)));
+  return <details className="my-6 rounded-2xl border border-p-line bg-p-surface p-4 text-sm">
+    <summary className="cursor-pointer font-bold">Ліміт і предмети · цього місяця {usd(view.spent)}{view.reserved ? ` (+${usd(view.reserved)} готується)` : ""} з {usd(view.monthlyUsd)}</summary>
+    {view.subjects.length > 0 && <fieldset className="mt-3"><legend className="font-bold">Які предмети позначати одразу</legend><div className="mt-2 flex flex-wrap gap-2">{view.subjects.map(subject => <label key={subject.id} className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 ${subject.on ? "border-p-primary font-bold" : "border-p-line text-p-muted"}`}><input type="checkbox" checked={subject.on} disabled={pending} onChange={() => { void toggle(subject.id); }} />{subject.name}</label>)}</div></fieldset>}
+    <p className="mt-3 font-bold">Ліміт на місяць</p>
+    <div role="group" aria-label="Ліміт на місяць" className="mt-2 flex flex-wrap gap-2">{LIMITS.map(limit => <button key={limit} type="button" disabled={pending} aria-pressed={view.monthlyUsd === limit} onClick={() => { if (limit !== view.monthlyUsd) void run(() => setAutoPrepLimitAction(limit)); }} className={`min-h-11 rounded-xl border px-4 font-bold ${view.monthlyUsd === limit ? "border-p-primary bg-p-primary text-white" : "border-p-line"}`}>До {usd(limit)}</button>)}</div>
+    <p className="mt-2 text-p-muted">Один урок з озвученою презентацією коштує приблизно {usd(view.estimateUsd)}. Коли ліміт вичерпано, нові уроки не запускаються до наступного місяця.</p>
+    {error && <p role="alert" className="mt-2 text-p-danger">{error}</p>}
+  </details>;
 }
