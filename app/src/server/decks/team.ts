@@ -16,6 +16,7 @@ import {
 } from "@/lib/deck-team";
 import type { MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
 import { IMAGE_RULES } from "./image-rules";
+import { subjectStyle } from "@/lib/subject-style";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
 import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker } from "./readings";
@@ -49,7 +50,7 @@ const PRICES = [
 ];
 
 const sections: Record<string, Record<string, string>> = {};
-function promptSection(file: string, name: string) {
+export function promptSection(file: string, name: string) {
   sections[file] ??= Object.fromEntries(readFileSync(join(process.cwd(), "prompts", file), "utf8").split(/^## /m).slice(1).map(part => {
     const newline = part.indexOf("\n");
     return [part.slice(0, newline).trim(), part.slice(newline + 1).trim()];
@@ -67,6 +68,16 @@ export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
   if (role === "council" || role === "teacher" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", format));
   if (role === "teacher" || role === "art" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "board"));
   if (role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "review"));
+  return "\n\n" + parts.join("\n\n");
+}
+
+/** D-160: the team rules and the subject's style (prompts/subject_styles.md) for every role but the
+ * analyst, so each subject has its own "agent-predmetnyk" without the parent explaining the style. */
+export function subjectTeamAddendum(role: DeckTeamRole, subject: string | null | undefined) {
+  if (role === "analyst") return "";
+  const style = subjectStyle(subject);
+  const parts = [promptSection("subject_styles.md", "team")];
+  if (style) parts.push(`Предмет уроку: ${subject}. Стиль предмета (виконуй частину своєї ролі):\n${promptSection("subject_styles.md", style)}`);
   return "\n\n" + parts.join("\n\n");
 }
 
@@ -130,6 +141,12 @@ export async function callDeckTeam<S extends z.ZodType>(
 
 type Generated = NonNullable<NarratedDeck["generated"]>;
 
+async function deckSubjectName(family: string, subjectId: string) {
+  if (!subjectId) return null;
+  const { data } = await forFamily(family).select("subjects", "name_uk").eq("id", subjectId).maybeSingle<{ name_uk: string }>();
+  return data?.name_uk?.trim() || null;
+}
+
 /** Runs the next role of the team (ADR-052) and saves its answer; the last role saves the plan. */
 export async function runDeckTeamStep(family: string, id: string, deck: NarratedDeck, generated: Generated) {
   const team: DeckTeamState = generated.team ?? {};
@@ -139,11 +156,12 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const base = { title: deck.title, wishes: generated.wishes, ...(figures.length ? { figures } : {}) };
   const role: DeckTeamRole = !team.factSheet ? "analyst" : !team.brief ? "council" : !team.script ? "teacher" : !team.draft ? "art"
     : !team.review ? "review" : "editor";
+  const subject = role === "analyst" ? null : await deckSubjectName(family, deck.subjectId);
   const reserve = !!team.fallback?.includes(role);
   const call = <S extends z.ZodType>(prompt: object, schema: S) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
-      system: deckTeamSystem(role) + (math ? mathTeamAddendum(role, math.format) : "") + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      system: deckTeamSystem(role) + (math ? mathTeamAddendum(role, math.format) : "") + subjectTeamAddendum(role, subject) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
       prompt: JSON.stringify({ ...prompt, ...revision }), schema,
     });
   };
