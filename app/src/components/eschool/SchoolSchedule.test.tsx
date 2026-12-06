@@ -6,6 +6,7 @@ import { schoolPacketFixture } from "@/server/eschool/__fixtures__/packet";
 import type { SchoolEntryView } from "@/lib/eschool";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/app/actions/eschool", () => ({ setSchoolStatusAction: vi.fn(), schoolLessonOptionsAction: vi.fn(), mapSchoolEntryAction: vi.fn(), launchSchoolHomeworkAction: vi.fn() }));
+vi.mock("@/app/actions/school-prep", () => ({ cardPrepInfoAction: vi.fn(async () => ({ status: "ok", book: "підручник «Історія»", existing: null, homework: 1 })), prepareCardLessonAction: vi.fn() }));
 import { SchoolEntries } from "./SchoolEntries";
 let root: Root, container: HTMLDivElement;
 const packet = schoolPacketFixture();
@@ -40,4 +41,31 @@ it("retains unscheduled old packets and adds Sunday only when needed", () => {
   expect(table.querySelectorAll('[role="columnheader"]')).toHaveLength(8);
   expect(table.textContent).toContain("неділя"); expect(table.textContent).not.toContain("10:55");
   expect(container.textContent).toContain("немає часу уроків");
+});
+
+it("offers lesson preparation right on a diary card, only to the parent", () => {
+  act(() => root.render(<SchoolEntries entries={records} parent />));
+  act(() => container.querySelector<HTMLButtonElement>('[role="table"] button')!.click());
+  expect(container.querySelector("dialog")?.textContent).toContain("Підготувати урок до цієї теми");
+  click("Закрити урок щоденника");
+  act(() => root.render(<SchoolEntries entries={records} />));
+  act(() => container.querySelector<HTMLButtonElement>('[role="table"] button')!.click());
+  expect(container.querySelector("dialog")?.textContent).not.toContain("Підготувати урок");
+});
+it("shows a month and opens the week of a picked day", () => {
+  act(() => root.render(<SchoolEntries entries={records} parent />));
+  click("Місяць");
+  const grid = container.querySelector('[role="grid"]')!;
+  const day = [...grid.querySelectorAll<HTMLButtonElement>("button")].find(node => !node.disabled)!;
+  expect(day).toBeTruthy();
+  act(() => day.click());
+  expect(container.querySelector('[role="table"]')?.textContent).toContain("10:55");
+});
+it("lists overdue homework for the parent only", () => {
+  act(() => root.render(<SchoolEntries entries={records} />));
+  expect(container.textContent).not.toContain("Прострочені");
+  act(() => root.render(<SchoolEntries entries={records} parent />));
+  const tab = [...container.querySelectorAll("button")].find(node => node.textContent?.startsWith("Прострочені"))!;
+  act(() => tab.click());
+  expect(container.textContent).toMatch(/Термін минув|Прострочених домашніх завдань немає/);
 });

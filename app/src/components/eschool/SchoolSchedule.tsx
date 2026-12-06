@@ -3,13 +3,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { schoolToday, type SchoolEntryView } from "@/lib/eschool";
 import { schoolDateShift, schoolOccurrences, schoolWeekStart, type SchoolOccurrence } from "@/lib/school-schedule";
 import { SchoolCard } from "./SchoolCard";
+import { SchoolCardPrep } from "./SchoolCardPrep";
 const dayFormat = new Intl.DateTimeFormat('uk-UA', { weekday: 'long', timeZone: 'Europe/Kiev' });
 const shortDayFormat = new Intl.DateTimeFormat('uk-UA', { weekday: 'short', timeZone: 'Europe/Kiev' });
 const dateFormat = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Kiev' });
 const monthFormat = new Intl.DateTimeFormat('uk-UA', { month: 'long', timeZone: 'Europe/Kiev' });
 const at = (date: string) => new Date(`${date}T12:00:00Z`);
-export function SchoolSchedule({ entries, parent, subjects }: { entries: SchoolEntryView[]; parent: boolean; subjects: { id: string; name: string }[] }) {
-  const today = schoolToday(); const [week, setWeek] = useState(() => schoolWeekStart(today)); const [day, setDay] = useState(today); const [query, setQuery] = useState(''); const [selected, setSelected] = useState<number | null>(null);
+export function SchoolSchedule({ entries, parent, subjects, initialDate }: { entries: SchoolEntryView[]; parent: boolean; subjects: { id: string; name: string }[]; initialDate?: string }) {
+  const today = schoolToday(); const [week, setWeek] = useState(() => schoolWeekStart(initialDate ?? today)); const [day, setDay] = useState(initialDate ?? today); const [query, setQuery] = useState(''); const [selected, setSelected] = useState<number | null>(null);
   const all = schoolOccurrences(entries); const last = all.at(-1)?.date;
   const days = Array.from({ length: all.some(item => item.date === schoolDateShift(week, 6)) || today === schoolDateShift(week, 6) ? 7 : 6 }, (_, i) => schoolDateShift(week, i));
   const list = all.filter(item => days.includes(item.date) && [item.lesson, ...item.homework].some(record => record && `${record.entry.source.subject} ${record.entry.source.topic} ${record.entry.source.text}`.toLocaleLowerCase('uk').includes(query.toLocaleLowerCase('uk'))));
@@ -42,5 +43,5 @@ export function SchoolSchedule({ entries, parent, subjects }: { entries: SchoolE
 }
 function ScheduleDialog({ item, parent, subjects, onClose }: { item: SchoolOccurrence; parent: boolean; subjects: { id: string; name: string }[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const title = useId(); useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close(); }, []);
-  return <dialog ref={dialog} onCancel={onClose} aria-labelledby={title} className={`m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border p-4 ${parent ? 'border-p-line bg-p-bg text-p-text' : 'border-line bg-bg text-text'} backdrop:bg-black/60`}><header className="mb-4 flex items-center justify-between gap-3"><h2 id={title} className="text-lg font-bold">Урок і домашнє завдання</h2><button type="button" aria-label="Закрити урок щоденника" onClick={onClose} className="min-h-11 min-w-11 rounded-xl border border-inherit">✕</button></header><div className="space-y-4">{item.lesson && <SchoolCard item={item.lesson} parent={parent} subjects={subjects} />}{item.homework.map(record => <SchoolCard key={record.id} item={record} parent={parent} subjects={subjects} />)}</div></dialog>;
+  return <dialog ref={dialog} onCancel={onClose} aria-labelledby={title} className={`m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border p-4 ${parent ? 'border-p-line bg-p-bg text-p-text' : 'border-line bg-bg text-text'} backdrop:bg-black/60`}><header className="mb-4 flex items-center justify-between gap-3"><h2 id={title} className="text-lg font-bold">Урок і домашнє завдання</h2><button type="button" aria-label="Закрити урок щоденника" onClick={onClose} className="min-h-11 min-w-11 rounded-xl border border-inherit">✕</button></header><div className="space-y-4">{parent && item.lesson && !item.lesson.entry.source.cancelled && <SchoolCardPrep lessonId={item.lesson.id} topic={item.lesson.entry.source.topic.trim()} />}{item.lesson && <SchoolCard item={item.lesson} parent={parent} subjects={subjects} />}{item.homework.map(record => <SchoolCard key={record.id} item={record} parent={parent} subjects={subjects} />)}</div></dialog>;
 }
