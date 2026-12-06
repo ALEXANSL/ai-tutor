@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { NavItem } from "@/core/registries/navigation";
 import { uk } from "@/i18n/uk";
-import { Vohnyk } from "@/components/brand/Vohnyk";
+import { BrandMark } from "@/components/brand/BrandMark";
+import { badgeCount } from "@/lib/notification-priority";
 
 /**
  * Cabinet menu from the navigation registry (docs/04 §11.2, mockup 10).
@@ -15,10 +16,13 @@ export function Sidebar({
   items,
   unread,
   footer,
+  headerEnd,
 }: {
   items: NavItem[];
   unread: number;
   footer: React.ReactNode;
+  /** Parent-mode mark and theme switch, shown in the phone top bar. */
+  headerEnd?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -30,14 +34,19 @@ export function Sidebar({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t.menu}
-        className="fixed top-3 left-3 z-50 flex h-11 w-11 items-center justify-center rounded-xl border border-p-line bg-p-surface text-lg text-p-text min-[820px]:hidden"
-      >
-        ☰
-      </button>
+      {/* Phones: one top bar with the menu button, the logo and the parent-mode mark. */}
+      <header className="sticky top-0 z-50 flex min-h-14 items-center gap-3 border-b border-p-line bg-p-surface px-3 min-[820px]:hidden">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={t.menu}
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border border-p-line text-lg text-p-text"
+        >
+          ☰
+        </button>
+        <BrandMark compact />
+        <div className="ml-auto flex items-center gap-2">{headerEnd}</div>
+      </header>
       {open && (
         <div className="fixed inset-0 z-[85] bg-black/45 min-[820px]:hidden" onClick={() => setOpen(false)} aria-hidden="true" />
       )}
@@ -49,12 +58,8 @@ export function Sidebar({
             ✕
           </button>
         </div>
-        <div className="flex items-center gap-2.5 px-2.5 pb-4">
-          <Vohnyk sparks={false} className="h-9 w-9 flex-none" />
-          <span className="leading-tight">
-            <b className="block font-display text-[17px] font-extrabold tracking-tight"><span className="text-[#FF7A50]">AI</span>-TUTOR</b>
-            <span className="block text-xs text-p-muted">{uk.app.name}</span>
-          </span>
+        <div className="hidden px-2.5 pb-4 min-[820px]:block">
+          <BrandMark />
         </div>
         <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label={t.menu}>
           {items.map((item) =>
@@ -64,13 +69,16 @@ export function Sidebar({
                 href={item.href}
                 onClick={() => setOpen(false)}
                 aria-current={isActive(item) ? "page" : undefined}
-                className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-semibold ${
+                className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[15px] font-semibold ${
                   isActive(item) ? "bg-[color-mix(in_srgb,var(--p-primary)_12%,transparent)] text-p-primary" : "text-p-muted"
                 }`}
               >
                 <span aria-hidden="true">{item.icon}</span> {item.label}
+                {/* Audit finding 6: only what needs a decision, in a calm colour (red is for alarms). */}
                 {item.badge === "unread_notifications" && unread > 0 && (
-                  <span className="ml-auto rounded-full bg-p-danger px-2 text-[11px] text-white">{unread}</span>
+                  <span className="ml-auto rounded-full bg-p-primary px-2 text-[12px] text-white" aria-label={t.needsDecisionBadge(unread)}>
+                    {badgeCount(unread)}
+                  </span>
                 )}
               </Link>
             ) : (

@@ -9,19 +9,20 @@ import { registerAll } from "@/modules";
 import { requireParentAccess } from "@/server/auth/guards";
 import { forFamily } from "@/server/db/family-scope";
 import { loadParentSettings } from "@/server/persona/service";
+import { NEEDS_DECISION_FILTER } from "@/lib/notification-priority";
 
 registerAll();
 
 /**
  * Parent cabinet shell (mockup 10, NFR-A11Y-5). Access: the parent's own
  * account, or the child's tablet in PIN-unlocked parent mode (US-1.5), which
- * shows a permanent "Режим тата" badge and auto-exits when idle.
+ * shows one "Режим тата" mark in the header and auto-exits when idle.
  */
 export default async function ParentLayout({ children }: { children: React.ReactNode }) {
   const access = await requireParentAccess();
   const scope = forFamily(access.familyId);
   const [{ count: unread }, settings] = await Promise.all([
-    scope.count("notifications").is("read_at", null),
+    scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     loadParentSettings(scope),
   ]);
   const t = uk.parent.shell;
@@ -30,7 +31,6 @@ export default async function ParentLayout({ children }: { children: React.React
 
   const footer = tablet ? (
     <div className="flex flex-col gap-2">
-      <div className="rounded-xl bg-p-primary p-3 text-center text-xs font-bold text-white">{t.tabletBadge}</div>
       <form action={exitParentModeAction}>
         <button type="submit" className="min-h-11 w-full rounded-xl border border-p-line text-sm font-bold">
           {t.exitParentMode}
@@ -53,22 +53,20 @@ export default async function ParentLayout({ children }: { children: React.React
     </form>
   );
 
+  const badge = tablet && (
+    <span role="status" className="rounded-full bg-p-primary px-3 py-1.5 text-xs font-bold whitespace-nowrap text-white">
+      {t.tabletBadge}
+    </span>
+  );
+
   return (
     <div className="min-h-screen bg-p-bg font-parent text-p-text min-[820px]:grid min-[820px]:grid-cols-[240px_1fr]">
-      {tablet && (
-        <>
-          <div
-            role="status"
-            className="fixed top-3 left-1/2 z-[95] -translate-x-1/2 rounded-full bg-p-primary px-3.5 py-2 text-xs font-bold text-white shadow"
-          >
-            {t.tabletBadge}
-          </div>
-          {autoExit && <IdleWatcher idleMinutes={settings.parent_mode_idle_min} />}
-        </>
-      )}
-      <Sidebar items={sortedNav(parentNav.list())} unread={unread ?? 0} footer={footer} />
-      <div className="px-4 pt-16 pb-16 min-[820px]:px-6.5 min-[820px]:pt-6">
-        <div className="mb-4 flex justify-end">
+      {tablet && autoExit && <IdleWatcher idleMinutes={settings.parent_mode_idle_min} />}
+      <Sidebar items={sortedNav(parentNav.list())} unread={unread ?? 0} footer={footer} headerEnd={badge} />
+      <div className="px-4 pt-4 pb-16 min-[820px]:px-6.5 min-[820px]:pt-6">
+        {/* Audit finding 7: the parent-mode mark appears once, next to the theme switch. */}
+        <div className="mb-4 flex items-center justify-end gap-3">
+          <span className="hidden min-[820px]:inline">{badge}</span>
           <ThemeToggle variant="parent" />
         </div>
         {children}
