@@ -29,6 +29,7 @@ const ROUTE = {
 const schema = z.object({ title: z.string(), intro: z.string(), briefs: z.array(z.string()), outro: z.string() });
 
 type Row = { id: string; payload: NarratedDeck };
+const FIRST_DIGEST_FROM = "2026-12-05T12:00:00Z";
 
 /** The «Від автора» playlist (found by name or made once, public, with its description). */
 export async function authorPlaylist(access: string, familyId: string, settings: YouTubeSettings) {
@@ -53,8 +54,8 @@ function firstPicture(deck: NarratedDeck) {
 }
 
 /**
- * Called by the keeper on every run. The first run only remembers the lessons already on the
- * channel (no video about old lessons). Then, once at least two new lessons are on the channel (or
+ * Called by the keeper on every run. The first run remembers the lessons that were on the channel
+ * before 2026-12-05 12:00 UTC (no video about those). Then, once at least two new lessons are on the channel (or
  * one has waited a day), it writes the script and queues the video. One video at a time.
  */
 export async function planAuthorDigest(familyId: string): Promise<"started" | "waiting" | "none"> {
@@ -65,8 +66,9 @@ export async function planAuthorDigest(familyId: string): Promise<"started" | "w
   const onChannel = rows.filter(r => r.payload.youtube?.state === "ready" && r.payload.youtube.videoId);
   const author = settings.author;
   if (!author) {
-    await updateYouTubeSettings(familyId, { author: { covered: onChannel.map(r => r.id), videos: [] } });
-    return "none";
+    // The lessons of the 2026-12-05 afternoon run and later get the first video (Alex sees it work at once).
+    await updateYouTubeSettings(familyId, { author: { covered: onChannel.filter(r => (r.payload.youtube?.at ?? "") < FIRST_DIGEST_FROM).map(r => r.id), videos: [] } });
+    return planAuthorDigest(familyId);
   }
   if (author.deckId) {
     const current = await getDeck(familyId, author.deckId);
