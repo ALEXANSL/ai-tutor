@@ -20,3 +20,11 @@ it("pre-ticks the suggested lessons, marks prepared ones and shows the cost befo
   expect(html).toContain("Уже готується або готово");
   expect(html).toContain("Орієнтовно ≈ $4 за 1 урок");
 });
+
+it("a ticked lesson stays a compact card: no wish form opens on the checkbox, details are behind the card", () => {
+  const html = renderToStaticMarkup(<WeekPrep days={[{ date: "2026-12-08", rows: [row("a", { suggested: true }), row("b", {})] }]} budget={{ left: 100, estimateUsd: 4 }} />);
+  expect(html).not.toContain("<dialog");
+  expect(html).not.toContain("Побажання до цього уроку");
+  expect(html).toContain("Деталі й побажання");
+  expect(html).toContain("Додати в план: Історія — Греція");
+});
