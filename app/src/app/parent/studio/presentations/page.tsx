@@ -3,25 +3,36 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { isUploadsFolderConfigured } from "@/server/drive/service";
 import { listSubjects } from "@/server/books/queries";
 import { listStudioDeckVideos } from "@/server/decks/store";
-import { remakeDeckVideo } from "@/app/actions/narrated-decks";
+import { publishDecks, remakeDeckVideo, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { DeckUpload } from "@/components/decks/DeckUpload";
 import { PageTitle, parentButton, parentInput } from "@/app/parent/ui";
 
 export const maxDuration = 300;
 const link = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
-const statuses = { all: "Усі уроки", ready: "Готові MP4", pending: "Без готового MP4" } as const;
+const statuses = { all: "Усі уроки", unpublished: "Чекають публікації", ready: "Готові MP4", pending: "Без готового MP4", youtube: "YouTube: потрібна увага" } as const;
+type Filter = keyof typeof statuses;
+const isFilter = (value: unknown): value is Filter => typeof value === "string" && value in statuses;
 
 export default async function PresentationsPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; filter?: string }> }) {
   const { familyId } = await requireParentAccess();
   const input = await searchParams;
-  const filter = input.filter === "ready" || input.filter === "pending" ? input.filter : "all";
+  const filter: Filter = isFilter(input.filter) ? input.filter : "all";
   const q = typeof input.q === "string" ? input.q.trim().slice(0, 120) : "";
   const subject = typeof input.subject === "string" ? input.subject : "";
   const [subjects, enabled, decks] = await Promise.all([listSubjects(familyId), isUploadsFolderConfigured(familyId), listStudioDeckVideos(familyId)]);
   const search = q.toLocaleLowerCase("uk-UA");
+  const isPublished = (deck: (typeof decks)[number]) => deck.published === true || deck.published === "true";
+  const staleOnYouTube = (deck: (typeof decks)[number]) => deck.youtube === "ready" && !!deck.youtubeVideoAt && !!deck.videoAt && deck.youtubeVideoAt !== deck.videoAt;
+  const matches: Record<Filter, (deck: (typeof decks)[number]) => boolean> = {
+    all: () => true,
+    unpublished: deck => deck.state === "ready" && !isPublished(deck),
+    ready: deck => deck.video === "ready" && deck.state === "ready",
+    pending: deck => deck.video !== "ready" || deck.state !== "ready",
+    youtube: deck => deck.youtube === "held" || deck.youtube === "error" || staleOnYouTube(deck),
+  };
   const visible = decks.filter(deck => (!subject || deck.subjectId === subject)
-    && deck.title.toLocaleLowerCase("uk-UA").includes(search)
-    && (filter === "all" || (filter === "ready" ? deck.video === "ready" && deck.state === "ready" : deck.video !== "ready" || deck.state !== "ready")));
+    && deck.title.toLocaleLowerCase("uk-UA").includes(search) && matches[filter](deck));
+  const publishable = visible.filter(matches.unpublished);
   const names = new Map(subjects.map(item => [item.id, item.name]));
   const groups = new Map<string, typeof decks>();
   for (const deck of visible) {
@@ -44,6 +55,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
       </select></label>
       <button type="submit" className={parentButton}>Знайти</button>
     </form>
+    <p className="max-w-3xl text-sm text-p-muted">Кожна картка показує, чи бачить урок дитина і що з ним на YouTube. Позначте готові уроки й опублікуйте їх дитині однією кнопкою внизу. Опубліковані уроки самі йдуть на канал, якщо його підключено.</p>
     {[...groups].map(([id, group]) => <section key={id} className="space-y-2">
       <h2 className="text-lg font-bold">{names.get(id) ?? "Інші матеріали"}</h2>
       <ul className="grid gap-3 lg:grid-cols-2">{group.map(deck => {
@@ -54,18 +66,34 @@ export default async function PresentationsPage({ searchParams }: { searchParams
         const status = videoReady ? "MP4 готовий" : !ready ? deck.state === "error" ? "Підготовка зупинилась" : "Готуємо презентацію"
           : deck.video === "pending" ? `Збираємо MP4${Number(deck.rendered) > 0 ? ` · зібрано слайдів: ${deck.rendered}` : ""}`
             : deck.video === "error" ? "Збірку MP4 зупинено" : "Презентація озвучена · MP4 ще немає";
-        return <li key={deck.id} className="space-y-2 rounded-2xl border border-p-line bg-p-surface p-4">
+        const published = isPublished(deck);
+        const canPublish = matches.unpublished(deck);
+        const youtubeLink = deck.youtubeVideo ? `https://youtu.be/${deck.youtubeVideo}` : null;
+        const tube = deck.youtube === "ready" ? staleOnYouTube(deck) ? "На каналі стара версія, нова ще не викладена" : "На YouTube"
+          : deck.youtube === "pending" ? "Викладаємо на YouTube…" : deck.youtube === "held" ? "Рецензент затримав урок: причини на сторінці уроку"
+            : deck.youtube === "error" ? deck.youtubeError || "Не вдалося викласти на YouTube" : published ? "На YouTube ще немає" : null;
+        return <li key={deck.id} className={`space-y-2 rounded-2xl border bg-p-surface p-4 ${canPublish ? "border-p-primary" : "border-p-line"}`}>
           <p className="text-xs font-bold text-p-muted">{status}</p>
-          <h3 className="break-words font-bold">{deck.title}</h3>
+          {canPublish ? <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" form="bulk-publish" name="ids" value={deck.id} className="mt-1 h-5 w-5 shrink-0" /><span className="break-words font-bold">{deck.title}</span></label>
+            : <h3 className="break-words font-bold">{deck.title}</h3>}
+          <ul className="space-y-0.5 text-sm">
+            {ready && <li>{published ? "✓ Дитина бачить урок" : "Дитина ще не бачить урок"}</li>}
+            {tube && <li>{youtubeLink && deck.youtube === "ready" ? <a className="font-bold text-p-primary" href={youtubeLink} target="_blank" rel="noreferrer">{tube} ↗</a> : tube}</li>}
+          </ul>
           <div className="flex flex-wrap gap-2">
             {videoReady && <><a className={parentButton} href={mp4 + "&play=1"}>Переглянути MP4</a><a className={link} href={mp4}>Завантажити MP4</a></>}
             <Link className={link} href={route} prefetch={false}>{videoReady ? "Презентація" : "Відкрити урок"}</Link>
             {ready && !videoReady && deck.video !== "pending" && <form action={remakeDeckVideo.bind(null, deck.id)}><button className={parentButton}>{deck.video === "error" ? "Повторити збірку MP4" : "Зібрати MP4"}</button></form>}
+            {videoReady && (staleOnYouTube(deck) || deck.youtube === "error") && <form action={uploadDeckToYouTube.bind(null, deck.id)}><button className={parentButton}>{deck.youtube === "error" ? "Викласти ще раз" : "Замінити відео на YouTube"}</button></form>}
           </div>
         </li>;
       })}</ul>
     </section>)}
     {!visible.length && <p className="rounded-xl border border-p-line p-4">За цими фільтрами уроків немає.</p>}
+    {publishable.length > 0 && <form id="bulk-publish" action={publishDecks} className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-p-line bg-p-surface p-3 shadow-lg">
+      <p className="text-sm">Готові, але не опубліковані: {publishable.length}. Позначте потрібні вище.</p>
+      <button className={parentButton}>Опублікувати дитині вибрані</button>
+    </form>}
     <details className="rounded-xl border border-p-line p-4"><summary className="cursor-pointer font-bold">Створити презентацію з готового уроку</summary>
       <div className="mt-3">{enabled ? <DeckUpload subjects={subjects} generate /> : <Link href="/parent/settings">Підключити Google Drive</Link>}</div>
     </details>
