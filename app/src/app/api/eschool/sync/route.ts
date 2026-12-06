@@ -25,9 +25,7 @@ export async function POST(request: Request) {
   try {
     const result = await importSchoolPacket(owner.familyId, owner.childId, packet);
     await recordSchoolDeviceSync(owner.familyId, owner.id, owner.device, { count: result.count });
-    // D-157: new diary topics feed the automatic lesson preparation (when the parent turned it on).
-    const { planAutoPrep } = await import("@/server/studio/auto-prep");
-    await planAutoPrep(owner.familyId, owner.childId).catch(error => console.error(`auto prep after sync failed: ${(error as Error).message}`));
+    // New diary topics appear as proposals in «Підготовка на тиждень»; nothing is generated without the parent's yes.
     return NextResponse.json({ ok: true, count: result.count, repeated: result.repeated });
   } catch (error) {
     const message = error instanceof Error && error.message.length < 300 && !/secret|supabase|postgres/i.test(error.message) ? error.message : "Імпорт не вдався.";

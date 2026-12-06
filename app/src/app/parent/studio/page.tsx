@@ -37,7 +37,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     const { child } = await voiceActor(familyId);
     const [records, { connection }, queues, autoPrep] = await Promise.all([
       listSchoolEntries(familyId, child.id), readSchoolConnection(familyId, child.id), listPrepQueues(familyId).catch(() => []),
-      autoPrepOverview(familyId).catch(() => ({ monthlyUsd: 0, spent: 0, reserved: 0, recent: [] })),
+      autoPrepOverview(familyId, child.id).catch(() => null),
     ]);
     const week = schoolWeek(records.entries, filters.week);
     const days = await weekPrepDays(familyId, records.entries, week);
@@ -47,7 +47,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     const weekLabel = (monday: string) => new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${monday}T00:00:00Z`));
     const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
     return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}
-      <AutoPrepPanel view={autoPrep} />
+      {autoPrep && <AutoPrepPanel view={autoPrep} />}
       <PrepQueueList queues={queues} />
       <nav aria-label="Тижні розкладу" className="mb-3 flex flex-wrap items-center gap-2">{week.previous && <Link href={`/parent/studio?tab=week&week=${week.previous}`} className={chip}>← Тиждень з {weekLabel(week.previous)}</Link>}<Link href="/parent/studio?tab=week" className={chip}>Найближчий тиждень</Link>{week.next && <Link href={`/parent/studio?tab=week&week=${week.next}`} className={chip}>Тиждень з {weekLabel(week.next)} →</Link>}</nav>
       <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>

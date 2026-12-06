@@ -12,26 +12,39 @@ import { savePrepQueue, type PrepQueueItem } from "./prep-queue";
 import { readStudioProject } from "./store";
 
 /**
- * D-157: automatic preparation of the lessons on the synced school schedule.
- * Every day (and after each diary sync) the topics of the next two weeks become
- * ordinary autonomous Studio projects with a narrated presentation, nearest date
- * first, until the parent's monthly limit is reached. Each topic is prepared once.
- * Off until the parent sets a monthly limit.
+ * D-157: preparation of the lessons on the synced school schedule. The topics of the next two
+ * weeks are PROPOSED to the parent (Alex 2026-12-06: nothing is generated without his yes);
+ * each topic he approves becomes an ordinary autonomous Studio project with a narrated
+ * presentation, within his monthly limit. Each topic is prepared (or skipped) once.
  */
 export const AUTO_PREP_SETTINGS = "studio.auto-prep-settings";
 export const AUTO_PREP_LEDGER = "studio.auto-prep";
-export const AUTO_PREP_LIMITS = [0, 100, 200, 300] as const;
+export const AUTO_PREP_LIMITS = [100, 200, 300] as const;
+/** Alex 2026-12-06: up to $300 a month. */
+export const AUTO_PREP_DEFAULT_LIMIT = 300;
 /** Days ahead (today included) whose lessons are prepared. */
 export const AUTO_PREP_DAYS = 14;
 /** Typical full cost of one topic (Studio lesson + presentation + pictures + checks), docs/03. */
 export const AUTO_PREP_TOPIC_ESTIMATE_USD = 4;
 /** The Studio text budget of one topic; the presentation has its own accounting. */
 export const AUTO_PREP_STUDIO_BUDGET_USD = 2;
-/** Topics launched per run, so a first run on a full schedule does not start everything at once. */
-export const AUTO_PREP_PER_RUN = 6;
+/** Topics one approval may start at once. */
+export const AUTO_PREP_PER_RUN = 20;
 
-export interface AutoPrepSettings { version: 1; monthlyUsd: number; updatedAt: string }
-export interface AutoPrepItem { key: string; projectId: string; label: string; date: string; createdAt: string }
+/** subjectIds: the subjects prepared automatically; null = the default set (AUTO_PREP_DEFAULT_SUBJECTS). */
+export interface AutoPrepSettings { version: 1; monthlyUsd: number; updatedAt: string; subjectIds?: string[] | null }
+
+/** Alex 2026-12-06: not every subject. By default the knowledge subjects that gain most from an
+ * illustrated narrated lesson; foreign languages, arts, technologies, PE and health are left to the parent. */
+const DEFAULT_SUBJECT = /математ|алгебр|геометр|українська мова|література|історі|географ|природ|біолог|фізик|хімі/i;
+export function defaultAutoPrepSubject(name: string) { return DEFAULT_SUBJECT.test(name); }
+/** The subjects automatic preparation takes, from the parent's choice or the default set. */
+export function autoPrepSubjectIds(settings: Pick<AutoPrepSettings, "subjectIds"> | null, subjects: readonly { id: string; name: string }[]) {
+  const chosen = settings?.subjectIds;
+  return new Set(Array.isArray(chosen) ? chosen.filter(id => subjects.some(subject => subject.id === id)) : subjects.filter(subject => defaultAutoPrepSubject(subject.name)).map(subject => subject.id));
+}
+/** A started topic, or one the parent skipped (skipped: true, no project). */
+export interface AutoPrepItem { key: string; projectId: string; label: string; date: string; createdAt: string; skipped?: boolean }
 interface AutoPrepLedger { version: 1; items: AutoPrepItem[] }
 
 function uuidFrom(text: string) {
@@ -79,9 +92,12 @@ export async function readAutoPrepSettings(familyId: string): Promise<AutoPrepSe
   const { data } = await forFamily(familyId).select("jobs", "payload").eq("id", settingsId(familyId)).eq("type", AUTO_PREP_SETTINGS).maybeSingle<{ payload: AutoPrepSettings }>();
   return data?.payload?.version === 1 ? data.payload : null;
 }
-export async function saveAutoPrepSettings(familyId: string, monthlyUsd: number) {
+export async function saveAutoPrepSettings(familyId: string, changes: { monthlyUsd?: number; subjectIds?: string[] | null }) {
+  const previous = await readAutoPrepSettings(familyId);
+  const monthlyUsd = changes.monthlyUsd ?? previous?.monthlyUsd ?? AUTO_PREP_DEFAULT_LIMIT;
   if (!(AUTO_PREP_LIMITS as readonly number[]).includes(monthlyUsd)) throw new Error("Невідомий ліміт.");
-  const payload: AutoPrepSettings = { version: 1, monthlyUsd, updatedAt: new Date().toISOString() };
+  const subjectIds = changes.subjectIds !== undefined ? changes.subjectIds : previous?.subjectIds ?? null;
+  const payload: AutoPrepSettings = { version: 1, monthlyUsd, updatedAt: new Date().toISOString(), subjectIds };
   const scope = forFamily(familyId), id = settingsId(familyId);
   const inserted = await scope.insert("jobs", { id, type: AUTO_PREP_SETTINGS, status: "done", payload });
   if (inserted.error?.code === "23505") { const updated = await scope.update("jobs", { payload }).eq("id", id).eq("type", AUTO_PREP_SETTINGS); if (updated.error) throw new Error("Не вдалося зберегти ліміт."); }
@@ -103,7 +119,7 @@ async function saveLedger(familyId: string, ledger: AutoPrepLedger) {
  * plus what topics started in the last two days may still spend. */
 export async function autoPrepMonthSpend(familyId: string, items: readonly AutoPrepItem[], now = new Date()) {
   const monthStart = new Date(`${kyivDate(now).slice(0, 7)}-01T00:00:00+02:00`).toISOString();
-  const recent = items.filter(item => item.createdAt >= new Date(now.getTime() - 40 * 86400000).toISOString());
+  const recent = items.filter(item => !item.skipped && item.projectId && item.createdAt >= new Date(now.getTime() - 40 * 86400000).toISOString());
   const refs = new Map<string, string>();
   for (const item of recent) { refs.set(item.projectId, item.projectId); refs.set(studioDeckId(familyId, item.projectId, 0), item.projectId); }
   const byItem = new Map<string, number>(); let spent = 0;
@@ -117,23 +133,30 @@ export async function autoPrepMonthSpend(familyId: string, items: readonly AutoP
   return { spent: Math.round(spent * 100) / 100, reserved: Math.round(reserved * 100) / 100 };
 }
 
-export type AutoPrepRun = { status: "off" } | { status: "ok"; launched: AutoPrepItem[]; waiting: number; spent: number; reserved: number; limit: number };
+export type AutoPrepRun = { status: "ok"; launched: AutoPrepItem[]; waiting: number; spent: number; reserved: number; limit: number };
 
-/** One planning run: launches the nearest unprepared topics that fit in the monthly limit. */
-export async function planAutoPrep(familyId: string, childId: string, now = new Date()): Promise<AutoPrepRun> {
-  const settings = await readAutoPrepSettings(familyId);
-  if (!settings?.monthlyUsd) return { status: "off" };
-  const [{ entries }, subjects, ledger] = await Promise.all([listSchoolEntries(familyId, childId), schoolSubjects(familyId), readLedger(familyId)]);
-  const today = kyivDate(now);
+async function proposals(familyId: string, childId: string, settings: AutoPrepSettings | null, ledger: AutoPrepLedger, now: Date) {
+  const [{ entries }, subjects] = await Promise.all([listSchoolEntries(familyId, childId), schoolSubjects(familyId)]);
   const done = new Set(ledger.items.map(item => item.key));
-  const todo = autoPrepCandidates(entries, subjects, today).filter(candidate => !done.has(candidate.key));
+  const allowed = autoPrepSubjectIds(settings, subjects);
+  const todo = autoPrepCandidates(entries, subjects, kyivDate(now)).filter(candidate => !done.has(candidate.key) && allowed.has(candidate.subjectId));
+  return { entries, subjects, todo };
+}
+
+/** Starts the topics the parent approved (by key), nearest first, while they fit in the monthly limit. */
+export async function planAutoPrep(familyId: string, childId: string, keys: readonly string[], now = new Date()): Promise<AutoPrepRun> {
+  const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
+  const limit = settings?.monthlyUsd ?? AUTO_PREP_DEFAULT_LIMIT;
+  const approved = new Set(keys);
+  const { entries, subjects, todo: all } = await proposals(familyId, childId, settings, ledger, now);
+  const todo = all.filter(candidate => approved.has(candidate.key));
   const { spent, reserved } = await autoPrepMonthSpend(familyId, ledger.items, now);
   const { data: year } = await forFamily(familyId).select("academic_years", "grade").eq("status", "active").limit(1).maybeSingle<{ grade: number }>();
   const grade = year?.grade ?? 6;
   const { startStudio } = await import("./workflow");
   const { kickStudio } = await import("./wake");
   const launched: AutoPrepItem[] = [];
-  let budget = settings.monthlyUsd - spent - reserved;
+  let budget = limit - spent - reserved;
   const topicsOf = new Map<string, Awaited<ReturnType<typeof subjectBaseTopics>>>();
   for (const candidate of todo) {
     if (launched.length >= AUTO_PREP_PER_RUN || budget < AUTO_PREP_TOPIC_ESTIMATE_USD) break;
@@ -157,23 +180,31 @@ export async function planAutoPrep(familyId: string, childId: string, now = new 
     const queueItems: PrepQueueItem[] = launched.map(item => ({ label: item.label, date: item.date, projectId: item.projectId, error: null }));
     await savePrepQueue(familyId, uuidFrom(`auto-prep-queue:${familyId}:${now.toISOString()}`), { version: 1, createdAt: now.toISOString(), budgetUsd: AUTO_PREP_STUDIO_BUDGET_USD, items: queueItems }).catch(() => undefined);
   }
-  return { status: "ok", launched, waiting: todo.length - launched.length, spent, reserved, limit: settings.monthlyUsd };
+  return { status: "ok", launched, waiting: todo.length - launched.length, spent, reserved, limit };
 }
 
-/** What the parent sees: the limit, this month's spend and the topics already started. */
-export async function autoPrepOverview(familyId: string) {
+/** The parent says «не готувати» to topics: they are not proposed again. */
+export async function skipAutoPrep(familyId: string, childId: string, keys: readonly string[], now = new Date()) {
   const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
-  const month = await autoPrepMonthSpend(familyId, ledger.items);
-  return { monthlyUsd: settings?.monthlyUsd ?? 0, ...month, recent: ledger.items.slice(-12).reverse() };
+  const { todo } = await proposals(familyId, childId, settings, ledger, now);
+  const skip = todo.filter(candidate => keys.includes(candidate.key));
+  if (!skip.length) return 0;
+  ledger.items.push(...skip.map(candidate => ({ key: candidate.key, projectId: "", label: candidate.label, date: candidate.date, createdAt: now.toISOString(), skipped: true })));
+  await saveLedger(familyId, ledger);
+  return skip.length;
 }
 
-/** Nightly: every family that turned automatic preparation on. */
-export async function planAllAutoPrep() {
-  const { createServiceClient } = await import("@/server/supabase/clients");
-  const { voiceActor } = await import("@/server/voice/service");
-  const { data } = await createServiceClient().from("jobs").select("family_id").eq("type", AUTO_PREP_SETTINGS).returns<{ family_id: string }[]>();
-  for (const { family_id: familyId } of data ?? []) {
-    try { const { child } = await voiceActor(familyId); await planAutoPrep(familyId, child.id); }
-    catch (error) { console.error(`auto prep for a family failed: ${(error as Error).message}`); }
-  }
+/** What the parent sees: the limit, this month's spend, topics waiting for a yes, and the topics already started. */
+export async function autoPrepOverview(familyId: string, childId: string, now = new Date()) {
+  const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
+  const [month, { subjects, todo }] = await Promise.all([autoPrepMonthSpend(familyId, ledger.items, now), proposals(familyId, childId, settings, ledger, now)]);
+  const allowed = autoPrepSubjectIds(settings, subjects);
+  return {
+    monthlyUsd: settings?.monthlyUsd ?? AUTO_PREP_DEFAULT_LIMIT, ...month,
+    estimateUsd: AUTO_PREP_TOPIC_ESTIMATE_USD,
+    proposals: todo.map(candidate => ({ key: candidate.key, date: candidate.date, subject: candidate.lesson.entry.source.subject, topic: candidate.lesson.entry.source.topic.trim().slice(0, 160), homework: candidate.homework.length })),
+    recent: ledger.items.filter(item => !item.skipped).slice(-12).reverse(),
+    subjects: subjects.map(subject => ({ ...subject, on: allowed.has(subject.id) })),
+  };
 }
+
