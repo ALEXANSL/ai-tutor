@@ -267,3 +267,29 @@ export async function setThumbnail(access: string, videoId: string, jpeg: Uint8A
   if (res.status === 403) throw new YouTubeError(`thumbnails not allowed: ${json.error?.message ?? "forbidden"}`, "failed", 403);
   throw apiError(res.status, json.error);
 }
+
+/** D-164: the items of a playlist (item id to remove one, video id), up to 50. */
+export async function playlistItems(access: string, playlistId: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { id: string; contentDetails: { videoId: string } }[] }>(access, "GET",
+    `playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(playlistId)}`, null, fetchImpl);
+  return (json.items ?? []).map(item => ({ itemId: item.id, videoId: item.contentDetails.videoId }));
+}
+
+/** D-164: the video new visitors (not subscribed) see first on the channel home. False when it is already set. */
+export async function setChannelTrailer(access: string, videoId: string, fetchImpl: typeof fetch = fetch) {
+  type Branding = { channel?: Record<string, unknown> & { unsubscribedTrailer?: string }; [k: string]: unknown };
+  const json = await call<{ items?: { id: string; brandingSettings?: Branding }[] }>(access, "GET", "channels?part=brandingSettings&mine=true", null, fetchImpl);
+  const item = json.items?.[0];
+  if (!item || item.brandingSettings?.channel?.unsubscribedTrailer === videoId) return false;
+  const channel = { ...item.brandingSettings?.channel, unsubscribedTrailer: videoId };
+  await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
+  return true;
+}
+
+/** D-164: a home-page shelf with the videos of one playlist, first on the page when it is new. */
+export async function upsertSinglePlaylistSection(access: string, playlistId: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { id: string; snippet: { type: string }; contentDetails?: { playlists?: string[] } }[] }>(access, "GET", "channelSections?part=snippet,contentDetails&mine=true", null, fetchImpl);
+  if (json.items?.some(s => s.snippet.type === "singlePlaylist" && s.contentDetails?.playlists?.includes(playlistId))) return false;
+  await call(access, "POST", "channelSections?part=snippet,contentDetails", { snippet: { type: "singlePlaylist", position: 0 }, contentDetails: { playlists: [playlistId] } }, fetchImpl);
+  return true;
+}

@@ -255,3 +255,60 @@ export function playlistTitle(subject: string, grade: number | null) {
 export function sectionTitle(grade: number) {
   return `${grade} клас`;
 }
+
+/** D-164: YouTube shows chapters when the description lists at least three times from 00:00, each part 10 s or longer. */
+export const CHAPTERS_HEADING = "Розділи уроку:";
+const MIN_CHAPTER_SECONDS = 10;
+
+function clock(seconds: number, long: boolean) {
+  const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  const mm = String(m).padStart(2, "0"), ss = String(r).padStart(2, "0");
+  return long ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/**
+ * The chapters of a lesson video from its slides: each slide's heading and its length in the
+ * video (narration plus the pause after it). The title slide is "Вступ"; a slide without a heading,
+ * a repeated heading or a part shorter than 10 s joins the chapter before it. Empty when fewer than
+ * three chapters remain (YouTube would ignore them).
+ */
+export function videoChapters(lessonTitle: string, slides: { heading: string; seconds: number }[]) {
+  const total = slides.reduce((sum, s) => sum + s.seconds, 0);
+  const title = titleKey(lessonTitle);
+  const marks: { at: number; label: string }[] = [];
+  let at = 0;
+  slides.forEach((slide, index) => {
+    const heading = clean(slide.heading).slice(0, 80);
+    const label = index === 0 ? (heading && titleKey(heading) !== title ? heading : "Вступ") : heading;
+    const last = marks[marks.length - 1];
+    if (label && (!last || titleKey(label) !== titleKey(last.label))) marks.push({ at, label });
+    at += slide.seconds;
+  });
+  // A part shorter than 10 s joins the one before it (the first part takes in the next one instead).
+  for (;;) {
+    const short = marks.findIndex((m, i) => (marks[i + 1]?.at ?? total) - m.at < MIN_CHAPTER_SECONDS);
+    if (short < 0 || marks.length < 2) break;
+    marks.splice(Math.max(short, 1), 1);
+  }
+  if (marks.length < 3 || marks[0]!.at !== 0) return "";
+  const long = total >= 3600;
+  return `${CHAPTERS_HEADING}\n${marks.map(m => `${clock(m.at, long)} ${m.label}`).join("\n")}`;
+}
+
+/** True when the description already lists chapters (written by this app or by hand). */
+export function hasChapters(description: string | undefined) {
+  return !!description && (description.includes(CHAPTERS_HEADING) || /^0?0:00\s/mu.test(description));
+}
+
+/** The description with the chapters before the family story (or at the end), within YouTube's limit. */
+export function withChapters(description: string, chapters: string) {
+  if (!chapters) return description;
+  const text = description.replace(new RegExp(`\\n*${CHAPTERS_HEADING}\\n(?:\\d{1,2}:\\d{2}(?::\\d{2})? [^\\n]*\\n?)+`, "u"), "\n\n").replace(/\n{3,}/g, "\n\n").trim();
+  const cut = text.indexOf(FAMILY_STORY);
+  const before = (cut >= 0 ? text.slice(0, cut) : text).trim();
+  const after = cut >= 0 ? text.slice(cut).trim() : "";
+  const bytes = (t: string) => new TextEncoder().encode(t).length;
+  const room = DESCRIPTION_LIMIT - bytes(chapters) - bytes(after) - 8;
+  const head = room > 0 ? utf8Cut(before, room) : "";
+  return [head, chapters, after].filter(Boolean).join("\n\n");
+}
