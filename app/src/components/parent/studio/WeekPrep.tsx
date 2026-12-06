@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { queueSchoolWeekAction, type SchoolWeekResult } from "@/app/actions/school-week";
 import { SCHOOL_WEEK_QUEUE_MAX } from "@/lib/school-week";
 import { parentButton, parentInput } from "@/app/parent/ui";
@@ -37,6 +37,7 @@ export function WeekPrep({ days, defaultBudget = 3, budget: month = null }: { da
   const [practice, setPractice] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
   const [commonWish, setCommonWish] = useState("");
+  const [opened, setOpened] = useState<string | null>(null);
   const [budget, setBudget] = useState(defaultBudget);
   const [queueId, setQueueId] = useState<string | null>(null);
   const [results, setResults] = useState<SchoolWeekResult[]>([]);
@@ -44,6 +45,7 @@ export function WeekPrep({ days, defaultBudget = 3, budget: month = null }: { da
   const [note, setNote] = useState("");
   const [pending, start] = useTransition();
   const chosen = rows.filter(row => picked.includes(row.key));
+  const openRow = rows.find(row => row.key === opened) ?? null;
   const budgetOk = Number.isFinite(budget) && budget >= 0.5 && budget <= 250;
 
   const toggle = (keys: string[], on: boolean) => {
@@ -89,38 +91,45 @@ export function WeekPrep({ days, defaultBudget = 3, budget: month = null }: { da
         </div>
         <ol className="space-y-3">{day.rows.map(row => {
           const on = picked.includes(row.key);
-          return <li key={row.key} className={`min-w-0 space-y-3 rounded-2xl border bg-p-surface p-4 ${on ? "border-p-primary" : "border-p-line"}`}>
-            <label className="flex cursor-pointer items-start gap-3">
-              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={on} onChange={event => toggle([row.key], event.target.checked)} />
-              <span className="min-w-0 flex-1">
-                {row.prepared && <span className="mb-1 inline-block rounded-lg bg-p-bg px-2 py-0.5 text-xs font-bold">Уже готується або готово</span>}
-                <span className="block text-xs font-semibold text-p-muted">{row.lessonId ? row.time || "Урок" : "ДЗ без уроку в цей день"}</span>
-                <span className="block break-words text-lg font-bold">{row.subject}</span>
-                {row.topic && <span className="block break-words text-sm">{row.topic}</span>}
-              </span>
+          const extras = [row.homework.length ? "+ розбір ДЗ" : "", row.existing ? fresh.includes(row.key) ? "новий урок" : "розширений урок" : "", practice.includes(row.key) ? "текстова практика" : "", wishes[row.key]?.trim() ? "є побажання" : ""].filter(Boolean);
+          return <li key={row.key} className={`flex min-w-0 items-stretch gap-1 rounded-2xl border bg-p-surface ${on ? "border-p-primary" : "border-p-line"}`}>
+            <label className="flex min-h-14 min-w-12 shrink-0 cursor-pointer items-start justify-center pl-3 pt-4">
+              <input type="checkbox" className="h-6 w-6" aria-label={`Додати в план: ${row.subject}${row.topic ? ` — ${row.topic}` : ""}`} checked={on} onChange={event => toggle([row.key], event.target.checked)} />
             </label>
-            {row.homework.length > 0 && <ul className="space-y-1 pl-8 text-sm">{row.homework.map(item => <li key={item.id} className="whitespace-pre-wrap break-words"><span className="font-bold">ДЗ{item.topic ? ` · ${item.topic}` : ""}: </span><span className="line-clamp-4">{item.text || "текст завдання не вказано"}</span>{item.files > 0 && <span className="block text-xs text-p-muted">Файлів учителя: {item.files} (у застосунок не імпортуються, ШІ спиратиметься на тему й параграф)</span>}</li>)}</ul>}
-            {row.lessonId && !row.topic && !row.homework.some(item => item.topic) && <p className="pl-8 text-sm text-p-muted">Тему в щоденнику ще не вказано.</p>}
-            {row.lessonId && (row.existing
-              ? <div className="space-y-2 pl-8 text-sm">
-                <p><span className="font-bold">У базі вже є урок: </span>{row.existing.href ? <Link href={row.existing.href} className="font-bold text-p-primary">{row.existing.title}</Link> : row.existing.title}<span className="block text-xs text-p-muted">Знайдено {HOW[row.existing.how]}.</span></p>
-                <fieldset className="flex flex-wrap gap-x-4 gap-y-1"><legend className="sr-only">Що підготувати</legend>
-                  <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${row.key}`} checked={!fresh.includes(row.key)} onChange={() => { setQueueId(null); setFresh(current => current.filter(key => key !== row.key)); }} />Розширений урок на основі наявного</label>
-                  <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${row.key}`} checked={fresh.includes(row.key)} onChange={() => { setQueueId(null); setFresh(current => [...current, row.key]); }} />Новий урок</label>
-                </fieldset>
-              </div>
-              : <p className="pl-8 text-xs font-bold text-p-muted">Уроку цієї теми в нашій базі не знайдено: зробимо новий.</p>)}
-            <p className="pl-8 text-xs font-bold text-p-muted">{row.book ? `База: ${row.book}` : "Підручника предмета в бібліотеці немає"}</p>
-            {on && <div className="space-y-2 pl-8">
-              <label className="block text-sm font-bold">Побажання до цього уроку (необов’язково)
-                <textarea value={wishes[row.key] ?? ""} maxLength={2000} rows={2} placeholder="Напр.: більше задач на дроби, поясни через піцу" onChange={event => { setQueueId(null); setWishes(current => ({ ...current, [row.key]: event.target.value })); }} className={`${parentInput} mt-1`} />
-              </label>
-              <label className="inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={practice.includes(row.key)} onChange={event => { setQueueId(null); setPractice(current => event.target.checked ? [...current, row.key] : current.filter(key => key !== row.key)); }} />Текстова практика й тести замість презентації</label>
-            </div>}
+            <button type="button" onClick={() => setOpened(row.key)} aria-label={`Деталі: ${row.subject}${row.topic ? ` — ${row.topic}` : ""}`} className="min-w-0 flex-1 rounded-r-2xl py-3 pr-3 text-left">
+              {row.prepared && <span className="mb-1 inline-block rounded-lg bg-p-bg px-2 py-0.5 text-xs font-bold">Уже готується або готово</span>}
+              <span className="block text-xs font-semibold text-p-muted">{row.lessonId ? row.time || "Урок" : "ДЗ без уроку в цей день"}</span>
+              <span className="block break-words text-lg font-bold">{row.subject}</span>
+              <span className="block break-words text-sm">{row.topic || (row.homework.find(item => item.topic)?.topic ?? "Тему в щоденнику ще не вказано")}</span>
+              {extras.length > 0 && <span className="mt-1 block text-xs text-p-muted">{extras.join(" · ")}</span>}
+              <span className="mt-1 block text-xs font-bold text-p-primary">Деталі й побажання ›</span>
+            </button>
           </li>;
         })}</ol>
       </section>;
     })}
+
+    {openRow && <RowDialog row={openRow} onClose={() => setOpened(null)}>
+      <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-p-line p-3 font-bold">
+        <input type="checkbox" className="h-6 w-6" checked={picked.includes(openRow.key)} onChange={event => toggle([openRow.key], event.target.checked)} />У плані підготовки
+      </label>
+      {openRow.homework.length > 0 && <ul className="space-y-1 text-sm">{openRow.homework.map(item => <li key={item.id} className="whitespace-pre-wrap break-words"><span className="font-bold">ДЗ{item.topic ? ` · ${item.topic}` : ""}: </span>{item.text || "текст завдання не вказано"}{item.files > 0 && <span className="block text-xs text-p-muted">Файлів учителя: {item.files} (у застосунок не імпортуються, ШІ спиратиметься на тему й параграф)</span>}</li>)}</ul>}
+      {openRow.lessonId && (openRow.existing
+        ? <div className="space-y-2 text-sm">
+          <p><span className="font-bold">У базі вже є урок: </span>{openRow.existing.href ? <Link href={openRow.existing.href} className="font-bold text-p-primary">{openRow.existing.title}</Link> : openRow.existing.title}<span className="block text-xs text-p-muted">Знайдено {HOW[openRow.existing.how]}.</span></p>
+          <fieldset className="flex flex-wrap gap-x-4 gap-y-1"><legend className="sr-only">Що підготувати</legend>
+            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${openRow.key}`} checked={!fresh.includes(openRow.key)} onChange={() => { setQueueId(null); setFresh(current => current.filter(key => key !== openRow.key)); }} />Розширений урок на основі наявного</label>
+            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" className="h-5 w-5" name={`mode-${openRow.key}`} checked={fresh.includes(openRow.key)} onChange={() => { setQueueId(null); setFresh(current => [...current, openRow.key]); }} />Новий урок</label>
+          </fieldset>
+        </div>
+        : <p className="text-xs font-bold text-p-muted">Уроку цієї теми в нашій базі не знайдено: зробимо новий.</p>)}
+      <p className="text-xs font-bold text-p-muted">{openRow.book ? `База: ${openRow.book}` : "Підручника предмета в бібліотеці немає"}</p>
+      <label className="block text-sm font-bold">Побажання до цього уроку (необов’язково)
+        <textarea value={wishes[openRow.key] ?? ""} maxLength={2000} rows={3} placeholder="Напр.: більше задач на дроби, поясни через піцу" onChange={event => { setQueueId(null); setWishes(current => ({ ...current, [openRow.key]: event.target.value })); }} className={`${parentInput} mt-1`} />
+      </label>
+      <label className="inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={practice.includes(openRow.key)} onChange={event => { setQueueId(null); setPractice(current => event.target.checked ? [...current, openRow.key] : current.filter(key => key !== openRow.key)); }} />Текстова практика й тести замість презентації</label>
+      <button type="button" className={`${parentButton} w-full`} onClick={() => setOpened(null)}>Готово</button>
+    </RowDialog>}
 
     {(chosen.length > 0 || results.length > 0) && <section aria-label="Черга підготовки" className="sticky bottom-3 z-10 space-y-3 rounded-2xl border border-p-line bg-p-surface p-4 shadow-lg">
       {results.length > 0 && <div role="status" className="space-y-1 text-sm">
@@ -149,4 +158,21 @@ export function WeekPrep({ days, defaultBudget = 3, budget: month = null }: { da
       </>}
     </section>}
   </div>;
+}
+
+/** Details of one lesson in a modal: opened by tapping the card, never by the checkbox (Alex 2026-12-06). */
+function RowDialog({ row, onClose, children }: { row: WeekPrepRow; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null); const title = useId();
+  useEffect(() => {
+    const node = dialog.current; if (!node || node.open) return;
+    if (typeof node.showModal === "function") node.showModal(); else node.setAttribute("open", "");
+    return () => { if (typeof node.close === "function") node.close(); };
+  }, []);
+  return <dialog ref={dialog} onCancel={onClose} aria-labelledby={title} className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-p-line bg-p-bg p-4 text-p-text backdrop:bg-black/60">
+    <header className="mb-4 flex items-start justify-between gap-3">
+      <div className="min-w-0"><p className="text-xs font-semibold text-p-muted">{shortLabel(row.date)}{row.time ? ` · ${row.time}` : ""}</p><h2 id={title} className="break-words text-lg font-bold">{row.subject}{row.topic ? ` — ${row.topic}` : ""}</h2></div>
+      <button type="button" aria-label="Закрити" onClick={onClose} className="min-h-11 min-w-11 shrink-0 rounded-xl border border-p-line">✕</button>
+    </header>
+    <div className="space-y-4">{children}</div>
+  </dialog>;
 }
