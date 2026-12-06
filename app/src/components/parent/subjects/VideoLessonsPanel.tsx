@@ -25,14 +25,14 @@ export interface VideoTopicOption {
  * `UnifiedCourseImportPanel.tsx` (browser → Supabase Storage directly,
  * bypassing Vercel's ~4.5 MB function body limit).
  */
-export function VideoLessonsPanel({ topics, initialVideos }: { topics: VideoTopicOption[]; initialVideos: VideoLessonRow[] }) {
+export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }: { topics: VideoTopicOption[]; initialVideos: VideoLessonRow[]; initialTopicId?: string }) {
   const t = uk.parent.contentAdmin.videoLessons;
   const router = useRouter();
   // Old topic bindings remain accessible in the independent subject video list.
   // Explain the binding without asking the parent to delete/re-upload files.
   const visibleTopicIds = new Set(topics.map((tp) => tp.id));
   const [videos, setVideos] = useState(initialVideos);
-  const [topicId, setTopicId] = useState("");
+  const [topicId, setTopicId] = useState(initialTopicId);
   const [phase, setPhase] = useState<"idle" | "uploading" | "done">("idle");
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);

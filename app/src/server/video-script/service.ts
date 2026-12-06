@@ -59,6 +59,12 @@ export async function generateVideoScript(familyId: string, source: VideoLessonS
 function draftPath(familyId: string, subjectId: string, topicId: string): string {
   return `${familyId}/video-scripts/${subjectId}/${topicId}.json`;
 }
+/** Lessons of a subject that have a saved Pictory prompt. */
+export async function listVideoDraftTopics(familyId: string, subjectId: string): Promise<Set<string>> {
+  const { data, error } = await createServiceClient().storage.from(BUCKET).list(`${familyId}/video-scripts/${subjectId}`, { limit: 1000 });
+  if (error || !data) return new Set();
+  return new Set(data.map(file => file.name.replace(/\.json$/, "")));
+}
 export async function readVideoDraft(familyId: string, subjectId: string, topicId: string): Promise<VideoDraft | null> {
   const { data, error } = await createServiceClient().storage.from(BUCKET).download(draftPath(familyId, subjectId, topicId));
   if (error || !data) return null;

@@ -18,8 +18,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Prepared ZIP courses are the catalog. Legacy generation/indexing is not
  * a prerequisite; existing PDF links remain optional source material. */
-export default async function SubjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SubjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ video?: string }> }) {
   const { id } = await params;
+  const videoTopic = (await searchParams)?.video;
   if (!UUID.test(id)) notFound();
   const access = await requireParentAccess();
   const { familyId } = access;
@@ -37,8 +38,8 @@ export default async function SubjectDetailPage({ params }: { params: Promise<{ 
     <Panel title="Уроки предмета">
       {topics.length ? <ReadyLessonCatalog decks={decks} extensions={extensions} topics={topics} subjectId={id} canOpen={access.via === "tablet"} /> : <p className="text-sm text-p-muted">Готових уроків поки немає. Натисни «Створити новий урок», назви тему, і Майстерня підготує урок.</p>}
     </Panel>
-    <Panel title="Додаткові відеоматеріали">
-      {videos ? <VideoLessonsPanel topics={topics.map(topic => ({ id: topic.id, title: topic.title }))} initialVideos={videos} /> : <p role="status" className="text-sm text-p-muted">Не вдалося завантажити відеосписок. Оновіть сторінку, щоб спробувати ще раз.</p>}
+    <Panel title="Додаткові відеоматеріали"><div id="videos" className="scroll-mt-20" />
+      {videos ? <VideoLessonsPanel topics={topics.map(topic => ({ id: topic.id, title: topic.title }))} initialVideos={videos} initialTopicId={topics.some(topic => topic.id === videoTopic) ? videoTopic : undefined} /> : <p role="status" className="text-sm text-p-muted">Не вдалося завантажити відеосписок. Оновіть сторінку, щоб спробувати ще раз.</p>}
     </Panel>
     <details className="mt-4 rounded-2xl border border-p-line bg-p-surface p-4">
       <summary className="cursor-pointer text-sm font-bold text-p-muted">Налаштування предмета та джерел PDF</summary>
