@@ -76,7 +76,7 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   const [subjects, topics, decks, videos, audio, books, archived] = await Promise.all([
     pages<SubjectRow>((a, b) => scope.select("subjects", "id, name_uk, active").order("id").range(a, b).returns<SubjectRow[]>(), "Не вдалося прочитати предмети."),
     pages<TopicRow>((a, b) => scope.select("topics", "id, title, subject_id, grade, created_at").order("id").range(a, b).returns<TopicRow[]>(), "Не вдалося прочитати уроки."),
-    pages<DeckRow>((a, b) => scope.select("jobs", "id,created_at,title:payload->>title,state:payload->>state,published:payload->>published,subjectId:payload->>subjectId,topicId:payload->>topicId,videoState:payload->video->>state,slides:payload->generated->plan->slides").eq("type", DECK_TYPE).order("id").range(a, b).returns<DeckRow[]>(), "Не вдалося прочитати презентації."),
+    pages<DeckRow>((a, b) => scope.select("jobs", "id,created_at,title:payload->>title,state:payload->>state,published:payload->>published,subjectId:payload->>subjectId,topicId:payload->>topicId,videoState:payload->video->>state,slides:payload->generated->plan->slides").eq("type", DECK_TYPE).is("payload->digest", null).order("id").range(a, b).returns<DeckRow[]>(), "Не вдалося прочитати презентації."),
     listVideoLibrary(familyId),
     listAudioCards(familyId),
     listBooks(familyId),

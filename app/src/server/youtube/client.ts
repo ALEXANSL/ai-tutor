@@ -124,7 +124,8 @@ export async function setVideoPrivacy(access: string, videoId: string, privacy: 
   await call(access, "PUT", "videos?part=status", { id: videoId, status: { privacyStatus: privacy, selfDeclaredMadeForKids: true } }, fetchImpl);
 }
 
-export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy }
+/** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */
+export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean }
 
 /** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
 export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
@@ -137,7 +138,7 @@ export async function uploadVideo(access: string, bytes: Uint8Array, meta: Video
     body: JSON.stringify({
       snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: EDUCATION_CATEGORY, defaultLanguage: "uk", defaultAudioLanguage: "uk" },
       // Lessons are made for school children: YouTube requires the "made for kids" mark (COPPA).
-      status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: true, embeddable: true, license: "youtube" },
+      status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.forKids ?? true, embeddable: true, license: "youtube" },
     }),
     signal: AbortSignal.timeout(30_000),
   });

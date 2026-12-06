@@ -48,7 +48,8 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
       // ADR-054: a published lesson goes to YouTube (again, if its video was re-rendered).
       const settings = await getYouTubeSettings(family).catch(() => null);
       const next = { ...fresh, video: ready };
-      const youtube = youtubeUploadWanted(next, settings) ? youtubePending(next) : {};
+      // D-162: a «Від автора» video goes to the channel as soon as its MP4 is ready.
+      const youtube = youtubeUploadWanted(next, settings) || (next.digest && settings) ? youtubePending(next) : {};
       await updateDeck(family, id, fresh, { video: ready, ...youtube });
       await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
       if (youtube.youtube) return { requeue: true as const, resetAttempts: true };
