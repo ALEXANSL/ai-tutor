@@ -1,4 +1,5 @@
 import "server-only";
+import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
 import { NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
@@ -117,7 +118,11 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const slots = { ...settings.playlists };
   const subjectOfPlaylist = new Map<string, string>();
   const coursePlaylists = new Set(coursePlaylistIds(slots, courseIds));
+  // D-162: «Від автора» is not a subject: never renamed, its videos keep their own text and audience.
+  const authorVideos = new Set(settings.author?.videos ?? []);
+  const isAuthorList = (p: { id: string; title: string }) => p.id === settings.author?.playlistId || p.title.trim().toLowerCase() === AUTHOR_PLAYLIST.toLowerCase();
   for (const playlist of playlists) {
+    if (isAuthorList(playlist)) continue;
     const isCourse = coursePlaylists.has(playlist.id);
     const ownGrade = isCourse ? null : playlistGrade(playlist.title) ?? grade;
     const subject = (subjects ?? []).filter(s => isCourse ? courseIds.has(s.id) : !courseIds.has(s.id)).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
@@ -141,9 +146,15 @@ export async function tidyChannel(access: string, family: string, settings: YouT
 
   // 2. Videos: description, tags, category and the "made for kids" mark where missing.
   const videoSubject = new Map<string, string>();
-  for (const playlist of playlists) for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
-  const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length);
-  const videos = await myUploads(access);
+  for (const playlist of playlists) {
+    if (isAuthorList(playlist)) {
+      for (const id of await playlistVideoIds(access, playlist.id)) authorVideos.add(id);
+      continue;
+    }
+    for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
+  }
+  const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
+  const videos = (await myUploads(access)).filter(v => !authorVideos.has(v.id));
   report.videos = videos.length;
 
   // The same lesson uploaded twice: the newest copy stays public, older ones become private

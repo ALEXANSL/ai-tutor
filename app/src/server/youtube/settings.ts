@@ -31,6 +31,8 @@ export interface YouTubeSettings {
   audit?: { version: number; at: string; queued: number; linked: number; approved?: number; error?: string };
   /** Videos whose title and description were rewritten for search in this SEO_VERSION. */
   seo?: { version: number; done: string[] };
+  /** D-162: «Від автора»: its playlist, lessons already announced, its videos (not for kids, comments on), the video in progress. */
+  author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string };
 }
 
 function rowId(familyId: string) {

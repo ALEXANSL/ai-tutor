@@ -11,6 +11,8 @@ import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
+import { authorPlaylist, rememberAuthorVideo } from "./digest";
+import { digestDescription, digestTitle, type DigestLesson } from "@/lib/youtube-digest";
 
 /**
  * ADR-054: a published narrated lesson goes to the family's YouTube channel by
@@ -96,6 +98,9 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
     const subject = info.name;
     const grade = info.course || deck.generated?.standaloneCourse ? null : await currentGrade(family);
 
+    // D-162: «Від автора» is the parent's own short video, not a lesson: no lesson check, its own
+    // playlist, not marked "for kids" so families can leave wishes in the comments.
+    if (deck.digest) return await publishAuthorVideo(family, id, deck, y, access, settings);
     if (y.videoAt !== deck.video.at && !y.override) {
       if (y.quality?.videoAt !== deck.video.at) {
         const { quality, model } = await checkLessonQuality(family, id, deck, { subject, grade });
@@ -178,4 +183,34 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
     await save(family, id, next.youtube);
     if (next.delay) return { requeue: true as const, delaySeconds: next.delay };
   }
+}
+
+async function publishAuthorVideo(family: string, id: string, deck: NarratedDeck, y: DeckYouTube, access: string, settings: YouTubeSettings) {
+  const digest = deck.digest!;
+  let videoId = y.videoAt === deck.video!.at ? y.videoId : undefined;
+  if (!videoId) {
+    const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
+    if (file.error || !file.data) throw new Error("Не вдалося прочитати відео ролика.");
+    const { data: lessons } = await forFamily(family).select("jobs", "id,payload").eq("type", DECK_TYPE).in("id", digest.lessons).returns<{ id: string; payload: NarratedDeck }[]>();
+    const { data: subjects } = await forFamily(family).select("subjects", "id,name_uk").returns<{ id: string; name_uk: string }[]>();
+    const name = new Map((subjects ?? []).map(s => [s.id, s.name_uk]));
+    const listed: DigestLesson[] = digest.lessons.flatMap((lessonId, i) => {
+      const row = (lessons ?? []).find(r => r.id === lessonId);
+      const video = row?.payload.youtube?.videoId ?? digest.videos[i];
+      return row && video ? [{ id: lessonId, title: row.payload.title, subject: name.get(row.payload.subjectId) ?? null, videoId: video }] : [];
+    });
+    const script = { title: digest.title, intro: digest.intro, briefs: digest.briefs, outro: "" };
+    const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
+      title: digestTitle(script),
+      description: digestDescription(listed, script),
+      tags: ["ШІ-Репетитор", "нові уроки", "відеоуроки українською", "уроки для дітей", "українська школа за кордоном"],
+      privacy: settings.privacy, forKids: false,
+    });
+    videoId = uploaded.videoId;
+    await save(family, id, { ...y, state: "pending", videoId, videoAt: deck.video!.at, privacy: uploaded.privacy, error: undefined, failures: 0 });
+    await rememberAuthorVideo(family, videoId);
+  }
+  const playlistId = y.playlistId ?? await authorPlaylist(access, family, (await getYouTubeSettings(family)) ?? settings);
+  const playlistItemId = y.playlistItemId ?? await addToPlaylist(access, playlistId, videoId);
+  await save(family, id, { ...y, state: "ready", videoId, videoAt: deck.video!.at, playlistId, playlistItemId, error: undefined, failures: 0, at: new Date().toISOString() });
 }

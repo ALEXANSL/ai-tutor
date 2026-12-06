@@ -35,6 +35,8 @@ export interface NarratedDeck {
   video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string; runId?: string; rendered?: number } | null;
   /** ADR-054: this lesson on the family's YouTube channel. */
   youtube?: DeckYouTube | null;
+  /** D-162: a «Від автора» video about new lessons on the channel, not a lesson (never shown to the child). */
+  digest?: { lessons: string[]; videos: string[]; title: string; intro: string; briefs: string[] };
 }
 export interface DeckYouTube {
   /** "held": the quality check (D-150) found problems it could not fix itself; not uploaded. */

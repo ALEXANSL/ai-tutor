@@ -8,6 +8,7 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
 import { tidyChannel, type TidyReport } from "./channel";
+import { planAuthorDigest } from "./digest";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
 
 /**
@@ -40,8 +41,8 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
   const result = { queued: 0, linked: 0, approved: 0 };
   const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
   // Two versions of one topic: only the newest goes to the channel (Alex saw doubles on 2026-12-04).
-  const rows = [...data ?? []].sort((a, b) => (b.payload.video?.at ?? "").localeCompare(a.payload.video?.at ?? ""));
-  const sent = new Map((data ?? []).filter(r => r.payload.youtube?.videoId || r.payload.youtube?.state === "pending").map(r => [titleKey(r.payload.title), r.id]));
+  const rows = [...data ?? []].filter(r => !r.payload.digest).sort((a, b) => (b.payload.video?.at ?? "").localeCompare(a.payload.video?.at ?? ""));
+  const sent = new Map((data ?? []).filter(r => !r.payload.digest && (r.payload.youtube?.videoId || r.payload.youtube?.state === "pending")).map(r => [titleKey(r.payload.title), r.id]));
   for (const row of rows) {
     const deck = await getDeck(familyId, row.id);
     const at = deck?.video?.state === "ready" ? deck.video.at : undefined;
@@ -101,8 +102,10 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
       return { queued: 0, linked: 0, approved: 0, error: (error as Error).message.slice(0, 200) };
     });
     await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
-    const report = await tidyChannel(access, familyId, settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
+    const report = await tidyChannel(access, familyId, (await getYouTubeSettings(familyId)) ?? settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
     upkeep = { at: new Date().toISOString(), report };
+    // D-162: once new lessons are on the channel, a short «Від автора» video about them.
+    await planAuthorDigest(familyId).catch(e => console.error(`author digest failed: ${(e as Error).message}`));
   } catch (error) {
     console.error(`youtube upkeep failed: ${(error as Error).message}`);
     upkeep = { at: new Date().toISOString(), error: reason(error) };
@@ -125,7 +128,7 @@ export async function channelLessons(familyId: string): Promise<ChannelLessons> 
   const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], remarks: [], passed: 0 };
   for (const { id, payload: d } of data ?? []) {
     const y = d.youtube;
-    if (!y) continue;
+    if (!y || d.digest) continue;
     if (y.state === "ready" && y.videoId) out.onChannel++;
     else if (y.state === "held" && d.state === "ready") out.held.push({ id, title: d.title });
     else if (y.state === "pending" || y.state === "held") out.checking++;
