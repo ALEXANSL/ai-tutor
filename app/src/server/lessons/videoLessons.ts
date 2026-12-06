@@ -31,6 +31,23 @@ export async function listVideoLibrary(familyId: string): Promise<VideoLibraryRo
   return (data ?? []).map(row => ({ id: row.id, topicId: row.topic_id, topicTitle: (Array.isArray(row.topics) ? row.topics[0] : row.topics)?.title ?? "Тема недоступна", subjectId: row.subject_id, subjectName: (Array.isArray(row.subjects) ? row.subjects[0] : row.subjects)?.name_uk ?? "Предмет недоступний", sizeBytes: row.size_bytes, createdAt: row.created_at }));
 }
 
+export interface ChildVideoGroup { subjectId: string; subject: string; course: boolean; videos: VideoLibraryRow[] }
+/** The child's video library: only real uploaded videos (Pictory or other), never presentation MP4s,
+ * of subjects and courses the child can open (active, not a stub, course group switched on). */
+export async function listChildVideoLibrary(familyId: string): Promise<ChildVideoGroup[]> {
+  const scope = forFamily(familyId);
+  const [videos, subjects, groups] = await Promise.all([
+    listVideoLibrary(familyId),
+    scope.select("subjects", "id,name_uk,kind,active,is_stub,group_id,sort_order").returns<{ id: string; name_uk: string; kind: string; active: boolean; is_stub: boolean; group_id: string | null; sort_order: number | null }[]>(),
+    scope.select("course_groups", "id,active").returns<{ id: string; active: boolean }[]>(),
+  ]);
+  if (subjects.error) throw new Error("Не вдалося прочитати предмети.");
+  const activeGroups = new Set((groups.data ?? []).filter(group => group.active).map(group => group.id));
+  const open = (subjects.data ?? []).filter(s => s.active && !s.is_stub && (s.kind !== "course" || !s.group_id || activeGroups.has(s.group_id)))
+    .sort((a, b) => Number(a.kind === "course") - Number(b.kind === "course") || (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  return open.map(s => ({ subjectId: s.id, subject: s.name_uk, course: s.kind === "course", videos: videos.filter(v => v.subjectId === s.id) })).filter(group => group.videos.length);
+}
+
 export async function getParentVideoUrl(familyId: string, id: string, download = false): Promise<string | null> {
   const scope = forFamily(familyId);
   const { data, error } = await scope.select("video_lessons", "storage_path").eq("id", id).maybeSingle<{ storage_path: string }>();
