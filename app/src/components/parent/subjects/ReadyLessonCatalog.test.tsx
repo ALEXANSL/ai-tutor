@@ -28,5 +28,16 @@ it("offers one narrated presentation per old lesson and opens an existing one in
   act(() => root.render(<ReadyLessonCatalog topics={topics} canOpen={false} subjectId="subject" decks={{ math: { id: "deck-1", label: "готується" } }} />));
   expect(container.querySelector('button[aria-label="Зробити презентацію з озвучкою: §16. Цивілізації"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Зробити презентацію з озвучкою: §2. Дроби"]')).toBeNull();
-  expect(container.querySelector('a[href="/parent/studio/presentations/deck-1"]')?.textContent).toContain("готується");
+  expect([...container.querySelectorAll('a[href="/parent/studio/presentations/deck-1"]')].some(link => link.textContent?.includes("готується"))).toBe(true);
+});
+it("keeps one main button per row and hides the rework checkboxes until asked", () => {
+  act(() => root.render(<ReadyLessonCatalog topics={topics} canOpen={true} subjectId="subject" />));
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  for (const row of container.querySelectorAll("li")) {
+    const visible = [...row.querySelectorAll("a, button")].filter(element => !element.closest("details > div"));
+    expect(visible.map(element => element.textContent)).toEqual(["Відкрити"]);
+  }
+  const start = [...container.querySelectorAll("button")].find(button => button.textContent === "Переробити кілька уроків")!;
+  act(() => start.click());
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
 });

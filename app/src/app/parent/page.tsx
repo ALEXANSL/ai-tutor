@@ -12,6 +12,7 @@ import { voiceActor } from "@/server/voice/service";
 import { homeworkSummary } from "@/lib/homework-summary";
 import { studioCatalog } from "@/server/studio/catalog";
 import { studioActive, studioStateLabels } from "@/lib/studio";
+import { NEEDS_DECISION_FILTER } from "@/lib/notification-priority";
 import { PageTitle, Panel } from "./ui";
 
 /** Overview (D-131/D-132): real homework, AI Studio queue, spend and notifications — no fixed placeholder texts. */
@@ -19,7 +20,7 @@ export default async function ParentDashboard() {
   const { familyId } = await requireParentAccess();
   const scope = forFamily(familyId);
   const [{ count: unread }, { data: child }, settings, access, homework, budget, studio] = await Promise.all([
-    scope.count("notifications").is("read_at", null),
+    scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     scope.select("child_profile", "nickname, tutor_name").limit(1).maybeSingle<Pick<ChildProfileRow, "nickname" | "tutor_name">>(),
     loadParentSettings(scope),
     getFolderAccessStatus(familyId),
@@ -39,8 +40,9 @@ export default async function ParentDashboard() {
     <>
       <PageTitle
         action={
-          <Link href="/parent/studio?tab=book" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-p-primary px-3.5 text-[13px] font-bold text-white">
-            {t.addBook}
+          // Deeper review 2026-12-06: creating a lesson is the one main action of the cabinet.
+          <Link href="/parent/studio/new" className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-p-primary px-5 text-[15px] font-bold text-white">
+            ✨ Створити новий урок
           </Link>
         }
       >
@@ -108,7 +110,7 @@ export default async function ParentDashboard() {
               <b>{item.title}</b> · <span className="text-p-muted">{studioStateLabels[item.state]}</span>
             </Link>
           ))}
-          <Link href="/parent/studio/new" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-p-primary px-4 text-sm font-bold text-white">Створити урок у Майстерні</Link>
+          <Link href="/parent/studio" className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Усі уроки в роботі ▸</Link>
         </Panel>
         <Panel title={t.stateTitle}>
           <dl className="text-[13px]">

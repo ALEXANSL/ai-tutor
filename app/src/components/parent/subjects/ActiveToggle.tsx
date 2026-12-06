@@ -30,8 +30,8 @@ export function ActiveToggle({
       <button
         type="submit"
         disabled={pending}
-        className={`min-h-9 rounded-full px-3 text-[12px] font-bold disabled:opacity-60 ${
-          active ? "border border-p-danger text-p-danger" : "bg-p-success text-white"
+        className={`min-h-11 rounded-xl px-3 text-[13px] font-bold disabled:opacity-60 ${
+          active ? "border border-p-line text-p-muted" : "bg-p-success text-white"
         }`}
       >
         {active ? labels.deactivate : labels.activate}
