@@ -8,6 +8,7 @@ vi.mock("@/server/decks/video", () => ({ VIDEO_BUCKET: "video_lessons", videoPat
 import { uploadVideo, youtubeAuthorizeUrl, YouTubeError } from "./client";
 import { openToken, sealToken } from "./settings";
 import { youtubePending, youtubeUploadWanted } from "./publish";
+import { coursePlaylistIds } from "./channel";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 
 const deck = (patch: Partial<NarratedDeck> = {}): NarratedDeck => ({
@@ -72,5 +73,12 @@ describe("YouTube upload (ADR-054)", () => {
     const error = await uploadVideo("t", new Uint8Array([1]), { title: "a", description: "", tags: [], privacy: "public" }, fetchImpl).catch(e => e);
     expect(error).toBeInstanceOf(YouTubeError);
     expect(error.code).toBe("quota");
+  });
+});
+
+describe("course playlists (non-school content)", () => {
+  it("keeps only gradeless slots of course subjects", () => {
+    const slots = { "6:history": "PL1", "0:ai-course": "PL2", "0:history": "PL3", "0:ai-course-2": "PL2" };
+    expect(coursePlaylistIds(slots, new Set(["ai-course", "ai-course-2"]))).toEqual(["PL2"]);
   });
 });
