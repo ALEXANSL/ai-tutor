@@ -17,7 +17,7 @@ import { listPrepQueues } from "@/server/studio/prep-queue";
 import { weekPrepDays } from "@/server/studio/week-prep";
 import { WeekPrep } from "@/components/parent/studio/WeekPrep";
 import { AutoPrepPanel } from "@/components/parent/studio/AutoPrepPanel";
-import { autoPrepOverview } from "@/server/studio/auto-prep";
+import { preparedKeys, prepOverview } from "@/server/studio/auto-prep";
 import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
 import { PrepQueueList } from "@/components/parent/studio/PrepQueueList";
 export const maxDuration = 300;
@@ -37,24 +37,26 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     const { child } = await voiceActor(familyId);
     const [records, { connection }, queues, autoPrep] = await Promise.all([
       listSchoolEntries(familyId, child.id), readSchoolConnection(familyId, child.id), listPrepQueues(familyId).catch(() => []),
-      autoPrepOverview(familyId).catch(() => ({ monthlyUsd: 0, spent: 0, reserved: 0, recent: [] })),
+      prepOverview(familyId).catch(() => null),
     ]);
     const week = schoolWeek(records.entries, filters.week);
-    const days = await weekPrepDays(familyId, records.entries, week);
+    const prepared = await preparedKeys(familyId).catch(() => new Set<string>());
+    const suggestSubjects = new Set((autoPrep?.subjects ?? []).filter(subject => subject.on).map(subject => subject.id));
+    const days = await weekPrepDays(familyId, records.entries, week, { suggestSubjects, prepared });
     const synced = connection?.lastSync ? new Date(connection.lastSync) : null;
     // Teachers add topics and homework daily: an import from before today may miss them.
     const stale = !synced || schoolToday(synced) < schoolToday();
     const weekLabel = (monday: string) => new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${monday}T00:00:00Z`));
     const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
     return <div className="mx-auto max-w-6xl"><PageTitle>Майстерня ШІ</PageTitle>{tabs}
-      <AutoPrepPanel view={autoPrep} />
-      <PrepQueueList queues={queues} />
       <nav aria-label="Тижні розкладу" className="mb-3 flex flex-wrap items-center gap-2">{week.previous && <Link href={`/parent/studio?tab=week&week=${week.previous}`} className={chip}>← Тиждень з {weekLabel(week.previous)}</Link>}<Link href="/parent/studio?tab=week" className={chip}>Найближчий тиждень</Link>{week.next && <Link href={`/parent/studio?tab=week&week=${week.next}`} className={chip}>Тиждень з {weekLabel(week.next)} →</Link>}</nav>
       <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>
-      <p className="mb-5 max-w-3xl text-sm text-p-muted">Познач уроки й додай побажання. Майстерня бере тему й ДЗ зі щоденника та матеріали предмета. Типово вона готує озвучену презентацію. Для потрібних тем можна обрати текстову практику й тести.</p>
+      <p className="mb-5 max-w-3xl text-sm text-p-muted">Уроки з темою від учителя вже позначені. Перевір список, за потреби зніми чи додай галочки й натисни «Підготувати» внизу. Без цієї кнопки нічого не створюється. Кожен урок — озвучена презентація з ілюстраціями за темою й ДЗ зі щоденника та підручником предмета.</p>
       <p role={stale ? "status" : undefined} className={`mb-5 max-w-3xl text-sm ${stale ? "font-bold" : "text-p-muted"}`}>{synced ? `Розклад і ДЗ імпортовано ${new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kiev" }).format(synced)}.` : "Розклад ще не імпортовано."}{stale && " Учителі додають теми й ДЗ щодня, тож нових записів тут може не бути. "}{stale && <Link href="/parent/school" className="text-p-primary">Оновити імпорт у «Школі» →</Link>}</p>
       <ElevenLabsQuota compact />
-      <WeekPrep key={week.monday} days={days} />
+      <WeekPrep key={week.monday} days={days} budget={autoPrep ? { left: autoPrep.left, estimateUsd: autoPrep.estimateUsd } : null} />
+      {autoPrep && <AutoPrepPanel view={autoPrep} />}
+      <PrepQueueList queues={queues} />
     </div>;
   }
   const q = String(filters.q ?? "").slice(0, 120); const subject = String(filters.subject ?? "");

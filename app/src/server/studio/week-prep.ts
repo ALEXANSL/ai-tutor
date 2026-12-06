@@ -8,6 +8,7 @@ import { weekTopicHint, type WeekBaseTopic } from "@/lib/school-week-topics";
 import type { SchoolWeek } from "@/lib/school-week";
 import type { WeekPrepDay } from "@/components/parent/studio/WeekPrep";
 import { subjectBaseMaterials } from "./prep-queue";
+import { prepKey } from "./auto-prep";
 
 type Subject = { id: string; name: string };
 export async function schoolSubjects(familyId: string): Promise<Subject[]> {
@@ -27,7 +28,7 @@ export async function subjectBaseTopics(familyId: string, subjectId: string): Pr
 }
 
 /** D-144: the rows of «Підготовка на тиждень» with the existing lesson of each topic. */
-export async function weekPrepDays(familyId: string, entries: readonly SchoolEntryView[], week: SchoolWeek): Promise<WeekPrepDay[]> {
+export async function weekPrepDays(familyId: string, entries: readonly SchoolEntryView[], week: SchoolWeek, prep: { suggestSubjects: ReadonlySet<string>; prepared: ReadonlySet<string> } = { suggestSubjects: new Set(), prepared: new Set() }): Promise<WeekPrepDay[]> {
   const [subjects, books] = await Promise.all([schoolSubjects(familyId), subjectBaseMaterials(familyId)]);
   const subjectOf = (view: SchoolEntryView) => entrySubjectId(view.entry, subjects);
   const ids = [...new Set(week.days.flatMap(day => [...day.lessons.map(item => item.lesson), ...day.unscheduled]).map(subjectOf).filter((id): id is string => !!id))];
@@ -41,10 +42,13 @@ export async function weekPrepDays(familyId: string, entries: readonly SchoolEnt
       const subjectId = subjectOf(lesson);
       const hint = subjectId ? weekTopicHint(lesson.entry, homework.map(item => item.entry), history.get(key(lesson)) ?? [], topics.get(subjectId) ?? []) : null;
       const { source } = lesson.entry;
-      return { key: lesson.id, date: day.date, lessonId: lesson.id, homework: homework.map(homeworkOf), subject: source.subject, topic: source.topic.trim().slice(0, 300),
+      // D-157a: a lesson with the teacher's topic in a suggested subject is pre-ticked, unless already started.
+      const prepared = prep.prepared.has(prepKey(subjectId, source.topic, lesson.id));
+      const suggested = !prepared && !!subjectId && prep.suggestSubjects.has(subjectId) && source.topic.trim().length >= 3 && !source.cancelled;
+      return { key: lesson.id, date: day.date, lessonId: lesson.id, homework: homework.map(homeworkOf), subject: source.subject, topic: source.topic.trim().slice(0, 300), prepared, suggested,
         time: [source.schedule?.number ? `${source.schedule.number} урок` : null, source.schedule?.start].filter(Boolean).join(" · "),
         existing: hint, book: subjectId ? books.get(subjectId) ?? null : null };
     }),
-    ...day.unscheduled.map(item => ({ key: item.id, date: day.date, lessonId: null, homework: [homeworkOf(item)], subject: item.entry.source.subject, topic: "", time: "", existing: null, book: (() => { const id = subjectOf(item); return id ? books.get(id) ?? null : null; })() })),
+    ...day.unscheduled.map(item => ({ key: item.id, date: day.date, lessonId: null, homework: [homeworkOf(item)], subject: item.entry.source.subject, topic: "", time: "", prepared: false, suggested: false, existing: null, book: (() => { const id = subjectOf(item); return id ? books.get(id) ?? null : null; })() })),
   ] }));
 }

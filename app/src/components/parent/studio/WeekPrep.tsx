@@ -15,6 +15,10 @@ export interface WeekPrepRow {
   existing: WeekTopicHint | null;
   /** The subject's book the Studio will use, e.g. підручник «…». */
   book: string | null;
+  /** D-157a: this topic was already started (not suggested again). */
+  prepared?: boolean;
+  /** D-157a: pre-ticked — a teacher topic in a subject the parent wants prepared. */
+  suggested?: boolean;
 }
 const HOW: Record<WeekTopicHint["how"], string> = { linked: "прив’язано у «Школі»", matched: "за темою зі щоденника", homework: "за темою й параграфом ДЗ", predicted: "тему в щоденнику не вказано, наступний урок після останньої відомої теми" };
 export interface WeekPrepDay { date: string; rows: WeekPrepRow[] }
@@ -26,9 +30,9 @@ const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line 
 /** D-144: «Підготовка на тиждень» — pick lessons of the synced week, add a wish
  * to each, review the queue and launch it once. Nothing is spent before the
  * launch button; every item then runs on its own as a Studio project. */
-export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; defaultBudget?: number }) {
+export function WeekPrep({ days, defaultBudget = 3, budget: month = null }: { days: WeekPrepDay[]; defaultBudget?: number; budget?: { left: number; estimateUsd: number } | null }) {
   const rows = useMemo(() => days.flatMap(day => day.rows), [days]);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>(() => rows.filter(row => row.suggested).map(row => row.key).slice(0, SCHOOL_WEEK_QUEUE_MAX));
   const [wishes, setWishes] = useState<Record<string, string>>({});
   const [practice, setPractice] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
@@ -89,6 +93,7 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
             <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={on} onChange={event => toggle([row.key], event.target.checked)} />
               <span className="min-w-0 flex-1">
+                {row.prepared && <span className="mb-1 inline-block rounded-lg bg-p-bg px-2 py-0.5 text-xs font-bold">Уже готується або готово</span>}
                 <span className="block text-xs font-semibold text-p-muted">{row.lessonId ? row.time || "Урок" : "ДЗ без уроку в цей день"}</span>
                 <span className="block break-words text-lg font-bold">{row.subject}</span>
                 {row.topic && <span className="block break-words text-sm">{row.topic}</span>}
@@ -129,13 +134,16 @@ export function WeekPrep({ days, defaultBudget = 3 }: { days: WeekPrepDay[]; def
         <label className="block text-sm font-bold">Побажання до всіх уроків черги (необов’язково)
           <textarea value={commonWish} maxLength={2000} rows={2} placeholder="Напр.: більше прикладів з життя, наприкінці коротка самоперевірка" onChange={event => { setQueueId(null); setCommonWish(event.target.value); }} className={`${parentInput} mt-1`} />
         </label>
-        <label className="block max-w-xs text-sm font-bold">Ліміт на один урок, $
-          <input type="number" min={0.5} max={250} step={0.5} value={budget} onChange={event => { setQueueId(null); setBudget(Number(event.target.value)); }} className={`${parentInput} mt-1`} />
-        </label>
+        {month && <p className={`text-sm ${month.estimateUsd * chosen.length > month.left ? "font-bold text-p-danger" : ""}`}>Орієнтовно ≈ ${(month.estimateUsd * chosen.length).toFixed(0)} за {chosen.length} {chosen.length === 1 ? "урок" : "уроків"}. Залишок місячного ліміту ≈ ${month.left.toFixed(0)}.{month.estimateUsd * chosen.length > month.left ? " Підготуються найближчі уроки, що вміщуються в ліміт." : ""}</p>}
+        <details className="text-sm"><summary className="cursor-pointer font-bold">Додатково</summary>
+          <label className="mt-2 block max-w-xs text-sm font-bold">Ліміт на текстову частину одного уроку, $
+            <input type="number" min={0.5} max={250} step={0.5} value={budget} onChange={event => { setQueueId(null); setBudget(Number(event.target.value)); }} className={`${parentInput} mt-1`} />
+          </label>
+        </details>
         <p className="text-sm text-p-muted">Типовий формат — озвучена презентація з ілюстраціями. Для окремого пункту можна обрати текстову практику. Ліміт планування й текстових матеріалів для цієї черги — ${(budget * chosen.length).toFixed(2)}. Презентації використовують бюджет ШІ сім’ї окремо.</p>
         {error && <p role="alert" className="text-sm font-bold">{error}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled={pending || !budgetOk} className={parentButton} onClick={launch}>{pending ? "Запускаю…" : `Запустити підготовку (${chosen.length})`}</button>
+          <button type="button" disabled={pending || !budgetOk} className={parentButton} onClick={launch}>{pending ? "Запускаю…" : `Підготувати (${chosen.length})`}</button>
           <button type="button" className="min-h-11 text-sm font-bold text-p-muted" onClick={() => { setPicked([]); setQueueId(null); }}>Очистити</button>
         </div>
       </>}
