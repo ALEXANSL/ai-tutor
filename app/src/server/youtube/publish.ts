@@ -12,6 +12,7 @@ import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTub
 import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 import { authorPlaylist, rememberAuthorVideo } from "./digest";
+import { applyCover } from "./covers";
 import { digestDescription, digestTitle, type DigestLesson } from "@/lib/youtube-digest";
 
 /**
@@ -153,6 +154,8 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         await setVideoPrivacy(access, twin, "private").catch(e => console.error(`youtube twin retire failed: ${(e as Error).message}`));
         if (uploaded.videoId) await relinkDecks(family, twin, uploaded.videoId).catch(() => undefined);
       }
+      // D-163: the brand cover of the subject (best effort, never stops the upload).
+      if (uploaded.videoId) await applyCover(family, access, uploaded.videoId, { title: written?.title ?? deck.title, subject, grade, deck });
       const previous = y.videoId && y.videoId !== uploaded.videoId ? { videoId: y.videoId, playlistItemId: y.playlistItemId } : y.previous;
       await save(family, id, { ...y, state: "pending", override: undefined, videoId: uploaded.videoId, videoAt: deck.video.at, privacy: uploaded.privacy, playlistId: undefined, playlistItemId: undefined, previous, error: undefined, failures: 0 });
       return { requeue: true as const };
@@ -209,6 +212,8 @@ async function publishAuthorVideo(family: string, id: string, deck: NarratedDeck
     videoId = uploaded.videoId;
     await save(family, id, { ...y, state: "pending", videoId, videoAt: deck.video!.at, privacy: uploaded.privacy, error: undefined, failures: 0 });
     await rememberAuthorVideo(family, videoId);
+    const first = (lessons ?? []).find(r => r.id === digest.lessons[0])?.payload;
+    await applyCover(family, access, videoId, { title: digest.title, subject: null, grade: null, deck: first, chip: "Від автора · нові уроки" });
   }
   const playlistId = y.playlistId ?? await authorPlaylist(access, family, (await getYouTubeSettings(family)) ?? settings);
   const playlistItemId = y.playlistItemId ?? await addToPlaylist(access, playlistId, videoId);

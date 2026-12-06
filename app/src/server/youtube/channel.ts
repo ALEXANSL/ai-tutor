@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
+import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -85,7 +86,7 @@ export async function subjectPlaylist(access: string, family: string, settings: 
   return id;
 }
 
-export interface TidyReport { playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; searchTuned?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
+export interface TidyReport { coversSet?: number; playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; searchTuned?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
 
 /** "Навести порядок на каналі": house-format playlist names, a description for every
  * video that has none, readable titles, the "made for kids" mark and the grade section.
@@ -239,6 +240,17 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   for (const video of videos) {
     if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
       if (await attempt("позначка «для дітей»", video.snippet.title, () => markMadeForKids(access, video))) report.markedForKids++;
+    }
+  }
+
+  // D-163: the brand cover on videos already on the channel (when Alex chose it), a few per run.
+  const coversDone = new Set(settings.covers?.version === COVER_VERSION ? settings.covers.done : []);
+  if (settings.covers?.blocked) report.problem ??= settings.covers.blocked;
+  else if (COVERS_ON_EXISTING) {
+    for (const video of live.filter(v => v.status.privacyStatus !== "private" && !coversDone.has(v.id)).slice(0, 12)) {
+      if (Date.now() > deadline + 60_000) break;
+      const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
+      if (await applyCover(family, access, video.id, { title: video.snippet.title, subject: videoSubject.get(video.id) || null, grade, deck })) report.coversSet = (report.coversSet ?? 0) + 1;
     }
   }
 

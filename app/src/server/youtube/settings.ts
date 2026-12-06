@@ -33,6 +33,8 @@ export interface YouTubeSettings {
   seo?: { version: number; done: string[] };
   /** D-162: «Від автора»: its playlist, lessons already announced, its videos (not for kids, comments on), the video in progress. */
   author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string };
+  /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
+  covers?: { version: number; done: string[]; blocked?: string };
 }
 
 function rowId(familyId: string) {

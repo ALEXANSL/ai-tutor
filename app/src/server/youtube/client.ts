@@ -254,3 +254,16 @@ export async function markMadeForKids(access: string, video: ChannelVideo, fetch
 }
 
 export const YOUTUBE_EDUCATION_CATEGORY = EDUCATION_CATEGORY;
+
+/** D-163: the video's custom cover (JPEG ≤ 2 MB). YouTube allows it only on verified channels:
+ * a 403 there comes back as code "failed" with reason "forbidden". */
+export async function setThumbnail(access: string, videoId: string, jpeg: Uint8Array, fetchImpl: typeof fetch = fetch) {
+  const res = await fetchImpl(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`, {
+    method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "image/jpeg" },
+    body: jpeg as unknown as BodyInit, signal: AbortSignal.timeout(60_000),
+  });
+  if (res.ok) return;
+  const json = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: { reason?: string }[] } };
+  if (res.status === 403) throw new YouTubeError(`thumbnails not allowed: ${json.error?.message ?? "forbidden"}`, "failed", 403);
+  throw apiError(res.status, json.error);
+}
