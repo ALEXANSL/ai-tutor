@@ -3,6 +3,7 @@ import { parentModeAutoExit } from "@/server/auth/parent-mode-policy";
 import { ParentModeButton } from "@/components/child/ParentModeButton";
 import { HomeNavigationProvider } from "@/components/shared/HomeNavigation";
 import { HomeLink } from "@/components/shared/HomeLink";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getSessionContext } from "@/server/auth/session";
 import { forFamily } from "@/server/db/family-scope";
@@ -20,7 +21,8 @@ export default async function ChildLayout({ children }: { children: React.ReactN
       <div data-child-theme className="fixed top-3.5 right-3.5 z-50">
         <ThemeToggle />
       </div>
-      <div data-child-home className="child-home-bar"><HomeLink /></div>
+      {/* Audit finding 9: the same logo as the parent cabinet, so both read as one product. */}
+      <div data-child-home className="child-home-bar"><HomeLink /><span className="ml-auto hidden min-[700px]:block"><BrandMark compact /></span></div>
       {children}
       {isChild && <ParentModeButton pinSet={pinSet} />}
       <ParentModeAutoExit active={parentModeAutoExit() && isChild && ctx.parentMode !== "none"} />

@@ -16,7 +16,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const [items, timeZone] = await Promise.all([loadCatalog(familyId).catch(() => null), getFamilyTimezone(forFamily(familyId))]);
   return <div className="mx-auto max-w-6xl">
     <SectionTabs section="library" />
-    <PageTitle action={<Link href="/parent/studio/new" className="inline-flex min-h-11 items-center rounded-xl bg-p-primary px-4 text-sm font-bold text-white">Підготувати урок із ШІ</Link>}>Усі матеріали</PageTitle>
+    <PageTitle action={<Link href="/parent/studio/new" className="inline-flex min-h-11 items-center rounded-xl bg-p-primary px-4 text-sm font-bold text-white">Створити новий урок</Link>}>Усі матеріали</PageTitle>
     <p className="mb-5 max-w-2xl text-sm leading-relaxed text-p-muted">Уроки, презентації з озвучкою, відео, аудіо й книги в одному каталозі. Архів ховає матеріал лише з цього списку: нічого не видаляється, а дитина бачить усе як раніше.</p>
     {items ? <MaterialCatalog items={items} initialFilters={filters} timeZone={timeZone} /> : <div role="alert" className="rounded-2xl border border-p-line bg-p-surface p-5 text-sm">Не вдалося завантажити каталог. <Link href="/parent/catalog" className="font-bold text-p-primary underline">Оновити сторінку</Link></div>}
   </div>;

@@ -1,4 +1,4 @@
-# Рецензія: app/prompts/subject_styles.md (D-160), 2026-12-06
+# Рецензія: app/prompts/subject_styles.md (D-161), 2026-12-06
 
 Обсяг: розділи team та 10 предметів у зіставленні з `app/prompts/deck_team.md` (charter, teacher, art, review, editor, speech). Правки внесено прямо у файл, ключі `## ...` не змінені. Тверджень «відповідає програмі НУШ» немає.
 

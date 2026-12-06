@@ -71,7 +71,7 @@ export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
   return "\n\n" + parts.join("\n\n");
 }
 
-/** D-160: the team rules and the subject's style (prompts/subject_styles.md) for every role but the
+/** D-161: the team rules and the subject's style (prompts/subject_styles.md) for every role but the
  * analyst, so each subject has its own "agent-predmetnyk" without the parent explaining the style. */
 export function subjectTeamAddendum(role: DeckTeamRole, subject: string | null | undefined) {
   if (role === "analyst") return "";

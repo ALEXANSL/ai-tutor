@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setCatalogArchivedAction } from "@/app/actions/catalog";
+import { AutoCover } from "@/components/brand/AutoCover";
 import { parentInput } from "@/app/parent/ui";
 import {
   CATALOG_KINDS, CATALOG_PERIODS, CATALOG_SORTS, CATALOG_STATUSES, catalogQueryString, filterCatalog, kindCounts, kindIcons, kindLabels, kindPlural,
@@ -14,7 +15,6 @@ const statusTone: Record<CatalogStatus, string> = {
   attention: "text-p-danger border-p-danger", ready: "text-p-success border-p-success", off: "text-p-muted border-p-line",
 };
 const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold";
-const hue = (text: string) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return Math.round((h % 1000) * 137.508) % 360; };
 
 export function MaterialCatalog({ items: initialItems, initialFilters, timeZone }: { items: CatalogItem[]; initialFilters: CatalogFilters; timeZone: string }) {
   const [items, setItems] = useState(initialItems);
@@ -23,6 +23,8 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
   const [filters, setFilters] = useState(initialFilters);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<string[]>([]);
+  // Checkboxes appear only when the parent chooses to pick several (deeper review 2026-12-06).
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; undo?: { keys: string[]; archived: boolean } } | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -91,30 +93,31 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
       {active.length > 0 && <div className="flex flex-wrap items-center gap-2">{active.map(filter => <button key={filter.label} type="button" onClick={() => update(filter.clear)} aria-label={`Прибрати фільтр: ${filter.label}`} className="inline-flex min-h-9 items-center gap-1 rounded-full border border-p-line bg-p-surface px-3 text-sm">{filter.label} <span aria-hidden>✕</span></button>)}<button type="button" onClick={resetAll} className="min-h-9 px-2 text-sm font-bold text-p-primary underline">Скинути все</button></div>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p role="status" className="text-sm text-p-muted">Показано {shown.length} з {visible.length}{visible.length !== viewTotal ? ` (усього ${filters.archived ? "в архіві" : "активних"}: ${viewTotal})` : ""} · {sortLabels[filters.sort].toLocaleLowerCase("uk")}</p>
-        {shown.length > 0 && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={allShownSelected} ref={element => { if (element) element.indeterminate = !allShownSelected && someShownSelected; }} onChange={event => setSelected(current => event.target.checked ? [...new Set([...current, ...shown.map(item => item.key)])] : current.filter(key => !shown.some(item => item.key === key)))} />Вибрати показані ({shown.length})</label>}
+        {shown.length > 0 && !picking && <button type="button" onClick={() => setPicking(true)} className="min-h-11 rounded-xl border border-p-line px-3 text-sm font-bold">Вибрати кілька</button>}
+        {shown.length > 0 && picking && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={allShownSelected} ref={element => { if (element) element.indeterminate = !allShownSelected && someShownSelected; }} onChange={event => setSelected(current => event.target.checked ? [...new Set([...current, ...shown.map(item => item.key)])] : current.filter(key => !shown.some(item => item.key === key)))} />Вибрати показані ({shown.length})</label>}
       </div>
     </div>
 
-    {selected.length > 0 && <div className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-p-primary bg-p-surface p-3 shadow-sm">
+    {(picking || selected.length > 0) && <div className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-p-primary bg-p-surface p-3 shadow-sm">
       <span className="text-sm font-bold">Вибрано: {selected.length}</span>
-      <button type="button" disabled={busy} onClick={() => void archive(selected, !filters.archived)} className="min-h-11 rounded-xl bg-p-primary px-4 text-sm font-bold text-white disabled:opacity-60">{filters.archived ? "Повернути з архіву" : "Перенести в архів"}</button>
-      <button type="button" onClick={() => setSelected([])} className="min-h-11 px-2 text-sm underline">Скасувати вибір</button>
+      <button type="button" disabled={busy || !selected.length} onClick={() => void archive(selected, !filters.archived)} className="min-h-11 rounded-xl bg-p-primary px-4 text-sm font-bold text-white disabled:opacity-60">{filters.archived ? "Повернути з архіву" : "Перенести в архів"}</button>
+      <button type="button" onClick={() => { setSelected([]); setPicking(false); }} className="min-h-11 px-2 text-sm underline">Скасувати вибір</button>
     </div>}
     {notice && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-p-line bg-p-surface p-3 text-sm">{notice.text}{notice.undo && <button type="button" disabled={busy} onClick={() => void archive(notice.undo!.keys, notice.undo!.archived, false)} className="min-h-9 font-bold text-p-primary underline">Скасувати</button>}</div>}
 
     {visible.length === 0 ? <div className="rounded-2xl border border-dashed border-p-line bg-p-surface p-8 text-center">
       {viewTotal === 0 ? (filters.archived
         ? <><h2 className="text-lg font-bold">Архів порожній</h2><p className="mt-2 text-sm text-p-muted">Перенеси сюди старі або непотрібні матеріали, щоб вони не заважали. Вони не видаляються, і їх завжди можна повернути.</p></>
-        : <><h2 className="text-lg font-bold">Тут з’являться всі матеріали</h2><p className="mt-2 text-sm text-p-muted">Уроки, презентації з озвучкою, відео, аудіо й книги збираються тут автоматично.</p><Link href="/parent/studio/new" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-p-primary px-4 text-sm font-bold text-white">Підготувати урок із ШІ</Link></>)
+        : <><h2 className="text-lg font-bold">Тут з’являться всі матеріали</h2><p className="mt-2 text-sm text-p-muted">Уроки, презентації з озвучкою, відео, аудіо й книги збираються тут автоматично.</p><Link href="/parent/studio/new" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-p-primary px-4 text-sm font-bold text-white">Створити новий урок</Link></>)
         : <><h2 className="text-lg font-bold">Нічого не знайдено</h2><p className="mt-2 text-sm text-p-muted">{active.length ? `За фільтрами «${active.map(filter => filter.label).join("», «")}» матеріалів немає.` : "Немає матеріалів у цьому поданні."}</p>{active.length > 0 && <button type="button" onClick={resetAll} className="mt-4 min-h-11 rounded-xl border border-p-line px-4 text-sm font-bold">Скинути фільтри</button>}</>}
     </div> : <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map(item => {
       const checked = selected.includes(item.key);
       return <li key={item.key} className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-p-surface ${checked ? "border-p-primary" : "border-p-line"}`}>
-        <Link href={item.href} className={`relative block overflow-hidden ${item.cover ? "aspect-[16/9]" : "h-20 sm:h-auto sm:aspect-[16/9]"}`} tabIndex={-1} aria-hidden>
+        <Link href={item.href} className={`relative block overflow-hidden ${item.cover ? "aspect-[16/9]" : "h-28 sm:h-auto sm:aspect-[16/9]"}`} tabIndex={-1} aria-hidden>
           {item.cover
             // eslint-disable-next-line @next/next/no-img-element -- signed storage URLs, not optimisable by next/image
             ? <img src={item.cover} alt="" loading="lazy" className="h-full w-full object-cover" />
-            : <div className="flex h-full w-full items-center justify-center text-3xl sm:text-5xl" style={{ background: `hsl(${hue(item.subjectId ?? item.kind)} 70% 50% / 0.16)` }}>{kindIcons[item.kind]}</div>}
+            : <AutoCover subjectName={item.subjectName} />}
           <span className="absolute left-2 top-2 rounded-lg bg-black/65 px-2 py-1 text-xs font-bold text-white">{kindIcons[item.kind]} {kindLabels[item.kind]}</span>
         </Link>
         <div className="flex flex-1 flex-col p-4">
@@ -125,7 +128,7 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
             <Link href={item.href} className="inline-flex min-h-11 items-center rounded-xl bg-p-primary px-3 text-sm font-bold text-white">Відкрити</Link>
             <button type="button" disabled={busy} onClick={() => void archive([item.key], !item.archived)} className="min-h-11 rounded-xl border border-p-line px-3 text-sm font-semibold disabled:opacity-60">{item.archived ? "Повернути" : "В архів"}</button>
-            <label className="ml-auto flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" aria-label={`Вибрати: ${item.title}`} checked={checked} onChange={event => setSelected(current => event.target.checked ? [...current, item.key] : current.filter(key => key !== item.key))} />Вибрати</label>
+            {picking && <label className="ml-auto flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" aria-label={`Вибрати: ${item.title}`} checked={checked} onChange={event => setSelected(current => event.target.checked ? [...current, item.key] : current.filter(key => key !== item.key))} />Вибрати</label>}
           </div>
         </div>
       </li>;

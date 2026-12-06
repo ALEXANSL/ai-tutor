@@ -6,7 +6,9 @@ import { AddSubjectForm } from "@/components/parent/subjects/AddSubjectForm";
 import { uk } from "@/i18n/uk";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSubjectsOverview } from "@/server/subjects/queries";
-import { PageTitle, Panel } from "../ui";
+import { SubjectIcon } from "@/components/brand/SubjectIcon";
+import { subjectBrand } from "@/lib/subject-brand";
+import { PageTitle } from "../ui";
 
 /**
  * "Предмети" (US-3.1, US-3.2, and — since E-22/ADR-030 — US-22.1): activate a
@@ -23,37 +25,27 @@ export default async function SubjectsPage() {
     <>
       <SectionTabs section="subjects" />
       <PageTitle>{t.title}</PageTitle>
-      <p className="-mt-2 mb-4 text-[13px] text-p-muted">Готові уроки й додаткові матеріали шкільних предметів. Нові уроки створюються в Майстерні ШІ.</p>
-      <AddSubjectForm />
-      <div className="grid gap-3.5 min-[720px]:grid-cols-2">
-        {subjects.map((s) => (
-          <Panel key={s.id}>
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[15px] font-bold">{s.name}</span>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white ${s.active ? "bg-p-success" : "bg-p-muted"}`}
-                  >
-                    {s.active ? t.status.active : t.status.inactive}
-                  </span>
-                  <ActiveToggle
-                    action={toggleSubjectActiveAction}
-                    idFieldName="subjectId"
-                    id={s.id}
-                    active={s.active}
-                    labels={t.toggleActive}
-                  />
-                </div>
-              </div>
-              <p className="text-[13px] text-p-muted">Готові уроки та додаткові матеріали</p>
-              <Link href={`/parent/subjects/${s.id}`} className="text-[12px] font-bold text-p-primary">
-                {t.open}
+      <p className="-mt-2 mb-4 text-[15px] text-p-muted">Натисни на предмет, щоб побачити його уроки. Нові уроки готує Майстерня ШІ.</p>
+      {/* Deeper review 2026-12-06: the whole card opens the subject; the rare "add subject" form goes last. */}
+      <ul className="mb-5 grid gap-3 min-[720px]:grid-cols-2">
+        {subjects.map((s) => {
+          const brand = subjectBrand(s.name);
+          return (
+            <li key={s.id} className={`flex items-center gap-3 rounded-2xl border border-p-line bg-p-surface p-3.5 ${s.active ? "" : "opacity-70"}`}>
+              <Link href={`/parent/subjects/${s.id}`} className="flex min-h-14 min-w-0 flex-1 items-center gap-3">
+                <SubjectIcon icon={brand.icon} color={brand.color} className="h-12 w-12 flex-none" />
+                <span className="min-w-0">
+                  <span className="block text-[17px] font-bold leading-snug">{s.name}</span>
+                  <span className="block text-[13px] text-p-muted">{s.active ? t.status.active : t.status.inactive}</span>
+                </span>
+                <span aria-hidden="true" className="ml-auto text-xl text-p-muted">›</span>
               </Link>
-            </div>
-          </Panel>
-        ))}
-      </div>
+              <ActiveToggle action={toggleSubjectActiveAction} idFieldName="subjectId" id={s.id} active={s.active} labels={t.toggleActive} />
+            </li>
+          );
+        })}
+      </ul>
+      <AddSubjectForm />
     </>
   );
 }

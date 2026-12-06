@@ -4,6 +4,8 @@
  * Moods map to the tutor's states: calm (default), wow (fact), think (question),
  * wink (hint), joy (success).
  */
+import { useId } from "react";
+
 export type VohnykMood = "calm" | "wow" | "think" | "wink" | "joy";
 
 const INK = "#2B2A28";
@@ -88,8 +90,9 @@ function Face({ mood }: { mood: VohnykMood }) {
 }
 
 export function Vohnyk({ mood = "calm", sparks = true, className, title }: { mood?: VohnykMood; sparks?: boolean; className?: string; title?: string }) {
-  // Same gradient for every instance, so a shared id is safe and needs no hook (works in Server Components).
-  const id = "vohnyk";
+  // Own gradient id per instance: a shared id breaks every copy when the first
+  // one sits in a hidden (display:none) block, e.g. the phone-only top bar.
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   return (
     <svg viewBox="0 0 200 200" className={className} role={title ? "img" : undefined} aria-hidden={title ? undefined : true} aria-label={title}>
       <defs>
