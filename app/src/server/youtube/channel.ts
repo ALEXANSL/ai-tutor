@@ -44,7 +44,29 @@ export async function refreshGradeSection(access: string, grade: number | null, 
   }
 }
 
-/** Finds (and renames to the house format) or creates the subject's playlist of the current grade. */
+/** Section on the channel home for courses outside the school timetable (no grade). */
+export const COURSES_SECTION = "Пізнавальні курси";
+
+/** Playlists of the family's courses (subjects of kind "course") — kept without a grade and out
+ * of the grade sections, in their own home-page section (best effort). */
+export async function refreshCoursesSection(access: string, ids: string[]) {
+  if (!ids.length) return false;
+  try {
+    await upsertPlaylistSection(access, COURSES_SECTION, ids);
+    return true;
+  } catch (error) {
+    console.error(`youtube courses section failed: ${(error as Error).message}`);
+    return false;
+  }
+}
+
+/** Ids of the course playlists remembered in the settings (slot "0:<course subject id>"). */
+export function coursePlaylistIds(slots: Record<string, string>, courseIds: ReadonlySet<string>) {
+  return [...new Set(Object.entries(slots).filter(([slot]) => slot.startsWith("0:") && courseIds.has(slot.slice(2))).map(([, id]) => id))];
+}
+
+/** Finds (and renames to the house format) or creates the subject's playlist of the current grade.
+ * `grade` null: a course outside the school timetable — a playlist without a grade. */
 export async function subjectPlaylist(access: string, family: string, settings: YouTubeSettings, grade: number | null, subjectId: string, subject: string) {
   const playlists = await myPlaylists(access);
   const wanted = playlistTitle(subject, grade);
@@ -54,9 +76,11 @@ export async function subjectPlaylist(access: string, family: string, settings: 
     found = { ...found, title: wanted };
   }
   const id = found?.id ?? await createPlaylist(access, wanted, settings.privacy);
-  await updateYouTubeSettings(family, { playlists: { ...settings.playlists, [playlistSlot(grade, subjectId)]: id } });
+  const slots = { ...settings.playlists, [playlistSlot(grade, subjectId)]: id };
+  await updateYouTubeSettings(family, { playlists: slots });
   const list = found ? playlists.map(p => p.id === id ? { ...p, title: wanted } : p) : [...playlists, { id, title: wanted }];
-  await refreshGradeSection(access, grade, list);
+  if (grade) await refreshGradeSection(access, grade, list);
+  else await refreshCoursesSection(access, [...new Set(Object.entries(slots).filter(([slot]) => slot.startsWith("0:")).map(([, value]) => value))]);
   return id;
 }
 
@@ -81,16 +105,22 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     }
   };
   const scope = forFamily(family);
-  const { data: subjects } = await scope.select("subjects", "id,name_uk").returns<{ id: string; name_uk: string }[]>();
+  const { data: subjects } = await scope.select("subjects", "id,name_uk,kind").returns<{ id: string; name_uk: string; kind?: string | null }[]>();
+  // Courses outside the school timetable keep playlists and titles without a grade.
+  const courseIds = new Set((subjects ?? []).filter(s => s.kind === "course").map(s => s.id));
+  const courseNames = new Set((subjects ?? []).filter(s => s.kind === "course").map(s => s.name_uk));
+  const gradeOf = (subject: string | null | undefined) => subject && courseNames.has(subject) ? null : grade;
   const { data: decks } = await scope.select("jobs", "payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ payload: NarratedDeck }[]>();
 
   // 1. Playlists: rename ungraded/uppercase ones to the house format, remember which subject each holds.
   const playlists = await myPlaylists(access);
   const slots = { ...settings.playlists };
   const subjectOfPlaylist = new Map<string, string>();
+  const coursePlaylists = new Set(coursePlaylistIds(slots, courseIds));
   for (const playlist of playlists) {
-    const ownGrade = playlistGrade(playlist.title) ?? grade;
-    const subject = (subjects ?? []).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
+    const isCourse = coursePlaylists.has(playlist.id);
+    const ownGrade = isCourse ? null : playlistGrade(playlist.title) ?? grade;
+    const subject = (subjects ?? []).filter(s => isCourse ? courseIds.has(s.id) : !courseIds.has(s.id)).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
     const name = subject?.name_uk ?? playlist.title.replace(/\d{1,2}\s*-?\s*(й\s*)?клас\p{L}*|(^|\s)нуш(?=$|\s)/giu, " ").trim();
     subjectOfPlaylist.set(playlist.id, name);
     if (!playlistKey(name)) continue;
@@ -146,20 +176,20 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
     const plan = deck?.generated?.plan?.slides ?? [];
     const base = deck?.title ?? video.snippet.title;
-    const written = await writeVideoDescription(family, { title: base, subject, grade, deck }).catch(error => {
+    const written = await writeVideoDescription(family, { title: base, subject, grade: gradeOf(subject), deck }).catch(error => {
       console.error(`youtube description writer failed for "${video.snippet.title}": ${(error as Error).message}`);
       return null;
     });
     const description = written?.description
-      ?? videoDescription({ title: base, subject, grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
-    const title = searchTitle(written?.title ?? video.snippet.title, subject, grade);
+      ?? videoDescription({ title: base, subject, grade: gradeOf(subject), headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
+    const title = searchTitle(written?.title ?? video.snippet.title, subject, gradeOf(subject));
     if (written) seoDone.add(video.id);
     if (description === video.snippet.description && title === video.snippet.title) return;
     const snippet = {
       ...video.snippet,
       title,
       description,
-      tags: videoTags(title, subject, grade, [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
+      tags: videoTags(title, subject, gradeOf(subject), [...(written?.tags ?? []), ...(video.snippet.tags ?? [])]),
       categoryId: YOUTUBE_EDUCATION_CATEGORY,
       defaultLanguage: video.snippet.defaultLanguage ?? "uk",
       defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk",
@@ -182,12 +212,13 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   for (const video of live) {
     if (video.status.privacyStatus === "private") continue;
     const subject = videoSubject.get(video.id) || null;
-    const title = searchTitle(video.snippet.title, subject, grade);
+    const own = gradeOf(subject);
+    const title = searchTitle(video.snippet.title, subject, own);
     const description = withoutParagraphNumbers(video.snippet.description ?? "");
-    const phrase = searchPhrases(subject, grade)[0]!;
+    const phrase = searchPhrases(subject, own)[0]!;
     const tagged = (video.snippet.tags ?? []).includes(phrase);
     if (title === video.snippet.title && tagged && description === (video.snippet.description ?? "")) continue;
-    const tags = tagged ? video.snippet.tags : videoTags(title, subject, grade, video.snippet.tags ?? []);
+    const tags = tagged ? video.snippet.tags : videoTags(title, subject, own, video.snippet.tags ?? []);
     if (await attempt("назва й ключові слова", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title, description, tags, categoryId: YOUTUBE_EDUCATION_CATEGORY }))) {
       if (title !== video.snippet.title) report.titlesFixed!++;
       if (!tagged) report.searchTuned!++;
@@ -202,6 +233,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
 
   // 3. The grade's section on the channel home page.
   report.section = await refreshGradeSection(access, grade, playlists);
+  await refreshCoursesSection(access, [...coursePlaylists]);
   // 4. Channel keywords for search (the parent's own description and keywords stay).
   const names = [...new Set([...subjectOfPlaylist.values()].filter(n => playlistKey(n)))];
   if (await attempt("ключові слова каналу", "канал", async () => { if (await tuneChannelSearch(access, channelKeywords(names, grade), CHANNEL_ABOUT)) report.searchTuned!++; })) { /* counted above */ }

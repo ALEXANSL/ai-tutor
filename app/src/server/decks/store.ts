@@ -24,10 +24,13 @@ export async function updateDeck(family: string, id: string, deck: NarratedDeck,
 }
 
 export async function listStudioDeckVideos(family: string) {
-  const { data, error } = await forFamily(family).select("jobs", "id,subjectId:payload->>subjectId,title:payload->>title,state:payload->>state,video:payload->video->>state,rendered:payload->video->>rendered")
+  const { data, error } = await forFamily(family).select("jobs", "id,subjectId:payload->>subjectId,title:payload->>title,state:payload->>state,video:payload->video->>state,rendered:payload->video->>rendered,"
+    + "videoAt:payload->video->>at,published:payload->>published,youtube:payload->youtube->>state,youtubeVideo:payload->youtube->>videoId,youtubeVideoAt:payload->youtube->>videoAt,youtubeError:payload->youtube->>error")
     .eq("type", DECK_TYPE).order("created_at", { ascending: false }).returns<{
       id: string; subjectId: string; title: string; state: NarratedDeck["state"];
       video: NonNullable<NarratedDeck["video"]>["state"] | null; rendered: string | null;
+      videoAt?: string | null; published?: string | boolean | null; youtube?: NonNullable<NarratedDeck["youtube"]>["state"] | null;
+      youtubeVideo?: string | null; youtubeVideoAt?: string | null; youtubeError?: string | null;
     }[]>();
   if (error) throw new Error("Не вдалося отримати список відеоуроків.");
   return data ?? [];

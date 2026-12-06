@@ -55,9 +55,9 @@ async function fixNarration(family: string, id: string, fixes: { index: number; 
   await updateDeck(family, id, fresh, { state: "processing", error: "", retry: null, video: null, slides, ...generated, youtube });
 }
 
-async function subjectName(family: string, subjectId: string) {
-  const { data } = await forFamily(family).select("subjects", "name_uk").eq("id", subjectId).maybeSingle<{ name_uk: string }>();
-  return data?.name_uk?.trim() || null;
+async function subjectInfo(family: string, subjectId: string) {
+  const { data } = await forFamily(family).select("subjects", "name_uk,kind").eq("id", subjectId).maybeSingle<{ name_uk: string; kind?: string | null }>();
+  return { name: data?.name_uk?.trim() || null, course: data?.kind === "course" };
 }
 
 async function save(family: string, id: string, youtube: DeckYouTube) {
@@ -90,8 +90,11 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
     if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
     const access = await youtubeAccessToken(refresh);
     if (deck.video?.state !== "ready" || !deck.video.at) throw new Error("Відео уроку ще не готове.");
-    const subject = await subjectName(family, deck.subjectId);
-    const grade = await currentGrade(family);
+    // A course outside the school timetable (or a standalone course deck) goes without a grade:
+    // its own playlist in «Пізнавальні курси», not «Предмет · N клас».
+    const info = await subjectInfo(family, deck.subjectId);
+    const subject = info.name;
+    const grade = info.course || deck.generated?.standaloneCourse ? null : await currentGrade(family);
 
     if (y.videoAt !== deck.video.at && !y.override) {
       if (y.quality?.videoAt !== deck.video.at) {

@@ -128,6 +128,22 @@ export async function revoiceDeck(id: string, form?: FormData) {
 export async function publishDeck(id: string, published: boolean) {
   const { familyId } = await requireParentAccess();
   z.boolean().parse(published);
+  await setDeckPublished(familyId, id, published);
+}
+
+/** «Опублікувати дитині вибрані» on the lessons dashboard: each ready lesson is published the
+ * same way as its own button (and goes to YouTube when the channel is connected). One lesson
+ * that cannot be published never stops the others. */
+export async function publishDecks(form: FormData) {
+  const { familyId } = await requireParentAccess();
+  const ids = z.array(z.string().uuid()).max(100).parse(form.getAll("ids").map(String));
+  for (const id of new Set(ids)) {
+    await setDeckPublished(familyId, id, true).catch(error => console.error(`bulk publish ${id} failed: ${(error as Error).message}`));
+  }
+  revalidatePath("/parent/studio/presentations");
+}
+
+async function setDeckPublished(familyId: string, id: string, published: boolean) {
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.ready && s.narration)) throw new Error("Публікація доступна після озвучення всіх слайдів.");
   if (published && deck.generated?.standaloneCourse) {
