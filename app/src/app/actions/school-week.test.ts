@@ -8,6 +8,8 @@ vi.mock("@/server/eschool/store", () => ({ readSchoolDoc: f.read, SCHOOL_ENTRY: 
 vi.mock("@/server/studio/workflow", () => ({ startStudio: f.start }));
 vi.mock("@/server/studio/wake", () => ({ kickStudio: f.kick }));
 vi.mock("@/server/studio/prep-queue", () => ({ savePrepQueue: f.save }));
+const budget = vi.hoisted(() => ({ left: 300, record: vi.fn() }));
+vi.mock("@/server/studio/auto-prep", () => ({ prepBudget: async () => ({ limit: 300, left: budget.left, estimateUsd: 4 }), prepKey: (s: string | null, t: string, l: string) => `${s}:${t || l}`, recordPrepLaunch: budget.record }));
 vi.mock("@/server/studio/week-prep", async () => {
   const { schoolSubjectCandidates } = await import("@/lib/eschool-subject-match");
   return {
@@ -63,4 +65,13 @@ it("rejects empty items, a too-small limit and parents without access before spe
   f.auth.mockRejectedValue(new Error("parent only"));
   await expect(queueSchoolWeekAction({})).rejects.toThrow("parent only");
   expect(f.start).not.toHaveBeenCalled();
+});
+
+it("stops at the monthly limit and records what it started (D-157a)", async () => {
+  budget.left = 5;
+  const items = [{ lessonId, homeworkIds: [], wish: "", narratedDeck: true }, { lessonId, homeworkIds: [hwId], wish: "", narratedDeck: true }];
+  const result = await queueSchoolWeekAction({ queueId: queue, budgetUsd: 2, commonWish: "", items });
+  budget.left = 300;
+  expect(result.status === "ok" && result.results.map(r => r.status)).toEqual(["ok", "error"]);
+  expect(budget.record).toHaveBeenCalledWith("fam", [expect.objectContaining({ key: `${subject}:Дроби` })]);
 });

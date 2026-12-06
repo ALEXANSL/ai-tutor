@@ -1,20 +1,22 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/actions/auto-prep", () => ({ decideAutoPrepAction: vi.fn(), setAutoPrepLimitAction: vi.fn(), setAutoPrepSubjectsAction: vi.fn() }));
+vi.mock("@/app/actions/auto-prep", () => ({ setAutoPrepLimitAction: vi.fn(), setAutoPrepSubjectsAction: vi.fn() }));
+vi.mock("@/app/actions/school-week", () => ({ queueSchoolWeekAction: vi.fn() }));
 import { AutoPrepPanel } from "./AutoPrepPanel";
+import { WeekPrep, type WeekPrepRow } from "./WeekPrep";
 
-const view = { monthlyUsd: 300, spent: 12.5, reserved: 4, estimateUsd: 4, recent: [], subjects: [{ id: "m", name: "Математика", on: true }, { id: "g", name: "Німецька мова", on: false }],
-  proposals: [{ key: "m:дроби", date: "2026-12-08", subject: "Математика", topic: "Дроби", homework: 1 }, { key: "h:греція", date: "2026-12-09", subject: "Історія", topic: "Стародавня Греція", homework: 0 }] };
-
-it("lists the proposed topics, all picked, with the total cost and nothing started without a click", () => {
-  const html = renderToStaticMarkup(<AutoPrepPanel view={view} />);
-  expect(html).toContain("Дроби"); expect(html).toContain("Стародавня Греція"); expect(html).toContain("є ДЗ");
-  expect(html).toContain("Підготувати вибрані: 2 (≈ $8)");
-  expect(html).toContain("Без вашого підтвердження нічого не створюється");
-  expect(html).toContain("Залишок ≈ $284");
+it("shows this month's spend against the limit and the subjects pre-ticked", () => {
+  const html = renderToStaticMarkup(<AutoPrepPanel view={{ monthlyUsd: 300, spent: 12.5, reserved: 4, left: 283.5, estimateUsd: 4, subjects: [{ id: "m", name: "Математика", on: true }, { id: "g", name: "Німецька мова", on: false }] }} />);
+  expect(html).toContain("цього місяця $13 (+$4 готується) з $300");
+  expect(html).toContain("Математика"); expect(html).toContain("Німецька мова");
 });
 
-it("says when there is nothing new to approve", () => {
-  expect(renderToStaticMarkup(<AutoPrepPanel view={{ ...view, proposals: [] }} />)).toContain("Нових тем немає");
+const row = (key: string, extra: Partial<WeekPrepRow>): WeekPrepRow => ({ key, date: "2026-12-08", lessonId: key, homework: [], subject: "Історія", topic: "Греція", time: "", existing: null, book: null, ...extra });
+
+it("pre-ticks the suggested lessons, marks prepared ones and shows the cost before the parent presses «Підготувати»", () => {
+  const html = renderToStaticMarkup(<WeekPrep days={[{ date: "2026-12-08", rows: [row("a", { suggested: true }), row("b", { prepared: true, topic: "Рим" })] }]} budget={{ left: 100, estimateUsd: 4 }} />);
+  expect(html).toContain("Підготувати (1)");
+  expect(html).toContain("Уже готується або готово");
+  expect(html).toContain("Орієнтовно ≈ $4 за 1 урок");
 });

@@ -1,21 +1,15 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { forFamily } from "@/server/db/family-scope";
-import { listSchoolEntries } from "@/server/eschool/store";
 import { normalizedSchoolSubject, type SchoolEntry, type SchoolEntryView } from "@/lib/eschool";
-import { schoolPrepRequest } from "@/lib/school-week";
-import { weekTopicHint } from "@/lib/school-week-topics";
-import { studioRequestSchema } from "@/lib/studio";
 import { studioDeckId } from "@/server/decks/lesson-deck";
-import { entrySubjectId, schoolSubjects, subjectBaseTopics } from "./week-prep";
-import { savePrepQueue, type PrepQueueItem } from "./prep-queue";
-import { readStudioProject } from "./store";
+import { entrySubjectId, schoolSubjects } from "./week-prep";
 
 /**
- * D-157: preparation of the lessons on the synced school schedule. The topics of the next two
- * weeks are PROPOSED to the parent (Alex 2026-12-06: nothing is generated without his yes);
- * each topic he approves becomes an ordinary autonomous Studio project with a narrated
- * presentation, within his monthly limit. Each topic is prepared (or skipped) once.
+ * D-157a: preparation of the lessons on the synced school schedule happens only on the parent's
+ * yes, in «Підготовка на тиждень» (Alex 2026-12-06). This module holds the monthly limit, the
+ * subjects suggested (pre-ticked) there, and the ledger of started topics, so a topic is not
+ * suggested or paid for twice and launches stop at the limit.
  */
 export const AUTO_PREP_SETTINGS = "studio.auto-prep-settings";
 export const AUTO_PREP_LEDGER = "studio.auto-prep";
@@ -26,10 +20,6 @@ export const AUTO_PREP_DEFAULT_LIMIT = 300;
 export const AUTO_PREP_DAYS = 14;
 /** Typical full cost of one topic (Studio lesson + presentation + pictures + checks), docs/03. */
 export const AUTO_PREP_TOPIC_ESTIMATE_USD = 4;
-/** The Studio text budget of one topic; the presentation has its own accounting. */
-export const AUTO_PREP_STUDIO_BUDGET_USD = 2;
-/** Topics one approval may start at once. */
-export const AUTO_PREP_PER_RUN = 20;
 
 /** subjectIds: the subjects prepared automatically; null = the default set (AUTO_PREP_DEFAULT_SUBJECTS). */
 export interface AutoPrepSettings { version: 1; monthlyUsd: number; updatedAt: string; subjectIds?: string[] | null }
@@ -133,78 +123,36 @@ export async function autoPrepMonthSpend(familyId: string, items: readonly AutoP
   return { spent: Math.round(spent * 100) / 100, reserved: Math.round(reserved * 100) / 100 };
 }
 
-export type AutoPrepRun = { status: "ok"; launched: AutoPrepItem[]; waiting: number; spent: number; reserved: number; limit: number };
-
-async function proposals(familyId: string, childId: string, settings: AutoPrepSettings | null, ledger: AutoPrepLedger, now: Date) {
-  const [{ entries }, subjects] = await Promise.all([listSchoolEntries(familyId, childId), schoolSubjects(familyId)]);
-  const done = new Set(ledger.items.map(item => item.key));
-  const allowed = autoPrepSubjectIds(settings, subjects);
-  const todo = autoPrepCandidates(entries, subjects, kyivDate(now)).filter(candidate => !done.has(candidate.key) && allowed.has(candidate.subjectId));
-  return { entries, subjects, todo };
+/** The key of a prepared diary lesson: one per subject and topic (a lesson without a topic by its diary id). */
+export function prepKey(subjectId: string | null, topic: string, lessonId: string | null) {
+  const normalized = normalizedTopic(topic);
+  return subjectId && normalized ? `${subjectId}:${normalized}` : `lesson:${lessonId ?? normalized}`;
 }
 
-/** Starts the topics the parent approved (by key), nearest first, while they fit in the monthly limit. */
-export async function planAutoPrep(familyId: string, childId: string, keys: readonly string[], now = new Date()): Promise<AutoPrepRun> {
+/** Topics already started from «Підготовка на тиждень» (so they are not suggested or paid for twice). */
+export async function preparedKeys(familyId: string) {
+  return new Set((await readLedger(familyId)).items.filter(item => !item.skipped).map(item => item.key));
+}
+
+/** The monthly limit and what is left of it, from the real AI call log of started topics. */
+export async function prepBudget(familyId: string, now = new Date()) {
   const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
   const limit = settings?.monthlyUsd ?? AUTO_PREP_DEFAULT_LIMIT;
-  const approved = new Set(keys);
-  const { entries, subjects, todo: all } = await proposals(familyId, childId, settings, ledger, now);
-  const todo = all.filter(candidate => approved.has(candidate.key));
   const { spent, reserved } = await autoPrepMonthSpend(familyId, ledger.items, now);
-  const { data: year } = await forFamily(familyId).select("academic_years", "grade").eq("status", "active").limit(1).maybeSingle<{ grade: number }>();
-  const grade = year?.grade ?? 6;
-  const { startStudio } = await import("./workflow");
-  const { kickStudio } = await import("./wake");
-  const launched: AutoPrepItem[] = [];
-  let budget = limit - spent - reserved;
-  const topicsOf = new Map<string, Awaited<ReturnType<typeof subjectBaseTopics>>>();
-  for (const candidate of todo) {
-    if (launched.length >= AUTO_PREP_PER_RUN || budget < AUTO_PREP_TOPIC_ESTIMATE_USD) break;
-    try {
-      if (!topicsOf.has(candidate.subjectId)) topicsOf.set(candidate.subjectId, await subjectBaseTopics(familyId, candidate.subjectId));
-      const topics = topicsOf.get(candidate.subjectId)!;
-      const history = entries.filter(view => entrySubjectId(view.entry, subjects) === candidate.subjectId);
-      const hint = weekTopicHint(candidate.lesson.entry, candidate.homework, history, topics);
-      // An existing lesson of the same topic is extended, never duplicated (D-144).
-      const base = hint && hint.how !== "predicted" ? { topicId: hint.topicId, title: hint.title, extend: true, predicted: false } : null;
-      const request = studioRequestSchema.parse(schoolPrepRequest(candidate.lesson.entry, candidate.homework, { wish: "", narratedDeck: true, budgetUsd: AUTO_PREP_STUDIO_BUDGET_USD, grade, subjectId: candidate.subjectId, base }));
-      const projectId = uuidFrom(`auto-prep:${familyId}:${candidate.key}`);
-      const existing = await readStudioProject(familyId, projectId);
-      if (!existing) { await startStudio(familyId, request, projectId); kickStudio(familyId, projectId); }
-      const item = { key: candidate.key, projectId, label: candidate.label, date: candidate.date, createdAt: now.toISOString() };
-      launched.push(item); ledger.items.push(item); budget -= AUTO_PREP_TOPIC_ESTIMATE_USD;
-    } catch (error) { console.error(`auto prep item failed: ${(error as Error).message}`); }
-  }
-  if (launched.length) {
-    await saveLedger(familyId, ledger);
-    const queueItems: PrepQueueItem[] = launched.map(item => ({ label: item.label, date: item.date, projectId: item.projectId, error: null }));
-    await savePrepQueue(familyId, uuidFrom(`auto-prep-queue:${familyId}:${now.toISOString()}`), { version: 1, createdAt: now.toISOString(), budgetUsd: AUTO_PREP_STUDIO_BUDGET_USD, items: queueItems }).catch(() => undefined);
-  }
-  return { status: "ok", launched, waiting: todo.length - launched.length, spent, reserved, limit };
+  return { limit, spent, reserved, left: Math.max(0, Math.round((limit - spent - reserved) * 100) / 100), settings, estimateUsd: AUTO_PREP_TOPIC_ESTIMATE_USD };
 }
 
-/** The parent says «не готувати» to topics: they are not proposed again. */
-export async function skipAutoPrep(familyId: string, childId: string, keys: readonly string[], now = new Date()) {
-  const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
-  const { todo } = await proposals(familyId, childId, settings, ledger, now);
-  const skip = todo.filter(candidate => keys.includes(candidate.key));
-  if (!skip.length) return 0;
-  ledger.items.push(...skip.map(candidate => ({ key: candidate.key, projectId: "", label: candidate.label, date: candidate.date, createdAt: now.toISOString(), skipped: true })));
+/** Records started topics in the monthly ledger. */
+export async function recordPrepLaunch(familyId: string, items: Omit<AutoPrepItem, "createdAt">[], now = new Date()) {
+  if (!items.length) return;
+  const ledger = await readLedger(familyId);
+  ledger.items.push(...items.map(item => ({ ...item, createdAt: now.toISOString() })));
   await saveLedger(familyId, ledger);
-  return skip.length;
 }
 
-/** What the parent sees: the limit, this month's spend, topics waiting for a yes, and the topics already started. */
-export async function autoPrepOverview(familyId: string, childId: string, now = new Date()) {
-  const [settings, ledger] = await Promise.all([readAutoPrepSettings(familyId), readLedger(familyId)]);
-  const [month, { subjects, todo }] = await Promise.all([autoPrepMonthSpend(familyId, ledger.items, now), proposals(familyId, childId, settings, ledger, now)]);
-  const allowed = autoPrepSubjectIds(settings, subjects);
-  return {
-    monthlyUsd: settings?.monthlyUsd ?? AUTO_PREP_DEFAULT_LIMIT, ...month,
-    estimateUsd: AUTO_PREP_TOPIC_ESTIMATE_USD,
-    proposals: todo.map(candidate => ({ key: candidate.key, date: candidate.date, subject: candidate.lesson.entry.source.subject, topic: candidate.lesson.entry.source.topic.trim().slice(0, 160), homework: candidate.homework.length })),
-    recent: ledger.items.filter(item => !item.skipped).slice(-12).reverse(),
-    subjects: subjects.map(subject => ({ ...subject, on: allowed.has(subject.id) })),
-  };
+/** The header of «Підготовка на тиждень»: this month's spend against the limit, and the subjects suggested. */
+export async function prepOverview(familyId: string, now = new Date()) {
+  const [budget, subjects] = await Promise.all([prepBudget(familyId, now), schoolSubjects(familyId)]);
+  const allowed = autoPrepSubjectIds(budget.settings, subjects);
+  return { monthlyUsd: budget.limit, spent: budget.spent, reserved: budget.reserved, left: budget.left, estimateUsd: budget.estimateUsd, subjects: subjects.map(subject => ({ ...subject, on: allowed.has(subject.id) })) };
 }
-
