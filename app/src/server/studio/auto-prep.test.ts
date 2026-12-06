@@ -34,3 +34,10 @@ it("takes each subject topic of the next two weeks once, nearest first, only wit
 it("normalizes topic spellings and adds days across months", () => {
   expect(normalizedTopic("§ 12. Дроби")).toBe(normalizedTopic("Дроби.")); expect(addDays("2026-12-30", 3)).toBe("2027-01-02");
 });
+
+it("prepares the knowledge subjects by default and the parent's own choice once made", async () => {
+  const { autoPrepSubjectIds } = await import("./auto-prep");
+  const all = [{ id: "m", name: "Математика" }, { id: "g", name: "Німецька мова" }, { id: "u", name: "Українська мова" }, { id: "l", name: "Зарубіжна література" }, { id: "t", name: "Технології" }, { id: "n", name: "Пізнаємо природу" }];
+  expect([...autoPrepSubjectIds(null, all)].sort()).toEqual(["l", "m", "n", "u"]);
+  expect([...autoPrepSubjectIds({ subjectIds: ["g", "gone"] }, all)]).toEqual(["g"]);
+});
