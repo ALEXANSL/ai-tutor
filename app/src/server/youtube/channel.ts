@@ -1,16 +1,18 @@
 import "server-only";
 import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
-import { NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { START_HERE_PLAYLIST, startHereDescription, startHereVideos } from "@/lib/youtube-start-here";
+import { FAMILY_STORY, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import {
-  createPlaylist, describePlaylist, markMadeForKids, tuneChannelSearch, myPlaylists, myUploads, playlistVideoIds, renamePlaylist, setVideoPrivacy, updateVideoSnippet,
-  upsertPlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
+  addToPlaylist, createPlaylist, describePlaylist, markMadeForKids, tuneChannelSearch, myPlaylists, myUploads, playlistItems, playlistVideoIds, removeFromPlaylist, renamePlaylist, setChannelTrailer, setVideoPrivacy, updateVideoSnippet,
+  upsertPlaylistSection, upsertSinglePlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
 import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
+import { lessonChapters } from "./chapters";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -20,6 +22,8 @@ import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
  */
 /** Bump to rewrite every video's title and description once more (2026-12-04: titles name the real topic). */
 export const SEO_VERSION = 1;
+/** D-164: bump to add chapters once more to every lesson video the app uploaded. */
+export const CHAPTERS_VERSION = 1;
 
 /** Alex 2026-12-04: the channel's "About" tells his story; no "за програмою НУШ" claim. */
 export const CHANNEL_ABOUT = [
@@ -86,7 +90,7 @@ export async function subjectPlaylist(access: string, family: string, settings: 
   return id;
 }
 
-export interface TidyReport { coversSet?: number; playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; searchTuned?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
+export interface TidyReport { chaptersAdded?: number; startHere?: boolean; trailer?: boolean; coversSet?: number; playlistsRenamed: number; descriptionsAdded: number; titlesFixed?: number; duplicatesHidden?: number; searchTuned?: number; markedForKids: number; section: boolean; videos: number; failed: number; problem?: string }
 
 /** "Навести порядок на каналі": house-format playlist names, a description for every
  * video that has none, readable titles, the "made for kids" mark and the grade section.
@@ -112,7 +116,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const courseIds = new Set((subjects ?? []).filter(s => s.kind === "course").map(s => s.id));
   const courseNames = new Set((subjects ?? []).filter(s => s.kind === "course").map(s => s.name_uk));
   const gradeOf = (subject: string | null | undefined) => subject && courseNames.has(subject) ? null : grade;
-  const { data: decks } = await scope.select("jobs", "payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ payload: NarratedDeck }[]>();
+  const { data: decks } = await scope.select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ id: string; payload: NarratedDeck }[]>();
 
   // 1. Playlists: rename ungraded/uppercase ones to the house format, remember which subject each holds.
   const playlists = await myPlaylists(access);
@@ -122,8 +126,10 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // D-162: «Від автора» is not a subject: never renamed, its videos keep their own text and audience.
   const authorVideos = new Set(settings.author?.videos ?? []);
   const isAuthorList = (p: { id: string; title: string }) => p.id === settings.author?.playlistId || p.title.trim().toLowerCase() === AUTHOR_PLAYLIST.toLowerCase();
+  // D-164: «Почни тут» holds lessons of many subjects; it is not a subject playlist either.
+  const isStartList = (p: { id: string; title: string }) => p.id === settings.startHere?.playlistId || p.title.trim() === START_HERE_PLAYLIST;
   for (const playlist of playlists) {
-    if (isAuthorList(playlist)) continue;
+    if (isAuthorList(playlist) || isStartList(playlist)) continue;
     const isCourse = coursePlaylists.has(playlist.id);
     const ownGrade = isCourse ? null : playlistGrade(playlist.title) ?? grade;
     const subject = (subjects ?? []).filter(s => isCourse ? courseIds.has(s.id) : !courseIds.has(s.id)).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
@@ -152,10 +158,12 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       for (const id of await playlistVideoIds(access, playlist.id)) authorVideos.add(id);
       continue;
     }
+    if (isStartList(playlist)) continue;
     for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
   }
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
-  const videos = (await myUploads(access)).filter(v => !authorVideos.has(v.id));
+  const uploads = await myUploads(access);
+  const videos = uploads.filter(v => !authorVideos.has(v.id));
   report.videos = videos.length;
 
   // The same lesson uploaded twice: the newest copy stays public, older ones become private
@@ -181,6 +189,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // description, and once every video already on the channel (SEO_VERSION). In batches, so a
   // nightly run stays short; the rest continue the next night. A failed writer falls back to the template.
   const seoDone = new Set(settings.seo?.version === SEO_VERSION ? settings.seo.done : []);
+  const chaptersDone = new Set(settings.chapters?.version === CHAPTERS_VERSION ? settings.chapters.done : []);
   const live = videos.filter(v => v.status.privacyStatus !== "private");
   const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)).slice(0, 30);
   for (let i = 0; i < toWrite.length && Date.now() < deadline; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
@@ -211,6 +220,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       if (snippet.title !== video.snippet.title) report.titlesFixed!++;
       video.snippet = snippet;
       report.descriptionsAdded++;
+      chaptersDone.delete(video.id); // the new text has no chapters yet: added below
     } else seoDone.delete(video.id);
   }));
   await updateYouTubeSettings(family, { seo: { version: SEO_VERSION, done: [...seoDone].slice(-500) } });
@@ -254,12 +264,37 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     }
   }
 
+  // D-164: chapters in the descriptions of lesson videos this app uploaded (times from the slides'
+  // narration, no AI), a few per run. A video whose chapters cannot be made is not tried again.
+  const deckIdOf = new Map((decks ?? []).map(d => [d.payload, d.id]));
+  for (const video of live.filter(v => v.status.privacyStatus !== "private" && !chaptersDone.has(v.id) && !hasChapters(v.snippet.description)).slice(0, 8)) {
+    if (Date.now() > deadline + 60_000) break;
+    const deck = lessons.find(d => d.youtube?.videoId === video.id && d.youtube.videoAt === d.video?.at);
+    const id = deck && deckIdOf.get(deck);
+    if (!deck || !id) { chaptersDone.add(video.id); continue; }
+    const chapters = await lessonChapters(family, id, deck);
+    if (!chapters) { chaptersDone.add(video.id); continue; }
+    const description = withChapters(video.snippet.description ?? "", chapters);
+    if (await attempt("розділи уроку", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, description }))) {
+      video.snippet = { ...video.snippet, description };
+      chaptersDone.add(video.id);
+      report.chaptersAdded = (report.chaptersAdded ?? 0) + 1;
+    }
+  }
+  await updateYouTubeSettings(family, { chapters: { version: CHAPTERS_VERSION, done: [...chaptersDone].slice(-500) } });
+
   // 3. The grade's section on the channel home page.
   report.section = await refreshGradeSection(access, grade, playlists);
   await refreshCoursesSection(access, [...coursePlaylists]);
   // 4. Channel keywords for search (the parent's own description and keywords stay).
   const names = [...new Set([...subjectOfPlaylist.values()].filter(n => playlistKey(n)))];
   if (await attempt("ключові слова каналу", "канал", async () => { if (await tuneChannelSearch(access, channelKeywords(names, grade), CHANNEL_ABOUT)) report.searchTuned!++; })) { /* counted above */ }
+
+  // 5. D-164: the channel home for new visitors: the latest «Від автора» as the trailer and «Почни тут».
+  const publicIds = new Set(uploads.filter(v => v.status.privacyStatus === "public").map(v => v.id));
+  const trailer = [...(settings.author?.videos ?? [])].reverse().find(id => publicIds.has(id));
+  if (trailer) await attempt("трейлер каналу", "канал", async () => { report.trailer = await setChannelTrailer(access, trailer); });
+  await attempt("«Почни тут»", "канал", async () => { report.startHere = await refreshStartHere(access, family, settings, playlists, lessons, publicIds); });
   return report;
 }
 
@@ -270,4 +305,22 @@ export async function relinkDecks(family: string, from: string, to: string) {
     const deck = await getDeck(family, row.id);
     if (deck?.youtube?.videoId === from) await updateDeck(family, row.id, deck, { youtube: { ...deck.youtube, videoId: to, playlistItemId: undefined } });
   }
+}
+
+/** D-164: keeps the «Почни тут» playlist (best-reviewed lessons, one per subject first) and its home-page shelf. */
+async function refreshStartHere(access: string, family: string, settings: YouTubeSettings, playlists: { id: string; title: string }[], lessons: NarratedDeck[], publicIds: Set<string>) {
+  const wanted = startHereVideos(lessons.filter(d => d.youtube?.videoId && publicIds.has(d.youtube.videoId) && d.youtube.quality?.scores)
+    .map(d => ({ videoId: d.youtube!.videoId!, subject: d.subjectId, scores: d.youtube!.quality!.scores, at: d.youtube!.at ?? d.video?.at ?? "" })));
+  if (wanted.length < 3) return false;
+  let playlistId = playlists.find(p => p.id === settings.startHere?.playlistId || p.title.trim() === START_HERE_PLAYLIST)?.id;
+  if (!playlistId) {
+    playlistId = await createPlaylist(access, START_HERE_PLAYLIST, "public");
+    await describePlaylist(access, playlistId, START_HERE_PLAYLIST, startHereDescription(FAMILY_STORY));
+  }
+  const items = await playlistItems(access, playlistId);
+  for (const item of items) if (!wanted.includes(item.videoId)) await removeFromPlaylist(access, item.itemId);
+  for (const id of wanted) if (!items.some(i => i.videoId === id)) await addToPlaylist(access, playlistId, id);
+  await updateYouTubeSettings(family, { startHere: { playlistId, videos: wanted } });
+  await upsertSinglePlaylistSection(access, playlistId);
+  return true;
 }

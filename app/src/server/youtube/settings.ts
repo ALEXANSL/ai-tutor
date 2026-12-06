@@ -35,6 +35,10 @@ export interface YouTubeSettings {
   author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string };
   /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
   covers?: { version: number; done: string[]; blocked?: string };
+  /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */
+  chapters?: { version: number; done: string[] };
+  /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
+  startHere?: { playlistId: string; videos: string[] };
 }
 
 function rowId(familyId: string) {
