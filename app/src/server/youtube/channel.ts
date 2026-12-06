@@ -136,7 +136,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       report.playlistsRenamed++;
     }
     if (subject && !slots[playlistSlot(ownGrade, subject.id)]) slots[playlistSlot(ownGrade, subject.id)] = playlist.id;
-    // Search: a playlist says what it is in words people type ("історія 6 клас").
+    // Search: a playlist says what it is in words people type ("історія N клас").
     const about = playlistDescription(name, ownGrade);
     if (playlist.description !== about && await attempt("опис плейлиста", playlist.title, () => describePlaylist(access, playlist.id, playlist.title, about))) {
       playlist.description = about;

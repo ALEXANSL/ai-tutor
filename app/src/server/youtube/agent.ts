@@ -59,7 +59,7 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
     }
     if (y?.quality?.videoAt === at) continue;
     // A hand-uploaded copy is uploaded after its video was made; an older video of a similar
-    // topic is another lesson (titles now share the "| Історія 6 клас" tail).
+    // topic is another lesson (titles now share the "| Історія N клас" tail).
     const own = !y?.videoId ? uploads.find(v => !taken.has(v.id) && (v.snippet.publishedAt ?? "") >= at && matchLesson(titleKey(v.snippet.title), [{ title: titleKey(deck.title) }])) : undefined;
     if (own) {
       await updateDeck(familyId, row.id, deck, { youtube: { state: "ready", videoId: own.id, videoAt: at, at: new Date().toISOString() } });

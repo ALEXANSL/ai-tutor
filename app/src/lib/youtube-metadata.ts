@@ -45,8 +45,8 @@ export function cleanWrittenTitle(title: string | undefined) {
   return t;
 }
 
-/** The words people type into search ("історія 6 клас") go into the title (Alex 2026-12-04:
- * reach more children): "Природа Давньої Греції | Історія 6 клас", when it fits in 100 characters. */
+/** The words people type into search ("історія N клас") go into the title (Alex 2026-12-04:
+ * reach more children): "Природа Давньої Греції | Історія N клас", when it fits in 100 characters. */
 export function searchTitle(title: string, subject: string | null, grade?: number | null) {
   const base = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, ""));
   if (!subject) return base;

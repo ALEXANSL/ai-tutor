@@ -103,7 +103,7 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
     ctx.drawImage(big, 755, 120, 450, 450);
   }
 
-  // Chip: «Історія · 6 клас».
+  // Chip: «Історія · N клас».
   const chip = (input.chip ?? `${input.subject ? prettySubject(input.subject) : "Урок"}${input.grade ? ` · ${input.grade} клас` : ""}`).toUpperCase();
   ctx.font = "30px Nunito";
   const cw = ctx.measureText(chip).width + 48;
