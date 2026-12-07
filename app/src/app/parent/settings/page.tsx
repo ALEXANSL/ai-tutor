@@ -5,9 +5,6 @@ import { LiteratureExtractionPanel } from "@/components/parent/LiteratureExtract
 import { LiteratureImportPanel } from "@/components/parent/LiteratureImportPanel";
 import { GoogleDriveConnectPanel, type DriveConnectQueryStatus } from "@/components/parent/GoogleDriveConnectPanel";
 import { PinForm } from "@/components/parent/PinForm";
-import { YouTubePanel } from "@/components/parent/YouTubePanel";
-import { currentGrade, getYouTubeSettings } from "@/server/youtube/settings";
-import { channelLessons } from "@/server/youtube/agent";
 import { UrgentChannelsPanel } from "@/components/parent/UrgentChannelsPanel";
 import { uk } from "@/i18n/uk";
 import { parentSetAllowSkipTestsAction } from "@/app/actions/parent";
@@ -19,7 +16,7 @@ import { isEmailConfigured } from "@/server/notify/email";
 import { loadParentSettings } from "@/server/persona/service";
 import { PageTitle, Panel, parentButton } from "../ui";
 
-type Search = Promise<{ drive?: string; drive_error?: string; youtube?: string; youtube_error?: string; }>;
+type Search = Promise<{ drive?: string; drive_error?: string; }>;
 const KNOWN_ERRORS: DriveConnectQueryStatus[] = ["denied", "state", "not_configured", "failed"];
 
 // The content_qa sweep can process the whole library and take a while
@@ -31,16 +28,13 @@ export const maxDuration = 300;
 export default async function SettingsPage({ searchParams }: { searchParams: Search }) {
   const { familyId, via } = await requireParentAccess();
   const scope = forFamily(familyId);
-  const [settings, timeZone, drive, query, literatureMaterials, youtube] = await Promise.all([
+  const [settings, timeZone, drive, query, literatureMaterials] = await Promise.all([
     loadParentSettings(scope),
     getFamilyTimezone(scope),
     getDriveConnectionStatus(familyId),
     searchParams,
     listLiteratureCandidateMaterials(familyId),
-    getYouTubeSettings(familyId).catch(() => null),
   ]);
-  const grade = youtube ? await currentGrade(familyId).catch(() => null) : null;
-  const lessons = youtube ? await channelLessons(familyId).catch(() => null) : null;
   const t = uk.parent.settings;
   const queryStatus: DriveConnectQueryStatus =
     query.drive === "connected"
@@ -107,23 +101,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         )}
       </Panel>
       <Panel title="YouTube-канал">
-        {via === "account" ? (
-          <YouTubePanel
-            channel={youtube ? {
-              title: youtube.channelTitle, handle: youtube.channelHandle, auto: youtube.auto, privacy: youtube.privacy, grade,
-              connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(youtube.connectedAt)),
-            } : null}
-            connected={query.youtube === "connected"}
-            error={query.youtube_error ?? null}
-            lessons={lessons}
-            upkeep={youtube?.upkeep ? {
-              ...youtube.upkeep,
-              when: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(youtube.upkeep.at)),
-            } : null}
-          />
-        ) : (
-          <p className="text-sm">Підключити YouTube можна лише увійшовши своїм Google-акаунтом (не з режиму тата на планшеті).</p>
-        )}
+        {/* D-167: the channel, its queue, playlists and options live in the «Майстерня YouTube». */}
+        <p className="text-sm">Канал, черга викладання, плейлисти й налаштування — у <a href="/parent/youtube" className="font-bold text-p-primary underline">Майстерні YouTube</a>.</p>
       </Panel>
       <Panel title={t.maintenance.title}>
         <ContentQaSweepPanel />

@@ -36,8 +36,11 @@ export async function GET(request: NextRequest) {
   const youtubeState = request.cookies.get(YOUTUBE_STATE_COOKIE)?.value;
   const state0 = params.get("state");
   if (youtubeState && state0 && statesMatch(state0, youtubeState)) {
+    // D-167: the channel lives in the «Майстерня YouTube».
     const back = (query: string) => {
-      const res = to(query);
+      const res = NextResponse.redirect(`${base}/parent/youtube?${query}`, 303);
+      res.cookies.delete(STATE_COOKIE);
+      res.headers.set("Cache-Control", "no-store");
       res.cookies.set(YOUTUBE_STATE_COOKIE, "", { path: "/api/google", maxAge: 0 });
       return res;
     };
