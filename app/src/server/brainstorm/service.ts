@@ -10,7 +10,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
 import { exportFile, exportToGithub } from "./export";
 import {
-  AGENTS, BRAINSTORM_TYPE, TOPICS, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
+  AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
   devPlanMarkdown, devPlanPath, devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 
@@ -29,7 +29,7 @@ export const BRAINSTORM_ROUTES: Record<Who, { primary: Model; fallback: Model; m
   claude: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 4000 },
   gpt: { primary: { provider: "openai", model: "gpt-5.4" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 6000 },
   // Gemini Pro thinks before answering; the thinking counts against the output allowance.
-  gemini: { primary: { provider: "gemini", model: "gemini-3.1-pro-preview" }, fallback: { provider: "gemini", model: "gemini-3.1-flash-lite" }, maxTokens: 12000 },
+  gemini: { primary: { provider: "gemini", model: "gemini-3.1-pro-preview" }, fallback: { provider: "gemini", model: "gemini-3.1-flash-lite" }, maxTokens: 24000 },
   summary: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "openai", model: "gpt-5.4" }, maxTokens: 4000 },
   // D-167: Claude (the model behind Claude Code) drafts the work split, GPT (behind Codex) checks and agrees it.
   plan_draft: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 8000 },
@@ -72,13 +72,21 @@ async function route(familyId: string, who: Who): Promise<ModelRoute> {
   if (seeded.error) throw new AiNotConfiguredError("brainstorm_route");
   const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", role).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("brainstorm_route_read");
-  return data;
+  // Rows seeded earlier keep their models, but never a smaller answer allowance than the plan
+  // (Gemini Pro's thinking counts against it; a cut answer is a lost, paid turn).
+  const params = (data.params ?? {}) as Record<string, unknown>;
+  return { ...data, params: { ...params, max_tokens: Math.max(Number(params.max_tokens) || 0, plan.maxTokens) } } as ModelRoute;
 }
 
 /** The workshop's Gemini adapter answers with an envelope; a failed answer is a provider error here. */
 const gemini: ProviderAdapters["structured"][string] = async req => {
   const { data, usage } = await geminiStudio(req);
-  if (data.failure) throw new ProviderError(`gemini ${data.failure.code}`, "gemini", 200, true);
+  if (data.failure && req.schema === turnSchema && data.failure.code !== "STUDIO-AI-INCOMPLETE") {
+    // Close-but-not-exact turns are kept (see coerceTurn) instead of losing Gemini's paid answer.
+    const fixed = turnSchema.safeParse(coerceTurn(data.result));
+    if (fixed.success && fixed.data.message) return { data: fixed.data, usage };
+  }
+  if (data.failure) throw new ProviderError(`gemini ${data.failure.code}${data.failure.paths.length ? ` ${data.failure.paths.slice(0, 4).join(",")}` : ""}`, "gemini", 200, true);
   return { data: data.result, usage };
 };
 const deps = { ...defaultRouterDeps, providers: { ...defaultRouterDeps.providers, structured: { ...defaultRouterDeps.providers.structured, gemini } } };

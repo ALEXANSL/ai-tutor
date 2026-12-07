@@ -42,6 +42,51 @@ export const turnSchema = z.object({
 });
 export type Turn = z.infer<typeof turnSchema>;
 
+const NAME_BY_WORD: [RegExp, Reply["to"]][] = [[/claude|клод/i, "Claude"], [/gpt|openai|чат/i, "ChatGPT"], [/gemini|джеміні/i, "Gemini"]];
+const toName = (v: unknown) => NAME_BY_WORD.find(([re]) => re.test(String(v ?? "")))?.[1];
+function toStance(v: unknown): Reply["stance"] {
+  const t = String(v ?? "").toLowerCase();
+  if (/не\s*зг|disagree|проти|запереч/.test(t)) return "не згоден";
+  if (/допов|частк|partly|partial|add|уточн/.test(t)) return "доповнюю";
+  return "згоден";
+}
+const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : typeof v === "object" ? "" : String(v));
+
+/**
+ * D-152 fix 2: Gemini sees the schema only as text, so its turn can be close but not exact
+ * ("частково згоден", "GPT", replies as a map, prose around the JSON). This keeps its content
+ * instead of losing the whole turn: names, stances and missing optional fields are normalised;
+ * the message itself is never invented.
+ */
+export function coerceTurn(raw: unknown): unknown {
+  let v = raw;
+  if (typeof v === "string") {
+    const m = v.match(/\{[\s\S]*\}/);
+    try { v = m ? JSON.parse(m[0]) : v; } catch { return raw; }
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return raw;
+  const o = v as Record<string, unknown>;
+  const inner = ["result", "data", "turn", "response"].map(k => o[k]).find(x => x && typeof x === "object" && !Array.isArray(x)) as Record<string, unknown> | undefined;
+  const t = inner && !("message" in o) ? inner : o;
+  const rawReplies = Array.isArray(t.replies) ? t.replies
+    : t.replies && typeof t.replies === "object" ? Object.entries(t.replies as Record<string, unknown>).map(([to, point]) => (point && typeof point === "object" ? { to, ...(point as object) } : { to, point })) : [];
+  const replies: Reply[] = [];
+  for (const r of rawReplies) {
+    if (!r || typeof r !== "object") continue;
+    const x = r as Record<string, unknown>;
+    const to = toName(x.to ?? x.name ?? x.participant ?? x.speaker);
+    const point = str(x.point ?? x.text ?? x.comment ?? x.reply ?? x.reason).trim();
+    if (to && point && !replies.some(y => y.to === to)) replies.push({ to, stance: toStance(x.stance ?? x.position ?? x.attitude), point });
+  }
+  const message = str(t.message ?? t.text ?? t.reply ?? t.answer).trim();
+  const agree = t.agree === true || /^(true|так|yes)$/i.test(str(t.agree).trim());
+  return {
+    replies, message,
+    position: str(t.position).trim() || (message.split(/(?<=[.!?])\s/)[0] ?? "").slice(0, 300),
+    agree, consensus: agree ? str(t.consensus).trim() : "",
+  };
+}
+
 // ---------- catalogue: archive, topics, search ----------
 
 /** Topics for the catalogue: a fixed short list keeps filters predictable. */
@@ -270,6 +315,16 @@ export function sessionMarkdown(s: BrainstormSession) {
     lines.push(m.text, "", `**Позиція:** ${m.position ?? ""}${m.agree ? ` · **згоден:** ${m.consensus || "так"}` : ""}`, "");
   }
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+/** Why an AI missed a round, in plain words for Alex (the technical code stays in the logs). */
+export function turnErrorReason(error: string) {
+  if (/INCOMPLETE|MAX_TOKENS/i.test(error)) return "відповідь вийшла задовгою й обірвалась";
+  if (/SCHEMA|JSON/i.test(error)) return "відповідь прийшла не в тому форматі";
+  if (/REFUSAL/i.test(error)) return "модель відмовилась відповідати";
+  if (/interrupted|timeout/i.test(error)) return "сервіс не встиг відповісти";
+  if (/rejected|429|quota|key|configured/i.test(error)) return "сервіс відхилив запит (ключ, ліміт або оплата)";
+  return "сервіс недоступний";
 }
 
 // ---------- D-168: catalogue rules ----------

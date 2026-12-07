@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRound, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
+import { afterRound, coerceTurn, turnErrorReason, turnSchema, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
 
 const now = "2026-12-03T20:00:00.000Z";
 const turn = (round: number, speaker: "claude" | "gpt" | "gemini", agree = false, extra: Partial<BrainstormMessage> = {}): BrainstormMessage =>
@@ -187,5 +187,23 @@ describe("catalogue: archive, topics, search (D-168)", () => {
     expect(roundPrompt(s, "claude", 1)).toContain("Це продовження попереднього обговорення «Квест». Його висновок:\nРобимо пілот квесту");
     expect(summaryPrompt(s)).toContain("Робимо пілот квесту");
     expect(sessionMarkdown(s)).toContain("- Продовження обговорення «Квест» (`old`)");
+  });
+});
+
+describe("Gemini's close-but-not-exact turns are kept (D-152 fix 2)", () => {
+  it("normalises names, stances, maps and prose around the JSON", () => {
+    const raw = 'Ось відповідь: {"replies":{"GPT":{"stance":"частково згоден","point":"дорого"},"Claude":"так, квест"},"message":"Пропоную пілот.","agree":"false"}';
+    expect(turnSchema.parse(coerceTurn(raw))).toEqual({
+      replies: [{ to: "ChatGPT", stance: "доповнюю", point: "дорого" }, { to: "Claude", stance: "згоден", point: "так, квест" }],
+      message: "Пропоную пілот.", position: "Пропоную пілот.", agree: false, consensus: "",
+    });
+    expect(turnSchema.parse(coerceTurn({ result: { message: "Ні.", replies: [{ to: "Claude", stance: "Не згоден", point: "ризик" }, { to: "Алекс", point: "x" }], agree: true, consensus: "так" } })))
+      .toMatchObject({ replies: [{ to: "Claude", stance: "не згоден", point: "ризик" }], agree: true, consensus: "так" });
+  });
+
+  it("explains a missed turn in plain words", () => {
+    expect(turnErrorReason("gemini STUDIO-AI-INCOMPLETE")).toMatch(/обірвалась/);
+    expect(turnErrorReason("gemini STUDIO-AI-OUTPUT-SCHEMA replies.0.stance")).toMatch(/формат/);
+    expect(turnErrorReason("Gemini request rejected")).toMatch(/відхилив/);
   });
 });
