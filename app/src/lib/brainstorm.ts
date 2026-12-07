@@ -85,6 +85,8 @@ export interface BrainstormSession {
   note?: string;
   /** A round is in flight until then (two tabs never start the same round). */
   busyUntil?: string;
+  /** D-167: the development plan Claude and Codex agreed on after the discussion. */
+  devPlan?: DevPlan;
   createdAt: string;
   updatedAt: string;
 }
@@ -232,5 +234,99 @@ export function sessionMarkdown(s: BrainstormSession) {
     if (m.replies?.length) lines.push(...m.replies.map(r => `- **${r.to}** — ${r.stance}: ${r.point}`), "");
     lines.push(m.text, "", `**Позиція:** ${m.position ?? ""}${m.agree ? ` · **згоден:** ${m.consensus || "так"}` : ""}`, "");
   }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+// ---------- D-167: «Почати розробку» — Claude and Codex split the work ----------
+
+export const DEV_OWNERS = ["claude", "codex"] as const;
+export type DevOwner = (typeof DEV_OWNERS)[number];
+
+export const devTaskSchema = z.object({
+  id: z.string().describe("Короткий номер задачі: T1, T2, …"),
+  title: z.string().describe("Що зробити, одним реченням українською."),
+  owner: z.enum(DEV_OWNERS).describe("Хто робить: claude (Claude Code) або codex (OpenAI Codex)."),
+  why: z.string().describe("Навіщо, з посиланням на домовленість з обговорення."),
+  area: z.array(z.string()).describe("Файли або папки репозиторію, які ця задача змінює. Дві задачі різних виконавців не діляться файлами."),
+  dependsOn: z.array(z.string()).describe("Номери задач, які мають бути злиті в main раніше; порожньо, якщо незалежна."),
+  acceptance: z.array(z.string()).describe("Як перевірити, що зроблено (2–4 пункти)."),
+});
+export const devPlanSchema = z.object({
+  goal: z.string().describe("Що будуємо, 1–2 речення."),
+  tasks: z.array(devTaskSchema).describe("3–10 задач, кожна — один невеликий PR."),
+  needsAlex: z.array(z.string()).describe("Що потребує рішення чи дії Алекса до старту (гроші, ключі, вибір); порожньо, якщо нічого."),
+  notes: z.string().describe("Як виконавці домовились: чому саме такий поділ, що змінив рецензент."),
+});
+export type DevTask = z.infer<typeof devTaskSchema>;
+export type DevPlan = z.infer<typeof devPlanSchema> & { drafter: string; reviewer: string; costUsd: number; createdAt: string };
+
+export function devPlanPath(s: Pick<BrainstormSession, "id" | "createdAt">) {
+  return exportPath(s).replace(/\.md$/, "-plan.md");
+}
+
+const OWNER_LABEL: Record<DevOwner, string> = { claude: "Claude Code", codex: "Codex" };
+
+/** Problems that would make the two agents collide or wait forever; empty when the plan is workable. */
+export function planProblems(plan: Pick<DevPlan, "tasks">) {
+  const problems: string[] = [];
+  const ids = new Set(plan.tasks.map(t => t.id));
+  if (ids.size !== plan.tasks.length) problems.push("номери задач повторюються");
+  for (const t of plan.tasks) for (const d of t.dependsOn) if (!ids.has(d)) problems.push(`${t.id} залежить від невідомої ${d}`);
+  const norm = (a: string) => a.replace(/^\.?\//, "").replace(/\/$/, "");
+  for (const a of plan.tasks) for (const b of plan.tasks) {
+    if (a.id >= b.id || a.owner === b.owner) continue;
+    const clash = a.area.map(norm).find(x => b.area.map(norm).some(y => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
+    if (clash) problems.push(`${a.id} (${a.owner}) і ${b.id} (${b.owner}) змінюють те саме: ${clash}`);
+  }
+  // A dependency cycle means nobody can start.
+  const seen = new Map<string, number>();
+  const byId = new Map(plan.tasks.map(t => [t.id, t]));
+  const visit = (id: string): boolean => {
+    if (seen.get(id) === 1) return true;
+    if (seen.get(id) === 2) return false;
+    seen.set(id, 1);
+    const cyc = (byId.get(id)?.dependsOn ?? []).some(visit);
+    seen.set(id, 2);
+    return cyc;
+  };
+  if (plan.tasks.some(t => visit(t.id))) problems.push("задачі чекають одна на одну по колу");
+  return problems;
+}
+
+export function devPlanPrompt(s: BrainstormSession) {
+  return `Питання Алекса:\n${s.question}\n\nПідсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
+}
+
+/** The plan file both agents read and follow (docs/brainstorm/<date>-<id8>-plan.md). */
+export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
+  const tag = s.id.slice(0, 8);
+  const lines = [
+    `# План розробки: ${(s.question.split("\n")[0] ?? "").slice(0, 120)}`,
+    "",
+    `- Обговорення: \`${exportPath(s)}\` · сесія \`${s.id}\``,
+    `- План склав ${plan.drafter}, перевірив і погодив ${plan.reviewer} · ${plan.createdAt.slice(0, 16).replace("T", " ")} UTC · ${money(plan.costUsd)}`,
+    "",
+    `**Мета:** ${plan.goal}`,
+    "",
+    "## Як працювати за цим планом (Claude Code і Codex)",
+    "",
+    `1. Бери лише задачі зі своїм виконавцем (\`claude\` — Claude Code, \`codex\` — Codex). Чужі файли з поля «Що змінює» не чіпай.`,
+    `2. Задачу з «Чекає на» починай лише тоді, коли PR тих задач уже злито в main (перевір \`git log origin/main --grep "[plan ${tag} T…]"\`).`,
+    `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Зелений PR зливає його автор (правило проєкту) і пише результат Алексу.`,
+    "4. Якщо задача вимагає змін у чужій зоні або нового платного сервісу — не роби, а напиши Алексу, що потрібно.",
+    "5. Документи — джерело правди: рішення спершу в `docs/01-requirements.md` / `docs/STATUS.md`, потім код.",
+    "",
+  ];
+  if (plan.needsAlex.length) lines.push("## Потрібно від Алекса до старту", "", ...plan.needsAlex.map(x => `- ${x}`), "");
+  for (const owner of DEV_OWNERS) {
+    const own = plan.tasks.filter(t => t.owner === owner);
+    if (!own.length) continue;
+    lines.push(`## ${OWNER_LABEL[owner]}`, "");
+    for (const t of own) {
+      lines.push(`### ${t.id}. ${t.title}`, "", `- **Навіщо:** ${t.why}`, `- **Що змінює:** ${t.area.map(a => `\`${a}\``).join(", ") || "—"}`,
+        `- **Чекає на:** ${t.dependsOn.join(", ") || "нічого, можна починати"}`, "- **Готово, коли:**", ...t.acceptance.map(a => `  - ${a}`), "");
+    }
+  }
+  if (plan.notes) lines.push("## Як домовились", "", plan.notes, "");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
