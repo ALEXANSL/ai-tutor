@@ -100,7 +100,7 @@ describe("Gemini (and every AI) must answer the others (D-152 fix)", () => {
   });
 });
 
-describe("«Почати розробку»: Claude and Codex split the work (D-169)", () => {
+describe("«Почати розробку»: Claude and Codex split the work (D-167)", () => {
   const task = (id: string, owner: "claude" | "codex", area: string[], dependsOn: string[] = []) =>
     ({ id, title: `задача ${id}`, owner, why: "бо так домовились", area, dependsOn, acceptance: ["тести зелені"] });
 

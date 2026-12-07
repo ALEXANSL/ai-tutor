@@ -58,7 +58,7 @@ export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   redirect("/parent/brainstorm");
 }
 
-/** D-169: «Почати розробку» — Claude and Codex agree who builds what. */
+/** D-167: «Почати розробку» — Claude and Codex agree who builds what. */
 export async function planDevelopmentAction(sessionId: string): Promise<BrainstormResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };

@@ -102,7 +102,7 @@ export interface BrainstormSession {
   note?: string;
   /** A round is in flight until then (two tabs never start the same round). */
   busyUntil?: string;
-  /** D-169: the development plan Claude and Codex agreed on after the discussion. */
+  /** D-167: the development plan Claude and Codex agreed on after the discussion. */
   devPlan?: DevPlan;
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
   title?: string;
@@ -379,7 +379,7 @@ export function withCatalog(s: BrainstormSession, from: { title: string; topic: 
   return { ...s, title: from.title.trim().slice(0, 120) || s.title, topic: from.topic, tags: cleanTags(from.tags) };
 }
 
-// ---------- D-169: «Почати розробку» — Claude and Codex split the work ----------
+// ---------- D-167: «Почати розробку» — Claude and Codex split the work ----------
 
 export const DEV_OWNERS = ["claude", "codex"] as const;
 export type DevOwner = (typeof DEV_OWNERS)[number];

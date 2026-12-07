@@ -228,7 +228,7 @@ function download(text: string, path: string) {
 
 const OWNER_UK = { claude: "Claude Code", codex: "Codex" } as const;
 
-/** D-169: who does what, plus the one line Alex gives each agent. */
+/** D-167: who does what, plus the one line Alex gives each agent. */
 function DevPlanView({ s, githubExport }: { s: BrainstormSession; githubExport: boolean }) {
   const plan = s.devPlan!;
   const file = devPlanPath(s);

@@ -31,7 +31,7 @@ export const BRAINSTORM_ROUTES: Record<Who, { primary: Model; fallback: Model; m
   // Gemini Pro thinks before answering; the thinking counts against the output allowance.
   gemini: { primary: { provider: "gemini", model: "gemini-3.1-pro-preview" }, fallback: { provider: "gemini", model: "gemini-3.1-flash-lite" }, maxTokens: 12000 },
   summary: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "openai", model: "gpt-5.4" }, maxTokens: 4000 },
-  // D-169: Claude (the model behind Claude Code) drafts the work split, GPT (behind Codex) checks and agrees it.
+  // D-167: Claude (the model behind Claude Code) drafts the work split, GPT (behind Codex) checks and agrees it.
   plan_draft: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 8000 },
   plan_review: { primary: { provider: "openai", model: "gpt-5.4" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 8000 },
 };
@@ -261,7 +261,7 @@ export async function pauseSession(familyId: string, id: string) {
 }
 
 /**
- * D-169 «Почати розробку»: Claude drafts the split of the agreed work between Claude Code and Codex,
+ * D-167 «Почати розробку»: Claude drafts the split of the agreed work between Claude Code and Codex,
  * GPT checks it and returns the agreed version (one fix round if the split still collides). The plan
  * is saved on the session and committed next to the transcript, where both agents read it.
  */
