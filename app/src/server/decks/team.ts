@@ -10,6 +10,9 @@ import { geminiStudio } from "@/server/studio/gemini";
 import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { boardArithmeticFixes } from "./math/arithmetic";
+import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
+import { cleanSketchSvg } from "./math/sketch";
+import type { Sketch } from "@/lib/lesson-slide-plan";
 import {
   deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
@@ -186,9 +189,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
       const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
-      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; board?: { note: string; tex: string }[]; figure?: string }[] } };
+      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
-        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "" } : {}) }));
+        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) } : {}) }));
       if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
@@ -205,7 +208,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     } else if (role === "review") {
       const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides, ...verbatimNote(team) }, deckReviewSchema);
       // D-159: every numeric equality on a maths board is also computed exactly by code.
-      const wrong = math ? boardArithmeticFixes(team.draft!.slides as { board?: { tex: string }[] }[]) : [];
+      const mathSlides = team.draft!.slides as MathDraftSlide[];
+      // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
+      const wrong = math ? [...boardArithmeticFixes(mathSlides), ...missingSketchFixes(mathSlides, math.format)] : [];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review);
       await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides, team, math) : undefined);
@@ -248,6 +253,12 @@ function verbatimNote(team: DeckTeamState, from = 0, to = Infinity) {
   return slides.length ? { verbatimSlides: { slides, rule: "Ці слайди — дослівний текст твору: narration не змінюй і не скорочуй; можна змінювати лише heading, takeaway, caption і зображення." } } : {};
 }
 
+/** D-165: a drawing with shapes, or undefined. */
+function cleanSketch(sketch: Sketch | undefined) {
+  if (!sketch?.svg.trim() || !cleanSketchSvg(sketch.svg)) return undefined;
+  return { svg: sketch.svg.slice(0, 20000), labels: sketch.labels.filter(l => l.text.trim()).slice(0, 10) };
+}
+
 /** D-159: board lines without empty rows, at most 6 on a slide (the newest ones). */
 export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
   return (board ?? []).map(l => ({ note: l.note.trim().slice(0, 140), tex: l.tex.trim().replace(/^\$+|\$+$/gu, "").trim().slice(0, 220) })).filter(l => l.note || l.tex).slice(-6);
@@ -255,7 +266,10 @@ export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
 
 export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
-  const withDefaults = slides.map(s => ({ diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : {}), ...(s as object) }));
+  const withDefaults = slides.map(s => {
+    const slide = { diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : {}), ...(s as object) } as Record<string, unknown>;
+    return math ? { ...slide, sketch: slide.sketch ?? { svg: "", labels: [] } } : slide;
+  });
   const parsed = math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
   // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
   const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
@@ -268,10 +282,10 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
   return { slides: [cover, ...parsed.slides.map(s => {
     if (math && "board" in s) {
       // D-159: a slide with a board is a notebook page; a textbook figure is its only picture.
-      const m = s as typeof s & { board: { note: string; tex: string }[]; figure: string };
-      const board = cleanBoard(m.board), figure = math.figures?.[m.figure];
-      if (board.length || figure) {
-        return { ...s, board, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), caption: figure ? (figure.alt || s.caption).trim() : s.caption.trim(),
+      const m = s as typeof s & { board: { note: string; tex: string }[]; figure: string; sketch?: Sketch };
+      const board = cleanBoard(m.board), figure = math.figures?.[m.figure], sketch = cleanSketch(m.sketch);
+      if (board.length || figure || sketch) {
+        return { ...s, board, sketch, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), caption: figure ? (figure.alt || s.caption).trim() : s.caption.trim(),
           diagram: NO_DIAGRAM, places: [], photoQuery: "", imagePrompt: "",
           ...(figure ? { figure: m.figure, visualType: "photo" as const, visual: { kind: "photo" as const, path: figure.path, credit: "Рисунок з підручника" } } : { figure: undefined, visualType: "none" as const, visual: { kind: "none" as const } }) };
       }

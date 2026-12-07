@@ -8,6 +8,7 @@ vi.mock("@/server/jobs/runner", () => ({ enqueueJob: f.enqueue }));
 vi.mock("@/server/decks/kick", () => ({ kickDeck: f.kick }));
 vi.mock("@/server/decks/lesson-deck", () => ({ scheduleDeck: f.enqueue, queueLessonDeck: vi.fn() }));
 vi.mock("@/server/audiobooks/storage", () => ({ deleteAudioBytes: f.remove }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
 import { changeDeckPlacement, reformatDeck, remakeDeckWithTeam, revoiceDeck } from "./narrated-decks";
 import { audioHash } from "@/server/audiobooks/text";
 const topicId = "ac38b57c-34ed-4b4b-8d6b-4ac1623925f9";

@@ -242,6 +242,24 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
   return Buffer.from(await deck.write({ outputType: "nodebuffer" }) as Buffer);
 }
 
+/** D-165: labels of a maths drawing, centred on their points, in bold slide text on a white chip so
+ * lines under them stay readable; kept inside the drawing. */
+function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: { name: string; x: number; y: number }[], ix: number, iy: number, w: number, h: number, pass: Pass) {
+  const size = Math.max(14, Math.round(pass.sizes.label * 1.25));
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  for (const label of labels) {
+    const lw = Math.min(w - 0.1, 0.22 + measuredWidth(label.name, size) / 72 / 0.93), lh = 0.42;
+    const lx = Math.min(Math.max(ix + label.x * w - lw / 2, ix), ix + w - lw);
+    let ly = Math.min(Math.max(iy + label.y * h - lh / 2, iy), iy + h - lh);
+    // Two labels never cover each other: the later one moves just below (or above) the earlier.
+    const hits = (y: number) => placed.some(b => lx < b.x + b.w && b.x < lx + lw && y < b.y + b.h && b.y < y + lh);
+    for (const step of [lh, -lh, 2 * lh, -2 * lh]) { if (!hits(ly)) break; const next = ly + step; if (next >= iy && next + lh <= iy + h && !hits(next)) { ly = next; break; } }
+    placed.push({ x: lx, y: ly, w: lw, h: lh });
+    page.addShape(deck.ShapeType.roundRect, { x: lx, y: ly, w: lw, h: lh, rectRadius: 0.1, fill: { color: T.white, transparency: 15 }, line: { transparency: 100 } });
+    fit(label.name, lx, ly, lw, lh, size, { bold: true, align: "center" });
+  }
+}
+
 const BLANK = "image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[], options: { subject?: string }, pass: Pass) {
   // Measuring needs no pictures: skip the (slow) image work in the first pass.
@@ -258,7 +276,10 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     const page = deck.addSlide();
     page.background = { color: T.cream };
     const fit = slideText(page, i + 1, pass);
-    const bytes = pictures[i];
+    // D-165: a maths drawing made by code is the slide's picture; a textbook figure or a photo wins on a board.
+    const sketch = s.sketch ? await (await import("./math/sketch")).renderSketch(s.sketch) : undefined;
+    const bytes = pictures[i] ?? (s.board?.length ? undefined : sketch?.bytes);
+    const sketchOnly = !!sketch && !pictures[i];
     const visual = s.visual;
     const last = i === total - 1 && total > 2;
     const credit = visual?.kind === "photo" ? "Фото · " + (visual.credit ?? "") : visual?.credit ?? "";
@@ -297,13 +318,14 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       // (when the problem has one) sits beside it on a white card.
       band(deck, page, accent);
       blob(deck, page, W - 2.2, -1.5, 3.4, accent, 84);
-      const figureW = bytes ? 4.3 : 0;
+      const art = bytes ?? sketch?.bytes;
+      const figureW = art ? (bytes ? 4.3 : 5.6) : 0;
       pill(deck, page, 0.6, 0.38, 1.0, accent);
       fit(s.heading, 0.6, 0.5, W - 1.2 - (figureW ? 0 : 0.6), 0.85, "heading", { display: true });
       const sheetY = 1.5, sheetH = H - sheetY - 0.55, sheetW = W - 1.2 - (figureW ? figureW + 0.3 : 0);
       page.addImage({ data: pass.need ? BLANK : data(await notebookSheet(sheetW, sheetH)), x: 0.6, y: sheetY, w: sheetW, h: sheetH, altText: "Сторінка зошита" });
       const rows = await boardRows(s.board, plan.slides[i - 1]?.board ?? []);
-      const helper = !bytes && (last || isQuestion(s));
+      const helper = !art && (last || isQuestion(s));
       const innerW = sheetW - 1.3 - (helper ? 1.9 : 0), innerH = sheetH - 0.5, scale = boardScale(rows, innerW, innerH);
       let y = sheetY + 0.25;
       for (const row of rows) {
@@ -324,13 +346,14 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         if (row.after) fit(row.after, x, y, Math.min(row.afterW * scale + 0.05, 0.6 + innerW + 1.05 - x), h, Math.round(BOARD_NOTE_PT * scale), { color: row.isNew ? T.ink : "5E5A55" });
         y += h;
       }
-      if (bytes) {
-        const box = await contain(bytes, figureW - 0.3, sheetH - 0.3, !!pass.need);
+      if (art) {
+        const box = await contain(art, figureW - 0.3, sheetH - 0.3, !!pass.need);
         const fx = W - 0.6 - figureW + (figureW - box.w) / 2, fy = sheetY + (sheetH - box.h) / 2;
         page.addShape(deck.ShapeType.roundRect, { x: fx - 0.15, y: fy - 0.15, w: box.w + 0.3, h: box.h + 0.3, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 },
           shadow: { type: "outer", blur: 8, offset: 2, angle: 90, color: "000000", opacity: 0.12 } });
         page.addImage({ data: pass.need ? BLANK : data(box.bytes), x: fx, y: fy, w: box.w, h: box.h, altText: s.caption });
-        if (s.caption) fit(s.caption, W - 0.6 - figureW, H - 0.5, figureW - 0.9, 0.3, 11, { color: "6B6862", align: "center" });
+        if (!bytes && sketch) sketchLabels(deck, page, fit, sketch.labels, fx, fy, box.w, box.h, pass);
+        if (s.caption && bytes) fit(s.caption, W - 0.6 - figureW, H - 0.5, figureW - 0.9, 0.3, 11, { color: "6B6862", align: "center" });
       } else if (helper) await mascot(page, last ? "joy" : "think", W - 2.45, H - 2.55, 1.9);
       counter(deck, page, fit, i + 1, total, false);
       notes();
@@ -373,7 +396,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       continue;
     }
 
-    const layout = pictureLayout(s, turn++, previous);
+    const layout = sketchOnly ? "map" as const : pictureLayout(s, turn++, previous);
     previous = layout;
     const panel = panels[turn % panels.length]!, ink = textOn(panel);
 
@@ -445,6 +468,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       page.addShape(deck.ShapeType.roundRect, { x: ix - 0.1, y: iy - 0.1, w: w + 0.2, h: h + 0.2, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 },
         shadow: { type: "outer", blur: 10, offset: 4, angle: 90, color: "000000", opacity: 0.3 } });
       page.addImage({ data: pass.need ? BLANK : data(box.bytes), x: ix, y: iy, w, h, altText: s.caption });
+      if (sketchOnly) sketchLabels(deck, page, fit, sketch!.labels, ix, iy, w, h, pass);
       // ADR-051: map labels are slide text next to each marker, never letters inside the picture.
       const placed: { x: number; y: number; w: number; h: number }[] = [];
       for (const label of visual?.kind === "map" ? visual.labels ?? [] : []) {

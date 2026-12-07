@@ -35,6 +35,11 @@ export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
  * a short Ukrainian note before it ("Розв'язання", "Відповідь:"). Text in Cyrillic never goes into tex. */
 export const boardLineSchema = z.object({ note: z.string(), tex: z.string() });
 export type BoardLine = z.infer<typeof boardLineSchema>;
+/** D-165 (Alex 2026-12-07: "we explain quantities and measures but never show them"): a maths
+ * drawing made by code — shapes only as SVG in an 800×600 box (circle, radius, diameter, sides,
+ * shaded area, number line…), the Ukrainian labels as slide text at points of that box. "" svg = none. */
+export const sketchSchema = z.object({ svg: z.string(), labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })) });
+export type Sketch = z.infer<typeof sketchSchema>;
 /** Chooses the visuals for plans saved before ADR-051 (they have no visualType). */
 export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
@@ -55,6 +60,8 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   diagram: slideDiagramSchema.optional(),
   /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */
   board: z.array(boardLineSchema).optional(),
+  /** D-165: the code-drawn maths drawing of the slide (shown beside the board, or as its picture). */
+  sketch: sketchSchema.optional(),
   /** D-159: the asset key of a textbook figure shown on the slide (its picture is `visual`). */
   figure: z.string().optional(),
   /** D-147: the narration was checked against the picture actually placed on the slide. */
