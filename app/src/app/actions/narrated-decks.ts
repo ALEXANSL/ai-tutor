@@ -94,6 +94,7 @@ export async function retryDeck(id: string) {
   if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "" });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
+  revalidatePath("/parent/youtube");
 }
 
 /** ADR-049: render (or re-render) the server MP4 in the background. */

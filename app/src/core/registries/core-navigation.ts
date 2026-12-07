@@ -12,6 +12,10 @@ export function registerCoreNavigation(): void {
   const items = [
     { key: "dashboard", label: n.dashboard, icon: "📊", href: "/parent", order: 10, badge: "unread_notifications" as const, match: ["/parent/notifications"] },
     { key: "studio", label: n.studio, icon: "✨", href: "/parent/studio", order: 20 },
+    // D-169: three more studios, each its own menu item with one main action.
+    { key: "course-studio", label: n.courseStudio, icon: "📘", href: "/parent/course-studio", order: 21 },
+    { key: "youtube-studio", label: n.youtubeStudio, icon: "▶️", href: "/parent/youtube", order: 22 },
+    { key: "scenario-studio", label: n.scenarioStudio, icon: "🎬", href: "/parent/scenario-studio", order: 23 },
     { key: "brainstorm", label: n.brainstorm, icon: "🧠", href: "/parent/brainstorm", order: 25 },
     { key: "subjects", label: n.subjectsAndCourses, icon: "🎓", href: "/parent/subjects", order: 30, match: ["/parent/courses"] },
     { key: "school", label: n.school, icon: "📅", href: "/parent/school", order: 40 },

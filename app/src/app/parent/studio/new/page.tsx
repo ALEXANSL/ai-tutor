@@ -17,7 +17,7 @@ export const maxDuration = 300;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 export default async function StudioNewPage({ searchParams }: {
-  searchParams: Promise<{ subject?: string; topic?: string; material?: string; draft?: string; saved?: string; school?: string }>;
+  searchParams: Promise<{ subject?: string; topic?: string; material?: string; draft?: string; saved?: string; school?: string; course?: string }>;
 }) {
   const { familyId } = await requireParentAccess();
   const query = await searchParams;
@@ -48,18 +48,20 @@ export default async function StudioNewPage({ searchParams }: {
     if (data) choices.push({ id: data.id, title: data.title || data.name });
   }
   const initialMaterial = choices.some(book => book.id === selectedMaterial) ? selectedMaterial : "";
+  // D-169: «Створити курс» from the Майстерня курсів (a saved draft keeps its own lesson count).
+  const courseMode = query.course === "1" && !draft && !prefill && !topic;
   const storageKey = `studio-form:${createHash("sha256").update(familyId).digest("hex").slice(0, 32)}`;
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href="/parent/studio" className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← Майстерня ШІ</Link>
-      <PageTitle>{draft ? "Продовжити чернетку" : prefill ? (schoolEntry!.source.kind === "homework" ? "Допомога з домашнім завданням" : "Урок до шкільної теми") : topic ? "Розширити урок" : "Новий урок або курс"}</PageTitle>
+      <Link href={courseMode ? "/parent/course-studio" : "/parent/studio"} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{courseMode ? "← Майстерня курсів" : "← Майстерня ШІ"}</Link>
+      <PageTitle>{draft ? "Продовжити чернетку" : prefill ? (schoolEntry!.source.kind === "homework" ? "Допомога з домашнім завданням" : "Урок до шкільної теми") : topic ? "Розширити урок" : courseMode ? "Новий курс" : "Новий урок або курс"}</PageTitle>
       {prefill && <p className="mb-4 text-sm text-p-muted">Поля заповнено зі щоденника. Додай фото сторінки підручника чи зошита в «Матеріали для уроку», якщо є, і запусти підготовку.</p>}
       {books === null && <p role="status" className="mb-4 text-sm text-p-muted">Бібліотека книг зараз недоступна. Можна працювати з ідеєю, власним текстом або базовим уроком.</p>}
       <StudioCreate storageKey={storageKey} initialDraft={draft} initialSaved={query.saved === "1"}
         uploadEnabled={uploadEnabled} initialMaterial={initialMaterial} subjects={subjects} books={choices}
         initialSubject={subject?.id} initialTopic={prefill ? undefined : topic?.id} initialTitle={prefill?.title ?? topic?.title}
         initialIdea={prefill?.idea} contextId={schoolEntry ? `school:${query.school}` : undefined}
-        initialGrade={year.data?.grade} />
+        initialGrade={year.data?.grade} courseMode={courseMode} />
     </div>
   );
 }

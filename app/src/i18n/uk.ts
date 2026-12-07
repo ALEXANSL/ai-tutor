@@ -574,6 +574,9 @@ export const uk = {
     nav: {
       dashboard: "Огляд",
       studio: "Майстерня ШІ",
+      courseStudio: "Майстерня курсів",
+      youtubeStudio: "Майстерня YouTube",
+      scenarioStudio: "Майстерня сценаріїв",
       brainstorm: "Мозковий штурм ШІ",
       school: "Школа",
       library: "Бібліотека",

@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const base = getAppBaseUrl(request.nextUrl.origin);
   const state = randomBytes(24).toString("hex");
   const url = youtubeAuthorizeUrl(`${base}/api/google/drive/callback`, state);
-  const res = NextResponse.redirect(url ?? `${base}/parent/settings?youtube_error=not_configured`, 303);
+  const res = NextResponse.redirect(url ?? `${base}/parent/youtube?youtube_error=not_configured`, 303);
   if (url) res.cookies.set(YOUTUBE_STATE_COOKIE, state, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/google" });
   res.headers.set("Cache-Control", "no-store");
   return res;

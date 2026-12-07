@@ -11,6 +11,7 @@ import { listSubjectTopicsForVideoAction } from "@/app/actions/video-lessons";
 import { withBusySignal } from "@/lib/busy-signal";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import type { SubjectOption } from "@/server/books/queries";
+import { COURSE_DEFAULT_LESSONS, COURSE_LESSON_ESTIMATE_USD, courseStudioBudget } from "@/lib/course-studio";
 
 type InitialDraft = { id: string; revision: number; values: StudioDraftValues; projectId?: string | null; updatedAt?: string };
 type Props = {
@@ -20,6 +21,8 @@ type Props = {
   /** Prefilled goal, e.g. from a school diary entry; `contextId` keeps its device recovery separate. */
   initialIdea?: string; contextId?: string;
   uploadEnabled?: boolean; initialMaterial?: string;
+  /** D-169 «Майстерня курсів»: a course of several lessons; the lesson count is shown up front. */
+  courseMode?: boolean;
 };
 // Recovery is deliberately looser than launch validation, so partially entered
 // ranges and empty fields survive. Rebuild from shape to omit launch refinements.
@@ -41,20 +44,20 @@ class DraftActionError extends Error {}
 export function StudioCreate(props: Props) {
   // A family/context change remounts all draft refs as well as controlled fields.
   const identity = JSON.stringify([props.storageKey, props.initialDraft?.id ?? null,
-    props.initialSubject ?? "", props.initialTopic ?? "", props.initialMaterial ?? "", props.contextId ?? ""]);
+    props.initialSubject ?? "", props.initialTopic ?? "", props.initialMaterial ?? "", props.contextId ?? "", props.courseMode ?? false]);
   return <StudioCreateSession key={identity} {...props} />;
 }
 
 function StudioCreateSession({ subjects, books, storageKey, initialDraft, initialSaved = false,
   initialSubject = "", initialTopic = "", initialTitle = "", initialGrade = 6, initialIdea = "", contextId = "",
-  uploadEnabled = false, initialMaterial = "" }: Props) {
+  uploadEnabled = false, initialMaterial = "", courseMode = false }: Props) {
   const router = useRouter();
   const defaultValues: StudioDraftValues = {
     mode: initialTopic ? "extension" : "course", targetLanguage: /англій/iu.test(subjects.find(item => item.id === initialSubject)?.name ?? "") ? "en" : /німець/iu.test(subjects.find(item => item.id === initialSubject)?.name ?? "") ? "de" : null,
     title: initialTitle, idea: initialIdea || (initialTopic ? "Поглиб тему базового уроку: поясни складні місця, додай розібрані приклади, цікаві зв’язки та практику. Відділяй матеріал підручника від доповнень із загальних знань ШІ." : ""),
     sourceText: "", subjectId: initialSubject || null, topicId: initialTopic || null,
     materialId: initialMaterial || null, pageFrom: null, pageTo: null,
-    age: 12, grade: initialGrade, lessonCount: 1, minutes: 20, budgetUsd: 3,
+    age: 12, grade: initialGrade, lessonCount: courseMode && !initialTopic ? COURSE_DEFAULT_LESSONS : 1, minutes: 20, budgetUsd: courseMode && !initialTopic ? courseStudioBudget(COURSE_DEFAULT_LESSONS) : 3,
     output: "presentation",
   };
   const [values, setValues] = useState<StudioDraftValues>(initialDraft?.values ?? defaultValues);
@@ -220,7 +223,7 @@ function StudioCreateSession({ subjects, books, storageKey, initialDraft, initia
   return <form onSubmit={event => { event.preventDefault(); void submit(); }} className="space-y-5">
     {recovery && <section className="space-y-3 rounded-2xl border border-p-line bg-p-surface p-4" aria-label="Відновлення заповнення"><p className="text-sm">На цьому пристрої є незбережене заповнення «{recovery.values.title || "Без назви"}». Воно відрізняється від поточного вибору або збережена чернетка вже змінилася. Поточні поля не замінено.</p><button type="button" onClick={() => applyRecovery(recovery, true)} className={parentButton}>Відновити як окрему чернетку</button></section>}
     <fieldset disabled={pending} className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2">{([["course", "Новий урок або курс", "З ідеї, власного тексту чи книги"], ["extension", "Розширити базовий урок", "Більше пояснень, прикладів і практики"]] as const).map(([value, label, description]) => <label key={value} className={`flex min-h-20 cursor-pointer items-start gap-3 rounded-2xl border p-4 ${mode === value ? "border-p-primary bg-p-surface" : "border-p-line"}`}><input type="radio" name="studio-mode" checked={mode === value} onChange={() => setMode(value)} className="mt-1" /><span><strong className="block text-sm">{label}</strong><span className="text-xs text-p-muted">{description}</span></span></label>)}</div>
+      {courseMode ? <label className="block text-sm font-bold">Скільки уроків у курсі<input type="number" min={2} max={60} step={1} aria-label="Скільки уроків у курсі" value={count} onChange={event => { const next = Number(event.target.value); setCount(next); if (Number.isFinite(next) && next > 0) setBudget(courseStudioBudget(next)); }} className={`${parentInput} mt-2 max-w-40`} /><span className="mt-1 block text-xs font-normal text-p-muted">Майстерня складе план курсу й готуватиме уроки по черзі. Кожен урок — презентація з озвучкою й ілюстраціями. Орієнтовно ${(count * COURSE_LESSON_ESTIMATE_USD).toFixed(0)} за весь курс (≈${COURSE_LESSON_ESTIMATE_USD} за урок разом з озвученням). Нічого не витрачається, доки не натиснеш «Запустити підготовку».</span></label> :       <div className="grid gap-3 sm:grid-cols-2">{([["course", "Новий урок або курс", "З ідеї, власного тексту чи книги"], ["extension", "Розширити базовий урок", "Більше пояснень, прикладів і практики"]] as const).map(([value, label, description]) => <label key={value} className={`flex min-h-20 cursor-pointer items-start gap-3 rounded-2xl border p-4 ${mode === value ? "border-p-primary bg-p-surface" : "border-p-line"}`}><input type="radio" name="studio-mode" checked={mode === value} onChange={() => setMode(value)} className="mt-1" /><span><strong className="block text-sm">{label}</strong><span className="text-xs text-p-muted">{description}</span></span></label>)}</div>}
       <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold">{mode === "extension" ? "Предмет базового уроку" : "Додати до предмета або курсу (необов’язково)"}<select aria-label="Предмет або курс" value={subjectId} onChange={event => void subject(event.target.value)} required={mode === "extension"} className={`${parentInput} mt-2`}><option value="">{mode === "extension" ? "Обери предмет" : "Створити окремий новий курс"}</option>{subjectId && !subjects.some(item => item.id === subjectId) && <option value={subjectId}>Збережений предмет</option>}{subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {mode === "extension" && <label className="text-sm font-bold">Базовий урок<select aria-label="Базовий урок" value={topicId} required onChange={event => { setTopicId(event.target.value); if (!idea) setIdea("Поглиб тему базового уроку: додай пояснення, розібрані приклади й практику, використовуючи матеріали та загальні знання ШІ."); if (!title) setTitle(topics.find(topic => topic.id === event.target.value)?.title ?? ""); }} className={`${parentInput} mt-2`}><option value="">Обери тему</option>{topicId && !topics.some(item => item.id === topicId) && <option value={topicId}>Збережений базовий урок</option>}{topics.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}</div>
       <label className="block text-sm font-bold">Мова, яку вивчаємо<select aria-label="Мова, яку вивчаємо" value={targetLanguage} onChange={event => setTargetLanguage(event.target.value as "" | "en" | "de")} className={`${parentInput} mt-2`}><option value="">Звичайний предмет</option><option value="en">Англійська — пояснення українською</option><option value="de">Німецька — пояснення українською</option></select></label>

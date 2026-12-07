@@ -22,8 +22,8 @@ describe("createRegistry", () => {
 describe("parent navigation (US-11.8, US-2.7 KP-3)", () => {
   const items = sortedNav(parentNav.list());
 
-  it("has seven sections, in order (D-131, D-152)", () => {
-    expect(items.map((i) => i.label)).toEqual(["Огляд", "Майстерня ШІ", "Мозковий штурм ШІ", "Предмети й курси", "Школа", "Бібліотека", "Дитина й налаштування"]);
+  it("has ten sections, in order (D-131, D-152, D-169)", () => {
+    expect(items.map((i) => i.label)).toEqual(["Огляд", "Майстерня ШІ", "Майстерня курсів", "Майстерня YouTube", "Майстерня сценаріїв", "Мозковий штурм ШІ", "Предмети й курси", "Школа", "Бібліотека", "Дитина й налаштування"]);
     expect(items.find((i) => i.key === "books")).toMatchObject({ href: "/parent/catalog", status: "active" });
     expect(items.find((i) => i.key === "books")?.match).toEqual(expect.arrayContaining(["/parent/books", "/parent/library", "/parent/videos"]));
   });
