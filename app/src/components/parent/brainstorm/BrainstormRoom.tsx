@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, runBrainstormRoundAction,
@@ -7,7 +8,7 @@ import {
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
-import { STATE_LABEL } from "./labels";
+import { CatalogHeader } from "./CatalogHeader";
 
 const COLOR: Record<Speaker, string> = {
   claude: "border-l-[#d97757]",
@@ -66,15 +67,7 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5">
-        <p className="mb-1 text-[12px] font-bold text-p-muted">Питання</p>
-        <p className="whitespace-pre-wrap text-[15px] font-semibold">{s.question}</p>
-        <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
-          <span className="rounded-full bg-p-primary/15 px-2.5 py-0.5 font-bold text-p-primary" role="status">{STATE_LABEL[s.state]}</span>
-          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Раунд {s.round}{running ? ` із ${s.pauseAt}` : ""}</span>
-          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Витрачено {money(s.costUsd)} (ліміт сесії {money(s.costCapUsd)})</span>
-        </div>
-      </section>
+      <CatalogHeader s={s} onSaved={setS} />
 
       {s.summary ? (
         <section className="rounded-2xl border-2 border-p-success bg-p-surface px-5 py-4.5" aria-label="Підсумок">
@@ -84,6 +77,7 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
           <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
           <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
           <p className="mt-2 text-[11px] text-p-muted">Підсумок: {s.summary.model} · {money(s.summary.costUsd)}</p>
+          <Link href={`/parent/brainstorm?from=${s.id}#new`} className={`${secondary} mt-3`}>＋ Нове обговорення на основі цього</Link>
         </section>
       ) : null}
 
