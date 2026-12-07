@@ -94,6 +94,7 @@ export async function planAuthorDigest(familyId: string): Promise<"started" | "w
         const plan = fresh[i]!.payload.generated?.plan?.slides ?? [];
         return { title: l.title, subject: l.subject, slides: plan.slice(0, 14).map(s => ({ heading: s.heading, takeaway: s.takeaway })) };
       }),
+      total: lessons.length,
       more: Math.max(0, lessons.length - DIGEST_MAX_SLIDES),
     }).slice(0, 40000),
     schema,
