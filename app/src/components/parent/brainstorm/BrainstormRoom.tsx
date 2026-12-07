@@ -7,7 +7,7 @@ import {
   type BrainstormResult,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
 import { CatalogHeader } from "./CatalogHeader";
 
 const COLOR: Record<Speaker, string> = {
@@ -183,7 +183,7 @@ function MessageCard({ m }: { m: BrainstormMessage }) {
         {m.agree ? <span className="rounded-full bg-p-success/15 px-2 py-0.5 text-[11px] font-bold text-p-success">Згоден</span> : null}
       </header>
       {m.error ? (
-        <p className="text-[13px] text-p-muted">Не відповів у цьому раунді (сервіс недоступний). Обговорення йде далі без нього.</p>
+        <p className="text-[13px] text-p-muted">Не відповів у цьому раунді: {turnErrorReason(m.error)}. Обговорення йде далі без нього.</p>
       ) : (
         <>
           <p className="whitespace-pre-wrap text-[14px] leading-relaxed"><Rich text={m.text} /></p>
