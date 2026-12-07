@@ -8,9 +8,10 @@ import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/a
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
+import { exportToGithub } from "./export";
 import {
   AGENTS, BRAINSTORM_TYPE, afterRound, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
-  type Agent, type BrainstormMessage, type BrainstormSession,
+  missingReplies, type Agent, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 
 /**
@@ -142,8 +143,19 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   const turns = await Promise.all(AGENTS.map(async (agent): Promise<BrainstormMessage> => {
     const at = () => new Date().toISOString();
     try {
-      const { result, model, costUsd } = await ask(familyId, id, agent, roundPrompt(s, agent, round), turnSchema);
-      return { round, speaker: agent, text: result.message.trim(), position: result.position.trim(), agree: result.agree, consensus: result.agree ? result.consensus.trim() : "", model, costUsd, at: at() };
+      const prompt = roundPrompt(s, agent, round);
+      let { result, model, costUsd } = await ask(familyId, id, agent, prompt, turnSchema);
+      // A turn that ignored the others gets one more try with the exact gap named (Gemini tended to
+      // restate its own idea to Alex instead of answering Claude and ChatGPT).
+      const missing = missingReplies(s, agent, round, result.replies);
+      if (missing.length) {
+        try {
+          const retry = await ask(familyId, id, agent, `${prompt}\n\nТвоя попередня відповідь не відповіла учасникам: ${missing.join(", ")}. Напиши репліку заново: спершу дай кожному з них відповідь у replies і в тексті message, називаючи їх на ім'я.`, turnSchema);
+          costUsd += retry.costUsd;
+          if (missingReplies(s, agent, round, retry.result.replies).length < missing.length) ({ result, model } = retry);
+        } catch (e) { console.error(`brainstorm ${agent} retry failed`, e); }
+      }
+      return { round, speaker: agent, text: result.message.trim(), position: result.position.trim(), agree: result.agree, consensus: result.agree ? result.consensus.trim() : "", replies: round > 1 ? result.replies.filter(r => r.point.trim()) : [], model, costUsd, at: at() };
     } catch (e) {
       console.error(`brainstorm ${agent} failed`, e);
       return { round, speaker: agent, text: "", error: e instanceof Error ? e.message.slice(0, 200) : "помилка", at: at() };
@@ -157,12 +169,21 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
     if (base.state !== "running" && next.state === "running") next = { ...next, state: base.state };
     if (next.state === "consensus") next = await withSummary(familyId, next);
     next = { ...next, updatedAt: new Date().toISOString() };
-    if (await save(familyId, next, base.updatedAt)) return next;
+    if (await save(familyId, next, base.updatedAt)) return published(next);
     const latest = await loadSession(familyId, id);
     if (!latest || latest.round !== s.round) return latest ?? next;
     base = latest;
   }
   throw new Error("Не вдалося зберегти раунд. Оновіть сторінку.");
+}
+
+/** A stopped discussion (pause, consensus, finish) goes to the repo for Claude Code and Codex. Best effort. */
+async function published(s: BrainstormSession) {
+  if (s.state !== "running") {
+    const r = await exportToGithub(s);
+    if (r.status === "error") console.error("brainstorm export failed", r.message);
+  }
+  return s;
 }
 
 async function withSummary(familyId: string, s: BrainstormSession): Promise<BrainstormSession> {
@@ -193,7 +214,7 @@ export async function finishSession(familyId: string, id: string) {
   const done = await withSummary(familyId, s);
   const next: BrainstormSession = { ...done, state: done.summary ? "finished" : s.state, updatedAt: new Date().toISOString() };
   if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
-  return next;
+  return published(next);
 }
 
 /** Pause: the current round finishes, no new round starts. */

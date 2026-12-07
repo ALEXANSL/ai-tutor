@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRound, clampRounds, continueWith, newSession, reachedConsensus, roundPrompt, transcript, type BrainstormMessage } from "./brainstorm";
+import { afterRound, clampRounds, continueWith, exportPath, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, transcript, type BrainstormMessage } from "./brainstorm";
 
 const now = "2026-12-03T20:00:00.000Z";
 const turn = (round: number, speaker: "claude" | "gpt" | "gemini", agree = false, extra: Partial<BrainstormMessage> = {}): BrainstormMessage =>
@@ -68,5 +68,34 @@ describe("brainstorm rules (D-152)", () => {
     const next = continueWith(s, "   ", 2, now);
     expect(next.messages).toHaveLength(3);
     expect(next.summary).toBeUndefined();
+  });
+});
+
+describe("Gemini (and every AI) must answer the others (D-152 fix)", () => {
+  const s = afterRound(newSession("abcdef12-0000-4000-8000-000000000000", "Як?", 5, now), 1, all(1), 0.1);
+
+  it("round 2+ asks for a reply to each other participant by name", () => {
+    const p = roundPrompt(s, "gemini", 2);
+    expect(p).toContain("у полі replies дай окрему відповідь КОЖНОМУ з них (Claude і ChatGPT)");
+    expect(p).toContain("- Claude (раунд 1): позиція");
+    expect(p).toContain("Не звертайся до Алекса");
+  });
+
+  it("finds who a turn ignored, skipping silent participants and round 1", () => {
+    expect(missingReplies(s, "gemini", 1, [])).toEqual([]);
+    expect(missingReplies(s, "gemini", 2, [])).toEqual(["Claude", "ChatGPT"]);
+    expect(missingReplies(s, "gemini", 2, [{ to: "Claude", stance: "згоден", point: "так" }])).toEqual(["ChatGPT"]);
+    const gptDown = afterRound(newSession("x", "q", 5, now), 1, [turn(1, "claude"), turn(1, "gpt", false, { error: "x", text: "" }), turn(1, "gemini")], 0);
+    expect(missingReplies(gptDown, "gemini", 2, [{ to: "Claude", stance: "доповнюю", point: "і ще" }])).toEqual([]);
+  });
+
+  it("the transcript keeps each turn's replies for the next round and for agents", () => {
+    const r2 = afterRound(s, 2, [turn(2, "claude"), turn(2, "gpt"), turn(2, "gemini", false, { replies: [{ to: "Claude", stance: "не згоден", point: "дорого" }] })], 0.1);
+    expect(transcript(r2)).toContain("- Claude (не згоден): дорого");
+    const md = sessionMarkdown({ ...r2, summary: { verdict: "Робимо квест", agreed: ["квест"], disagreements: [], nextSteps: ["пілот"], model: "m", costUsd: 0 } });
+    expect(md).toContain("# Мозковий штурм ШІ: Як?");
+    expect(md).toContain("## Підсумок\n\nРобимо квест");
+    expect(md).toContain("- **Claude** — не згоден: дорого");
+    expect(exportPath(r2)).toBe("docs/brainstorm/2026-12-03-abcdef12.md");
   });
 });
