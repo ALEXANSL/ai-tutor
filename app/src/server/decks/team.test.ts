@@ -164,7 +164,8 @@ it("shows parent feedback and old slide references to all roles including the re
 
 describe("maths modules (D-159)", () => {
   const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }];
-  const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "" };
+  const noSketch = { svg: "", labels: [] };
+  const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "", sketch: noSketch };
   beforeEach(() => {
     deck.generated = { href: "/math-course-v2/x", wishes: "", source: "Задача № 131 …", math: { format: "problems", problems: ["131"], figures: { figure_03: { path: "fam/f.webp", alt: "Малюнок 3" } } } };
     answers["deck.teacher"] = { slides: [mathSlide, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }, { ...mathSlide, heading: "Неправильно", board: [{ note: "", tex: "7\\cdot 8=54" }] }] };
@@ -182,17 +183,22 @@ describe("maths modules (D-159)", () => {
     expect(team.script!.slides[0]!.board).toEqual(board);
     // 7 · 8 = 54 is computed by code: the review gets a fix for slide 3 and the editor runs.
     expect(team.review!.verdict).toBe("revise");
-    expect(team.review!.fixes).toEqual([expect.objectContaining({ slide: 3, problem: expect.stringContaining("7\\cdot 8=54") })]);
+    expect(team.review!.fixes).toEqual([
+      expect.objectContaining({ slide: 3, problem: expect.stringContaining("7\\cdot 8=54") }),
+      // D-165: a problem without a drawing is sent back too (slide 2 shows the textbook figure).
+      expect.objectContaining({ slide: 1, problem: expect.stringContaining("без рисунка") }),
+    ]);
     expect(deck.generated!.plan).toBeUndefined();
   });
 
   it("draws board slides without paid pictures and a figure slide with the textbook picture", async () => {
-    answers["deck.teacher"] = { slides: [mathSlide, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }] };
+    const sketch = { svg: '<rect x="100" y="100" width="600" height="400"/>', labels: [{ text: "50 000 грн", x: 400, y: 80 }] };
+    answers["deck.teacher"] = { slides: [{ ...mathSlide, sketch }, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }] };
     answers["deck.art"] = { visuals: [visual, visual] };
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     const [, first, second] = deck.generated!.plan!.slides;
-    expect(first).toEqual(expect.objectContaining({ board, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
+    expect(first).toEqual(expect.objectContaining({ board, sketch, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
     expect(second).toEqual(expect.objectContaining({ figure: "figure_03", visualType: "photo", visual: { kind: "photo", path: "fam/f.webp", credit: "Рисунок з підручника" }, caption: "Малюнок 3" }));
   });
 });
