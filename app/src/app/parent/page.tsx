@@ -56,9 +56,9 @@ export default async function ParentDashboard() {
           <div className="text-xs font-bold uppercase text-p-muted">Домашні завдання</div>
           {homework ? (
             <>
-              <div className="mt-1.5 text-2xl font-extrabold">{homework.overdue + homework.today}</div>
+              <div className="mt-1.5 text-2xl font-extrabold">{homework.today}</div>
               <div className="mt-1 text-xs text-p-muted">
-                {homework.overdue > 0 ? `Прострочено: ${homework.overdue} · ` : ""}На сьогодні: {homework.today} · Незабаром: {homework.soon}
+                На сьогодні: {homework.today} · Незабаром: {homework.soon}{homework.overdue > 0 ? ` · Прострочені — окремою вкладкою (${homework.overdue})` : ""}
               </div>
             </>
           ) : (
