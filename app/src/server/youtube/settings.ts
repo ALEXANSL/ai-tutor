@@ -32,7 +32,7 @@ export interface YouTubeSettings {
   /** Videos whose title and description were rewritten for search in this SEO_VERSION. */
   seo?: { version: number; done: string[] };
   /** D-162: «Від автора»: its playlist, lessons already announced, its videos (not for kids, comments on), the video in progress. */
-  author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string };
+  author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string; remade?: number; hidden?: string[] };
   /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
   covers?: { version: number; done: string[]; blocked?: string };
   /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */

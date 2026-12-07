@@ -11,7 +11,7 @@ import {
   AUTHOR_PLAYLIST, AUTHOR_PLAYLIST_ABOUT, completeScript, DIGEST_MAX_SLIDES, DIGEST_MAX_WAIT_MS, DIGEST_MIN_LESSONS, digestPlan,
   type DigestLesson, type DigestScript,
 } from "@/lib/youtube-digest";
-import { createPlaylist, describePlaylist, myPlaylists } from "./client";
+import { createPlaylist, describePlaylist, myPlaylists, setVideoPrivacy } from "./client";
 import { DESCRIPTION_ROLE } from "./describe";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
@@ -30,6 +30,13 @@ const schema = z.object({ title: z.string(), intro: z.string(), briefs: z.array(
 
 type Row = { id: string; payload: NarratedDeck };
 const FIRST_DIGEST_FROM = "2026-12-05T12:00:00Z";
+/**
+ * Alex 2026-12-07 («Терміново перероби відео від автора… помилки озвучки, величезні паузи»):
+ * raise this to remake the latest «Від автора» video. The old one is made private at once
+ * (never deleted), and a new one about the same lessons is written, voiced with the hearing
+ * check and rendered without long silences.
+ */
+export const AUTHOR_REMAKE = 1;
 
 /** The «Від автора» playlist (found by name or made once, public, with its description). */
 export async function authorPlaylist(access: string, familyId: string, settings: YouTubeSettings) {
@@ -58,7 +65,7 @@ function firstPicture(deck: NarratedDeck) {
  * before 2026-12-05 12:00 UTC (no video about those). Then, once at least two new lessons are on the channel (or
  * one has waited a day), it writes the script and queues the video. One video at a time.
  */
-export async function planAuthorDigest(familyId: string): Promise<"started" | "waiting" | "none"> {
+export async function planAuthorDigest(familyId: string, access?: string): Promise<"started" | "waiting" | "none"> {
   const settings = await getYouTubeSettings(familyId);
   if (!settings) return "none";
   const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).returns<Row[]>();
@@ -68,12 +75,25 @@ export async function planAuthorDigest(familyId: string): Promise<"started" | "w
   if (!author) {
     // The lessons of the 2026-12-05 afternoon run and later get the first video (Alex sees it work at once).
     await updateYouTubeSettings(familyId, { author: { covered: onChannel.filter(r => (r.payload.youtube?.at ?? "") < FIRST_DIGEST_FROM).map(r => r.id), videos: [] } });
-    return planAuthorDigest(familyId);
+    return planAuthorDigest(familyId, access);
   }
   if (author.deckId) {
     const current = await getDeck(familyId, author.deckId);
     const done = !current || current.state === "error" || current.video?.state === "error" || ["ready", "error", "held"].includes(current.youtube?.state ?? "");
     if (!done) return "waiting";
+  }
+  if ((author.remade ?? 0) < AUTHOR_REMAKE) {
+    await updateYouTubeSettings(familyId, { author: { ...author, remade: AUTHOR_REMAKE } });
+    const last = author.deckId ? await getDeck(familyId, author.deckId) : null;
+    const redo = last?.digest ? rows.filter(r => last.digest!.lessons.includes(r.id) && onChannel.includes(r)) : [];
+    if (last?.digest && redo.length) {
+      const old = last.youtube?.videoId;
+      const hidden = old && access ? await setVideoPrivacy(access, old, "private", fetch, false).then(() => true,
+        e => { console.error(`old author video not hidden: ${(e as Error).message}`); return false; }) : false;
+      const order = new Map(last.digest.lessons.map((id, i) => [id, i]));
+      return startDigest(familyId, { ...author, remade: AUTHOR_REMAKE, hidden: [...(author.hidden ?? []), ...(hidden && old ? [old] : [])] },
+        redo.sort((a, b) => order.get(a.id)! - order.get(b.id)!), false);
+    }
   }
   const covered = new Set(author.covered);
   const fresh = onChannel.filter(r => !covered.has(r.id)).sort((a, b) => (a.payload.youtube?.at ?? "").localeCompare(b.payload.youtube?.at ?? ""));
@@ -81,6 +101,11 @@ export async function planAuthorDigest(familyId: string): Promise<"started" | "w
   const oldest = Date.parse(fresh[0]!.payload.youtube?.at ?? "") || Date.now();
   if (fresh.length < DIGEST_MIN_LESSONS && Date.now() - oldest < DIGEST_MAX_WAIT_MS) return "waiting";
 
+  return startDigest(familyId, author, fresh, true);
+}
+
+/** Writes the script about `fresh` lessons and queues the video (one at a time). */
+async function startDigest(familyId: string, author: NonNullable<YouTubeSettings["author"]>, fresh: Row[], cover: boolean): Promise<"started"> {
   const { data: subjects } = await forFamily(familyId).select("subjects", "id,name_uk").returns<{ id: string; name_uk: string }[]>();
   const subjectName = new Map((subjects ?? []).map(s => [s.id, s.name_uk]));
   const lessons: DigestLesson[] = fresh.map(r => ({
@@ -110,7 +135,8 @@ export async function planAuthorDigest(familyId: string): Promise<"started" | "w
   };
   const inserted = await forFamily(familyId).insert("jobs", { id, type: DECK_TYPE, status: "done", payload: deck });
   if (inserted.error) throw new Error(`«Від автора»: не вдалося зберегти ролик (${inserted.error.message})`);
-  await updateYouTubeSettings(familyId, { author: { ...author, covered: [...author.covered, ...lessons.map(l => l.id)].slice(-1000), deckId: id, at: new Date().toISOString() } });
+  const covered = cover ? [...author.covered, ...lessons.map(l => l.id)].slice(-1000) : author.covered;
+  await updateYouTubeSettings(familyId, { author: { ...author, covered, deckId: id, at: new Date().toISOString() } });
   await scheduleDeck(familyId, id);
   return "started";
 }

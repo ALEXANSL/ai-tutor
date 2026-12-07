@@ -120,8 +120,8 @@ export async function removeFromPlaylist(access: string, playlistItemId: string,
 }
 
 /** Only the privacy changes; "made for kids" is restated because YouTube requires it on every status update. */
-export async function setVideoPrivacy(access: string, videoId: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch) {
-  await call(access, "PUT", "videos?part=status", { id: videoId, status: { privacyStatus: privacy, selfDeclaredMadeForKids: true } }, fetchImpl);
+export async function setVideoPrivacy(access: string, videoId: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch, forKids = true) {
+  await call(access, "PUT", "videos?part=status", { id: videoId, status: { privacyStatus: privacy, selfDeclaredMadeForKids: forKids } }, fetchImpl);
 }
 
 /** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */

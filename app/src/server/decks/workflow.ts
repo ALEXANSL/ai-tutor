@@ -7,6 +7,7 @@ import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
 import { speechText } from "./speech";
+import { voiceCheckedNarration } from "./voice-check";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
@@ -195,13 +196,18 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       return { requeue: true as const };
     }
     const key = audioHash(slide.narration);
+    let issues: string[] | undefined;
     if (!await audioExists(family, id, key)) {
       // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
-      const audio = await requestNarration(family, ref, speechText(slide.narration), undefined, { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId });
+      const options = { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId };
+      // «Від автора» goes straight to the public channel: every take is heard back first.
+      const checked = deck.digest ? await voiceCheckedNarration(family, ref, slide.narration, speechText(slide.narration), options) : null;
+      const audio = checked?.audio ?? await requestNarration(family, ref, speechText(slide.narration), undefined, options);
       if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
       await saveAudioBytes(family, id, key, audio.audioBase64);
+      if (checked?.check && !checked.check.ok) issues = checked.check.problems;
     }
-    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true } : s);
+    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true, ...(issues ? { voiceIssues: issues } : {}) } : s);
     const finished = slides.every(s => s.ready);
     await updateDeck(family, id, deck, { retry: null, slides, state: finished ? "ready" : "processing", ...(finished ? { video: { state: "pending" as const } } : {}) });
   }
