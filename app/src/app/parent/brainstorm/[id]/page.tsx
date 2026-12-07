@@ -18,7 +18,12 @@ export default async function BrainstormSessionPage({ params }: { params: Promis
   if (!session) notFound();
   return (
     <>
-      <PageTitle action={<Link href="/parent/brainstorm" className="text-sm font-bold text-p-primary">← Усі обговорення</Link>}>Мозковий штурм ШІ</PageTitle>
+      <PageTitle action={
+        <span className="flex flex-wrap items-center gap-4">
+          <Link href="/parent/brainstorm" className="text-sm font-bold text-p-primary">← Усі обговорення</Link>
+          <Link href="/parent/brainstorm?new=1#new" className="text-sm font-bold text-p-primary">＋ Нове</Link>
+        </span>
+      }>Мозковий штурм ШІ</PageTitle>
       <BrainstormRoom initial={session} githubExport={githubExportConfigured()} />
     </>
   );

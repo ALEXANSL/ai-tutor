@@ -10,7 +10,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
 import { exportFile, exportToGithub } from "./export";
 import {
-  AGENTS, BRAINSTORM_TYPE, afterRound, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
+  AGENTS, BRAINSTORM_TYPE, TOPICS, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
   devPlanMarkdown, devPlanPath, devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 
@@ -93,13 +93,18 @@ async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who
 
 // ---------- storage ----------
 
-export async function listSessions(familyId: string) {
+/** D-168: the catalogue rows (no transcripts); filtering and search are pure rules in lib. */
+export async function listSessions(familyId: string): Promise<CatalogItem[]> {
   const { data, error } = await forFamily(familyId)
-    .select("jobs", "id, created_at, question:payload->>question, state:payload->>state, round:payload->round, cost:payload->costUsd")
-    .eq("type", BRAINSTORM_TYPE).order("created_at", { ascending: false }).limit(50)
-    .returns<{ id: string; created_at: string; question: string; state: string; round: number; cost: number }[]>();
+    .select("jobs", "id, created_at, question:payload->>question, title:payload->>title, state:payload->>state, archived:payload->archived, topic:payload->>topic, tags:payload->tags, verdict:payload->summary->>verdict, round:payload->round, cost:payload->costUsd, updated:payload->>updatedAt")
+    .eq("type", BRAINSTORM_TYPE).order("created_at", { ascending: false }).limit(500)
+    .returns<{ id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; topic: string | null; tags: unknown; verdict: string | null; round: number | null; cost: number | null; updated: string | null }[]>();
   if (error) throw new Error("Не вдалося прочитати сесії.");
-  return data ?? [];
+  return (data ?? []).map(r => ({
+    id: r.id, question: r.question ?? "", title: r.title, state: r.state ?? "paused", archived: typeof r.archived === "boolean" ? r.archived : null,
+    topic: r.topic, tags: cleanTags(r.tags), verdict: r.verdict, round: Number(r.round) || 0, costUsd: Number(r.cost) || 0,
+    createdAt: r.created_at, updatedAt: r.updated ?? r.created_at,
+  }));
 }
 
 export async function loadSession(familyId: string, id: string): Promise<BrainstormSession | null> {
@@ -116,12 +121,33 @@ async function save(familyId: string, s: BrainstormSession, expectUpdated: strin
   return (data?.length ?? 0) > 0;
 }
 
-export async function createSession(familyId: string, question: string, rounds: number) {
+export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string) {
   const id = randomUUID();
-  const s = newSession(id, question, rounds, new Date().toISOString());
+  let s = newSession(id, question, rounds, new Date().toISOString());
+  if (basedOnId) {
+    const base = await loadSession(familyId, basedOnId);
+    if (base) {
+      s = { ...s, basedOn: { id: base.id, title: displayTitle(base), verdict: base.summary?.verdict || base.messages.filter(m => m.position).slice(-3).map(m => m.position).join(" ") || "—" } };
+      if (base.topic) s.topic = base.topic;
+    }
+  }
   const { error } = await forFamily(familyId).insert("jobs", { id, type: BRAINSTORM_TYPE, status: "done", payload: s });
   if (error) throw new Error("Не вдалося створити сесію.");
   return s;
+}
+
+/** D-168: Alex renames, files under a topic, archives or restores. Retries if a round saved meanwhile. */
+export async function updateCatalog(familyId: string, id: string, change: { title?: string; topic?: string; archived?: boolean }) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const s = await loadSession(familyId, id);
+    if (!s) throw new Error("Сесію не знайдено.");
+    const next: BrainstormSession = { ...s, updatedAt: new Date().toISOString() };
+    if (change.title !== undefined) { next.title = change.title.trim().slice(0, 120) || undefined; next.catalogByAlex = true; }
+    if (change.topic !== undefined && TOPICS.includes(change.topic as Topic)) { next.topic = change.topic as Topic; next.catalogByAlex = true; }
+    if (change.archived !== undefined) next.archived = change.archived;
+    if (await save(familyId, next, s.updatedAt)) return next;
+  }
+  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
 }
 
 export async function deleteSession(familyId: string, id: string) {
@@ -194,7 +220,8 @@ async function published(s: BrainstormSession) {
 async function withSummary(familyId: string, s: BrainstormSession): Promise<BrainstormSession> {
   try {
     const { result, model, costUsd } = await ask(familyId, s.id, "summary", summaryPrompt(s), summarySchema);
-    return { ...s, summary: { ...result, model, costUsd }, costUsd: round6(s.costUsd + costUsd) };
+    const { title, topic, tags, ...summary } = result;
+    return withCatalog({ ...s, summary: { ...summary, model, costUsd }, costUsd: round6(s.costUsd + costUsd) }, { title, topic, tags });
   } catch (e) {
     console.error("brainstorm summary failed", e);
     return { ...s, note: "Підсумок не вдався. Натисніть «Завершити й підсумувати» ще раз." };
