@@ -6,7 +6,7 @@ import {
   type BrainstormResult,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { AGENTS, AGENT_LABEL, MAX_ROUNDS_PER_CYCLE, money, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { AGENTS, AGENT_LABEL, MAX_ROUNDS_PER_CYCLE, exportPath, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
 import { STATE_LABEL } from "./labels";
 
 const COLOR: Record<Speaker, string> = {
@@ -18,7 +18,7 @@ const COLOR: Record<Speaker, string> = {
 const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
 
 /** D-152: the live discussion. While the session runs, the page asks the server for one round at a time. */
-export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
+export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormSession; githubExport: boolean }) {
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,6 +144,25 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
         </section>
       )}
 
+      <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5" aria-label="Для Claude і Codex">
+        <h2 className="mb-1.5 text-[15px] font-semibold">Для Claude і Codex</h2>
+        {githubExport ? (
+          <p className="text-[13px]">
+            Після кожної паузи й підсумку обговорення само зберігається в репозиторій:{" "}
+            <a className="font-bold text-p-primary underline" href={`https://github.com/ALEXANSL/ai-tutor/blob/main/${exportPath(s)}`} target="_blank" rel="noreferrer">{exportPath(s)}</a>.
+            Скажіть Claude чи Codex: «реалізуй домовленості з {exportPath(s)}».
+          </p>
+        ) : (
+          <p className="text-[13px] text-p-muted">Автозбереження в репозиторій ще не ввімкнено. Поки що можна завантажити файл і передати його Claude чи Codex.</p>
+        )}
+        <button type="button" className={`${secondary} mt-2`} onClick={() => {
+          const url = URL.createObjectURL(new Blob([sessionMarkdown(s)], { type: "text/markdown;charset=utf-8" }));
+          const a = document.createElement("a");
+          a.href = url; a.download = exportPath(s).split("/").pop()!; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }}>Завантажити запис (.md)</button>
+      </section>
+
       <form action={deleteBrainstormAction.bind(null, s.id)}>
         <button type="submit" disabled={running} className="min-h-11 text-[13px] font-bold text-p-danger disabled:opacity-50">Видалити це обговорення</button>
       </form>
@@ -163,6 +182,11 @@ function MessageCard({ m }: { m: BrainstormMessage }) {
       ) : (
         <>
           <p className="whitespace-pre-wrap text-[14px] leading-relaxed"><Rich text={m.text} /></p>
+          {m.replies?.length ? (
+            <ul className="mt-2 space-y-1 border-t border-p-line pt-2 text-[13px]" aria-label="Відповіді учасникам">
+              {m.replies.map((r, i) => <li key={i}><b>{r.to}</b> · {r.stance}: <Rich text={r.point} /></li>)}
+            </ul>
+          ) : null}
           {m.position ? <p className="mt-2 text-[13px]"><b>Позиція:</b> {m.position}</p> : null}
           {m.agree && m.consensus ? <p className="mt-1 text-[13px]"><b>Спільне рішення:</b> {m.consensus}</p> : null}
         </>

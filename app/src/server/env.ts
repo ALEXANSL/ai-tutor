@@ -87,7 +87,9 @@ export function getServerSecret(
     // ADR-049: ElevenLabs narration voice (key is secret; voice/model ids are not).
     | "ELEVENLABS_API_KEY"
     | "ELEVENLABS_VOICE_ID"
-    | "ELEVENLABS_MODEL_ID",
+    | "ELEVENLABS_MODEL_ID"
+    // D-152: fine-grained GitHub token (Contents: write on this repo) for brainstorm transcripts.
+    | "GITHUB_BRAINSTORM_TOKEN",
 ): string | null {
   return process.env[name]?.trim() || null;
 }
