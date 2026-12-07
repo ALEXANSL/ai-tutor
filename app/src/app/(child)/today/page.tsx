@@ -47,7 +47,8 @@ export default async function TodayPage() {
     getFamilyTimezone(forFamily(ctx.familyId)),
   ]);
   const homework = await listSchoolEntries(ctx.familyId, profile.id).then(r => homeworkSummary(r.entries)).catch(() => null);
-  const urgent = homework ? homework.overdue + homework.today : 0;
+  // D-166: overdue homework is never mixed into the child home.
+  const urgent = homework ? homework.today : 0;
   const dayPart = dayPartForHour(hourInTimeZone(new Date(), timeZone));
   const groupById = new Map((groups ?? []).map((g) => [g.id, g]));
   const schoolSubjects = (subjects ?? []).filter((s) => s.kind === "school_subject");
