@@ -13,7 +13,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { pdfPath } from "./store";
-import { concatList, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-args";
+import { cleanAudioArgs, concatList, parseDuration, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-args";
 
 /**
  * Server-side MP4 of a narrated deck (ADR-049, rev. 2026-11-27): slide images
@@ -74,13 +74,24 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
       const audio = await fetch(await signedAudioUrl(family, id, audioHash(deck.slides[index]!.narration)), { signal: AbortSignal.timeout(20_000) });
       if (!audio.ok) throw new Error(`Не вдалося прочитати озвучку слайда ${index + 1}.`);
       await writeFile(sound, Buffer.from(await audio.arrayBuffer()));
-      await run(ffmpeg, segmentArgs(image, sound, segment), { timeout: 35_000 });
+      const clean = join(dir, `a${index}.wav`);
+      await run(ffmpeg, cleanAudioArgs(sound, clean), { timeout: 20_000 });
+      await run(ffmpeg, segmentArgs(image, clean, segment, await audioSeconds(ffmpeg, clean)), { timeout: 35_000 });
       segments.push(segment);
     }
     return concatenate(ffmpeg, dir, segments);
   } finally {
     await task.destroy();
   }
+}
+
+/** Length of an audio file: `ffmpeg -i` prints it and exits with an error (no output named). */
+async function audioSeconds(ffmpeg: string, file: string) {
+  const log = await run(ffmpeg, ["-hide_banner", "-i", file], { timeout: 10_000 })
+    .then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? "");
+  const seconds = parseDuration(log);
+  if (!seconds) throw new Error("Не вдалося визначити тривалість озвучки слайда.");
+  return seconds;
 }
 
 /** One bounded job renders up to three slides, then the next job resumes from the saved part. */

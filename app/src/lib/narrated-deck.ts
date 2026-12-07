@@ -7,6 +7,8 @@ export interface DeckSlide {
   notes: string;
   narration: string;
   ready: boolean;
+  /** Alex 2026-12-07: what the listener found wrong in the kept recording (only when every take had a problem). */
+  voiceIssues?: string[];
 }
 export interface NarratedDeck {
   title: string;

@@ -105,7 +105,7 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
     const report = await tidyChannel(access, familyId, (await getYouTubeSettings(familyId)) ?? settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
     upkeep = { at: new Date().toISOString(), report };
     // D-162: once new lessons are on the channel, a short «Від автора» video about them.
-    await planAuthorDigest(familyId).catch(e => console.error(`author digest failed: ${(e as Error).message}`));
+    await planAuthorDigest(familyId, access).catch(e => console.error(`author digest failed: ${(e as Error).message}`));
   } catch (error) {
     console.error(`youtube upkeep failed: ${(error as Error).message}`);
     upkeep = { at: new Date().toISOString(), error: reason(error) };
