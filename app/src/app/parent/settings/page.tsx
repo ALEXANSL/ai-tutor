@@ -101,7 +101,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         )}
       </Panel>
       <Panel title="YouTube-канал">
-        {/* D-167: the channel, its queue, playlists and options live in the «Майстерня YouTube». */}
+        {/* D-169: the channel, its queue, playlists and options live in the «Майстерня YouTube». */}
         <p className="text-sm">Канал, черга викладання, плейлисти й налаштування — у <a href="/parent/youtube" className="font-bold text-p-primary underline">Майстерні YouTube</a>.</p>
       </Panel>
       <Panel title={t.maintenance.title}>

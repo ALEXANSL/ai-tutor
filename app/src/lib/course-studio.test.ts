@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { courseProgress } from "./course-studio";
 
-describe("courseProgress (D-167)", () => {
+describe("courseProgress (D-169)", () => {
   it("counts lessons before the one in work", () => {
     expect(courseProgress({ state: "generating", planned: 8, requested: 8, cursor: 3 })).toEqual({ ready: 3, total: 8 });
   });

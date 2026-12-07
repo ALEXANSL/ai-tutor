@@ -5,7 +5,7 @@ import { CourseList } from "@/components/parent/course-studio/CourseList";
 import { PageTitle } from "../ui";
 
 /**
- * D-167 «Майстерня курсів»: one main action (create a course) and the courses with their progress.
+ * D-169 «Майстерня курсів»: one main action (create a course) and the courses with their progress.
  * A course is a Майстерня project with several lessons, so it reuses the same pipeline and project page.
  */
 export default async function CourseStudioPage() {

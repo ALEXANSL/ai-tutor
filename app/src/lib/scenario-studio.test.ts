@@ -6,7 +6,7 @@ const episode: ScenarioEpisode = { title: "Яйце", logline: "Малюк ви�
   { title: "Тріщина", narration: "Шкаралупа тріснула!", visualPrompt: "An egg cracks" },
 ] } };
 
-describe("scenario studio (D-167)", () => {
+describe("scenario studio (D-169)", () => {
   it("builds a Pictory script with the series look and the no-text rule in every scene", () => {
     const text = pictoryScript({ request: { title: "Динозаврики", idea: "і", kind: "cartoon", audience: "kids", episodes: 3, minutes: 3, sourceText: "" }, look: "Little green triceratops Tri" }, episode, 0);
     expect(text).toContain("Динозаврики — серія 1: Яйце");

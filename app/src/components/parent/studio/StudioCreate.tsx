@@ -21,7 +21,7 @@ type Props = {
   /** Prefilled goal, e.g. from a school diary entry; `contextId` keeps its device recovery separate. */
   initialIdea?: string; contextId?: string;
   uploadEnabled?: boolean; initialMaterial?: string;
-  /** D-167 «Майстерня курсів»: a course of several lessons; the lesson count is shown up front. */
+  /** D-169 «Майстерня курсів»: a course of several lessons; the lesson count is shown up front. */
   courseMode?: boolean;
 };
 // Recovery is deliberately looser than launch validation, so partially entered

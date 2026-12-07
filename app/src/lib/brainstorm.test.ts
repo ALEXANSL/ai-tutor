@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRound, clampRounds, continueWith, exportPath, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, transcript, type BrainstormMessage } from "./brainstorm";
+import { afterRound, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
 
 const now = "2026-12-03T20:00:00.000Z";
 const turn = (round: number, speaker: "claude" | "gpt" | "gemini", agree = false, extra: Partial<BrainstormMessage> = {}): BrainstormMessage =>
@@ -97,5 +97,95 @@ describe("Gemini (and every AI) must answer the others (D-152 fix)", () => {
     expect(md).toContain("## Підсумок\n\nРобимо квест");
     expect(md).toContain("- **Claude** — не згоден: дорого");
     expect(exportPath(r2)).toBe("docs/brainstorm/2026-12-03-abcdef12.md");
+  });
+});
+
+describe("«Почати розробку»: Claude and Codex split the work (D-169)", () => {
+  const task = (id: string, owner: "claude" | "codex", area: string[], dependsOn: string[] = []) =>
+    ({ id, title: `задача ${id}`, owner, why: "бо так домовились", area, dependsOn, acceptance: ["тести зелені"] });
+
+  it("accepts a clean split", () => {
+    expect(planProblems({ tasks: [task("T1", "claude", ["app/src/lib/x.ts"]), task("T2", "codex", ["app/src/server/y/"], ["T1"])] })).toEqual([]);
+  });
+
+  it("flags two agents touching the same file or folder", () => {
+    expect(planProblems({ tasks: [task("T1", "claude", ["app/src/server/y"]), task("T2", "codex", ["./app/src/server/y/z.ts"])] }))
+      .toEqual(["T1 (claude) і T2 (codex) змінюють те саме: app/src/server/y"]);
+    expect(planProblems({ tasks: [task("T1", "claude", ["a.ts"]), task("T2", "claude", ["a.ts"])] })).toEqual([]);
+  });
+
+  it("flags unknown dependencies, duplicate ids and cycles", () => {
+    expect(planProblems({ tasks: [task("T1", "claude", ["a"], ["T9"])] })).toEqual(["T1 залежить від невідомої T9"]);
+    expect(planProblems({ tasks: [task("T1", "claude", ["a"]), task("T1", "codex", ["b"])] })).toContain("номери задач повторюються");
+    expect(planProblems({ tasks: [task("T1", "claude", ["a"], ["T2"]), task("T2", "codex", ["b"], ["T1"])] })).toEqual(["задачі чекають одна на одну по колу"]);
+  });
+
+  it("writes a plan file both agents follow", () => {
+    const s = { ...newSession("abcdef12-0000-4000-8000-000000000000", "Квест з історії", 5, now), state: "finished" as const };
+    const md = devPlanMarkdown(s, { goal: "Пілот квесту", tasks: [task("T1", "claude", ["app/prompts/quest.md"]), task("T2", "codex", ["app/src/lib/quest.ts"], ["T1"])], needsAlex: ["Обрати тему"], notes: "Codex погодився", drafter: "anthropic/claude-opus-5-5", reviewer: "openai/gpt-5.4", costUsd: 0.12, createdAt: now });
+    expect(devPlanPath(s)).toBe("docs/brainstorm/2026-12-03-abcdef12-plan.md");
+    expect(md).toContain("## Claude Code\n\n### T1. задача T1");
+    expect(md).toContain("## Codex\n\n### T2. задача T2");
+    expect(md).toContain("- **Чекає на:** T1");
+    expect(md).toContain("`[plan abcdef12 T1] …`");
+    expect(md).toContain("## Потрібно від Алекса до старту\n\n- Обрати тему");
+  });
+});
+
+describe("catalogue: archive, topics, search (D-168)", () => {
+  const item = (over: Partial<CatalogItem>): CatalogItem => ({ id: "1", question: "q", state: "paused", round: 2, costUsd: 0.2, createdAt: now, updatedAt: now, ...over });
+
+  it("finished discussions go to the archive by themselves; Alex can move either way", () => {
+    expect(isArchived({ state: "paused" })).toBe(false);
+    expect(isArchived({ state: "finished" })).toBe(true);
+    expect(isArchived({ state: "consensus", archived: false })).toBe(false);
+    expect(isArchived({ state: "paused", archived: true })).toBe(true);
+  });
+
+  it("continuing an archived discussion brings it back to current", () => {
+    const s = { ...afterRound(newSession("x", "q", 1, now), 1, all(1), 0.1), archived: true };
+    expect(continueWith(s, "", 1, now).archived).toBeUndefined();
+  });
+
+  it("guesses a topic for free at the start", () => {
+    expect(newSession("x", "Як розкрутити YouTube-канал?", 5, now).topic).toBe("youtube");
+    expect(guessTopic("Як зробити уроки історії цікавішими?")).toBe("lessons");
+    expect(guessTopic("Скільки коштуватиме тариф?")).toBe("money");
+    expect(guessTopic("Що приготувати?")).toBe("other");
+  });
+
+  it("filters by tab, topic and every search word; newest activity first", () => {
+    const items = [
+      item({ id: "a", question: "Квест з історії", state: "finished", topic: "lessons", tags: ["квест"], verdict: "Робимо пілот", updatedAt: "2026-12-01T00:00:00Z" }),
+      item({ id: "b", question: "Обкладинки для YouTube", topic: "youtube", updatedAt: "2026-12-05T00:00:00Z" }),
+      item({ id: "c", question: "Озвучка уроків", topic: "lessons", updatedAt: "2026-11-20T00:00:00Z" }),
+    ];
+    expect(filterCatalog(items, {}).map(i => i.id)).toEqual(["b", "c"]);
+    expect(filterCatalog(items, { view: "archive" }).map(i => i.id)).toEqual(["a"]);
+    expect(filterCatalog(items, { view: "all", topic: "lessons" }).map(i => i.id)).toEqual(["a", "c"]);
+    expect(filterCatalog(items, { view: "all", q: "ПІЛОТ квест" }).map(i => i.id)).toEqual(["a"]);
+    expect(filterCatalog(items, { view: "all", q: "пілот обкладинки" })).toEqual([]);
+    expect(catalogCounts(items)).toEqual({ active: 2, archive: 1, all: 3 });
+    expect(groupByMonth(filterCatalog(items, { view: "all" })).map(g => [g.label, g.items.length])).toEqual([["Грудень 2026", 2], ["Листопад 2026", 1]]);
+  });
+
+  it("names the discussion: its title, else the question's first line", () => {
+    expect(displayTitle({ title: " Квест ", question: "довге питання" })).toBe("Квест");
+    expect(displayTitle({ question: "Перший рядок\nдругий" })).toBe("Перший рядок");
+    expect(displayTitle({ question: "я".repeat(200) })).toHaveLength(90);
+  });
+
+  it("the summary files the discussion unless Alex already did", () => {
+    const s = newSession("x", "q", 5, now);
+    expect(withCatalog(s, { title: "Квест з історії", topic: "lessons", tags: ["#Квест", "квест", "Історія"] })).toMatchObject({ title: "Квест з історії", topic: "lessons", tags: ["квест", "історія"] });
+    const mine = { ...s, title: "Моя назва", topic: "app" as const, catalogByAlex: true };
+    expect(withCatalog(mine, { title: "Інша", topic: "lessons", tags: ["а"] })).toMatchObject({ title: "Моя назва", topic: "app", tags: ["а"] });
+  });
+
+  it("a follow-up discussion starts from the earlier conclusion", () => {
+    const s = { ...newSession("x", "А що далі?", 5, now), basedOn: { id: "old", title: "Квест", verdict: "Робимо пілот квесту" } };
+    expect(roundPrompt(s, "claude", 1)).toContain("Це продовження попереднього обговорення «Квест». Його висновок:\nРобимо пілот квесту");
+    expect(summaryPrompt(s)).toContain("Робимо пілот квесту");
+    expect(sessionMarkdown(s)).toContain("- Продовження обговорення «Квест» (`old`)");
   });
 });

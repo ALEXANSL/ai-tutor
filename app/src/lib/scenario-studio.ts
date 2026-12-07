@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NO_VISUAL_TEXT } from "./video-script";
 
 /**
- * D-167 «Майстерня сценаріїв»: series of educational videos or cartoons whose scripts the parent
+ * D-169 «Майстерня сценаріїв»: series of educational videos or cartoons whose scripts the parent
  * pastes into Pictory by hand (Pictory has no API). One series = one `jobs` row (type SCENARIO_SERIES).
  */
 export const SCENARIO_KINDS = { explainer: "Пізнавальні відео", cartoon: "Мультфільм" } as const;

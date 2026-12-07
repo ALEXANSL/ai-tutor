@@ -5,7 +5,7 @@ import { SCENARIO_AUDIENCES, SCENARIO_KINDS } from "@/lib/scenario-studio";
 import { PageTitle } from "../ui";
 
 /**
- * D-167 «Майстерня сценаріїв»: series of educational videos and cartoons for Pictory.
+ * D-169 «Майстерня сценаріїв»: series of educational videos and cartoons for Pictory.
  * Scripts for ready lessons stay in the Відеотека («Відео за уроками»), linked here, not duplicated.
  */
 export default async function ScenarioStudioPage() {

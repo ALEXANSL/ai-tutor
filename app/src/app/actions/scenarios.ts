@@ -6,7 +6,7 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { createSeries, planSeries, setEpisodeVideo, writeEpisode } from "@/server/scenarios/service";
 import { cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
 
-/** D-167 «Майстерня сценаріїв»: plain form actions; a problem comes back as ?error= on the same page. */
+/** D-169 «Майстерня сценаріїв»: plain form actions; a problem comes back as ?error= on the same page. */
 const uuid = z.string().uuid();
 const page = (id: string) => `/parent/scenario-studio/${id}`;
 const message = (e: unknown) => {

@@ -17,7 +17,7 @@ const playlist = (id: string) => `https://www.youtube.com/playlist?list=${id}`;
 const RECENT = 12;
 
 /**
- * D-167 «Майстерня YouTube»: everything about the channel on one screen — what needs attention,
+ * D-169 «Майстерня YouTube»: everything about the channel on one screen — what needs attention,
  * the upload queue, playlists by grade, recent videos and the channel options (moved from Settings).
  * The channel keeper (D-150) still does the work by itself; this screen shows it.
  */

@@ -1,13 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  continueBrainstormAction, deleteBrainstormAction, finishBrainstormAction, pauseBrainstormAction, runBrainstormRoundAction,
+  continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, runBrainstormRoundAction,
   type BrainstormResult,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { AGENTS, AGENT_LABEL, MAX_ROUNDS_PER_CYCLE, exportPath, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
-import { STATE_LABEL } from "./labels";
+import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { CatalogHeader } from "./CatalogHeader";
 
 const COLOR: Record<Speaker, string> = {
   claude: "border-l-[#d97757]",
@@ -20,7 +21,7 @@ const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl b
 /** D-152: the live discussion. While the session runs, the page asks the server for one round at a time. */
 export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormSession; githubExport: boolean }) {
   const [s, setS] = useState(initial);
-  const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | null>(null);
+  const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | "plan" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const [rounds, setRounds] = useState(initial.roundsPerCycle);
@@ -66,15 +67,7 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5">
-        <p className="mb-1 text-[12px] font-bold text-p-muted">Питання</p>
-        <p className="whitespace-pre-wrap text-[15px] font-semibold">{s.question}</p>
-        <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
-          <span className="rounded-full bg-p-primary/15 px-2.5 py-0.5 font-bold text-p-primary" role="status">{STATE_LABEL[s.state]}</span>
-          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Раунд {s.round}{running ? ` із ${s.pauseAt}` : ""}</span>
-          <span className="rounded-full bg-p-bg px-2.5 py-0.5">Витрачено {money(s.costUsd)} (ліміт сесії {money(s.costCapUsd)})</span>
-        </div>
-      </section>
+      <CatalogHeader s={s} onSaved={setS} />
 
       {s.summary ? (
         <section className="rounded-2xl border-2 border-p-success bg-p-surface px-5 py-4.5" aria-label="Підсумок">
@@ -84,6 +77,7 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
           <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
           <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
           <p className="mt-2 text-[11px] text-p-muted">Підсумок: {s.summary.model} · {money(s.summary.costUsd)}</p>
+          <Link href={`/parent/brainstorm?from=${s.id}#new`} className={`${secondary} mt-3`}>＋ Нове обговорення на основі цього</Link>
         </section>
       ) : null}
 
@@ -155,12 +149,23 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
         ) : (
           <p className="text-[13px] text-p-muted">Автозбереження в репозиторій ще не ввімкнено. Поки що можна завантажити файл і передати його Claude чи Codex.</p>
         )}
-        <button type="button" className={`${secondary} mt-2`} onClick={() => {
-          const url = URL.createObjectURL(new Blob([sessionMarkdown(s)], { type: "text/markdown;charset=utf-8" }));
-          const a = document.createElement("a");
-          a.href = url; a.download = exportPath(s).split("/").pop()!; a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }}>Завантажити запис (.md)</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={secondary} onClick={() => download(sessionMarkdown(s), exportPath(s))}>Завантажити запис (.md)</button>
+          {s.devPlan ? <button type="button" className={secondary} onClick={() => download(devPlanMarkdown(s, s.devPlan!), devPlanPath(s))}>Завантажити план (.md)</button> : null}
+        </div>
+
+        <h3 className="mt-4 mb-1 text-[14px] font-semibold">Почати розробку</h3>
+        {!s.summary ? (
+          <p className="text-[13px] text-p-muted">Спершу «Завершити й підсумувати»: план розробки будується з підсумку.</p>
+        ) : (
+          <>
+            <p className="text-[13px] text-p-muted">Claude розбиває домовленості на задачі й ділить їх між Claude Code і Codex так, щоб вони не заважали одне одному; GPT (модель Codex) перевіряє й погоджує поділ. Орієнтовно $0,10–0,30.</p>
+            <button type="button" className={`${s.devPlan ? secondary : parentButton} mt-2`} disabled={busy !== null || running} onClick={async () => { setBusy("plan"); apply(await planDevelopmentAction(s.id)); setBusy(null); }}>
+              {busy === "plan" ? "Claude і Codex ділять задачі… (1–3 хв)" : s.devPlan ? "Скласти план заново" : "Почати розробку"}
+            </button>
+          </>
+        )}
+        {s.devPlan ? <DevPlanView s={s} githubExport={githubExport} /> : null}
       </section>
 
       <form action={deleteBrainstormAction.bind(null, s.id)}>
@@ -212,4 +217,50 @@ function Rich({ text }: { text: string }) {
   return <>{text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b> : part.replace(/(^|\s)\*(\S[^*]*\S|\S)\*/g, "$1$2"),
   )}</>;
+}
+
+function download(text: string, path: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = path.split("/").pop()!; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const OWNER_UK = { claude: "Claude Code", codex: "Codex" } as const;
+
+/** D-169: who does what, plus the one line Alex gives each agent. */
+function DevPlanView({ s, githubExport }: { s: BrainstormSession; githubExport: boolean }) {
+  const plan = s.devPlan!;
+  const file = devPlanPath(s);
+  return (
+    <div className="mt-3 space-y-3" aria-label="План розробки">
+      <p className="text-[14px]"><b>Мета:</b> <Rich text={plan.goal} /></p>
+      {plan.needsAlex.length ? (
+        <div className="rounded-xl bg-p-warn/15 px-3 py-2 text-[13px]">
+          <b>Потрібно від вас до старту:</b>
+          <ul className="list-disc pl-5">{plan.needsAlex.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ul>
+        </div>
+      ) : null}
+      <div className="grid gap-3 min-[900px]:grid-cols-2">
+        {DEV_OWNERS.map(owner => (
+          <div key={owner} className="rounded-xl border border-p-line px-3 py-2">
+            <h4 className="mb-1 text-[14px] font-bold">{OWNER_UK[owner]}</h4>
+            <ol className="space-y-1.5 text-[13px]">
+              {plan.tasks.filter(t => t.owner === owner).map(t => (
+                <li key={t.id}><b>{t.id}.</b> <Rich text={t.title} />{t.dependsOn.length ? <span className="text-p-muted"> (після {t.dependsOn.join(", ")})</span> : null}</li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+      {plan.notes ? <p className="text-[13px]"><b>Як домовились:</b> <Rich text={plan.notes} /></p> : null}
+      <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
+        <p className="mb-1 font-bold">Щоб почати, скажіть кожному одне речення:</p>
+        <p>Claude Code: «Виконай свої задачі з {file}»</p>
+        <p>Codex: «Виконай свої задачі з {file}»</p>
+        {!githubExport ? <p className="mt-1 text-p-muted">Поки автозбереження не ввімкнено, додайте до повідомлення завантажений план.</p> : null}
+      </div>
+      <p className="text-[11px] text-p-muted">План: {plan.drafter} → перевірив {plan.reviewer} · {money(plan.costUsd)}</p>
+    </div>
+  );
 }

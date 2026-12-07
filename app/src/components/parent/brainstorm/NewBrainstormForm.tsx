@@ -7,16 +7,18 @@ import { DEFAULT_ROUNDS, MAX_ROUNDS_PER_CYCLE } from "@/lib/brainstorm";
 
 const idle: CreateState = { status: "idle" };
 
-export function NewBrainstormForm() {
+export function NewBrainstormForm({ fromId }: { fromId?: string }) {
   const [state, action, pending] = useActionState(createBrainstormAction, idle);
   return (
     <form action={action} className="space-y-3">
+      {fromId ? <input type="hidden" name="from" value={fromId} /> : null}
       <label className="block text-sm font-bold">
         Питання або ідея
         <textarea
           name="question"
           required
           rows={4}
+          autoFocus
           maxLength={8000}
           placeholder="Наприклад: як зробити уроки історії цікавішими для дитини 11 років?"
           className={`${parentInput} mt-1 block min-h-28 py-2`}

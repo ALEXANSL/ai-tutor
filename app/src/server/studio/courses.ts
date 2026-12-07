@@ -13,7 +13,7 @@ interface Row {
 const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectName:payload->>subjectName,mode:payload->request->>mode,lessonCount:payload->request->>lessonCount,state:payload->>state,cursor:payload->>cursor,spentUsd:payload->>spentUsd,planLessons:payload->plan->lessons,publication:payload->publication,childAccess:payload->>childAccess,publicationRevision:payload->>publicationRevision";
 
 /**
- * D-167 «Майстерня курсів»: Майстерня projects that are courses (more than one
+ * D-169 «Майстерня курсів»: Майстерня projects that are courses (more than one
  * lesson). Reads only the plan titles and counts, never sources or lesson text.
  */
 export async function listStudioCourses(familyId: string): Promise<StudioCourse[]> {

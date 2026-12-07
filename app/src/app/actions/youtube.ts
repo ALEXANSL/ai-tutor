@@ -7,7 +7,7 @@ import { forgetYouTube, updateYouTubeSettings } from "@/server/youtube/settings"
 import { keepChannelTidy } from "@/server/youtube/agent";
 import { YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 
-/** ADR-054: YouTube options (D-167: in the «Майстерня YouTube»): auto-upload and privacy of new lessons. */
+/** ADR-054: YouTube options (D-169: in the «Майстерня YouTube»): auto-upload and privacy of new lessons. */
 export async function saveYouTubeOptions(form: FormData) {
   const { familyId } = await requireParentAccess();
   const privacy = z.enum(YOUTUBE_PRIVACY as [string, ...string[]]).parse(form.get("privacy")) as (typeof YOUTUBE_PRIVACY)[number];

@@ -42,7 +42,24 @@ export const turnSchema = z.object({
 });
 export type Turn = z.infer<typeof turnSchema>;
 
+// ---------- catalogue: archive, topics, search ----------
+
+/** Topics for the catalogue: a fixed short list keeps filters predictable. */
+export const TOPICS = ["lessons", "youtube", "app", "money", "courses", "other"] as const;
+export type Topic = (typeof TOPICS)[number];
+export const TOPIC_LABEL: Record<Topic, string> = {
+  lessons: "📚 Уроки й навчання",
+  youtube: "▶️ YouTube і маркетинг",
+  app: "🛠 Застосунок і розробка",
+  money: "💰 Витрати й сервіси",
+  courses: "🎓 Курси й книги",
+  other: "💡 Інше",
+};
+
 export const summarySchema = z.object({
+  title: z.string().describe("Коротка назва обговорення для архіву, 3–8 слів, без лапок."),
+  topic: z.enum(TOPICS).describe("Тема для каталогу: lessons — уроки, предмети, навчання дитини; youtube — канал, відео, маркетинг; app — застосунок, розробка, інтерфейс, ШІ-агенти; money — витрати, тарифи, сервіси; courses — дорослі курси, книги; other — інше."),
+  tags: z.array(z.string()).describe("2–5 ключових слів для пошуку, з малої літери."),
   verdict: z.string().describe("Головний висновок обговорення: що радять три ШІ, 2–4 речення."),
   agreed: z.array(z.string()).describe("З чим погодились усі."),
   disagreements: z.array(z.string()).describe("Де лишились розбіжності і чиї це позиції."),
@@ -80,11 +97,23 @@ export interface BrainstormSession {
   costCapUsd: number;
   costUsd: number;
   messages: BrainstormMessage[];
-  summary?: Summary & { model: string; costUsd: number };
+  summary?: Pick<Summary, "verdict" | "agreed" | "disagreements" | "nextSteps"> & { model: string; costUsd: number };
   /** Why it paused (shown to Alex), when not the regular end of a cycle. */
   note?: string;
   /** A round is in flight until then (two tabs never start the same round). */
   busyUntil?: string;
+  /** D-169: the development plan Claude and Codex agreed on after the discussion. */
+  devPlan?: DevPlan;
+  /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
+  title?: string;
+  topic?: Topic;
+  tags?: string[];
+  /** Alex named or filed it himself: the next summary keeps his choice. */
+  catalogByAlex?: boolean;
+  /** Explicit archive mark; without it, a finished discussion counts as archived. */
+  archived?: boolean;
+  /** Started from an earlier discussion: its conclusion is the context of this one. */
+  basedOn?: { id: string; title: string; verdict: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -98,7 +127,7 @@ export function newSession(id: string, question: string, rounds: number, now: st
   const roundsPerCycle = clampRounds(rounds);
   return {
     id, question: question.trim(), state: "running", round: 0, pauseAt: roundsPerCycle, roundsPerCycle,
-    costCapUsd: DEFAULT_COST_CAP_USD, costUsd: 0, messages: [], createdAt: now, updatedAt: now,
+    costCapUsd: DEFAULT_COST_CAP_USD, costUsd: 0, messages: [], topic: guessTopic(question), createdAt: now, updatedAt: now,
   };
 }
 
@@ -129,7 +158,7 @@ export function continueWith(s: BrainstormSession, comment: string, rounds: numb
   const messages = text ? [...s.messages, { round: s.round, speaker: "alex" as const, text, at: now }] : s.messages;
   // A cap that was reached grows by one more cap, so continuing never stops at once.
   const costCapUsd = s.costUsd >= s.costCapUsd ? round6(s.costCapUsd + DEFAULT_COST_CAP_USD) : s.costCapUsd;
-  return { ...s, messages, state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, note: undefined, summary: undefined, updatedAt: now };
+  return { ...s, messages, state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
 }
 
 export function round6(n: number) {
@@ -169,14 +198,20 @@ export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
   return [
     `Ти — ${AGENT_LABEL[agent]}. Інші учасники: ${others}.`,
     `Питання Алекса:\n${s.question}`,
+    basedOnContext(s),
     history ? `Обговорення досі:\n\n${history}` : "",
     stage,
     lastAlex && lastAlex.round === round - 1 ? `Алекс щойно написав: «${lastAlex.text}». Врахуй це в першу чергу.` : "",
   ].filter(Boolean).join("\n\n");
 }
 
+/** A follow-up discussion starts from the earlier one's conclusion. */
+function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
+  return s.basedOn ? `Це продовження попереднього обговорення «${s.basedOn.title}». Його висновок:\n${s.basedOn.verdict}` : "";
+}
+
 export function summaryPrompt(s: BrainstormSession) {
-  return `Питання Алекса:\n${s.question}\n\nОбговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {
@@ -203,11 +238,13 @@ const STATE_UK: Record<BrainstormState, string> = {
 /** The whole session as Markdown for agents (Claude Code, Codex) and for download. */
 export function sessionMarkdown(s: BrainstormSession) {
   const lines = [
-    `# Мозковий штурм ШІ: ${(s.question.split("\n")[0] ?? "").slice(0, 120)}`,
+    `# Мозковий штурм ШІ: ${s.title || (s.question.split("\n")[0] ?? "").slice(0, 120)}`,
     "",
     `- Сесія: \`${s.id}\``,
     `- Почато: ${s.createdAt.slice(0, 16).replace("T", " ")} UTC · оновлено: ${s.updatedAt.slice(0, 16).replace("T", " ")} UTC`,
     `- Стан: ${STATE_UK[s.state]} · раундів: ${s.round} · вартість: ${money(s.costUsd)}`,
+    ...(s.topic || s.tags?.length ? [`- Тема: ${s.topic ? TOPIC_LABEL[s.topic] : "—"}${s.tags?.length ? ` · ключові слова: ${s.tags.join(", ")}` : ""}`] : []),
+    ...(s.basedOn ? [`- Продовження обговорення «${s.basedOn.title}» (\`${s.basedOn.id}\`)`] : []),
     "",
     "> Це запис обговорення трьох ШІ для Алекса (власника продукту). Підсумок нижче — рекомендації, а не затверджене рішення:",
     "> перш ніж реалізовувати, звір із `docs/01-requirements.md` і отримай «так» Алекса на зміни, що коштують грошей або змінюють продукт.",
@@ -232,5 +269,206 @@ export function sessionMarkdown(s: BrainstormSession) {
     if (m.replies?.length) lines.push(...m.replies.map(r => `- **${r.to}** — ${r.stance}: ${r.point}`), "");
     lines.push(m.text, "", `**Позиція:** ${m.position ?? ""}${m.agree ? ` · **згоден:** ${m.consensus || "так"}` : ""}`, "");
   }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+// ---------- D-168: catalogue rules ----------
+
+const FINAL_STATES: BrainstormState[] = ["consensus", "finished", "stopped"];
+
+/** Archived = marked by Alex, or finished and not marked back. */
+export function isArchived(s: { state: string; archived?: boolean | null }) {
+  return s.archived ?? FINAL_STATES.includes(s.state as BrainstormState);
+}
+
+/** The name shown in lists: the catalogue title, or the question's first line. */
+export function displayTitle(s: { title?: string | null; question: string }) {
+  const t = s.title?.trim();
+  if (t) return t;
+  const first = (s.question.trim().split("\n")[0] ?? "").trim();
+  return first.length > 90 ? `${first.slice(0, 89).trimEnd()}…` : first;
+}
+
+const TOPIC_WORDS: [Topic, RegExp][] = [
+  ["youtube", /youtube|ютуб|канал|відео|ролик|плейлист|маркетинг|реклам|підписник|обкладинк/i],
+  ["courses", /курс(и|ів|у|ам)?\b|книг|дорослих/i],
+  ["money", /вартіст|грош|бюджет|тариф|підписк|ціна|цін[иу]|оплат|\$|витрат|кошт/i],
+  ["lessons", /урок|слайд|презентац|предмет|домашн|тест|школ|навчан|вчител|історі|математ|географ|літератур|природ/i],
+  ["app", /застосун|додат|інтерфейс|сторінк|розробк|codex|claude code|агент|сервер|баз[аиу] даних|github|функці/i],
+];
+
+/** A free first guess at the topic; the summary (or Alex) replaces it later. */
+export function guessTopic(text: string): Topic {
+  return TOPIC_WORDS.find(([, re]) => re.test(text))?.[0] ?? "other";
+}
+
+/** Tidy AI or hand-typed keywords: lower case, unique, at most 6. */
+export function cleanTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return [];
+  const out: string[] = [];
+  for (const t of tags) {
+    const v = String(t ?? "").replace(/^#/, "").trim().toLowerCase().slice(0, 40);
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out.slice(0, 6);
+}
+
+/** One row of the catalogue (read without the whole transcript). */
+export interface CatalogItem {
+  id: string;
+  question: string;
+  title?: string | null;
+  state: string;
+  archived?: boolean | null;
+  topic?: string | null;
+  tags?: string[] | null;
+  verdict?: string | null;
+  round: number;
+  costUsd: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CatalogView = "active" | "archive" | "all";
+export interface CatalogFilter { view?: CatalogView; q?: string; topic?: string }
+
+export function topicOf(item: Pick<CatalogItem, "topic" | "question">): Topic {
+  return TOPICS.includes(item.topic as Topic) ? (item.topic as Topic) : guessTopic(item.question);
+}
+
+/** Every word of the search must appear in the title, question, keywords or conclusion. */
+export function matchesSearch(item: CatalogItem, q: string) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [item.title, item.question, item.verdict, ...(item.tags ?? []), TOPIC_LABEL[topicOf(item)]].join(" ").toLowerCase();
+  return words.every(w => hay.includes(w));
+}
+
+/** The list Alex sees: tab (active / archive / all), topic and search; newest activity first. */
+export function filterCatalog(items: CatalogItem[], f: CatalogFilter) {
+  const view = f.view ?? "active";
+  return items
+    .filter(i => view === "all" || (view === "archive") === isArchived(i))
+    .filter(i => !f.topic || topicOf(i) === f.topic)
+    .filter(i => matchesSearch(i, f.q ?? ""))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function catalogCounts(items: CatalogItem[]) {
+  const archive = items.filter(i => isArchived(i)).length;
+  return { active: items.length - archive, archive, all: items.length };
+}
+
+const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+
+/** Groups a sorted list by month of last activity: «Грудень 2026». */
+export function groupByMonth<T extends { updatedAt: string }>(items: T[]) {
+  const groups: { label: string; items: T[] }[] = [];
+  for (const i of items) {
+    const d = new Date(i.updatedAt);
+    const label = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    const last = groups.at(-1);
+    if (last?.label === label) last.items.push(i); else groups.push({ label, items: [i] });
+  }
+  return groups;
+}
+
+/** The summary names and files the discussion, unless Alex already did. */
+export function withCatalog(s: BrainstormSession, from: { title: string; topic: Topic; tags: string[] }): BrainstormSession {
+  if (s.catalogByAlex) return { ...s, tags: s.tags?.length ? s.tags : cleanTags(from.tags) };
+  return { ...s, title: from.title.trim().slice(0, 120) || s.title, topic: from.topic, tags: cleanTags(from.tags) };
+}
+
+// ---------- D-169: «Почати розробку» — Claude and Codex split the work ----------
+
+export const DEV_OWNERS = ["claude", "codex"] as const;
+export type DevOwner = (typeof DEV_OWNERS)[number];
+
+export const devTaskSchema = z.object({
+  id: z.string().describe("Короткий номер задачі: T1, T2, …"),
+  title: z.string().describe("Що зробити, одним реченням українською."),
+  owner: z.enum(DEV_OWNERS).describe("Хто робить: claude (Claude Code) або codex (OpenAI Codex)."),
+  why: z.string().describe("Навіщо, з посиланням на домовленість з обговорення."),
+  area: z.array(z.string()).describe("Файли або папки репозиторію, які ця задача змінює. Дві задачі різних виконавців не діляться файлами."),
+  dependsOn: z.array(z.string()).describe("Номери задач, які мають бути злиті в main раніше; порожньо, якщо незалежна."),
+  acceptance: z.array(z.string()).describe("Як перевірити, що зроблено (2–4 пункти)."),
+});
+export const devPlanSchema = z.object({
+  goal: z.string().describe("Що будуємо, 1–2 речення."),
+  tasks: z.array(devTaskSchema).describe("3–10 задач, кожна — один невеликий PR."),
+  needsAlex: z.array(z.string()).describe("Що потребує рішення чи дії Алекса до старту (гроші, ключі, вибір); порожньо, якщо нічого."),
+  notes: z.string().describe("Як виконавці домовились: чому саме такий поділ, що змінив рецензент."),
+});
+export type DevTask = z.infer<typeof devTaskSchema>;
+export type DevPlan = z.infer<typeof devPlanSchema> & { drafter: string; reviewer: string; costUsd: number; createdAt: string };
+
+export function devPlanPath(s: Pick<BrainstormSession, "id" | "createdAt">) {
+  return exportPath(s).replace(/\.md$/, "-plan.md");
+}
+
+const OWNER_LABEL: Record<DevOwner, string> = { claude: "Claude Code", codex: "Codex" };
+
+/** Problems that would make the two agents collide or wait forever; empty when the plan is workable. */
+export function planProblems(plan: Pick<DevPlan, "tasks">) {
+  const problems: string[] = [];
+  const ids = new Set(plan.tasks.map(t => t.id));
+  if (ids.size !== plan.tasks.length) problems.push("номери задач повторюються");
+  for (const t of plan.tasks) for (const d of t.dependsOn) if (!ids.has(d)) problems.push(`${t.id} залежить від невідомої ${d}`);
+  const norm = (a: string) => a.replace(/^\.?\//, "").replace(/\/$/, "");
+  for (const a of plan.tasks) for (const b of plan.tasks) {
+    if (a.id >= b.id || a.owner === b.owner) continue;
+    const clash = a.area.map(norm).find(x => b.area.map(norm).some(y => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
+    if (clash) problems.push(`${a.id} (${a.owner}) і ${b.id} (${b.owner}) змінюють те саме: ${clash}`);
+  }
+  // A dependency cycle means nobody can start.
+  const seen = new Map<string, number>();
+  const byId = new Map(plan.tasks.map(t => [t.id, t]));
+  const visit = (id: string): boolean => {
+    if (seen.get(id) === 1) return true;
+    if (seen.get(id) === 2) return false;
+    seen.set(id, 1);
+    const cyc = (byId.get(id)?.dependsOn ?? []).some(visit);
+    seen.set(id, 2);
+    return cyc;
+  };
+  if (plan.tasks.some(t => visit(t.id))) problems.push("задачі чекають одна на одну по колу");
+  return problems;
+}
+
+export function devPlanPrompt(s: BrainstormSession) {
+  return `Питання Алекса:\n${s.question}\n\nПідсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
+}
+
+/** The plan file both agents read and follow (docs/brainstorm/<date>-<id8>-plan.md). */
+export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
+  const tag = s.id.slice(0, 8);
+  const lines = [
+    `# План розробки: ${(s.question.split("\n")[0] ?? "").slice(0, 120)}`,
+    "",
+    `- Обговорення: \`${exportPath(s)}\` · сесія \`${s.id}\``,
+    `- План склав ${plan.drafter}, перевірив і погодив ${plan.reviewer} · ${plan.createdAt.slice(0, 16).replace("T", " ")} UTC · ${money(plan.costUsd)}`,
+    "",
+    `**Мета:** ${plan.goal}`,
+    "",
+    "## Як працювати за цим планом (Claude Code і Codex)",
+    "",
+    `1. Бери лише задачі зі своїм виконавцем (\`claude\` — Claude Code, \`codex\` — Codex). Чужі файли з поля «Що змінює» не чіпай.`,
+    `2. Задачу з «Чекає на» починай лише тоді, коли PR тих задач уже злито в main (перевір \`git log origin/main --grep "[plan ${tag} T…]"\`).`,
+    `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Зелений PR зливає його автор (правило проєкту) і пише результат Алексу.`,
+    "4. Якщо задача вимагає змін у чужій зоні або нового платного сервісу — не роби, а напиши Алексу, що потрібно.",
+    "5. Документи — джерело правди: рішення спершу в `docs/01-requirements.md` / `docs/STATUS.md`, потім код.",
+    "",
+  ];
+  if (plan.needsAlex.length) lines.push("## Потрібно від Алекса до старту", "", ...plan.needsAlex.map(x => `- ${x}`), "");
+  for (const owner of DEV_OWNERS) {
+    const own = plan.tasks.filter(t => t.owner === owner);
+    if (!own.length) continue;
+    lines.push(`## ${OWNER_LABEL[owner]}`, "");
+    for (const t of own) {
+      lines.push(`### ${t.id}. ${t.title}`, "", `- **Навіщо:** ${t.why}`, `- **Що змінює:** ${t.area.map(a => `\`${a}\``).join(", ") || "—"}`,
+        `- **Чекає на:** ${t.dependsOn.join(", ") || "нічого, можна починати"}`, "- **Готово, коли:**", ...t.acceptance.map(a => `  - ${a}`), "");
+    }
+  }
+  if (plan.notes) lines.push("## Як домовились", "", plan.notes, "");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }

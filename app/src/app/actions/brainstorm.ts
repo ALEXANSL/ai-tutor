@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
-import { continueSession, createSession, deleteSession, finishSession, pauseSession, runRound } from "@/server/brainstorm/service";
+import { continueSession, createSession, updateCatalog, deleteSession, finishSession, pauseSession, planDevelopment, runRound } from "@/server/brainstorm/service";
 import { DEFAULT_ROUNDS, type BrainstormSession } from "@/lib/brainstorm";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
@@ -19,7 +19,9 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   if (question.length < 5) return { status: "error", message: "Напишіть питання або ідею (хоча б кілька слів)." };
   if (question.length > 8000) return { status: "error", message: "Питання задовге: до 8000 символів." };
   let sessionId: string;
-  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS))).id; }
+  const from = String(form.get("from") ?? "");
+  const basedOn = id.safeParse(from).success ? from : undefined;
+  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn)).id; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося створити сесію." }; }
   redirect(`/parent/brainstorm/${sessionId}`);
 }
@@ -54,4 +56,19 @@ export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   if (!id.safeParse(sessionId).success) return;
   await deleteSession(familyId, sessionId);
   redirect("/parent/brainstorm");
+}
+
+/** D-169: «Почати розробку» — Claude and Codex agree who builds what. */
+export async function planDevelopmentAction(sessionId: string): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try { return { status: "ok", session: await planDevelopment(familyId, sessionId) }; } catch (e) { return fail(e); }
+}
+
+/** D-168: rename, file under a topic, archive or restore a discussion. */
+export async function updateBrainstormCatalogAction(sessionId: string, change: { title?: string; topic?: string; archived?: boolean }): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  if (change.title !== undefined && change.title.length > 200) return { status: "error", message: "Назва задовга." };
+  try { return { status: "ok", session: await updateCatalog(familyId, sessionId, change) }; } catch (e) { return fail(e); }
 }

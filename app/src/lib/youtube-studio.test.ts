@@ -3,7 +3,7 @@ import { playlistsByGrade, youtubeStudioLists, type StudioVideo } from "./youtub
 
 const v = (patch: Partial<StudioVideo>): StudioVideo => ({ id: "d", subjectId: "s", title: "Т", state: "ready", video: "ready", videoAt: "a", ...patch });
 
-describe("youtubeStudioLists (D-167)", () => {
+describe("youtubeStudioLists (D-169)", () => {
   it("sorts lessons into attention, queue and channel", () => {
     const lists = youtubeStudioLists([
       v({ id: "held", youtube: "held" }),
@@ -21,7 +21,7 @@ describe("youtubeStudioLists (D-167)", () => {
   });
 });
 
-describe("playlistsByGrade (D-167)", () => {
+describe("playlistsByGrade (D-169)", () => {
   it("groups the keeper's playlists by grade, newest grade first", () => {
     const names: Record<string, string> = { a: "ІСТОРІЯ", b: "Географія" };
     const groups = playlistsByGrade({ "6:a": "P1", "7:b": "P2", "6:b": "P3", "6:gone": "P4" }, id => names[id]);

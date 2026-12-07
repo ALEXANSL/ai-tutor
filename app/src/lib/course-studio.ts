@@ -1,6 +1,6 @@
 import type { StudioState } from "./studio";
 
-/** D-167 «Майстерня курсів»: one course (a Майстерня project with more than one lesson). */
+/** D-169 «Майстерня курсів»: one course (a Майстерня project with more than one lesson). */
 export interface StudioCourse {
   id: string; title: string; subjectName: string | null; state: StudioState; createdAt: string;
   spentUsd: number; lessons: string[]; visible: boolean; ready: number; total: number;

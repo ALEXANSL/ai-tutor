@@ -5,7 +5,7 @@ import { PendingButton } from "@/components/parent/PendingButton";
 import { SCENARIO_MAX_EPISODES } from "@/lib/scenario-studio";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
-/** D-167: a new series — only the title and the idea are needed, the rest has defaults. Nothing is paid here. */
+/** D-169: a new series — only the title and the idea are needed, the rest has defaults. Nothing is paid here. */
 export default async function NewSeriesPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   await requireParentAccess();
   const { error } = await searchParams;

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { studioActive, studioStateLabels } from "@/lib/studio";
 import type { StudioCourse } from "@/lib/course-studio";
 
-/** D-167: the courses of the «Майстерня курсів», each with its progress and the list of its lessons. */
+/** D-169: the courses of the «Майстерня курсів», each with its progress and the list of its lessons. */
 export function CourseList({ courses }: { courses: StudioCourse[] }) {
   if (!courses.length) return <section className="rounded-2xl border border-dashed border-p-line bg-p-surface p-7">
     <h2 className="text-xl font-bold">Тут з’являться твої курси</h2>

@@ -1,6 +1,6 @@
 import { playlistTitle } from "./youtube-metadata";
 
-/** D-167 «Майстерня YouTube»: one finished lesson video and where it stands on the way to the channel. */
+/** D-169 «Майстерня YouTube»: one finished lesson video and where it stands on the way to the channel. */
 export interface StudioVideo {
   id: string; subjectId: string; title: string; state: string; video?: string | null; videoAt?: string | null;
   published?: string | boolean | null; youtube?: string | null; youtubeVideo?: string | null; youtubeVideoAt?: string | null;

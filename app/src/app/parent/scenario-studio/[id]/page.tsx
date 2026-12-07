@@ -12,7 +12,7 @@ export const maxDuration = 300;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ghost = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
 
-/** D-167: one series — its plan, the script of each episode (copy for Pictory) and the finished videos. */
+/** D-169: one series — its plan, the script of each episode (copy for Pictory) and the finished videos. */
 export default async function SeriesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { familyId } = await requireParentAccess();
   const [{ id }, { error }] = await Promise.all([params, searchParams]);

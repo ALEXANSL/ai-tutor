@@ -48,7 +48,7 @@ export default async function StudioNewPage({ searchParams }: {
     if (data) choices.push({ id: data.id, title: data.title || data.name });
   }
   const initialMaterial = choices.some(book => book.id === selectedMaterial) ? selectedMaterial : "";
-  // D-167: «Створити курс» from the Майстерня курсів (a saved draft keeps its own lesson count).
+  // D-169: «Створити курс» from the Майстерня курсів (a saved draft keeps its own lesson count).
   const courseMode = query.course === "1" && !draft && !prefill && !topic;
   const storageKey = `studio-form:${createHash("sha256").update(familyId).digest("hex").slice(0, 32)}`;
   return (
