@@ -8,10 +8,10 @@ import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/a
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
-import { exportToGithub } from "./export";
+import { exportFile, exportToGithub } from "./export";
 import {
   AGENTS, BRAINSTORM_TYPE, afterRound, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
-  missingReplies, type Agent, type BrainstormMessage, type BrainstormSession,
+  devPlanMarkdown, devPlanPath, devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 
 /**
@@ -22,14 +22,18 @@ import {
  */
 
 type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
+type Who = Agent | "summary" | "plan_draft" | "plan_review";
 /** Strongest model of each provider, with a reserve if the primary is down or unknown.
  * Seeded once into `model_routes` (role `brainstorm.<agent>`); an edited row there wins. */
-export const BRAINSTORM_ROUTES: Record<Agent | "summary", { primary: Model; fallback: Model; maxTokens: number }> = {
+export const BRAINSTORM_ROUTES: Record<Who, { primary: Model; fallback: Model; maxTokens: number }> = {
   claude: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 4000 },
   gpt: { primary: { provider: "openai", model: "gpt-5.4" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 6000 },
   // Gemini Pro thinks before answering; the thinking counts against the output allowance.
   gemini: { primary: { provider: "gemini", model: "gemini-3.1-pro-preview" }, fallback: { provider: "gemini", model: "gemini-3.1-flash-lite" }, maxTokens: 12000 },
   summary: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "openai", model: "gpt-5.4" }, maxTokens: 4000 },
+  // D-167: Claude (the model behind Claude Code) drafts the work split, GPT (behind Codex) checks and agrees it.
+  plan_draft: { primary: { provider: "anthropic", model: "claude-opus-5-5" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 8000 },
+  plan_review: { primary: { provider: "openai", model: "gpt-5.4" }, fallback: { provider: "anthropic", model: "claude-sonnet-5" }, maxTokens: 8000 },
 };
 const PRICES = [
   { provider: "openai", model: "gpt-5.4", input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 <=272K tokens; docs/03." },
@@ -41,7 +45,7 @@ const PRICES = [
 const TIMEOUT_MS = 150_000;
 
 let prompts: Record<string, string> | undefined;
-function promptSection(name: "participant" | "summary") {
+function promptSection(name: "participant" | "summary" | "plan_draft" | "plan_review") {
   if (!prompts) {
     const text = readFileSync(join(process.cwd(), "prompts/brainstorm.md"), "utf8");
     prompts = Object.fromEntries(text.split(/^## /m).slice(1).map(part => {
@@ -54,7 +58,7 @@ function promptSection(name: "participant" | "summary") {
   return own;
 }
 
-async function route(familyId: string, who: Agent | "summary"): Promise<ModelRoute> {
+async function route(familyId: string, who: Who): Promise<ModelRoute> {
   const plan = BRAINSTORM_ROUTES[who], role = `brainstorm.${who}`;
   const db = createServiceClient();
   const prices = await db.from("model_prices").upsert(PRICES, { onConflict: "provider,model", ignoreDuplicates: true });
@@ -79,9 +83,10 @@ const gemini: ProviderAdapters["structured"][string] = async req => {
 };
 const deps = { ...defaultRouterDeps, providers: { ...defaultRouterDeps.providers, structured: { ...defaultRouterDeps.providers.structured, gemini } } };
 
-async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Agent | "summary", prompt: string, schema: S) {
+async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Who, prompt: string, schema: S) {
   const r = await route(familyId, who);
-  const answer = await callStructured(r.role, { system: promptSection(who === "summary" ? "summary" : "participant"), prompt, schema },
+  const section = who === "summary" || who === "plan_draft" || who === "plan_review" ? who : "participant";
+  const answer = await callStructured(r.role, { system: promptSection(section), prompt, schema },
     { familyId, ref: { table: "jobs", id: sessionId } }, { ...deps, loadRoute: async () => r });
   return { result: schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}`, costUsd: answer.costUsd };
 }
@@ -226,4 +231,33 @@ export async function pauseSession(familyId: string, id: string) {
   // A round in flight keeps its answers and then respects the pause (see runRound).
   if (!(await save(familyId, next, s.updatedAt))) return pauseSession(familyId, id);
   return next;
+}
+
+/**
+ * D-167 «Почати розробку»: Claude drafts the split of the agreed work between Claude Code and Codex,
+ * GPT checks it and returns the agreed version (one fix round if the split still collides). The plan
+ * is saved on the session and committed next to the transcript, where both agents read it.
+ */
+export async function planDevelopment(familyId: string, id: string): Promise<BrainstormSession> {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  if (s.state === "running") throw new Error("Спершу дочекайтеся паузи або підсумку.");
+  if (!s.summary) throw new Error("Спершу натисніть «Завершити й підсумувати»: план будується з підсумку.");
+  const base = devPlanPrompt(s);
+  const draft = await ask(familyId, id, "plan_draft", base, devPlanSchema);
+  let cost = draft.costUsd;
+  let review = await ask(familyId, id, "plan_review", `${base}\n\nЧернетка плану від Claude:\n${JSON.stringify(draft.result)}`, devPlanSchema);
+  cost += review.costUsd;
+  const problems = planProblems(review.result);
+  if (problems.length) {
+    const again = await ask(familyId, id, "plan_review", `${base}\n\nПлан після перевірки:\n${JSON.stringify(review.result)}\n\nУ плані є проблеми: ${problems.join("; ")}. Виправ їх і поверни остаточний план.`, devPlanSchema);
+    cost += again.costUsd;
+    if (planProblems(again.result).length < problems.length) review = again;
+  }
+  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString() };
+  const next: BrainstormSession = { ...s, devPlan: plan, costUsd: round6(s.costUsd + cost), updatedAt: new Date().toISOString() };
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  const r = await exportFile(devPlanPath(next), devPlanMarkdown(next, plan), `docs(brainstorm): dev plan for ${id.slice(0, 8)}`);
+  if (r.status === "error") console.error("brainstorm plan export failed", r.message);
+  return published(next);
 }

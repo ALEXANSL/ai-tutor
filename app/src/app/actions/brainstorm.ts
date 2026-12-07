@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
-import { continueSession, createSession, deleteSession, finishSession, pauseSession, runRound } from "@/server/brainstorm/service";
+import { continueSession, createSession, deleteSession, finishSession, pauseSession, planDevelopment, runRound } from "@/server/brainstorm/service";
 import { DEFAULT_ROUNDS, type BrainstormSession } from "@/lib/brainstorm";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
@@ -54,4 +54,11 @@ export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   if (!id.safeParse(sessionId).success) return;
   await deleteSession(familyId, sessionId);
   redirect("/parent/brainstorm");
+}
+
+/** D-167: «Почати розробку» — Claude and Codex agree who builds what. */
+export async function planDevelopmentAction(sessionId: string): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try { return { status: "ok", session: await planDevelopment(familyId, sessionId) }; } catch (e) { return fail(e); }
 }

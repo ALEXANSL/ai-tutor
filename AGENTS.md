@@ -6,3 +6,4 @@
 жодних секретів у git; спільні скіли в `.agents/skills/`.
 
 Обговорення трьох ШІ з Алексом (мозкові штурми) зберігаються в `docs/brainstorm/` — див. `docs/brainstorm/README.md`.
+Якщо Алекс каже «виконай свої задачі з docs/brainstorm/…-plan.md» — ти виконавець `codex`; правила роботи в парі з Claude Code там само, у README.
