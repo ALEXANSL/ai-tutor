@@ -23,6 +23,11 @@ describe("chapters in the video description (D-164)", () => {
     ].join("\n"));
   });
 
+  it("names the title slide «Вступ» and drops lesson numbers from chapter names", () => {
+    const text = videoChapters("Вітер", [{ heading: "Урок 1. Як утворюється вітер: від тиску до бризів", seconds: 12 }, { heading: "Урок 2. Бризи", seconds: 30 }, { heading: "Мусони", seconds: 30 }]);
+    expect(text).toBe("Розділи уроку:\n00:00 Вступ\n00:12 Бризи\n00:42 Мусони");
+  });
+
   it("gives nothing when fewer than three chapters remain", () => {
     expect(videoChapters("Тема", [{ heading: "Тема", seconds: 30 }, { heading: "Одне", seconds: 30 }])).toBe("");
     expect(videoChapters("Тема", [{ heading: "Тема", seconds: 5 }, { heading: "А", seconds: 4 }, { heading: "Б", seconds: 4 }])).toBe("");

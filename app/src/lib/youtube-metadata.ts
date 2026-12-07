@@ -272,14 +272,15 @@ function clock(seconds: number, long: boolean) {
  * a repeated heading or a part shorter than 10 s joins the chapter before it. Empty when fewer than
  * three chapters remain (YouTube would ignore them).
  */
-export function videoChapters(lessonTitle: string, slides: { heading: string; seconds: number }[]) {
+export function videoChapters(_lessonTitle: string, slides: { heading: string; seconds: number }[]) {
   const total = slides.reduce((sum, s) => sum + s.seconds, 0);
-  const title = titleKey(lessonTitle);
   const marks: { at: number; label: string }[] = [];
   let at = 0;
   slides.forEach((slide, index) => {
-    const heading = clean(slide.heading).slice(0, 80);
-    const label = index === 0 ? (heading && titleKey(heading) !== title ? heading : "Вступ") : heading;
+    // The title slide is always "Вступ" (its heading may carry a school label like "Урок 1."); other
+    // headings lose lesson and paragraph numbers too (Alex 2026-12-04/05).
+    const heading = slide.heading.trim() ? videoTitle(slide.heading).slice(0, 80) : "";
+    const label = index === 0 ? "Вступ" : heading === "Урок" ? "" : heading;
     const last = marks[marks.length - 1];
     if (label && (!last || titleKey(label) !== titleKey(last.label))) marks.push({ at, label });
     at += slide.seconds;
