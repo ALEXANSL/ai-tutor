@@ -1,7 +1,7 @@
 import "server-only";
 import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
 import { START_HERE_PLAYLIST, startHereDescription, startHereVideos } from "@/lib/youtube-start-here";
-import { FAMILY_STORY, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { CHAPTERS_HEADING, FAMILY_STORY, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -23,7 +23,7 @@ import { lessonChapters } from "./chapters";
 /** Bump to rewrite every video's title and description once more (2026-12-04: titles name the real topic). */
 export const SEO_VERSION = 1;
 /** D-164: bump to add chapters once more to every lesson video the app uploaded. */
-export const CHAPTERS_VERSION = 1;
+export const CHAPTERS_VERSION = 2; // 2: the title slide is always «Вступ», no «Урок N» in chapter names
 
 /** Alex 2026-12-04: the channel's "About" tells his story; no "за програмою НУШ" claim. */
 export const CHANNEL_ABOUT = [
@@ -267,7 +267,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // D-164: chapters in the descriptions of lesson videos this app uploaded (times from the slides'
   // narration, no AI), a few per run. A video whose chapters cannot be made is not tried again.
   const deckIdOf = new Map((decks ?? []).map(d => [d.payload, d.id]));
-  for (const video of live.filter(v => v.status.privacyStatus !== "private" && !chaptersDone.has(v.id) && !hasChapters(v.snippet.description)).slice(0, 8)) {
+  for (const video of live.filter(v => v.status.privacyStatus !== "private" && !chaptersDone.has(v.id) && (!hasChapters(v.snippet.description) || v.snippet.description!.includes(CHAPTERS_HEADING))).slice(0, 8)) {
     if (Date.now() > deadline + 60_000) break;
     const deck = lessons.find(d => d.youtube?.videoId === video.id && d.youtube.videoAt === d.video?.at);
     const id = deck && deckIdOf.get(deck);
