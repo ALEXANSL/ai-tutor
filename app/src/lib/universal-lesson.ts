@@ -1,4 +1,5 @@
 import type { NarratedDeck } from "./narrated-deck";
+import { coverNarration } from "./deck-opening";
 /**
  * D-173 (Alex 2026-12-08): lessons are universal. A lesson is watched on YouTube in any order and
  * by children with other textbooks, so no lesson numbers ("Урок 1."), textbook paragraphs (§ 12,
@@ -54,10 +55,10 @@ export function universalDeckPatch(deck: NarratedDeck): Partial<NarratedDeck> | 
   const title = universalTitle(deck.title.replace(/_+/g, " ").replace(/\s+/g, " "));
   const plan = deck.generated?.plan;
   if (!plan || !deck.generated || plan.slides.length !== deck.slides.length) return title !== deck.title ? { title } : null;
-  const labelled = plan.slides.some(s => !s.cover && [s.heading, s.takeaway, s.caption, s.reading ? "" : s.narration, ...(s.diagram?.items ?? []).flatMap(i => [i.title, i.note])].some(hasSchoolLabels));
+  const labelled = plan.slides.some(s => !s.cover && !s.outro && [s.heading, s.takeaway, s.caption, s.reading ? "" : s.narration, ...(s.diagram?.items ?? []).flatMap(i => [i.title, i.note])].some(hasSchoolLabels));
   if (title === deck.title && !labelled) return null;
   const slides = plan.slides.map(s => s.cover
-    ? (title === deck.title ? s : { ...s, heading: title, narration: `Тема уроку — «${title}». Почнімо!` })
+    ? (title === deck.title ? s : { ...s, heading: title, narration: coverNarration(title, s.promise) })
     : { ...s, heading: universalText(s.heading), takeaway: universalText(s.takeaway), caption: universalText(s.caption),
       narration: s.reading ? s.narration : universalNarration(s.narration),
       ...(s.diagram ? { diagram: { ...s.diagram, items: s.diagram.items.map(i => ({ title: universalText(i.title), note: universalText(i.note) })) } } : {}) });

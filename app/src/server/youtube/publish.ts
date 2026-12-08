@@ -3,7 +3,8 @@ import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck
 import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
 import { writeVideoDescription } from "./describe";
-import { searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
+import { playlistTitle, searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
+import { withPlaylistLink } from "@/lib/deck-opening";
 import { lessonChapters } from "./chapters";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -147,10 +148,13 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         console.error(`youtube description writer failed: ${(e as Error).message}`);
         return null;
       });
+      // D-176: a link to the subject's playlist when it is already on the channel (else the nightly keeper adds it).
+      const knownList = subject ? settings.playlists[playlistSlot(grade, deck.subjectId)] : undefined;
+      const withPlaylist = (text: string) => knownList && subject ? withPlaylistLink(text, knownList, playlistTitle(subject, grade)) : text;
       const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
         title: searchTitle(written?.title ?? deck.title, subject, grade),
         // D-164: chapters from the slide headings, so YouTube shows the parts of the lesson.
-        description: withChannelFooter(withChapters(written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }), await lessonChapters(family, id, deck))),
+        description: withPlaylist(withChannelFooter(withChapters(written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }), await lessonChapters(family, id, deck)))),
         tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });

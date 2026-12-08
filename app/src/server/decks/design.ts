@@ -3,6 +3,7 @@ import pptxgen from "pptxgenjs";
 import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram } from "@/lib/lesson-slide-plan";
+import { CHANNEL_HANDLE } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
@@ -296,7 +297,8 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     const bytes = pictures[i] ?? (s.board?.length ? undefined : sketch?.bytes);
     const sketchOnly = !!sketch && !pictures[i];
     const visual = s.visual;
-    const last = i === total - 1 && total > 2;
+    // D-176: the closing «Що далі?» slide is not the lesson's last slide (the conclusion is).
+    const last = i === total - (plan.slides[total - 1]?.outro ? 2 : 1) && total > 2;
     const credit = visual?.kind === "photo" ? "Фото · " + (visual.credit ?? "") : visual?.credit ?? "";
     const creditLine = (dark: boolean, x = 0.45, w = 9.5) => {
       let line = credit.replace(/\s·\shttps?:\/\/\S+$/u, "").trim();
@@ -318,10 +320,37 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       const cw = Math.min(5.5, 0.6 + chip.length * 0.16);
       page.addShape(deck.ShapeType.roundRect, { x: 0.8, y: 0.85, w: cw, h: 0.56, rectRadius: 0.28, fill: { color: accent }, line: { transparency: 100 } });
       fit(chip, 0.8, 0.85, cw, 0.56, 18, { bold: true, color: textOn(accent), align: "center" });
-      fit(s.heading, 0.8, 1.75, 8.6, 3.4, "title", { display: true, color: T.white, valign: "top" });
-      await mascot(page, "wow", 0.6, 4.85, 2.3);
-      page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: 3.05, y: 5.45, w: 3.9, h: 0.95, fill: { color: T.white }, line: { transparency: 100 } });
-      fit("Вирушаймо!", 3.25, 5.5, 3.5, 0.85, 26, { bold: true, align: "center" });
+      // D-176: «ти дізнаєшся» — up to three short promises under the title (the voice says them too).
+      const promise = (s.promise ?? []).slice(0, 3);
+      fit(s.heading, 0.8, 1.75, 8.6, promise.length ? 1.95 : 3.4, "title", { display: true, color: T.white, valign: "top" });
+      promise.forEach((item, n) => {
+        const y = 3.85 + n * 0.5;
+        page.addShape(deck.ShapeType.ellipse, { x: 0.85, y: y + 0.13, w: 0.2, h: 0.2, fill: { color: accent }, line: { transparency: 100 } });
+        fit(item.charAt(0).toUpperCase() + item.slice(1), 1.2, y, 8.2, 0.46, 22, { bold: true, color: T.white });
+      });
+      if (promise.length) {
+        await mascot(page, "wow", W - 2.6, H - 2.55, 2.1);
+      } else {
+        await mascot(page, "wow", 0.6, 4.85, 2.3);
+        page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: 3.05, y: 5.45, w: 3.9, h: 0.95, fill: { color: T.white }, line: { transparency: 100 } });
+        fit("Вирушаймо!", 3.25, 5.5, 3.5, 0.85, 26, { bold: true, align: "center" });
+      }
+      page.addNotes(s.narration);
+      continue;
+    }
+
+    if (s.outro) {
+      // D-176: «Що далі?» — the invitation to the subject's playlist, on the lesson's first picture.
+      if (firstPicture) page.addImage({ data: await picture(() => cover(firstPicture, W, H, "left")), x: 0, y: 0, w: W, h: H });
+      else { page.background = { color: T.night }; blob(deck, page, 9.4, -1.2, 5, accent, 55); }
+      band(deck, page, accent);
+      fit(s.heading, 0.8, 1.0, 8.6, 1.3, "title", { display: true, color: T.white, valign: "top" });
+      fit(s.takeaway, 0.8, 2.55, 8.0, 1.5, 30, { bold: true, color: T.white, valign: "top" });
+      page.addShape(deck.ShapeType.roundRect, { x: 0.8, y: 4.35, w: 5.6, h: 0.7, rectRadius: 0.35, fill: { color: accent }, line: { transparency: 100 } });
+      fit(`▶ ${CHANNEL_HANDLE}`, 0.8, 4.35, 5.6, 0.7, 22, { bold: true, color: textOn(accent), align: "center" });
+      await mascot(page, "wink", W - 3.0, H - 3.0, 2.5);
+      page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: W - 5.6, y: H - 2.6, w: 2.7, h: 0.85, fill: { color: T.white }, line: { transparency: 100 } });
+      fit("До зустрічі!", W - 5.5, H - 2.55, 2.5, 0.75, 24, { bold: true, align: "center" });
       page.addNotes(s.narration);
       continue;
     }

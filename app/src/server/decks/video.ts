@@ -13,7 +13,8 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { pdfPath } from "./store";
-import { cleanAudioArgs, concatList, parseDuration, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-args";
+import { cleanAudioArgs, concatList, introArgs, parseDuration, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-args";
+import { getYouTubeSettings } from "@/server/youtube/settings";
 
 /**
  * Server-side MP4 of a narrated deck (ADR-049, rev. 2026-11-27): slide images
@@ -85,6 +86,26 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
   }
 }
 
+/** D-176: the brand intro re-encoded to match the slides, or null (none uploaded, or it cannot be
+ * read: the lesson video is never stopped by the intro). */
+async function brandIntro(family: string, ffmpeg: string, dir: string): Promise<{ file: string; seconds: number } | null> {
+  try {
+    const path = (await getYouTubeSettings(family))?.intro?.path;
+    if (!path) return null;
+    const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(path);
+    if (file.error || !file.data) throw new Error("intro file missing");
+    const source = join(dir, "intro-source"), output = join(dir, "intro.mp4");
+    await writeFile(source, Buffer.from(await file.data.arrayBuffer()));
+    const probe = await run(ffmpeg, ["-hide_banner", "-i", source], { timeout: 10_000 }).then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? "");
+    await run(ffmpeg, introArgs(source, output, /Stream #\S+.*Audio:/.test(probe)), { timeout: 30_000 });
+    const seconds = parseDuration(await run(ffmpeg, ["-hide_banner", "-i", output], { timeout: 10_000 }).then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? ""));
+    return seconds ? { file: output, seconds } : null;
+  } catch (error) {
+    console.error(`brand intro skipped: ${(error as Error).message}`);
+    return null;
+  }
+}
+
 /** Length of an audio file: `ffmpeg -i` prints it and exits with an error (no output named). */
 async function audioSeconds(ffmpeg: string, file: string) {
   const log = await run(ffmpeg, ["-hide_banner", "-i", file], { timeout: 10_000 })
@@ -95,7 +116,7 @@ async function audioSeconds(ffmpeg: string, file: string) {
 }
 
 /** One bounded job renders up to three slides, then the next job resumes from the saved part. */
-export async function renderDeckVideoStep(family: string, id: string, deck: NarratedDeck, progress: VideoProgress): Promise<{ rendered: number } | { bytes: number; paths: string[] }> {
+export async function renderDeckVideoStep(family: string, id: string, deck: NarratedDeck, progress: VideoProgress): Promise<{ rendered: number } | { bytes: number; paths: string[]; intro?: number }> {
   const ffmpeg = ffmpegBinary();
   if (!ffmpeg) throw new VideoToolMissing();
   const bucket = createServiceClient().storage.from(VIDEO_BUCKET);
@@ -126,10 +147,12 @@ export async function renderDeckVideoStep(family: string, id: string, deck: Narr
       if (transfer.status === "rejected") throw transfer.reason;
       return transfer.value;
     });
-    const bytes = await readFile(await concatenate(ffmpeg, dir, files, true));
+    // D-176: the channel's brand intro (uploaded once in «Майстерня YouTube») opens every lesson.
+    const intro = deck.digest ? null : await brandIntro(family, ffmpeg, dir);
+    const bytes = await readFile(await concatenate(ffmpeg, dir, intro ? [intro.file, ...files] : files, true));
     const saved = await bucket.upload(videoPath(family, id), bytes, { contentType: "video/mp4", upsert: true });
     if (saved.error) throw new Error(`Не вдалося зберегти MP4. Розмір файла: ${Math.ceil(bytes.length / 1048576)} МБ.`);
-    return { bytes: bytes.length, paths };
+    return { bytes: bytes.length, paths, ...(intro ? { intro: Math.round(intro.seconds * 100) / 100 } : {}) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

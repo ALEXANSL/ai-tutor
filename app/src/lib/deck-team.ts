@@ -30,6 +30,8 @@ export const teachingBriefSchema = z.object({
   bigIdeas: z.array(z.string()),
   misconceptions: z.array(z.object({ belief: z.string(), correction: z.string() })),
   hook: z.string(),
+  /** D-176: 2–3 short «ти дізнаєшся: …» items for the title slide (briefs saved earlier have none). */
+  promise: z.array(z.string()),
   associations: z.array(z.object({ idea: z.string(), fromChildLife: z.string() })),
   emotionalArc: z.string(),
   ageNotes: z.string(),
@@ -37,7 +39,7 @@ export const teachingBriefSchema = z.object({
   slidePlan: z.array(z.object({ purpose: z.string(), idea: z.string(), image: z.string() })),
   checkQuestions: z.array(z.object({ question: z.string(), answer: z.string() })),
 });
-export type TeachingBrief = z.infer<typeof teachingBriefSchema>;
+export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise"> & { promise?: string[] };
 
 /** D-147: `screen` is what the child sees while the voice speaks (one picture or one code-drawn
  * graphic); the narration may point only at what `screen` holds, so voice and picture agree. */

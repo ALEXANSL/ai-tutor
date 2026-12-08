@@ -1,5 +1,6 @@
 import "server-only";
 import { universalNarration, universalText, universalTitle } from "@/lib/universal-lesson";
+import { coverNarration, lessonPromise, outroSlide } from "@/lib/deck-opening";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
@@ -277,10 +278,12 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
   parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
   // D-173: universal lessons; no "Урок 1.", § or page labels on any slide or in the voice.
   title = universalTitle(title);
+  // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
+  const promise = lessonPromise(team.brief);
   const cover: LessonSlidePlan["slides"][number] = {
     cover: true, heading: title, takeaway: "", caption: "", visualType: "none", visual: { kind: "none" },
-    places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM,
-    narration: `Тема уроку — «${title}». Почнімо!`,
+    places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM, ...(promise.length ? { promise } : {}),
+    narration: coverNarration(title, promise),
   };
   return { slides: [cover, ...parsed.slides.map(s => {
     if (math && "board" in s) {
@@ -298,7 +301,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
     const universalDiagram = { ...diagram, items: diagram.items.map(i => ({ title: universalText(i.title), note: universalText(i.note) })) };
     return { ...s, visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
-  })] };
+  }), outroSlide()] };
 }
 
 /** A stage direction for the artist ("На картинці має бути зображена…") is not lesson text: the
