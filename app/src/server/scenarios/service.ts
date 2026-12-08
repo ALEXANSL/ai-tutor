@@ -5,7 +5,7 @@ import { AiNotConfiguredError } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { enqueueJob, registerJobHandler } from "@/server/jobs/runner";
-import { SCENARIO_AGES, SCENARIO_FORMATS, WORDS_PER_MINUTE, lengthTarget, ageOf, formatOf, narrationWords, scenarioCheckSchema, type ScenarioAge, type ScenarioFormat, SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioScene, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
+import { sceneBudget, scenarioBriefSchema, type ScenarioBrief, SCENARIO_AGES, SCENARIO_FORMATS, WORDS_PER_MINUTE, lengthTarget, ageOf, formatOf, narrationWords, scenarioCheckSchema, type ScenarioAge, type ScenarioFormat, SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioScene, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
 
 export const SCENARIO_SERIES = "scenario.series";
 /** Background job that writes the plan and queued scripts of one series. */
@@ -129,17 +129,43 @@ async function previousSeasons(familyId: string, series: ScenarioSeries) {
 
 const SEASON_RULE = `previousSeasons — попередні сезони, які продовжує ця серія: ті самі персонажі (зовнішність, імена, характери), світ, оповідач і стиль. Сюжет іде далі: не повторюй уже показаних подій, можна коротко згадати минуле.`;
 
-/** Paid (≈ $0.01): the list of episodes, the series look and its bible. */
+/** Paid (≈ $0.04): analysis of the request before any plan — what is verified, doubtful, a must, nice to have or for later. */
+async function generateBrief(familyId: string, series: ScenarioSeries) {
+  const r = series.request;
+  const seasons = await previousSeasons(familyId, series);
+  const result = await callStructured(ROLE, {
+    system: `${authorRules(r)}Ти — редактор-дослідник науково-популярних відео. Перш ніж планувати серію, проаналізуй запит. ${rules(r)}
+Поверни:
+summary — 2–4 речення: що саме ти зрозумів із запиту (тема, глядач, формат, тривалість, головна мета).
+facts — до 25 ключових перевірених фактів, на яких можна будувати серію, кожен з коротким джерелом чи місцем (наприклад: «Легенда про Кия, Щека й Хорива — «Повість минулих літ», початок XII ст.»). Лише те, у чому ти впевнений.
+doubtful — що НЕ можна подавати як факт: поширені вигадки й міфи-підробки, чужий фольклор, спірні дати, анахронізми, і чому.
+must — без чого серія не вдасться (з вимог автора й теми).
+nice — що бажано, якщо вміститься.
+later — що краще відкласти в окрему серію чи сезон або не робити, і коротко чому.
+Пиши українською, конкретно, без загальних фраз.`,
+    prompt: JSON.stringify({ title: r.title, idea: r.idea, viewers: SCENARIO_AGES[ageOf(r)], format: SCENARIO_FORMATS[formatOf(r)].title, length: lengthTarget(r).label, episodes: r.episodes, parentNotes: r.notes || null, authorText: r.sourceText || null, previousSeasons: seasons.length ? seasons : null }),
+    schema: scenarioBriefSchema,
+  }, { familyId });
+  return { brief: { ...scenarioBriefSchema.parse(result.result), at: new Date().toISOString() } as ScenarioBrief, costUsd: result.costUsd };
+}
+
+/** What the writer must know from the (possibly edited) analysis. */
+function briefFor(series: ScenarioSeries) {
+  const b = series.brief;
+  return b ? { verifiedFacts: b.facts, doNotUse: b.doubtful, mustHave: b.must, niceToHave: b.nice, notNow: b.later } : null;
+}
+
+/** Paid (≈ $0.03): the list of episodes, the series look and its bible. */
 async function generatePlan(familyId: string, series: ScenarioSeries) {
   const r = series.request;
   const same = isConsistent(r);
   const seasons = await previousSeasons(familyId, series);
   const result = await callStructured(ROLE, {
     system: `${authorRules(r)}Ти — сценарист серії коротких відео для Pictory. ${rules(r)}
-Склади план рівно з ${r.episodes} серій, що йдуть одна за одною й разом розкривають тему широко й глибоко. Кожна серія — повноцінна окрема тема з власним змістом (не порожні «вступ» і «епілог»). Для кожної: назва (за змістом, приваблива для пошуку) і короткий зміст.
+${series.brief ? "brief — затверджений аналіз запиту: будуй план на verifiedFacts і mustHave, додавай niceToHave, якщо вміщається, НЕ використовуй doNotUse і notNow.\n" : ""}Склади план рівно з ${r.episodes} серій, що йдуть одна за одною й разом розкривають тему широко й глибоко. Кожна серія — повноцінна окрема тема з власним змістом (не порожні «вступ» і «епілог»). Для кожної: назва (за змістом, приваблива для пошуку) і короткий зміст.
 ${lookRule(r, same)}
 ${seasons.length ? `${SEASON_RULE} Поля look і style візьми з попередніх сезонів і лише доповни новим.\n` : ""}Поле style: українською, 3–6 речень — ${same ? `«біблія серіалу», якої триматиметься кожна серія: ${formatOf(r) === "cartoon" ? "хто розповідає (оповідач чи ведучий-персонаж)" : "закадровий диктор (без персонажа в кадрі)"}, його манера мовлення відповідно до віку глядачів, тон і темп, повторювана будова серії (як починається, що повторюється щоразу, як закінчується)${formatOf(r) === "cartoon" ? ", постійні персонажі" : ""}. Стиль мусить виконувати вимоги автора.` : "загальний тон серії; кожна серія може мати власну подачу."}`,
-    prompt: JSON.stringify({ title: r.title, idea: r.idea, viewers: SCENARIO_AGES[ageOf(r)], format: SCENARIO_FORMATS[formatOf(r)].title, minutesPerEpisode: lengthTarget(r).label, parentNotes: r.notes || null, authorText: r.sourceText || null, previousSeasons: seasons.length ? seasons : null }),
+    prompt: JSON.stringify({ title: r.title, idea: r.idea, viewers: SCENARIO_AGES[ageOf(r)], format: SCENARIO_FORMATS[formatOf(r)].title, minutesPerEpisode: lengthTarget(r).label, parentNotes: r.notes || null, authorText: r.sourceText || null, previousSeasons: seasons.length ? seasons : null, brief: briefFor(series) }),
     schema: scenarioOutlineSchema,
   }, { familyId });
   return { outline: scenarioOutlineSchema.parse(result.result), costUsd: result.costUsd };
@@ -168,37 +194,38 @@ async function generateScript(familyId: string, series: ScenarioSeries, index: n
   const same = isConsistent(r);
   const format = formatOf(r);
   const length = lengthTarget(r);
+  const budget = sceneBudget(length.aim);
   const consistency = same
     ? `ОДНАКОВИЙ СТИЛЬ СЕРІЙ: тримайся style серії (диктор, тон, будова серії)${format === "cartoon" ? " і look (ті самі персонажі з тією самою зовнішністю)" : ""}. Якщо style чи styleSample суперечать вимогам автора — виконуй вимоги автора. styleSample — уривок уже написаної серії: тримай манеру, але не повторюй текст.`
     : "Кожна серія може мати власну подачу.";
   const system = `${authorRules(r, episode.note)}Ти пишеш сценарій однієї серії відео, який дорослий вставить у Pictory («Script to video»). ${rules(r)}
-${consistency}${seasons.length ? `\n${SEASON_RULE}` : ""}
+${consistency}${seasons.length ? `\n${SEASON_RULE}` : ""}${series.brief ? "\nbrief — затверджений аналіз: спирайся на verifiedFacts і mustHave, не використовуй doNotUse і notNow." : ""}
 Сцени: кожна — назва, ДОСЛІВНИЙ текст диктора (без ремарок і markdown) і visualPrompt англійською.
 VISUALPROMPT — ДИНАМІЧНИЙ ФІЛЬМ, а не слайди (Pictory робить рівно те, що написано): 2–4 різні кадри у форматі "SHOT 1: … | SHOT 2: …", для кожного — що саме в кадрі, дія чи рух у кадрі, рух камери (drone flyover, slow dolly-in, tracking shot, pan, macro close-up, time-lapse), світло й настрій, перехід до наступного кадру. Кадри змінюються разом із тим, про що говорить диктор у цей момент. Не повторюй кадри з інших сцен; чергуй загальні, середні й крупні плани.${format === "cartoon" && same ? " Персонажів описуй так само, як у look." : ""}
-ТРИВАЛІСТЬ — ОБОВ'ЯЗКОВО ${length.label}: текст диктора разом ≈ ${length.aim} слів, не менше ${length.min} і не більше ${length.max} (диктор читає ~${WORDS_PER_MINUTE} слів за хвилину). Кількість сцен не обмежена «7»: одна сцена на 20–30 секунд, тобто приблизно ${Math.round(length.aim / 65)}–${Math.min(30, Math.round(length.aim / 43))} сцен. Розкривай тему глибоко: передісторія, сама легенда чи подія детально, де й коли це записано чи сталося, реальні місця, що з нею пов'язані, цікаві деталі, значення сьогодні. Початок — інтрига чи питання, кінець — висновок і місток до наступної серії.`;
+ТРИВАЛІСТЬ — ОБОВ'ЯЗКОВО ${length.label}: текст диктора разом ≈ ${budget.words} слів, не менше ${length.min} і не більше ${length.max} (диктор читає ~${WORDS_PER_MINUTE} слів за хвилину). Моделі зазвичай пишуть коротше, ніж просять, тому тримай бюджет: рівно ${budget.scenes} сцен (можна ±1), у КОЖНІЙ ${budget.perScene - 10}–${budget.perScene + 15} слів тексту диктора. Перед відповіддю порахуй слова в кожній сцені й допиши ті, що коротші. Розкривай тему глибоко: передісторія, сама легенда чи подія детально, де й коли це записано чи сталося, реальні місця, що з нею пов'язані, цікаві деталі, значення сьогодні. Початок — інтрига чи питання, кінець — висновок і місток до наступної серії.`;
   const prompt = { series: r.title, idea: r.idea, viewers: SCENARIO_AGES[ageOf(r)], format: SCENARIO_FORMATS[format].title, look: same ? series.look : null, style: same ? series.style ?? null : null, styleSample: same ? sample : null,
-    targetLength: length.label, targetNarrationWords: length.aim, minNarrationWords: length.min,
+    targetLength: length.label, targetNarrationWords: budget.words, minNarrationWords: length.min, sceneCount: budget.scenes, wordsPerScene: budget.perScene,
     episode: { number: index + 1, of: series.episodes.length, title: episode.title, logline: episode.logline }, parentNotes: r.notes || null, episodeNote: episode.note || null,
     neighbours: series.episodes.map((e, i) => `${i + 1}. ${e.title}`), authorText: r.sourceText || null,
-    previousSeasons: seasons.length ? seasons.map(d => ({ title: d.title, episodes: d.episodes })) : null };
+    previousSeasons: seasons.length ? seasons.map(d => ({ title: d.title, episodes: d.episodes })) : null, brief: briefFor(series) };
   let cost = 0;
-  const write = async (feedback: string[] | null) => {
+  const write = async (feedback: string[] | null, previous: ScenarioScene[] | null) => {
     const result = await callStructured(ROLE, {
       system: feedback ? `${system}\n\nПОПЕРЕДНІЙ ВАРІАНТ ВІДХИЛЕНО. Виправ усе з переліку problems і напиши сценарій наново повністю.` : system,
-      prompt: JSON.stringify(feedback ? { ...prompt, problems: feedback } : prompt),
+      prompt: JSON.stringify(feedback ? { ...prompt, problems: feedback, previousWordsPerScene: previous?.map(sc => narrationWords([sc])) ?? null } : prompt),
       schema: scenarioScenesSchema,
     }, { familyId });
     cost += result.costUsd;
     return { scenes: scenarioScenesSchema.parse(result.result).scenes, model: result.model.model };
   };
-  let script = await write(null);
+  let script = await write(null, null);
   let check: { ok: boolean; problems: string[] } | null = null;
   // Up to two rewrites: the check finds unmet wishes, wrong tone or invented facts; the length is counted by code.
   for (let round = 0; round < 3; round++) {
     check = await checkScript(familyId, r, episode.note ?? null, script.scenes).then(c => { cost += c.costUsd; return c.check; }).catch(() => lengthCheck(r, script.scenes));
     // A rewrite starts only if it can finish in this invocation; otherwise the script is kept with the problems shown.
     if (check.ok || round === 2 || deadline - Date.now() < START_GUARD_MS) break;
-    script = await write(check.problems);
+    script = await write(check.problems, script.scenes);
   }
   return { scenes: script.scenes, model: script.model, costUsd: cost, ...(check ? { check } : {}) };
 }
@@ -233,7 +260,7 @@ const reasonOf = (e: unknown) => {
 };
 
 /** Free: puts the plan and/or episodes in the background queue; the page may be closed right after. */
-export async function queueSeriesWork(familyId: string, id: string, ask: { plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }) {
+export async function queueSeriesWork(familyId: string, id: string, ask: { analyze?: boolean; plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }) {
   const series = await mutateSeries(familyId, id, s => {
     const running = scenarioWorkActive(s.work) ? s.work : undefined;
     if (ask.extend) {
@@ -244,6 +271,10 @@ export async function queueSeriesWork(familyId: string, id: string, ask: { plan?
       const extend = { ...ask.extend, count: Math.min(ask.extend.count, room) };
       const work: ScenarioWork = running ? { ...running, extend, beatAt: now() } : { plan: false, extend, pending: [], total: 0, done: 0, failed: [], startedAt: now(), beatAt: now() };
       return { work };
+    }
+    if (ask.analyze) {
+      if (running) throw new Error("Зачекай: ШІ ще працює над цією серією.");
+      return { work: { analyze: true, plan: false, pending: [], total: 0, done: 0, failed: [], startedAt: now(), beatAt: now() } };
     }
     if (ask.plan) {
       if (running) throw new Error("Зачекай: ШІ ще пише сценарії цієї серії.");
@@ -271,6 +302,18 @@ export async function runSeriesWork(familyId: string, id: string, deadline: numb
   for (;;) {
     const series = await readSeries(familyId, id);
     if (!series || !scenarioWorkActive(series.work)) return "done";
+    if (series.work!.analyze) {
+      if (left() < START_GUARD_MS) return "more";
+      try {
+        const { brief, costUsd } = await generateBrief(familyId, series);
+        await mutateSeries(familyId, id, s => ({ brief, spentUsd: s.spentUsd + costUsd, work: keepWork(s.work, { analyze: false }) }));
+      } catch (e) {
+        await mutateSeries(familyId, id, s => ({ work: keepWork(s.work, { analyze: false, plan: false, failed: [{ index: -3, reason: reasonOf(e) }] }) }));
+      }
+      const latest = await readSeries(familyId, id);
+      if (latest && !scenarioWorkActive(latest.work) && latest.work && !latest.work.failed.length) await mutateSeries(familyId, id, () => ({ work: undefined }));
+      continue;
+    }
     if (series.work!.plan) {
       if (left() < START_GUARD_MS) return "more";
       try {
@@ -355,6 +398,11 @@ export function registerScenarioJobs() {
         ? { work: keepWork(s.work, { plan: false, pending: [], failed: [...s.work!.failed, ...s.work!.pending.map(index => ({ index, reason: reasonOf(error) }))] }) } : null).catch(() => undefined);
     },
   });
+}
+
+/** Free: the parent edits the analysis (one item per line); the plan and scripts follow the edited version. */
+export async function updateSeriesBrief(familyId: string, id: string, patch: Omit<ScenarioBrief, "at" | "edited">) {
+  return mutateSeries(familyId, id, s => ({ brief: { ...patch, at: s.brief?.at ?? now(), edited: true } }));
 }
 
 /** Free: the parent edits the brief (and wishes) of a series at any time; scripts already written stay. */
