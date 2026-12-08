@@ -10,6 +10,7 @@ import { registerNotifyJobs } from "../notify/jobs";
 import { runJobs } from "./runner";
 import { registerStudioImageJobs } from "../studio/image-generation";
 import { registerStudioJobs } from "../studio/workflow";
+import { registerScenarioJobs } from "../scenarios/service";
 
 /** Composition root for background work: registries + job handlers. */
 export function ensureJobHandlers(): void {
@@ -22,6 +23,7 @@ export function ensureJobHandlers(): void {
   registerUnifiedImportJobs();
   registerStudioJobs();
   registerStudioImageJobs();
+  registerScenarioJobs(); // D-169: Майстерня сценаріїв writes plans and scripts in the background.
 }
 
 /**

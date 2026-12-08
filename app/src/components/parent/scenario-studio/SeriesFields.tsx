@@ -1,4 +1,5 @@
-import { SCENARIO_MAX_EPISODES, type ScenarioRequest } from "@/lib/scenario-studio";
+import { SCENARIO_MAX_EPISODES, isConsistent, type ScenarioRequest } from "@/lib/scenario-studio";
+import { ConsistentCheckbox } from "./ConsistentCheckbox";
 import { parentInput } from "@/app/parent/ui";
 
 const label = "block text-sm font-bold";
@@ -11,6 +12,7 @@ export function SeriesFields({ value }: { value?: ScenarioRequest }) {
       {([["explainer", "Пізнавальні відео", "Цікаві факти, як усе влаштовано"], ["cartoon", "Мультфільм", "Персонажі й історія, наприклад за книгою"]] as const).map(([kind, title, hint]) =>
         <label key={kind} className="flex min-h-20 cursor-pointer items-start gap-3 rounded-2xl border border-p-line p-4 has-[:checked]:border-p-primary"><input type="radio" name="kind" value={kind} defaultChecked={v.kind === kind} className="mt-1" /><span><strong className="block text-sm">{title}</strong><span className="text-xs text-p-muted">{hint}</span></span></label>)}
     </fieldset>
+    <ConsistentCheckbox initial={isConsistent(v)} followKind={!value || value.consistent === undefined} />
     <label className={label}>Назва серії<input name="title" required maxLength={200} defaultValue={v.title} placeholder="Наприклад, «Динозаврики: велика пригода»" className={`${parentInput} mt-2`} /></label>
     <label className={label}>Про що серія?<textarea name="idea" required maxLength={4000} rows={4} defaultValue={v.idea} placeholder="Тема, головна думка, що глядач має дізнатися або відчути." className={`${parentInput} mt-2 py-3 font-normal`} /></label>
     <label className={label}>Побажання й зауваження (необов’язково)<textarea name="notes" maxLength={4000} rows={4} defaultValue={v.notes ?? ""} placeholder="Наприклад: головний герой — маленький трицератопс Тріо; без страшних сцен; у кожній серії одне просте питання до глядача; закінчувати жартом." className={`${parentInput} mt-2 py-3 font-normal`} /><span className="mt-1 block text-xs font-normal text-p-muted">ШІ обов’язково врахує це і в плані, і в кожному сценарії. Можна доповнювати будь-коли.</span></label>

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
-import { createSeries, planSeries, setEpisodeVideo, updateEpisode, updateSeriesRequest, writeEpisode } from "@/server/scenarios/service";
+import { clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
+import { kickSeriesWork } from "@/server/scenarios/kick";
 import { cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
 
 /** D-169 «Майстерня сценаріїв»: plain form actions; a problem comes back as ?error= on the same page. */
@@ -18,7 +19,7 @@ const message = (e: unknown) => {
 const readRequest = (form: FormData) => scenarioRequestSchema.safeParse({
   title: String(form.get("title") ?? ""), idea: String(form.get("idea") ?? ""), kind: form.get("kind"), audience: form.get("audience"),
   episodes: Number(form.get("episodes")), minutes: Number(form.get("minutes")), sourceText: String(form.get("sourceText") ?? ""),
-  notes: String(form.get("notes") ?? ""),
+  notes: String(form.get("notes") ?? ""), consistent: form.get("consistent") === "1",
 });
 
 export async function createSeriesAction(form: FormData) {
@@ -30,22 +31,37 @@ export async function createSeriesAction(form: FormData) {
   redirect(page(id));
 }
 
+/** Free to queue: the plan is written in the background (≈ $0.01); the page may be closed. */
 export async function planSeriesAction(id: string) {
-  const { familyId } = await requireParentAccess();
-  uuid.parse(id);
-  let error = "";
-  try { await planSeries(familyId, id); } catch (e) { error = message(e); }
-  revalidatePath(page(id));
-  redirect(error ? `${page(id)}?error=${encodeURIComponent(error)}` : page(id));
+  return queueAndGo(id, { plan: true }, "");
 }
 
+/** One script (the button beside an episode) — the same background queue as a bulk launch. */
 export async function writeEpisodeAction(id: string, index: number) {
+  return queueAndGo(id, { episodes: [z.number().int().min(0).max(50).parse(index)] }, `#e${index + 1}`);
+}
+
+/** Alex 2026-12-08: tick several episodes and write them all at once. */
+export async function bulkWriteAction(id: string, form: FormData) {
+  const indexes = form.getAll("i").map(v => Number(v)).filter(n => Number.isInteger(n) && n >= 0 && n <= 50);
+  return queueAndGo(id, { episodes: indexes }, "");
+}
+
+async function queueAndGo(id: string, ask: { plan?: boolean; episodes?: number[] }, at: string) {
   const { familyId } = await requireParentAccess();
   uuid.parse(id);
   let error = "";
-  try { await writeEpisode(familyId, id, z.number().int().min(0).max(50).parse(index)); } catch (e) { error = message(e); }
+  try { await queueSeriesWork(familyId, id, ask); kickSeriesWork(familyId, id); } catch (e) { error = message(e); }
   revalidatePath(page(id));
-  redirect(error ? `${page(id)}?error=${encodeURIComponent(error)}#e${index + 1}` : `${page(id)}#e${index + 1}`);
+  redirect(error ? `${page(id)}?error=${encodeURIComponent(error)}${at}` : `${page(id)}#work`);
+}
+
+export async function clearWorkAction(id: string) {
+  const { familyId } = await requireParentAccess();
+  uuid.parse(id);
+  await clearSeriesWork(familyId, id).catch(() => undefined);
+  revalidatePath(page(id));
+  redirect(page(id));
 }
 
 export async function episodeVideoAction(id: string, index: number, form: FormData) {

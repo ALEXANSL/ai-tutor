@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
-import { readSeries } from "@/server/scenarios/service";
-import { episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { readSeries, resumeStaleWork } from "@/server/scenarios/service";
+import { kickSeriesWork } from "@/server/scenarios/kick";
+import { bulkWriteAction, clearWorkAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { AutoRefresh } from "@/components/parent/scenario-studio/AutoRefresh";
+import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
-import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_OUTLINE_ESTIMATE_USD, narrationOnly, pictoryScript } from "@/lib/scenario-studio";
+import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -20,37 +23,63 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   if (!UUID.test(id)) notFound();
   const series = await readSeries(familyId, id);
   if (!series) notFound();
+  // A worker stopped by a deploy or timeout is resumed by simply opening the page.
+  if (await resumeStaleWork(familyId, id, series).catch(() => false)) kickSeriesWork(familyId, id);
   const r = series.request;
+  const work = series.work;
+  const busy = scenarioWorkActive(work);
+  const queued = new Set(busy ? work!.pending : []);
+  const failed = new Map((work?.failed ?? []).map(f => [f.index, f.reason]));
+  const same = isConsistent(r);
   return <div className="mx-auto max-w-4xl">
     <Link href="/parent/scenario-studio" className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← Майстерня сценаріїв</Link>
     <PageTitle>{r.title}</PageTitle>
-    <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_KINDS[r.kind]} · {SCENARIO_AUDIENCES[r.audience]} · {r.episodes} серій по {r.minutes} хв · витрачено ${series.spentUsd.toFixed(3)}</p>
+    <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_KINDS[r.kind]} · {SCENARIO_AUDIENCES[r.audience]} · {r.episodes} серій по {r.minutes} хв · {same ? "однаковий стиль серій" : "кожна серія своя"} · витрачено ${series.spentUsd.toFixed(3)}</p>
     <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm">{r.idea}</p>
     {r.notes && <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm"><b>Побажання:</b> {r.notes}</p>}
     {error && <p role="alert" className="mb-4 rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
     {saved && <p role="status" className="mb-4 rounded-xl border border-p-line p-4 text-sm">Завдання збережено. ШІ врахує зміни в наступному плані й сценаріях.</p>}
+    {work && <section id="work" role="status" className={`mb-5 scroll-mt-4 rounded-2xl border p-4 text-sm ${busy ? "border-p-primary bg-p-surface" : "border-p-line bg-p-surface"}`}>
+      {busy && <AutoRefresh />}
+      {busy ? <>
+        <p className="font-bold">⏳ {work.plan ? "ШІ складає план серій" : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
+        {!work.plan && <div className="mt-2 h-2 overflow-hidden rounded-full bg-p-bg"><div className="h-full bg-p-primary" style={{ width: `${Math.round(100 * work.done / Math.max(1, work.total))}%` }} /></div>}
+        <p className="mt-2 text-p-muted">Працює на сервері — сторінку можна закрити й повернутися пізніше. Готові сценарії з’являються тут самі.</p>
+      </> : <>
+        <p className="font-bold">{work.failed.length ? `Готово ${work.done} з ${work.total || 1}. Не вийшло: ${work.failed.length}.` : `Готово: ${work.done}.`}</p>
+        {work.failed.map(f => <p key={f.index} className="mt-1">{f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
+        <form action={clearWorkAction.bind(null, id)} className="mt-2"><PendingButton className={ghost} pending="…" hint={null}>Зрозуміло, сховати</PendingButton></form>
+      </>}
+    </section>}
     {/* Alex 2026-12-08: the brief and wishes stay editable before and after the plan; editing is free. */}
     <details open={!series.episodes.length && !saved} className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4">
       <summary className="min-h-8 cursor-pointer text-sm font-bold">✏️ Змінити завдання й побажання</summary>
       <form action={updateSeriesAction.bind(null, id)} className="mt-4 space-y-5">
         <SeriesFields value={r} />
         {series.episodes.length > 0 && <p className="text-xs text-p-muted">Готові сценарії не зміняться. Щоб змінилися назви й кількість серій, після збереження натисни «Скласти план наново»; щоб змінився сценарій — «Написати наново» біля серії.</p>}
-        <PendingButton className={parentButton} pending="Зберігаю…">Зберегти зміни (безкоштовно)</PendingButton>
+        <PendingButton className={parentButton} pending="Зберігаю…" hint={null}>Зберегти зміни (безкоштовно)</PendingButton>
       </form>
     </details>
 
     {!series.episodes.length ? <section className="rounded-2xl border border-p-line bg-p-surface p-5">
       <h2 className="text-lg font-bold">Крок 1. План серій</h2>
-      <p className="mt-1 text-sm text-p-muted">ШІ придумає назви й зміст {r.episodes} серій і опише вигляд персонажів, щоб у всіх серіях вони були однакові.</p>
-      <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={parentButton} pending="ШІ складає план… (до хвилини)">Скласти план серій (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>
+      <p className="mt-1 text-sm text-p-muted">ШІ придумає назви й зміст {r.episodes} серій{same ? " і складе «біблію» серії: вигляд персонажів, оповідача, тон і будову серії, щоб усі серії були в одному стилі" : ""}. Це займає до хвилини у фоні — сторінку можна закрити.</p>
+      {!busy && <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={parentButton} pending="Ставлю в чергу…" hint={null}>Скласти план серій (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
     </section> : <>
-      {series.look && <details className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4 text-sm"><summary className="min-h-8 cursor-pointer font-bold">Вигляд серії (персонажі й стиль, додається до кожної сцени)</summary><p className="mt-2 whitespace-pre-wrap">{series.look}</p>
-        <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className="text-sm font-bold text-p-primary underline" pending="ШІ складає план…">Скласти план наново (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)}; сценарії серій зникнуть, посилання на відео лишаться)</PendingButton></form>
-      </details>}
+      <details className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4 text-sm"><summary className="min-h-8 cursor-pointer font-bold">{same ? "Стиль серії (однаковий для всіх серій)" : "План серії"}</summary>
+        {same && series.look && <p className="mt-2 whitespace-pre-wrap"><b>Вигляд і персонажі</b> (додається до кожної сцени): {series.look}</p>}
+        {same && series.style && <p className="mt-2 whitespace-pre-wrap"><b>Оповідач, тон і будова серії:</b> {series.style}</p>}
+        {same && !series.style && <p className="mt-2 text-p-muted">Цей план складено до 8 грудня: спільні тут лише вигляд і персонажі. Щоб додати однакового оповідача, тон і будову серії — склади план наново.</p>}
+        {!same && <p className="mt-2 text-p-muted">Однаковий стиль вимкнено: кожна серія пишеться у своїй подачі. Увімкнути можна в «Змінити завдання й побажання».</p>}
+        {!busy && <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className="text-sm font-bold text-p-primary underline" pending="Ставлю в чергу…" hint={null}>Скласти план наново (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)}; сценарії серій зникнуть, посилання на відео лишаться)</PendingButton></form>}
+      </details>
+      {series.episodes.length > 1 && <div className="mb-5"><BulkWrite key={`${series.revision}`} action={bulkWriteAction.bind(null, id)} busy={busy} className={parentButton}
+        rows={series.episodes.map((e, index) => ({ index, title: e.title, written: !!e.script, queued: queued.has(index) }))} /></div>}
       <ol className="space-y-4">{series.episodes.map((episode, index) => <li key={index} id={`e${index + 1}`} className="scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           <span className="text-p-muted">Серія {index + 1}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-white ${episode.videoUrl ? "bg-p-success" : episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{episode.videoUrl ? "Відео готове" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-white ${episode.videoUrl ? "bg-p-success" : queued.has(index) ? "bg-p-warn" : episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{episode.videoUrl ? "Відео готове" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
+          {failed.has(index) && !queued.has(index) && <span className="text-p-danger">Не вийшло: {failed.get(index)}</span>}
         </div>
         <h2 className="mt-1 text-lg font-bold">{episode.title}</h2>
         <p className="mt-1 text-sm text-p-muted">{episode.logline}</p>
@@ -61,20 +90,20 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             <label className="block font-bold">Зміст серії<textarea name="logline" required maxLength={700} rows={3} defaultValue={episode.logline} className={`${parentInput} mt-1 py-2 font-normal`} /></label>
             <label className="block font-bold">Зауваження до сценарію<textarea name="note" maxLength={2000} rows={3} defaultValue={episode.note ?? ""} placeholder="Наприклад: додай сцену, де Тріо вперше бачить море; коротше вступ." className={`${parentInput} mt-1 py-2 font-normal`} /></label>
             <p className="text-xs text-p-muted">Зберігається безкоштовно. ШІ врахує це, коли натиснеш «{episode.script ? "Написати наново" : "Написати сценарій"}».</p>
-            <PendingButton className={ghost} pending="Зберігаю…">Зберегти</PendingButton>
+            <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           </form>
         </details>
         <div className="mt-3 flex flex-wrap gap-2">
           {episode.script && <CopyButton text={pictoryScript(series, episode, index)} label="📋 Скопіювати для Pictory" className={parentButton} />}
           {episode.script && <CopyButton text={narrationOnly(episode)} label="Лише текст диктора" className={ghost} />}
-          <form action={writeEpisodeAction.bind(null, id, index)}><PendingButton className={episode.script ? ghost : parentButton} pending="ШІ пише сценарій… (до хвилини)">{episode.script ? "Написати наново" : "Написати сценарій"} (≈ ${SCENARIO_EPISODE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>
+          {!queued.has(index) && !work?.plan && <form action={writeEpisodeAction.bind(null, id, index)}><PendingButton className={episode.script ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>{episode.script ? "Написати наново" : "Написати сценарій"} (≈ ${SCENARIO_EPISODE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
         </div>
         {episode.script && <details className="mt-3 text-sm"><summary className="min-h-8 cursor-pointer font-bold">Сцени ({episode.script.scenes.length})</summary>
           <ol className="mt-2 space-y-3">{episode.script.scenes.map((scene, i) => <li key={i} className="rounded-xl bg-p-bg p-3"><p className="font-bold">{i + 1}. {scene.title}</p><p className="mt-1 whitespace-pre-wrap">{scene.narration}</p><p className="mt-1 text-xs text-p-muted">Картинка: {scene.visualPrompt}</p></li>)}</ol>
         </details>}
         <form action={episodeVideoAction.bind(null, id, index)} className="mt-3 flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 text-sm font-bold">Готове відео з Pictory (посилання)<input name="url" type="url" defaultValue={episode.videoUrl ?? ""} placeholder="https://…" className={`${parentInput} mt-1`} /></label>
-          <PendingButton className={ghost} pending="Зберігаю…">Зберегти</PendingButton>
+          <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>
       </li>)}</ol>

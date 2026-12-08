@@ -15,7 +15,7 @@ export default async function NewSeriesPage({ searchParams }: { searchParams: Pr
     <form action={createSeriesAction} className="space-y-5">
       <SeriesFields />
       <p className="text-sm text-p-muted">Збереження нічого не коштує. ШІ запускається лише кнопками на сторінці серії: план ≈ $0,01, сценарій однієї серії ≈ $0,02 (з бюджету ШІ сім’ї).</p>
-      <PendingButton className={parentButton} pending="Зберігаю…">Зберегти серію</PendingButton>
+      <PendingButton className={parentButton} pending="Зберігаю…" hint={null}>Зберегти серію</PendingButton>
       {error && <p role="alert" className="rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
     </form>
   </div>;
