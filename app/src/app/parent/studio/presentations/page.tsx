@@ -3,7 +3,8 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { isUploadsFolderConfigured } from "@/server/drive/service";
 import { listSubjects } from "@/server/books/queries";
 import { listStudioDeckVideos } from "@/server/decks/store";
-import { publishDecks, remakeDeckVideo, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { publishDecks, remakeDeckVideo, universalizeDecks, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { hasSchoolLabels } from "@/lib/universal-lesson";
 import { DeckUpload } from "@/components/decks/DeckUpload";
 import { PageTitle, parentButton, parentInput } from "@/app/parent/ui";
 
@@ -33,6 +34,8 @@ export default async function PresentationsPage({ searchParams }: { searchParams
   const visible = decks.filter(deck => (!subject || deck.subjectId === subject)
     && deck.title.toLocaleLowerCase("uk-UA").includes(search) && matches[filter](deck));
   const publishable = visible.filter(matches.unpublished);
+  // D-173: lessons are universal; titles with "Урок N", § or pages (or file names) get cleaned in one go.
+  const labelled = decks.filter(deck => deck.state === "ready" && (hasSchoolLabels(deck.title) || deck.title.includes("_"))).length;
   const names = new Map(subjects.map(item => [item.id, item.name]));
   const groups = new Map<string, typeof decks>();
   for (const deck of visible) {
@@ -55,6 +58,10 @@ export default async function PresentationsPage({ searchParams }: { searchParams
       </select></label>
       <button type="submit" className={parentButton}>Знайти</button>
     </form>
+    {labelled > 0 && <form action={universalizeDecks} className="flex flex-wrap items-center gap-3 rounded-2xl border border-p-line bg-p-surface p-3">
+      <p className="max-w-3xl text-sm">Уроків із номером уроку, параграфа чи сторінки в назві: {labelled}. На YouTube їх дивляться в будь-якому порядку, тож ці позначки краще прибрати. Майже безкоштовно: слайди перескладуться, заново озвучиться лише титульний слайд (кілька десятків символів голосу), відео на YouTube заміниться новим.</p>
+      <button className={parentButton}>Прибрати номери з уроків</button>
+    </form>}
     <p className="max-w-3xl text-sm text-p-muted">Кожна картка показує, чи бачить урок дитина і що з ним на YouTube. Позначте готові уроки й опублікуйте їх дитині однією кнопкою внизу. Опубліковані уроки самі йдуть на канал, якщо його підключено.</p>
     {[...groups].map(([id, group]) => <section key={id} className="space-y-2">
       <h2 className="text-lg font-bold">{names.get(id) ?? "Інші матеріали"}</h2>
