@@ -837,3 +837,9 @@ body:has([data-step-nav]) [data-parent-icon] { display: inline; }
 .lesson-progress-short, [data-step-nav] .lesson-compact-only { display: none; }
 @media (max-width: 1023px), (max-height: 520px) { [data-step-nav] .lesson-compact-only { display: inline; } }
 @media (max-width: 640px) { .lesson-progress-full { display: none; } .lesson-progress-short { display: inline; } }
+
+/* D-170: quick filters on the child's subject page (SubjectTopicFilter). */
+[data-topic-filter="deck"] [data-has]:not([data-has~="deck"]),
+[data-topic-filter="video"] [data-has]:not([data-has~="video"]),
+[data-topic-filter="audio"] [data-has]:not([data-has~="audio"]),
+[data-topic-filter="extended"] [data-has]:not([data-has~="extended"]) { display: none; }

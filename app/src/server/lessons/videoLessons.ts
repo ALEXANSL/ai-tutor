@@ -1,5 +1,7 @@
 import "server-only";
 import { forFamily } from "@/server/db/family-scope";
+import { getStoredVideo, listSubjectVideos, listTopicExtraVideos, replaceStoredVideoFile, saveTopicExtraVideo } from "@/server/videos/subject-videos";
+import type { SubjectVideoRole } from "@/lib/video-library";
 
 /**
  * S47 (PO decision 2026-10-27, extended 2026-10-23): Pictory-generated
@@ -22,36 +24,36 @@ export interface VideoLessonRow {
   createdAt: string;
 }
 
-export interface VideoLibraryRow extends VideoLessonRow { subjectId: string; subjectName: string; }
+/** `role` is set for a subject-wide video (D-170); its `topicId` is then empty and `topicTitle` holds the video's own title. */
+export interface VideoLibraryRow extends VideoLessonRow { subjectId: string; subjectName: string; role?: SubjectVideoRole }
 /** Parent library includes inactive subjects/courses; visibility rules apply only to child playback. */
 export async function listVideoLibrary(familyId: string): Promise<VideoLibraryRow[]> {
   const { data, error } = await forFamily(familyId).select("video_lessons", "id,topic_id,subject_id,size_bytes,created_at,topics(title),subjects(name_uk)")
     .order("created_at", { ascending: false }).returns<{ id: string; topic_id: string; subject_id: string; size_bytes: number; created_at: string; topics: { title: string } | { title: string }[] | null; subjects: { name_uk: string } | { name_uk: string }[] | null }[]>();
   if (error) throw new Error("Не вдалося прочитати відеотеку.");
-  return (data ?? []).map(row => ({ id: row.id, topicId: row.topic_id, topicTitle: (Array.isArray(row.topics) ? row.topics[0] : row.topics)?.title ?? "Тема недоступна", subjectId: row.subject_id, subjectName: (Array.isArray(row.subjects) ? row.subjects[0] : row.subjects)?.name_uk ?? "Предмет недоступний", sizeBytes: row.size_bytes, createdAt: row.created_at }));
-}
-
-export interface ChildVideoGroup { subjectId: string; subject: string; course: boolean; videos: VideoLibraryRow[] }
-/** The child's video library: only real uploaded videos (Pictory or other), never presentation MP4s,
- * of subjects and courses the child can open (active, not a stub, course group switched on). */
-export async function listChildVideoLibrary(familyId: string): Promise<ChildVideoGroup[]> {
+  const topicVideos: VideoLibraryRow[] = (data ?? []).map(row => ({ id: row.id, topicId: row.topic_id, topicTitle: (Array.isArray(row.topics) ? row.topics[0] : row.topics)?.title ?? "Тема недоступна", subjectId: row.subject_id, subjectName: (Array.isArray(row.subjects) ? row.subjects[0] : row.subjects)?.name_uk ?? "Предмет недоступний", sizeBytes: row.size_bytes, createdAt: row.created_at }));
+  const [subjectVideos, extras] = await Promise.all([listSubjectVideos(familyId).catch(() => []), listTopicExtraVideos(familyId).catch(() => [])]);
+  if (!subjectVideos.length && !extras.length) return topicVideos;
   const scope = forFamily(familyId);
-  const [videos, subjects, groups] = await Promise.all([
-    listVideoLibrary(familyId),
-    scope.select("subjects", "id,name_uk,kind,active,is_stub,group_id,sort_order").returns<{ id: string; name_uk: string; kind: string; active: boolean; is_stub: boolean; group_id: string | null; sort_order: number | null }[]>(),
-    scope.select("course_groups", "id,active").returns<{ id: string; active: boolean }[]>(),
+  const [names, titles] = await Promise.all([
+    scope.select("subjects", "id,name_uk").in("id", [...new Set([...subjectVideos, ...extras].map(video => video.subjectId))]).returns<{ id: string; name_uk: string }[]>(),
+    extras.length ? scope.select("topics", "id,title").in("id", [...new Set(extras.map(video => video.topicId))]).returns<{ id: string; title: string }[]>() : Promise.resolve({ data: [] as { id: string; title: string }[] }),
   ]);
-  if (subjects.error) throw new Error("Не вдалося прочитати предмети.");
-  const activeGroups = new Set((groups.data ?? []).filter(group => group.active).map(group => group.id));
-  const open = (subjects.data ?? []).filter(s => s.active && !s.is_stub && (s.kind !== "course" || !s.group_id || activeGroups.has(s.group_id)))
-    .sort((a, b) => Number(a.kind === "course") - Number(b.kind === "course") || (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  return open.map(s => ({ subjectId: s.id, subject: s.name_uk, course: s.kind === "course", videos: videos.filter(v => v.subjectId === s.id) })).filter(group => group.videos.length);
+  const nameOf = new Map((names.data ?? []).map(row => [row.id, row.name_uk]));
+  const titleOf = new Map((titles.data ?? []).map(row => [row.id, row.title]));
+  return [
+    ...topicVideos,
+    ...extras.map(video => ({ id: video.id, topicId: video.topicId, topicTitle: titleOf.get(video.topicId) ?? "Тема недоступна", subjectId: video.subjectId, subjectName: nameOf.get(video.subjectId) ?? "Предмет недоступний", sizeBytes: video.sizeBytes, createdAt: video.createdAt })),
+    ...subjectVideos.map(video => ({ id: video.id, topicId: "", topicTitle: video.title, subjectId: video.subjectId, subjectName: nameOf.get(video.subjectId) ?? "Предмет недоступний", sizeBytes: video.sizeBytes, createdAt: video.createdAt, role: video.role })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function getParentVideoUrl(familyId: string, id: string, download = false): Promise<string | null> {
   const scope = forFamily(familyId);
-  const { data, error } = await scope.select("video_lessons", "storage_path").eq("id", id).maybeSingle<{ storage_path: string }>();
+  const { data: lesson, error } = await scope.select("video_lessons", "storage_path").eq("id", id).maybeSingle<{ storage_path: string }>();
   if (error) throw new Error("Не вдалося знайти відео.");
+  const subjectVideo = lesson ? null : await getStoredVideo(familyId, id).catch(() => null);
+  const data = lesson ?? (subjectVideo ? { storage_path: subjectVideo.storagePath } : null);
   if (!data || !data.storage_path.startsWith(`${familyId}/`)) return null;
   const extension = /\.(mp4|mov|webm)$/i.exec(data.storage_path)?.[1] ?? "mp4";
   const { data: signed, error: signError } = await scope.client.storage.from(VIDEO_BUCKET).createSignedUrl(data.storage_path, SIGNED_URL_TTL_S, download ? { download: `video-${id}.${extension}` } : undefined);
@@ -63,6 +65,10 @@ export async function getParentVideoUrl(familyId: string, id: string, download =
 export async function replaceVideoLesson(familyId: string, id: string, topicId: string, storagePath: string, mimeType: string, sizeBytes: number): Promise<{ id: string; cleanupPending: boolean }> {
   const scope = forFamily(familyId);
   const { data: old, error } = await scope.select("video_lessons", "storage_path,topic_id").eq("id", id).maybeSingle<{ storage_path: string; topic_id: string }>();
+  if (!error && !old && storagePath.startsWith(`${familyId}/${topicId}-`)) {
+    const stored = await getStoredVideo(familyId, id).catch(() => null);
+    if (stored?.topicId === topicId) return replaceStoredVideoFile(familyId, id, storagePath, mimeType, sizeBytes);
+  }
   if (error || !old || old.topic_id !== topicId || !old.storage_path.startsWith(`${familyId}/`) || !storagePath.startsWith(`${familyId}/${topicId}-`)) throw new Error("Не вдалося перевірити заміну відео.");
   if (old.storage_path === storagePath) return { id, cleanupPending: false };
   const oldPath = old.storage_path;
@@ -83,10 +89,16 @@ export async function listVideoLessonsForSubject(familyId: string, subjectId: st
     .order("created_at", { ascending: false })
     .returns<{ id: string; topic_id: string; size_bytes: number; created_at: string; topics: { title: string } | { title: string }[] | null }[]>();
   if (error) throw new Error("Не вдалося завантажити список відеоматеріалів.");
-  return (data ?? []).map((r) => {
+  const rows: VideoLessonRow[] = (data ?? []).map((r) => {
     const topic = Array.isArray(r.topics) ? r.topics[0] : r.topics;
     return { id: r.id, topicId: r.topic_id, topicTitle: topic?.title ?? "?", sizeBytes: r.size_bytes, createdAt: r.created_at };
   });
+  const extras = await listTopicExtraVideos(familyId, { subjectId }).catch(() => []);
+  if (!extras.length) return rows;
+  const { data: titles } = await scope.select("topics", "id,title").in("id", [...new Set(extras.map(video => video.topicId))]).returns<{ id: string; title: string }[]>();
+  const titleOf = new Map((titles ?? []).map(row => [row.id, row.title]));
+  return [...rows, ...extras.map(video => ({ id: video.id, topicId: video.topicId, topicTitle: titleOf.get(video.topicId) ?? "?", sizeBytes: video.sizeBytes, createdAt: video.createdAt }))]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** Child-facing existence check for the subject screen's/lesson nav bar's "🎬 Відео-урок" button — no signed URL minted yet (only on open). */
@@ -97,7 +109,8 @@ export async function listTopicIdsWithVideoLesson(familyId: string, topicIds: st
     .in("topic_id", topicIds)
     .returns<{ topic_id: string }[]>();
   if (error) { console.error("video lesson availability query failed", error.code); return new Set(); }
-  return new Set((data ?? []).map((r) => r.topic_id));
+  const extras = await listTopicExtraVideos(familyId, { topicIds }).catch(() => []);
+  return new Set([...(data ?? []).map((r) => r.topic_id), ...extras.map(video => video.topicId)]);
 }
 
 /** Single-topic existence check for the in-lesson nav bar (`LessonNavBar`), every course-v2-style viewer (math_v2/literature_v2/literature_v3). */
@@ -121,14 +134,20 @@ export async function listTopicVideos(familyId: string, topicId: string): Promis
     .eq("topic_id", topicId)
     .order("created_at")
     .returns<{ id: string; created_at: string; size_bytes: number }[]>();
-  return (data ?? []).map((r, i) => ({ id: r.id, label: `Відео ${i + 1}`, sizeBytes: r.size_bytes }));
+  const extras = await listTopicExtraVideos(familyId, { topicIds: [topicId] }).catch(() => []);
+  const all = [...(data ?? []).map(r => ({ id: r.id, createdAt: r.created_at, sizeBytes: r.size_bytes })), ...extras.map(video => ({ id: video.id, createdAt: video.createdAt, sizeBytes: video.sizeBytes }))]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return all.map((r, i) => ({ id: r.id, label: `Відео ${i + 1}`, sizeBytes: r.sizeBytes }));
 }
 
 /** Signs one video's playback URL on demand (not pre-signed on page load) — called when the child actually opens/picks it in the modal. */
 export async function getVideoLessonUrlById(familyId: string, videoId: string): Promise<string | null> {
   const scope = forFamily(familyId);
-  const { data, error: lookupError } = await scope.select("video_lessons", "storage_path,subject_id").eq("id", videoId).maybeSingle<{ storage_path: string; subject_id: string }>();
+  const { data: lesson, error: lookupError } = await scope.select("video_lessons", "storage_path,subject_id").eq("id", videoId).maybeSingle<{ storage_path: string; subject_id: string }>();
   if (lookupError) throw new Error("Не вдалося знайти відеоматеріал.");
+  // D-170: a jobs-stored video (subject-wide or extra topic video) has the same visibility rules.
+  const subjectVideo = lesson ? null : await getStoredVideo(familyId, videoId).catch(() => null);
+  const data = lesson ?? (subjectVideo ? { storage_path: subjectVideo.storagePath, subject_id: subjectVideo.subjectId } : null);
   if (!data) return null;
   const subjectResult = await scope.select("subjects", "active,kind,group_id,is_stub").eq("id", data.subject_id)
     .maybeSingle<{ active: boolean; kind: string; group_id: string | null; is_stub: boolean }>();
@@ -160,6 +179,9 @@ export async function saveVideoLesson(
     .insert("video_lessons", { topic_id: topicId, subject_id: subjectId, storage_path: storagePath, mime_type: mimeType, size_bytes: sizeBytes })
     .select("id")
     .single<{ id: string }>();
+  // D-170: production still has the old `unique (topic_id)` rule (s47b was not applied there).
+  // A second, third… video to the same topic is then kept as a jobs record instead of failing.
+  if (error && (error.code === "23505" || /duplicate key|unique/i.test(error.message ?? ""))) return saveTopicExtraVideo(familyId, { subjectId, topicId, storagePath, mimeType, sizeBytes });
   if (error || !data) throw new Error(`saving the video lesson failed: ${error?.message}`);
   return data.id;
 }
