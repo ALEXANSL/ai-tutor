@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSeries, readSeries, resumeStaleWork } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
+import { qualitySettings } from "@/server/quality/rules";
 import { analyzeSeriesAction, updateBriefAction, bulkWriteAction, clearWorkAction, extendSeriesAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
 import { AutoRefresh } from "@/components/parent/scenario-studio/AutoRefresh";
 import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
@@ -31,6 +32,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   const queued = new Set(busy ? work!.pending : []);
   const failed = new Map((work?.failed ?? []).map(f => [f.index, f.reason]));
   const same = isConsistent(r);
+  const web = await qualitySettings(familyId).then(q => q.research).catch(() => false);
+  const analyzeCost = web ? "з пошуком в інтернеті" : `≈ $${SCENARIO_BRIEF_ESTIMATE_USD.toFixed(2)}`;
   const others = (await listSeries(familyId).catch(() => [])).filter(row => row.id !== id).map(row => ({ id: row.id, title: row.series.request.title }));
   const continued = (r.continues ?? []).map(other => others.find(o => o.id === other)).filter((o): o is { id: string; title: string } => !!o);
   return <div className="mx-auto max-w-4xl">
@@ -69,9 +72,9 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       <h2 className="text-lg font-bold">{series.episodes.length ? "Аналіз запиту" : "Крок 1. Аналіз запиту"}</h2>
       {!series.brief ? <>
         <p className="mt-1 text-sm text-p-muted">ШІ розбере твій запит: що зрозумів, які факти перевірені й звідки, що сумнівне й не піде в серію, що обов’язково, що бажано, а що краще відкласти. Ти зможеш усе виправити, і лише тоді складемо план. Працює у фоні.</p>
-        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={series.episodes.length ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>Проаналізувати запит (≈ ${SCENARIO_BRIEF_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
+        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={series.episodes.length ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>Проаналізувати запит ({analyzeCost})</PendingButton></form>}
       </> : <details open={!series.episodes.length} className="mt-1">
-        <summary className="min-h-8 cursor-pointer text-sm font-bold text-p-primary">{series.brief.edited ? "Твій виправлений аналіз" : "Аналіз ШІ"} — переглянути й змінити</summary>
+        <summary className="min-h-8 cursor-pointer text-sm font-bold text-p-primary">{series.brief.edited ? "Твій виправлений аналіз" : series.brief.web ? "Аналіз ШІ з пошуком в інтернеті" : "Аналіз ШІ"} — переглянути й змінити</summary>
         <form action={updateBriefAction.bind(null, id)} className="mt-3 space-y-4 text-sm">
           <label className="block font-bold">Як ШІ зрозумів запит<textarea name="summary" rows={3} maxLength={1500} defaultValue={series.brief.summary} className={`${parentInput} mt-1 py-2 font-normal`} /></label>
           {BRIEF_SECTIONS.map(([key, title, hint]) => <label key={key} className="block font-bold">{title}<span className="block text-xs font-normal text-p-muted">{hint} Один пункт — один рядок.</span>
@@ -80,7 +83,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти аналіз (безкоштовно)</PendingButton>
           </div>
         </form>
-        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-2"><PendingButton className="text-sm font-bold text-p-primary underline" pending="Ставлю в чергу…" hint={null}>Проаналізувати наново (≈ ${SCENARIO_BRIEF_ESTIMATE_USD.toFixed(2)}; твої правки аналізу зникнуть)</PendingButton></form>}
+        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-2"><PendingButton className="text-sm font-bold text-p-primary underline" pending="Ставлю в чергу…" hint={null}>Проаналізувати наново ({analyzeCost}; твої правки аналізу зникнуть)</PendingButton></form>}
       </details>}
     </section>
 
