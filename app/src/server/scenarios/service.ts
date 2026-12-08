@@ -5,7 +5,7 @@ import { AiNotConfiguredError } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { enqueueJob, registerJobHandler } from "@/server/jobs/runner";
-import { SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
+import { SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
 
 export const SCENARIO_SERIES = "scenario.series";
 /** Background job that writes the plan and queued scripts of one series. */
@@ -79,23 +79,48 @@ async function mutateSeries(familyId: string, id: string, change: (series: Scena
 const now = () => new Date().toISOString();
 const keepWork = (work: ScenarioWork | undefined, patch: Partial<ScenarioWork>): ScenarioWork | undefined => work ? { ...work, ...patch, beatAt: now() } : work;
 
+/** Earlier series this one continues (seasons), in the order the parent chose them. */
+async function previousSeasons(familyId: string, series: ScenarioSeries) {
+  const ids = (series.request.continues ?? []).slice(0, SCENARIO_MAX_PREVIOUS);
+  const found = await Promise.all(ids.map(id => readSeries(familyId, id).catch(() => null)));
+  return found.filter((s): s is ScenarioSeries => !!s).map(seasonDigest);
+}
+
+const SEASON_RULE = `previousSeasons — попередні сезони, які продовжує ця серія: ті самі персонажі (зовнішність, імена, характери), світ, оповідач і стиль. Сюжет іде далі: не повторюй уже показаних подій, можна коротко згадати минуле.`;
+
 /** Paid (≈ $0.01): the list of episodes, the series look and its bible. */
 async function generatePlan(familyId: string, series: ScenarioSeries) {
   const r = series.request;
   const same = isConsistent(r);
+  const seasons = await previousSeasons(familyId, series);
   const result = await callStructured(ROLE, {
     system: `Ти — сценарист серії коротких ${r.kind === "cartoon" ? "мультфільмів" : "пізнавальних відео"} для Pictory. ${RULES}
 Склади план рівно з ${r.episodes} серій, що йдуть одна за одною й разом розкривають тему. Для кожної: назва (за змістом, приваблива для пошуку) і короткий зміст.
 Поле look: англійською, 2–5 речень — стиль зображення, головні персонажі (зовнішність, кольори, одяг) і місце дії${same ? ", щоб усі серії виглядали однаково" : ""}.
-Поле style: українською, 3–6 речень — ${same ? "«біблія серіалу», якої триматиметься кожна серія: хто розповідає (оповідач чи ведучий-персонаж), його манера й характер мовлення, тон і темп, повторювана будова серії (як починається, що повторюється щоразу, як закінчується), постійні персонажі." : "загальний тон серії; кожна серія може мати власну подачу."}`,
-    prompt: JSON.stringify({ title: r.title, idea: r.idea, audience: r.audience, minutesPerEpisode: r.minutes, parentNotes: r.notes || null, authorText: r.sourceText || null }),
+${seasons.length ? `${SEASON_RULE} Поля look і style візьми з попередніх сезонів і лише доповни новим.\n` : ""}Поле style: українською, 3–6 речень — ${same ? "«біблія серіалу», якої триматиметься кожна серія: хто розповідає (оповідач чи ведучий-персонаж), його манера й характер мовлення, тон і темп, повторювана будова серії (як починається, що повторюється щоразу, як закінчується), постійні персонажі." : "загальний тон серії; кожна серія може мати власну подачу."}`,
+    prompt: JSON.stringify({ title: r.title, idea: r.idea, audience: r.audience, minutesPerEpisode: r.minutes, parentNotes: r.notes || null, authorText: r.sourceText || null, previousSeasons: seasons.length ? seasons : null }),
     schema: scenarioOutlineSchema,
   }, { familyId });
   return { outline: scenarioOutlineSchema.parse(result.result), costUsd: result.costUsd };
 }
 
+/** Paid (≈ $0.01): more episodes after the existing ones, on the parent's request. */
+async function generateExtension(familyId: string, series: ScenarioSeries, count: number, wish: string) {
+  const r = series.request;
+  const seasons = await previousSeasons(familyId, series);
+  const result = await callStructured(ROLE, {
+    system: `Ти — сценарист серії коротких ${r.kind === "cartoon" ? "мультфільмів" : "пізнавальних відео"} для Pictory. ${RULES}
+Серія вже має епізоди (existingEpisodes). Придумай рівно ${count} НОВИХ епізодів, які йдуть після останнього: продовжують сюжет або розкривають тему далі, не повторюють уже наявних. Ті самі персонажі, світ і стиль (look, style). Запит автора (request) виконуй обов'язково.${seasons.length ? `\n${SEASON_RULE}` : ""}
+Для кожного: назва (за змістом, приваблива для пошуку) і короткий зміст.`,
+    prompt: JSON.stringify({ title: r.title, idea: r.idea, audience: r.audience, look: series.look, style: series.style ?? null, parentNotes: r.notes || null, request: wish || null,
+      existingEpisodes: series.episodes.map((e, i) => `${i + 1}. ${e.title} — ${e.logline}`), previousSeasons: seasons.length ? seasons.map(d => ({ title: d.title, episodes: d.episodes })) : null }),
+    schema: scenarioExtendSchema,
+  }, { familyId });
+  return { episodes: scenarioExtendSchema.parse(result.result).episodes.slice(0, count), costUsd: result.costUsd };
+}
+
 /** Paid (≈ $0.02): the scenes of one episode. */
-async function generateScript(familyId: string, series: ScenarioSeries, index: number, sample: string | null) {
+async function generateScript(familyId: string, series: ScenarioSeries, index: number, sample: string | null, seasons: ReturnType<typeof seasonDigest>[] = []) {
   const episode = series.episodes[index];
   if (!episode) throw new Error("Серію не знайдено.");
   const r = series.request;
@@ -105,12 +130,13 @@ async function generateScript(familyId: string, series: ScenarioSeries, index: n
     : "Кожна серія може мати власну подачу; головне — зміст і тривалість.";
   const result = await callStructured(ROLE, {
     system: `Ти пишеш сценарій однієї серії ${r.kind === "cartoon" ? "мультфільму" : "пізнавального відео"}, який дорослий вставить у Pictory. ${RULES}
-${consistency}
+${consistency}${seasons.length ? `\n${SEASON_RULE}` : ""}
 Від 2 до 24 сцен. Кожна: назва, ДОСЛІВНИЙ текст диктора (без ремарок і markdown), конкретний промпт візуалізації англійською: хто/що в кадрі, дія, місце, ракурс, настрій.${same ? " Персонажів описуй так само, як у look серії." : ""} Темп: ~125 слів на хвилину; уклади текст у задану тривалість. Початок чіпляє увагу, кінець — коротке узагальнення або запрошення до наступної серії.`,
     prompt: JSON.stringify({ series: r.title, idea: r.idea, audience: r.audience, look: same ? series.look : null, style: same ? series.style ?? null : null, styleSample: same ? sample : null,
       targetMinutes: r.minutes, targetNarrationWords: r.minutes * 125,
       episode: { number: index + 1, of: series.episodes.length, title: episode.title, logline: episode.logline }, parentNotes: r.notes || null, episodeNote: episode.note || null,
-      neighbours: series.episodes.map((e, i) => `${i + 1}. ${e.title}`), authorText: r.sourceText || null }),
+      neighbours: series.episodes.map((e, i) => `${i + 1}. ${e.title}`), authorText: r.sourceText || null,
+      previousSeasons: seasons.length ? seasons.map(d => ({ title: d.title, episodes: d.episodes })) : null }),
     schema: scenarioScenesSchema,
   }, { familyId });
   return { scenes: scenarioScenesSchema.parse(result.result).scenes, model: result.model.model, costUsd: result.costUsd };
@@ -123,9 +149,18 @@ const reasonOf = (e: unknown) => {
 };
 
 /** Free: puts the plan and/or episodes in the background queue; the page may be closed right after. */
-export async function queueSeriesWork(familyId: string, id: string, ask: { plan?: boolean; episodes?: number[] }) {
+export async function queueSeriesWork(familyId: string, id: string, ask: { plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }) {
   const series = await mutateSeries(familyId, id, s => {
     const running = scenarioWorkActive(s.work) ? s.work : undefined;
+    if (ask.extend) {
+      if (!s.episodes.length) throw new Error("Спершу склади план серій.");
+      if (running?.plan || running?.extend) throw new Error("Зачекай: ШІ ще складає план серій.");
+      const room = SCENARIO_MAX_EPISODES - s.episodes.length;
+      if (room <= 0) throw new Error(`У серії вже ${SCENARIO_MAX_EPISODES} серій — це найбільше. Створи продовження (новий сезон).`);
+      const extend = { ...ask.extend, count: Math.min(ask.extend.count, room) };
+      const work: ScenarioWork = running ? { ...running, extend, beatAt: now() } : { plan: false, extend, pending: [], total: 0, done: 0, failed: [], startedAt: now(), beatAt: now() };
+      return { work };
+    }
     if (ask.plan) {
       if (running) throw new Error("Зачекай: ШІ ще пише сценарії цієї серії.");
       const work: ScenarioWork = { plan: true, pending: [], total: 0, done: 0, failed: [], startedAt: now(), beatAt: now() };
@@ -166,15 +201,35 @@ export async function runSeriesWork(familyId: string, id: string, deadline: numb
       }
       continue;
     }
+    if (series.work!.extend) {
+      if (left() < 125_000) return "more";
+      const ask = series.work!.extend;
+      try {
+        const { episodes: added, costUsd } = await generateExtension(familyId, series, ask.count, ask.wish);
+        await mutateSeries(familyId, id, s => {
+          const start = s.episodes.length;
+          const episodes = [...s.episodes, ...added.slice(0, SCENARIO_MAX_EPISODES - start)];
+          const fresh = ask.write ? episodes.map((_, i) => i).filter(i => i >= start) : [];
+          return { episodes, request: { ...s.request, episodes: Math.max(1, Math.min(SCENARIO_MAX_EPISODES, episodes.length)) }, spentUsd: s.spentUsd + costUsd,
+            work: keepWork(s.work, { extend: undefined, pending: [...(s.work?.pending ?? []), ...fresh], total: (s.work?.total ?? 0) + fresh.length }) };
+        });
+      } catch (e) {
+        await mutateSeries(familyId, id, s => ({ work: keepWork(s.work, { extend: undefined, failed: [...(s.work?.failed ?? []), { index: -2, reason: reasonOf(e) }] }) }));
+      }
+      const latest = await readSeries(familyId, id);
+      if (latest && !scenarioWorkActive(latest.work) && latest.work && !latest.work.failed.length) await mutateSeries(familyId, id, () => ({ work: undefined }));
+      continue;
+    }
     // Consistency: when nothing is written yet, the first script goes alone and sets the manner for the rest.
     const first = isConsistent(series.request) && !styleSample(series, series.work!.pending);
     const batch = series.work!.pending.slice(0, first ? 1 : SCENARIO_PARALLEL);
     if (left() < 125_000) return "more";
     const sample = styleSample(series, series.work!.pending);
+    const seasons = await previousSeasons(familyId, series);
     let stop = false;
     await Promise.all(batch.map(async index => {
       try {
-        const script = await generateScript(familyId, series, index, sample);
+        const script = await generateScript(familyId, series, index, sample, seasons);
         await mutateSeries(familyId, id, s => ({
           episodes: s.episodes.map((e, i) => i === index ? { ...e, script: { scenes: script.scenes, model: script.model, at: now() } } : e),
           spentUsd: s.spentUsd + script.costUsd,

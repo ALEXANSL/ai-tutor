@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
 import { clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
-import { cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
+import { SCENARIO_MAX_EXTEND, SCENARIO_MAX_PREVIOUS, cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
 
 /** D-169 «Майстерня сценаріїв»: plain form actions; a problem comes back as ?error= on the same page. */
 const uuid = z.string().uuid();
@@ -20,6 +20,7 @@ const readRequest = (form: FormData) => scenarioRequestSchema.safeParse({
   title: String(form.get("title") ?? ""), idea: String(form.get("idea") ?? ""), kind: form.get("kind"), audience: form.get("audience"),
   episodes: Number(form.get("episodes")), minutes: Number(form.get("minutes")), sourceText: String(form.get("sourceText") ?? ""),
   notes: String(form.get("notes") ?? ""), consistent: form.get("consistent") === "1",
+  continues: [...new Set(form.getAll("continues").map(String))].filter(v => uuid.safeParse(v).success).slice(0, SCENARIO_MAX_PREVIOUS),
 });
 
 export async function createSeriesAction(form: FormData) {
@@ -47,7 +48,16 @@ export async function bulkWriteAction(id: string, form: FormData) {
   return queueAndGo(id, { episodes: indexes }, "");
 }
 
-async function queueAndGo(id: string, ask: { plan?: boolean; episodes?: number[] }, at: string) {
+const extendForm = z.object({ count: z.number().int().min(1).max(SCENARIO_MAX_EXTEND), wish: z.string().trim().max(2000), write: z.boolean() });
+
+/** Alex 2026-12-08: more episodes after the existing ones; the AI knows what the series already has. */
+export async function extendSeriesAction(id: string, form: FormData) {
+  const parsed = extendForm.safeParse({ count: Number(form.get("count")), wish: String(form.get("wish") ?? ""), write: form.get("write") === "1" });
+  if (!parsed.success) redirect(`${page(id)}?error=${encodeURIComponent(`Можна додати від 1 до ${SCENARIO_MAX_EXTEND} серій за раз.`)}#add`);
+  return queueAndGo(id, { extend: parsed.data }, "#add");
+}
+
+async function queueAndGo(id: string, ask: { plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }, at: string) {
   const { familyId } = await requireParentAccess();
   uuid.parse(id);
   let error = "";
@@ -81,6 +91,7 @@ export async function updateSeriesAction(id: string, form: FormData) {
   uuid.parse(id);
   const parsed = readRequest(form);
   if (!parsed.success) redirect(`${page(id)}?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Перевір поля форми.")}`);
+  parsed.data.continues = parsed.data.continues?.filter(other => other !== id);
   let error = "";
   try { await updateSeriesRequest(familyId, id, parsed.data); } catch (e) { error = message(e); }
   revalidatePath(page(id));

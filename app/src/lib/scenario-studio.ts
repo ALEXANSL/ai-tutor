@@ -9,7 +9,11 @@ export const SCENARIO_KINDS = { explainer: "Пізнавальні відео", 
 export const SCENARIO_AUDIENCES = { kids: "Діти", adults: "Дорослі" } as const;
 export type ScenarioKind = keyof typeof SCENARIO_KINDS;
 export type ScenarioAudience = keyof typeof SCENARIO_AUDIENCES;
-export const SCENARIO_MAX_EPISODES = 20;
+export const SCENARIO_MAX_EPISODES = 40;
+/** Episodes added in one «Додати серії» request. */
+export const SCENARIO_MAX_EXTEND = 10;
+/** Earlier series (seasons) one series can continue. */
+export const SCENARIO_MAX_PREVIOUS = 5;
 /** Shown on the buttons before anything is spent (GPT-4.1 mini list price, a whole script ≈ 3–6k tokens). */
 export const SCENARIO_OUTLINE_ESTIMATE_USD = 0.01;
 export const SCENARIO_EPISODE_ESTIMATE_USD = 0.02;
@@ -26,7 +30,12 @@ export const scenarioRequestSchema = z.object({
   notes: z.string().trim().max(4000).optional(),
   /** «Однаковий стиль усіх серій»: shared characters, look, narrator, tone and episode structure (absent on old series: on for cartoons). */
   consistent: z.boolean().optional(),
+  /** Alex 2026-12-08: this series continues earlier ones (seasons): their characters, style and story carry over. */
+  continues: z.array(z.string().uuid()).max(SCENARIO_MAX_PREVIOUS).optional(),
 }).strict();
+export const scenarioExtendSchema = z.object({
+  episodes: z.array(z.object({ title: z.string().trim().min(1).max(180), logline: z.string().trim().min(1).max(700) })).min(1).max(SCENARIO_MAX_EXTEND),
+});
 export type ScenarioRequest = z.infer<typeof scenarioRequestSchema>;
 
 /** Model answer for the plan of a series (strict structured output: no optional fields). */
@@ -66,6 +75,8 @@ export interface ScenarioSeries {
 
 export interface ScenarioWork {
   plan: boolean;
+  /** «Додати серії»: new episodes after the existing ones (and, if asked, their scripts right away). */
+  extend?: { count: number; wish: string; write: boolean };
   /** Episode indexes still to write, in order. */
   pending: number[];
   total: number;
@@ -87,12 +98,13 @@ export function isConsistent(request: Pick<ScenarioRequest, "kind" | "consistent
 }
 
 export function scenarioWorkActive(work: ScenarioWork | undefined): boolean {
-  return !!work && (work.plan || work.pending.length > 0);
+  return !!work && (work.plan || !!work.extend || work.pending.length > 0);
 }
 
 /** A cautious estimate of the time left, shown to the parent (seconds). */
 export function scenarioWorkSecondsLeft(work: ScenarioWork) {
-  return (work.plan ? PLAN_SECONDS : 0) + Math.ceil(work.pending.length / SCENARIO_PARALLEL) * ROUND_SECONDS;
+  const extra = work.extend?.write ? work.extend.count : 0;
+  return (work.plan || work.extend ? PLAN_SECONDS : 0) + Math.ceil((work.pending.length + extra) / SCENARIO_PARALLEL) * ROUND_SECONDS;
 }
 
 export function formatWait(seconds: number) {
@@ -145,4 +157,13 @@ export function cleanVideoUrl(raw: string): string | null {
     const url = new URL(text);
     return url.protocol === "https:" && text.length <= 500 ? url.toString() : null;
   } catch { return null; }
+}
+
+/** What a continuing series needs to know about an earlier one (kept short for the prompt). */
+export function seasonDigest(series: Pick<ScenarioSeries, "request" | "look" | "style" | "episodes">) {
+  return {
+    title: series.request.title, idea: series.request.idea.slice(0, 800), notes: series.request.notes?.slice(0, 800) || null,
+    look: series.look, style: series.style ?? null,
+    episodes: series.episodes.slice(0, SCENARIO_MAX_EPISODES).map((e, i) => `${i + 1}. ${e.title} — ${e.logline}`),
+  };
 }

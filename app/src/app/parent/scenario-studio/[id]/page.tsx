@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
-import { readSeries, resumeStaleWork } from "@/server/scenarios/service";
+import { listSeries, readSeries, resumeStaleWork } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
-import { bulkWriteAction, clearWorkAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { bulkWriteAction, clearWorkAction, extendSeriesAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
 import { AutoRefresh } from "@/components/parent/scenario-studio/AutoRefresh";
 import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
-import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -31,10 +31,13 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   const queued = new Set(busy ? work!.pending : []);
   const failed = new Map((work?.failed ?? []).map(f => [f.index, f.reason]));
   const same = isConsistent(r);
+  const others = (await listSeries(familyId).catch(() => [])).filter(row => row.id !== id).map(row => ({ id: row.id, title: row.series.request.title }));
+  const continued = (r.continues ?? []).map(other => others.find(o => o.id === other)).filter((o): o is { id: string; title: string } => !!o);
   return <div className="mx-auto max-w-4xl">
     <Link href="/parent/scenario-studio" className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← Майстерня сценаріїв</Link>
     <PageTitle>{r.title}</PageTitle>
     <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_KINDS[r.kind]} · {SCENARIO_AUDIENCES[r.audience]} · {r.episodes} серій по {r.minutes} хв · {same ? "однаковий стиль серій" : "кожна серія своя"} · витрачено ${series.spentUsd.toFixed(3)}</p>
+    {continued.length > 0 && <p className="mb-2 text-sm">Продовження: {continued.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/parent/scenario-studio/${o.id}`} className="font-bold text-p-primary">«{o.title}»</Link></span>)}</p>}
     <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm">{r.idea}</p>
     {r.notes && <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm"><b>Побажання:</b> {r.notes}</p>}
     {error && <p role="alert" className="mb-4 rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
@@ -42,12 +45,12 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     {work && <section id="work" role="status" className={`mb-5 scroll-mt-4 rounded-2xl border p-4 text-sm ${busy ? "border-p-primary bg-p-surface" : "border-p-line bg-p-surface"}`}>
       {busy && <AutoRefresh />}
       {busy ? <>
-        <p className="font-bold">⏳ {work.plan ? "ШІ складає план серій" : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
+        <p className="font-bold">⏳ {work.plan ? "ШІ складає план серій" : work.extend ? `ШІ придумує ${work.extend.count} нових серій` : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
         {!work.plan && <div className="mt-2 h-2 overflow-hidden rounded-full bg-p-bg"><div className="h-full bg-p-primary" style={{ width: `${Math.round(100 * work.done / Math.max(1, work.total))}%` }} /></div>}
         <p className="mt-2 text-p-muted">Працює на сервері — сторінку можна закрити й повернутися пізніше. Готові сценарії з’являються тут самі.</p>
       </> : <>
         <p className="font-bold">{work.failed.length ? `Готово ${work.done} з ${work.total || 1}. Не вийшло: ${work.failed.length}.` : `Готово: ${work.done}.`}</p>
-        {work.failed.map(f => <p key={f.index} className="mt-1">{f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
+        {work.failed.map(f => <p key={f.index} className="mt-1">{f.index === -2 ? "Нові серії" : f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
         <form action={clearWorkAction.bind(null, id)} className="mt-2"><PendingButton className={ghost} pending="…" hint={null}>Зрозуміло, сховати</PendingButton></form>
       </>}
     </section>}
@@ -55,7 +58,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     <details open={!series.episodes.length && !saved} className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4">
       <summary className="min-h-8 cursor-pointer text-sm font-bold">✏️ Змінити завдання й побажання</summary>
       <form action={updateSeriesAction.bind(null, id)} className="mt-4 space-y-5">
-        <SeriesFields value={r} />
+        <SeriesFields value={r} others={others} />
         {series.episodes.length > 0 && <p className="text-xs text-p-muted">Готові сценарії не зміняться. Щоб змінилися назви й кількість серій, після збереження натисни «Скласти план наново»; щоб змінився сценарій — «Написати наново» біля серії.</p>}
         <PendingButton className={parentButton} pending="Зберігаю…" hint={null}>Зберегти зміни (безкоштовно)</PendingButton>
       </form>
@@ -96,7 +99,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         <div className="mt-3 flex flex-wrap gap-2">
           {episode.script && <CopyButton text={pictoryScript(series, episode, index)} label="📋 Скопіювати для Pictory" className={parentButton} />}
           {episode.script && <CopyButton text={narrationOnly(episode)} label="Лише текст диктора" className={ghost} />}
-          {!queued.has(index) && !work?.plan && <form action={writeEpisodeAction.bind(null, id, index)}><PendingButton className={episode.script ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>{episode.script ? "Написати наново" : "Написати сценарій"} (≈ ${SCENARIO_EPISODE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
+          {!queued.has(index) && !work?.plan && !work?.extend && <form action={writeEpisodeAction.bind(null, id, index)}><PendingButton className={episode.script ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>{episode.script ? "Написати наново" : "Написати сценарій"} (≈ ${SCENARIO_EPISODE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
         </div>
         {episode.script && <details className="mt-3 text-sm"><summary className="min-h-8 cursor-pointer font-bold">Сцени ({episode.script.scenes.length})</summary>
           <ol className="mt-2 space-y-3">{episode.script.scenes.map((scene, i) => <li key={i} className="rounded-xl bg-p-bg p-3"><p className="font-bold">{i + 1}. {scene.title}</p><p className="mt-1 whitespace-pre-wrap">{scene.narration}</p><p className="mt-1 text-xs text-p-muted">Картинка: {scene.visualPrompt}</p></li>)}</ol>
@@ -107,6 +110,20 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>
       </li>)}</ol>
+      <section id="add" className="mt-5 scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
+        <h2 className="text-lg font-bold">➕ Додати серії</h2>
+        {series.episodes.length >= SCENARIO_MAX_EPISODES ? <p className="mt-1 text-sm text-p-muted">У серії вже {SCENARIO_MAX_EPISODES} серій. Далі — новий сезон (кнопка нижче).</p>
+        : work?.plan || work?.extend ? <p className="mt-1 text-sm text-p-muted">Зачекай, ШІ ще складає список серій.</p>
+        : <form action={extendSeriesAction.bind(null, id)} className="mt-2 space-y-3 text-sm">
+          <p className="text-p-muted">ШІ знає всі {series.episodes.length} серій і придумає нові після останньої — з тими самими персонажами й стилем. Наявні серії не зміняться.</p>
+          <label className="block font-bold">Скільки серій додати<input name="count" type="number" min={1} max={Math.min(SCENARIO_MAX_EXTEND, SCENARIO_MAX_EPISODES - series.episodes.length)} defaultValue={Math.min(3, SCENARIO_MAX_EPISODES - series.episodes.length)} className={`${parentInput} mt-1 max-w-32`} /></label>
+          <label className="block font-bold">Про що мають бути нові серії (необов’язково)<textarea name="wish" maxLength={2000} rows={3} placeholder="Наприклад: Тріо знаходить нового друга — птеродактиля; серія про перший дощ; фінал сезону з великим святом." className={`${parentInput} mt-1 py-2 font-normal`} /></label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="write" value="1" defaultChecked className="size-5" />Одразу написати й сценарії нових серій (≈ ${SCENARIO_EPISODE_ESTIMATE_USD.toFixed(2)} за кожну)</label>
+          <PendingButton className={parentButton} pending="Ставлю в чергу…" hint={null}>Додати серії (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)} за список)</PendingButton>
+          <p className="text-xs text-p-muted">Працює у фоні — сторінку можна закрити.</p>
+        </form>}
+        <Link href={`/parent/scenario-studio/new?after=${id}`} className="mt-4 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">🎬 Створити новий сезон — продовження цієї серії</Link>
+      </section>
     </>}
   </div>;
 }
