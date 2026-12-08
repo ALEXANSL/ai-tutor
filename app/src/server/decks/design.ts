@@ -197,11 +197,26 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
 }
 
 type Picture = { bytes: Buffer; credit: string };
+const QUERY_FILLER = new Set(["the", "and", "with", "from", "for", "of", "in", "on", "at", "by", "a", "an", "to", "photo", "image", "picture", "view", "close", "up"]);
+const DOCUMENT_FILE = /\.(pdf|djvu|tiff?|svg)$|\b(report|page|scan|scanned|document|letter|logo|poster|leaflet|brochure|newspaper|magazine|book|cover|stamp|map)\b/i;
+/** D-172: a Commons file is kept only if its name carries the search's own words and it is not a
+ * scanned page or a logo. Commons full-text search also matches file descriptions, so a vague
+ * query returned unrelated files. Without this check a slide got a random picture. */
+export function relevantCommonsFile(query: string, title: string) {
+  const name = title.toLowerCase().replace(/[_-]+/g, " ");
+  const queryText = query.toLowerCase();
+  if (DOCUMENT_FILE.test(name) && !DOCUMENT_FILE.test(queryText)) return false;
+  const words = queryText.split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !QUERY_FILLER.has(w));
+  if (!words.length) return false;
+  const found = words.filter(w => name.includes(w.length > 5 ? w.slice(0, -2) : w)).length;
+  return found >= (words.length >= 4 ? 2 : 1);
+}
+
 export async function slidePicture(query: string): Promise<Picture | undefined> {
   if (!query.trim()) return;
   try {
     const matches = await commonsPictures(query);
-    const image = matches.find(p => /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i.test(p.license));
+    const image = matches.find(p => /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i.test(p.license) && relevantCommonsFile(query, p.title));
     if (!image) return;
     const bytes = await normaliseIllustration(await downloadCommonsPicture(image.url));
     return { bytes, credit: [image.title, image.credit, image.license, image.sourceUrl].filter(Boolean).join(" · ") };

@@ -1,6 +1,6 @@
 import "server-only";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
-import { qualityDecision } from "@/lib/youtube-quality";
+import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
 import { writeVideoDescription } from "./describe";
 import { searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
@@ -104,6 +104,14 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
     // playlist, not marked "for kids" so families can leave wishes in the comments.
     if (deck.digest) return await publishAuthorVideo(family, id, deck, y, access, settings);
     if (y.videoAt !== deck.video.at && !y.override) {
+      // D-172: a lesson whose pictures failed waits for «Перемалювати ілюстрації»; the new video is checked then.
+      const pictures = missingPictures(deck.generated?.plan?.slides ?? []);
+      if (pictures.hold) {
+        const reason = `Без картинок ${pictures.missing} із ${pictures.planned} слайдів: сервіс зображень не відповів. Після «Перемалювати ілюстрації» урок перевіриться й викладеться сам.`;
+        await save(family, id, { ...y, state: "held", failures: 0, error: undefined,
+          quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: [], reasons: [reason], model: "code", at: new Date().toISOString() } });
+        return;
+      }
       if (y.quality?.videoAt !== deck.video.at) {
         const { quality, model } = await checkLessonQuality(family, id, deck, { subject, grade });
         const decision = qualityDecision(quality, deck.slides.length, y.autoFixes ?? 0);

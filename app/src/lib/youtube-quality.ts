@@ -54,3 +54,12 @@ export function qualityDecision(q: LessonQuality, slideCount: number, autoFixes:
   for (const k of QUALITY_CRITERIA) if (s[k] < (k === "facts" || k === "safety" ? 4 : 3)) reasons.push(`${QUALITY_LABELS[k]}: оцінка ${s[k]} з 5`);
   return { action: "hold", reasons: reasons.length ? reasons.slice(0, 8) : [q.summary] };
 }
+
+/** D-172 (2026-12-08): a lesson whose pictures were not drawn (an image service out of money or a
+ * retired model) is not uploaded: on the teen-development deck 20 of 50 slides went out bare.
+ * Counts the slides that planned a picture and have none; the cover never has one. */
+export function missingPictures(slides: { cover?: true; visualType?: string; visual?: { kind: string; path?: string } }[]) {
+  const planned = slides.filter(s => !s.cover && s.visualType && s.visualType !== "none");
+  const missing = planned.filter(s => !s.visual?.path).length;
+  return { planned: planned.length, missing, hold: missing > Math.max(2, Math.floor(planned.length * 0.15)) };
+}

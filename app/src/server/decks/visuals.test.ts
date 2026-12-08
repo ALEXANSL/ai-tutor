@@ -48,13 +48,21 @@ it("reuses a cached picture without paying again", async () => {
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
-it("falls back to a free-licence photo when the image service fails, without retrying the paid call", async () => {
+it("leaves a scene slide without a picture when the image service fails: no random Commons photo (D-172), no paid retry", async () => {
   f.generate.mockRejectedValue(new ImageProviderError("down", true, 0.15));
   f.photo.mockResolvedValue({ bytes: Buffer.from("photo"), credit: "Trireme · Author · CC BY 4.0 · https://commons.wikimedia.org/wiki/File:T" });
   const visual = await prepareSlideVisual("fam", "deck", "Давня Греція", slide);
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.record).toHaveBeenCalledWith("fam", expect.objectContaining({ status: "error", cost_usd: 0.15 }));
+  expect(visual).toEqual({ kind: "none" });
+  expect(f.photo).not.toHaveBeenCalled();
+});
+
+it("uses a free-licence photo for a slide about a real object", async () => {
+  f.photo.mockResolvedValue({ bytes: Buffer.from("photo"), credit: "Trireme · Author · CC BY 4.0 · https://commons.wikimedia.org/wiki/File:T" });
+  const visual = await prepareSlideVisual("fam", "deck", "Давня Греція", { ...slide, visualType: "photo" as const });
   expect(visual).toMatchObject({ kind: "photo", credit: "Trireme · Author · CC BY 4.0", sourceUrl: "https://commons.wikimedia.org/wiki/File:T" });
+  expect(f.generate).not.toHaveBeenCalled();
 });
 
 it("moves to the next configured service when one clearly refuses (wrong model, no access)", async () => {

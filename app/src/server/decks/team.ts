@@ -293,8 +293,19 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
-    return { ...s, visualType, diagram, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: visualType === "map" ? s.places : [] };
+    return { ...s, visualType, diagram, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: "reading" in s && s.reading ? s.narration.trim() : cleanNarration(s.narration), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: visualType === "map" ? s.places : [] };
   })] };
+}
+
+/** A stage direction for the artist ("На картинці має бути зображена…") is not lesson text: the
+ * voice would read it to the child (teen-development deck, 2026-12-08). Such sentences are dropped;
+ * the narration stays as written if nothing else is left. */
+const STAGE_DIRECTION = /(на (?:цій |цьому |цьому ж )?(?:картинці|зображенні|ілюстрації|слайді|екрані) (?:має|мають|повинн\S*|треба|потрібно) (?:бути|показати|зобразити|намалювати)|має бути зображен|imagePrompt|photoQuery|visualType|caption|takeaway|\bscreen\b)/iu;
+export function cleanNarration(narration: string) {
+  const text = narration.trim();
+  const sentences = text.match(/[^.!?…]+(?:[.!?…]+|$)/gu) ?? [text];
+  const kept = sentences.filter(s => !STAGE_DIRECTION.test(s));
+  return kept.length && kept.length < sentences.length ? kept.join("").trim() : text;
 }
 
 /** Code-drawn graphics hold 2–4 short parts (steps up to 5); longer text would not fit a tablet. */
