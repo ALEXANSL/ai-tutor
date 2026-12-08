@@ -27,6 +27,7 @@ import { registerJobHandler } from "@/server/jobs/runner";
 import { getDeck, pdfPath, pptxPath, updateDeck, WORK_TYPE } from "./store";
 import { speakerNotes } from "./notes";
 import { deckRetry } from "./retry";
+import { deckSlotsBusy, deckWaitSeconds } from "./slots";
 import { renderDeckPdf } from "./convert";
 import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./video";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -220,6 +221,8 @@ export function registerDeckJobs() {
   registerJobHandler(WORK_TYPE, {
     async run(job, ctx) {
       const id = z.string().uuid().parse(job.payload.deckId);
+      // D-174: wait for a free slot instead of piling onto the database (no attempt is used up).
+      if (await deckSlotsBusy(job.id)) return { requeue: true, delaySeconds: deckWaitSeconds() };
       try {
         return await prepareSlide(job.family_id, id, !!ctx.targeted, job.attempts > job.max_attempts);
       } catch (error) {

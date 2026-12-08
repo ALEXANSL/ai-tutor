@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { forFamily } from "@/server/db/family-scope";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { ttlCache } from "@/server/cache/ttl";
 
 export const DECK_TYPE = "presentation.deck";
 export const WORK_TYPE = "presentation.prepare";
@@ -38,11 +39,20 @@ export async function listStudioDeckVideos(family: string) {
   return data ?? [];
 }
 
+type DeckListRow = { id: string; topicId: string | null; title: string; state: string; published: string };
+/** D-174: the child's published-lesson lists, shared by every child page view for a minute (per server). */
+const publishedLists = ttlCache<DeckListRow[]>(60_000);
+
 export async function listDecks(family: string, publishedSubject?: string, topicId?: string) {
+  if (publishedSubject) return publishedLists.get(`${family}:${publishedSubject}:${topicId ?? ""}`, () => readDecks(family, publishedSubject, topicId));
+  return readDecks(family, publishedSubject, topicId);
+}
+
+async function readDecks(family: string, publishedSubject?: string, topicId?: string) {
   let query = forFamily(family).select("jobs", "id,topicId:payload->>topicId,title:payload->>title,state:payload->>state,published:payload->>published").eq("type", DECK_TYPE);
   if (publishedSubject) query = query.eq("payload->>published", "true").eq("payload->>state", "ready").eq("payload->>subjectId", publishedSubject);
   if (topicId) query = query.eq("payload->>topicId", topicId);
-  const { data, error } = await query.order("created_at", { ascending: false }).returns<{ id: string; topicId: string | null; title: string; state: string; published: string }[]>();
+  const { data, error } = await query.order("created_at", { ascending: false }).returns<DeckListRow[]>();
   if (error) throw new Error("Не вдалося отримати список презентацій.");
-  return data;
+  return data ?? [];
 }

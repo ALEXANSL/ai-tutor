@@ -6,8 +6,9 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), free: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), free: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(), busy: vi.fn(),
 }));
+vi.mock("./slots", () => ({ deckSlotsBusy: f.busy, deckWaitSeconds: () => 25 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
 vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () => "family/slides.pdf", pptxPath: () => "family/lesson.pptx", WORK_TYPE: "presentation.prepare" }));
 vi.mock("@/server/homework/model", () => ({ callHomeworkModel: f.author }));
@@ -28,6 +29,17 @@ vi.mock("@/server/ai/providers/elevenlabs", () => ({ elevenLabsCharactersLeft: f
 vi.mock("@/server/env", () => ({ getServerSecret: (name: string) => name === "ELEVENLABS_API_KEY" ? "key" : undefined }));
 vi.mock("./video", () => ({ renderDeckVideoStep: f.video, cleanDeckVideoParts: f.cleanup, VideoToolMissing: class extends Error {} }));
 import { registerDeckJobs } from "./workflow";
+
+it("waits for a free slot without touching the lesson when two decks are already being worked on (D-174)", async () => {
+  vi.resetAllMocks();
+  registerDeckJobs();
+  const handler = f.register.mock.calls[0]![1] as JobHandler;
+  f.busy.mockResolvedValue(true);
+  const outcome = await handler.run({ family_id: "family", id: "job", payload: { deckId: "b12f1a44-d392-4365-afed-95ea8d41b8ab" }, type: "presentation.prepare", attempts: 1, max_attempts: 2 }, { deadline: Date.now() + 120000 });
+  expect(outcome).toEqual({ requeue: true, delaySeconds: 25 });
+  expect(f.get).not.toHaveBeenCalled();
+  expect(f.update).not.toHaveBeenCalled();
+});
 
 let deck: NarratedDeck, handler: JobHandler;
 const job = { family_id: "family", id: "job", payload: { deckId: "b12f1a44-d392-4365-afed-95ea8d41b8ab" }, type: "presentation.prepare", attempts: 0, max_attempts: 2 };
