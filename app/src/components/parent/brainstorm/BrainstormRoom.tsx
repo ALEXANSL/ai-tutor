@@ -19,7 +19,7 @@ const COLOR: Record<Speaker, string> = {
 const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
 
 /** D-152: the live discussion. While the session runs, the page asks the server for one round at a time. */
-export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormSession; githubExport: boolean }) {
+export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | "plan" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,17 +140,13 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
 
       <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5" aria-label="Для Claude і Codex">
         <h2 className="mb-1.5 text-[15px] font-semibold">Для Claude і Codex</h2>
-        {githubExport ? (
-          <p className="text-[13px]">
-            Після кожної паузи й підсумку обговорення само зберігається в репозиторій:{" "}
-            <a className="font-bold text-p-primary underline" href={`https://github.com/ALEXANSL/ai-tutor/blob/main/${exportPath(s)}`} target="_blank" rel="noreferrer">{exportPath(s)}</a>.
-            Скажіть Claude чи Codex: «реалізуй домовленості з {exportPath(s)}».
-          </p>
-        ) : (
-          <p className="text-[13px] text-p-muted">Автозбереження в репозиторій ще не ввімкнено. Поки що можна завантажити файл і передати його Claude чи Codex.</p>
-        )}
+        <p className="text-[13px] text-p-muted">
+          Обговорення зберігається лише тут, у вашому закритому кабінеті (не в GitHub). Щоб передати його Claude чи Codex, скопіюйте й вставте в чат або завантажте файл і додайте до повідомлення.
+        </p>
         <div className="mt-2 flex flex-wrap gap-2">
+          <CopyButton text={() => sessionMarkdown(s)} label="Скопіювати запис" />
           <button type="button" className={secondary} onClick={() => download(sessionMarkdown(s), exportPath(s))}>Завантажити запис (.md)</button>
+          {s.devPlan ? <CopyButton text={() => devPlanMarkdown(s, s.devPlan!)} label="Скопіювати план" /> : null}
           {s.devPlan ? <button type="button" className={secondary} onClick={() => download(devPlanMarkdown(s, s.devPlan!), devPlanPath(s))}>Завантажити план (.md)</button> : null}
         </div>
 
@@ -165,7 +161,7 @@ export function BrainstormRoom({ initial, githubExport }: { initial: BrainstormS
             </button>
           </>
         )}
-        {s.devPlan ? <DevPlanView s={s} githubExport={githubExport} /> : null}
+        {s.devPlan ? <DevPlanView s={s} /> : null}
       </section>
 
       <form action={deleteBrainstormAction.bind(null, s.id)}>
@@ -229,9 +225,8 @@ function download(text: string, path: string) {
 const OWNER_UK = { claude: "Claude Code", codex: "Codex" } as const;
 
 /** D-167: who does what, plus the one line Alex gives each agent. */
-function DevPlanView({ s, githubExport }: { s: BrainstormSession; githubExport: boolean }) {
+function DevPlanView({ s }: { s: BrainstormSession }) {
   const plan = s.devPlan!;
-  const file = devPlanPath(s);
   return (
     <div className="mt-3 space-y-3" aria-label="План розробки">
       <p className="text-[14px]"><b>Мета:</b> <Rich text={plan.goal} /></p>
@@ -255,12 +250,22 @@ function DevPlanView({ s, githubExport }: { s: BrainstormSession; githubExport: 
       </div>
       {plan.notes ? <p className="text-[13px]"><b>Як домовились:</b> <Rich text={plan.notes} /></p> : null}
       <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
-        <p className="mb-1 font-bold">Щоб почати, скажіть кожному одне речення:</p>
-        <p>Claude Code: «Виконай свої задачі з {file}»</p>
-        <p>Codex: «Виконай свої задачі з {file}»</p>
-        {!githubExport ? <p className="mt-1 text-p-muted">Поки автозбереження не ввімкнено, додайте до повідомлення завантажений план.</p> : null}
+        <p className="mb-1 font-bold">Щоб почати:</p>
+        <p>1. Натисніть «Скопіювати план».</p>
+        <p>2. Claude Code і Codex напишіть: «Виконай свої задачі з цього плану» і вставте план.</p>
+        <div className="mt-2"><CopyButton text={() => devPlanMarkdown(s, plan)} label="Скопіювати план" /></div>
       </div>
       <p className="text-[11px] text-p-muted">План: {plan.drafter} → перевірив {plan.reviewer} · {money(plan.costUsd)}</p>
     </div>
+  );
+}
+
+/** D-169: hand a record or plan to Claude/Codex without storing it anywhere public. */
+function CopyButton({ text, label }: { text: () => string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className={secondary} onClick={async () => {
+      try { await navigator.clipboard.writeText(text()); setDone(true); setTimeout(() => setDone(false), 2500); } catch { setDone(false); }
+    }}>{done ? "Скопійовано ✓" : label}</button>
   );
 }

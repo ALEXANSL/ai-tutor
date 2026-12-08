@@ -8,10 +8,9 @@ import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/a
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
-import { exportFile, exportToGithub } from "./export";
 import {
   AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
-  devPlanMarkdown, devPlanPath, devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
+  devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 
 /**
@@ -216,12 +215,11 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   throw new Error("Не вдалося зберегти раунд. Оновіть сторінку.");
 }
 
-/** A stopped discussion (pause, consensus, finish) goes to the repo for Claude Code and Codex. Best effort. */
+/**
+ * D-169: sessions live only in the private database (family-scoped `jobs`), never in the public
+ * repository. Alex hands a record or plan to Claude/Codex himself (download or copy on the page).
+ */
 async function published(s: BrainstormSession) {
-  if (s.state !== "running") {
-    const r = await exportToGithub(s);
-    if (r.status === "error") console.error("brainstorm export failed", r.message);
-  }
   return s;
 }
 
@@ -292,7 +290,5 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
   const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString() };
   const next: BrainstormSession = { ...s, devPlan: plan, costUsd: round6(s.costUsd + cost), updatedAt: new Date().toISOString() };
   if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
-  const r = await exportFile(devPlanPath(next), devPlanMarkdown(next, plan), `docs(brainstorm): dev plan for ${id.slice(0, 8)}`);
-  if (r.status === "error") console.error("brainstorm plan export failed", r.message);
   return published(next);
 }
