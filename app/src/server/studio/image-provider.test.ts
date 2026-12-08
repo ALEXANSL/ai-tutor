@@ -6,7 +6,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it("sends one bounded image request with server-side credentials to OpenAI and records real usage", async () => {
  fetchMock.mockResolvedValue(Response.json({ data:[{b64_json:Buffer.from("image").toString("base64")}], usage:{input_tokens:100,output_tokens:1056} }));
  const result=await generateLessonImage("openai","Minerals, no text");
- const [url,request]=fetchMock.mock.calls[0]!; expect(url).toBe("https://api.openai.com/v1/images/generations"); expect(JSON.parse(request.body)).toMatchObject({model:"gpt-image-1",n:1,quality:"medium",size:"1024x1024"}); expect(request.headers.authorization).toBe("Bearer test-image-key"); expect(result.costUsd).toBeCloseTo(0.04274); expect(result.estimated).toBe(false);
+ const [url,request]=fetchMock.mock.calls[0]!; expect(url).toBe("https://api.openai.com/v1/images/generations"); expect(JSON.parse(request.body)).toMatchObject({model:"gpt-image-2.5-sunburst",n:1,quality:"medium",size:"1024x1024"}); expect(request.headers.authorization).toBe("Bearer test-image-key"); expect(result.costUsd).toBeCloseTo(0.03218); expect(result.estimated).toBe(false);
 });
 it("uses native Gemini IMAGE output and modality-aware pricing without paid search tools", async () => {
  fetchMock.mockResolvedValue(Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:"image/png",data:Buffer.from("image").toString("base64")}}]}}],usageMetadata:{promptTokenCount:100,candidatesTokenCount:1120,thoughtsTokenCount:20,candidatesTokensDetails:[{modality:"IMAGE",tokenCount:1120}]}}));
