@@ -6,9 +6,9 @@ import { lessonThumbnail } from "./thumbnail";
 import { getYouTubeSettings, updateYouTubeSettings } from "./settings";
 
 /** Bump to draw every video's cover again (D-163 template v1, 2026-12-06). */
-export const COVER_VERSION = 1;
+export const COVER_VERSION = 2; // 2: brighter v2 cover (Alex 2026-12-08, CTR 0.67%)
 /** Alex 2026-12-06: covers on the videos already on the channel too (set by his answer). */
-export const COVERS_ON_EXISTING = false;
+export const COVERS_ON_EXISTING = true; // Alex 2026-12-08: «обкладинки так»
 
 /** The lesson's first real picture (photo, illustration or map), for the right half of the cover. */
 export async function lessonPicture(deck: NarratedDeck | undefined) {

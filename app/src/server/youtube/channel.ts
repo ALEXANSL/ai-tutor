@@ -1,18 +1,20 @@
 import "server-only";
 import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
 import { START_HERE_PLAYLIST, startHereDescription, startHereVideos } from "@/lib/youtube-start-here";
-import { CHAPTERS_HEADING, FAMILY_STORY, FEEDBACK_EMAIL, withChannelFooter, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { similarTitles, sameLessonContent, CHAPTERS_HEADING, FAMILY_STORY, FEEDBACK_EMAIL, withChannelFooter, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import {
   addToPlaylist, createPlaylist, describePlaylist, markMadeForKids, tuneChannelSearch, myPlaylists, myUploads, playlistItems, playlistVideoIds, removeFromPlaylist, renamePlaylist, setChannelTrailer, setVideoPrivacy, updateVideoSnippet,
-  upsertPlaylistSection, upsertSinglePlaylistSection, YOUTUBE_EDUCATION_CATEGORY,
+  upsertPlaylistSection, upsertSinglePlaylistSection, YOUTUBE_EDUCATION_CATEGORY, type ChannelVideo,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
 import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
 import { lessonChapters } from "./chapters";
+import { channelSeries, findSeriesVideos, tidySeries } from "./series";
+import { distinctTitles } from "./titles";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -129,8 +131,13 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const isAuthorList = (p: { id: string; title: string }) => p.id === settings.author?.playlistId || p.title.trim().toLowerCase() === AUTHOR_PLAYLIST.toLowerCase();
   // D-164: «Почни тут» holds lessons of many subjects; it is not a subject playlist either.
   const isStartList = (p: { id: string; title: string }) => p.id === settings.startHere?.playlistId || p.title.trim() === START_HERE_PLAYLIST;
+  // D-171: the parent's video and cartoon series keep their own playlists (not subjects).
+  const series = await channelSeries(family).catch(e => { console.error(`series not read: ${(e as Error).message}`); return []; });
+  const seriesLists = new Set(Object.values(settings.series ?? {}));
+  const seriesNames = new Set(series.map(x => x.title.toLowerCase()));
+  const isSeriesList = (p: { id: string; title: string }) => seriesLists.has(p.id) || seriesNames.has(p.title.trim().toLowerCase());
   for (const playlist of playlists) {
-    if (isAuthorList(playlist) || isStartList(playlist)) continue;
+    if (isAuthorList(playlist) || isStartList(playlist) || isSeriesList(playlist)) continue;
     const isCourse = coursePlaylists.has(playlist.id);
     const ownGrade = isCourse ? null : playlistGrade(playlist.title) ?? grade;
     const subject = (subjects ?? []).filter(s => isCourse ? courseIds.has(s.id) : !courseIds.has(s.id)).find(s => matchPlaylist(s.name_uk, ownGrade, [playlist]));
@@ -159,12 +166,14 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       for (const id of await playlistVideoIds(access, playlist.id)) authorVideos.add(id);
       continue;
     }
-    if (isStartList(playlist)) continue;
+    if (isStartList(playlist) || isSeriesList(playlist)) continue;
     for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
   }
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
   const uploads = await myUploads(access);
   const videos = uploads.filter(v => !authorVideos.has(v.id));
+  const seriesFound = findSeriesVideos(series, videos);
+  const seriesVideos = new Set(seriesFound.keys());
   report.videos = videos.length;
 
   // The same lesson uploaded twice: the newest copy stays public, older ones become private
@@ -191,7 +200,8 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // nightly run stays short; the rest continue the next night. A failed writer falls back to the template.
   const seoDone = new Set(settings.seo?.version === SEO_VERSION ? settings.seo.done : []);
   const chaptersDone = new Set(settings.chapters?.version === CHAPTERS_VERSION ? settings.chapters.done : []);
-  const live = videos.filter(v => v.status.privacyStatus !== "private");
+  // Lesson passes (descriptions, titles, look-alikes, covers, chapters) leave series episodes alone.
+  const live = videos.filter(v => v.status.privacyStatus !== "private" && !seriesVideos.has(v.id));
   const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)).slice(0, 30);
   for (let i = 0; i < toWrite.length && Date.now() < deadline; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
     const subject = videoSubject.get(video.id) || null;
@@ -229,6 +239,41 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // The same lesson twice under the same new title (the writer named both copies alike): the newest stays.
   for (const { keep, retire: olds } of duplicateUploads(videos)) for (const old of olds) await retire(old.id, keep.id);
 
+  // Alex 2026-12-08: two videos with almost the same title. The same lesson (most slide headings
+  // alike) keeps only its newest copy public; two different lessons get titles that tell them apart.
+  const pairsDone = new Set(settings.titlePairs ?? []);
+  const deckOf = (v: ChannelVideo) => lessons.find(d => d.youtube?.videoId === v.id) ?? matchLesson(v.snippet.title, lessons);
+  const similar = live.filter(v => v.status.privacyStatus !== "private" && !seriesVideos.has(v.id));
+  let looked = 0;
+  for (let i = 0; i < similar.length && looked < 6; i++) for (let j = i + 1; j < similar.length && looked < 6; j++) {
+    const [a, b] = [similar[i]!, similar[j]!];
+    const key = [a.id, b.id].sort().join(":");
+    if (pairsDone.has(key) || a.status.privacyStatus === "private" || b.status.privacyStatus === "private") continue;
+    if ((videoSubject.get(a.id) ?? "") !== (videoSubject.get(b.id) ?? "") || !similarTitles(a.snippet.title, b.snippet.title)) continue;
+    if (Date.now() > deadline + 60_000) break;
+    looked++;
+    const [da, db] = [deckOf(a), deckOf(b)];
+    const headings = (d?: NarratedDeck) => d?.generated?.plan?.slides.map(s => s.heading) ?? [];
+    if (da && db && da !== db && sameLessonContent(headings(da), headings(db))) {
+      const [older, newer] = (a.snippet.publishedAt ?? "") < (b.snippet.publishedAt ?? "") ? [a, b] : [b, a];
+      await retire(older.id, newer.id);
+      pairsDone.add(key);
+      continue;
+    }
+    const subject = videoSubject.get(a.id) || null;
+    const renamed = await distinctTitles(family, { title: a.snippet.title, deck: da !== db ? da : undefined }, { title: b.snippet.title, deck: da !== db ? db : undefined })
+      .catch(e => { console.error(`distinct titles failed: ${(e as Error).message}`); return null; });
+    if (!renamed?.first || !renamed.second) continue;
+    for (const [video, title] of [[a, renamed.first], [b, renamed.second]] as const) {
+      const wanted = searchTitle(title, subject, gradeOf(subject));
+      if (wanted === video.snippet.title) continue;
+      const snippet = { ...video.snippet, title: wanted };
+      if (await attempt("назва (схожі уроки)", video.snippet.title, () => updateVideoSnippet(access, video, snippet))) { video.snippet = snippet; report.titlesFixed!++; }
+    }
+    pairsDone.add(key);
+  }
+  await updateYouTubeSettings(family, { titlePairs: [...pairsDone].slice(-500) });
+
   // Titles: no "Урок N", no "§ 17", no "_", and the search words "Предмет N клас" at the end; tags with
   // the phrases people search for (Alex 2026-12-04: reach more children). Descriptions lose
   // textbook paragraph numbers too (Alex 2026-12-05). No AI here: cheap, every video, every run.
@@ -248,10 +293,19 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       video.snippet = { ...video.snippet, title, description, tags };
     }
   }
+  const adults = new Set(series.filter(x => x.audience === "adults").map(x => x.id));
   for (const video of videos) {
+    if (adults.has(seriesFound.get(video.id)?.seriesId ?? "")) continue;
     if (video.status.selfDeclaredMadeForKids !== true && video.status.madeForKids !== true && YOUTUBE_PRIVACY.includes(video.status.privacyStatus)) {
       if (await attempt("позначка «для дітей»", video.snippet.title, () => markMadeForKids(access, video))) report.markedForKids++;
     }
+  }
+
+  // D-171: series episodes: their playlist in order, «Назва | Серія, серія N», description, cover.
+  if (seriesFound.size) {
+    const set = await tidySeries(access, family, settings, series, seriesFound, videos, playlists, attempt, deadline)
+      .catch(e => { console.error(`series tidy failed: ${(e as Error).message}`); return 0; });
+    if (set) report.coversSet = (report.coversSet ?? 0) + set;
   }
 
   // D-163: the brand cover on videos already on the channel (when Alex chose it), a few per run.

@@ -57,7 +57,7 @@ export async function loadDeckImage(path: string) {
   return Buffer.from(await data.arrayBuffer());
 }
 
-async function generated(family: string, deckId: string, lessonTitle: string, scene: string): Promise<SlideVisual | undefined> {
+export async function generatedIllustration(family: string, deckId: string, lessonTitle: string, scene: string): Promise<SlideVisual | undefined> {
   const prompt = deckImagePrompt(lessonTitle, scene);
   const credit = "Ілюстрація створена ШІ (художня реконструкція)";
   // Cache by prompt across providers: rebuilding a deck never pays twice for the same picture.
@@ -124,7 +124,7 @@ export async function freeSlidePhoto(family: string, slide: LessonSlide): Promis
  * back each other up; no picture at all rather than decorative shapes. */
 export async function prepareSlideVisual(family: string, deckId: string, lessonTitle: string, slide: LessonSlide): Promise<SlideVisual> {
   const scene = slide.imagePrompt?.trim();
-  const ai = () => scene ? generated(family, deckId, lessonTitle, scene) : Promise.resolve(undefined);
+  const ai = () => scene ? generatedIllustration(family, deckId, lessonTitle, scene) : Promise.resolve(undefined);
   const photo = () => commonsPhoto(family, slide.photoQuery);
   // D-153 (Alex 2026-12-03): a diagram slide also gets a picture of its topic beside the cards.
   if (slide.visualType === "diagram" && slide.diagram?.items.length) {

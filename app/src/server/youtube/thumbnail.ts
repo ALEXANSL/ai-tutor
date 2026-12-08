@@ -70,71 +70,106 @@ function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-/** The lesson cover as a JPEG (YouTube's limit is 2 MB). `picture`: the lesson's own image, if any. */
+/**
+ * Alex 2026-12-08 (CTR 0.67%: «обкладинки так»): the words on the cover are few and big. The
+ * topic before the colon («Крит, Кносс і Мікени: міфи…» → «Крит, Кносс і Мікени»), at most
+ * five words, cut at a comma where it can be; the full title stays in the video's title under the cover.
+ */
+export function coverText(title: string) {
+  let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s+/g, " ").trim();
+  const head = t.split(/:\s+/u)[0]!.trim();
+  if (head.split(" ").length >= 2) t = head;
+  if (t.split(" ").length <= 5) return t;
+  // Longer: cut at a comma (a whole list item), else after five words.
+  const parts = t.split(/,\s+/u);
+  let short = parts[0]!;
+  for (const part of parts.slice(1)) {
+    const next = `${short}, ${part}`;
+    if (next.split(" ").length > 5) break;
+    short = next;
+  }
+  return short.split(" ").length >= 2 && short.split(" ").length <= 5 ? short : t.split(" ").slice(0, 5).join(" ").replace(/[\s,.;—-]+$/u, "");
+}
+
+/** Thick dark outline under white letters: readable on any picture, even at phone size. */
+function outlined(ctx: SKRSContext2D, text: string, x: number, y: number, fill: string, size: number) {
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(20,18,30,0.92)";
+  ctx.lineWidth = Math.max(8, Math.round(size * 0.16));
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+/** The cover as a JPEG (YouTube's limit is 2 MB). `picture`: the lesson's own image, if any.
+ * v2 (Alex 2026-12-08): the picture fills most of the cover, brighter; a short title in big
+ * outlined letters; a yellow grade sticker; a larger Вогник. */
 export async function lessonThumbnail(input: { title: string; subject: string | null; grade?: number | null; picture?: Buffer; chip?: string }) {
   fonts();
   const color = thumbColor(input.subject);
-  const ink = light(color) ? "#2B2A28" : "#FFFFFF";
   const canvas = createCanvas(THUMB_W, THUMB_H);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, THUMB_W, THUMB_H);
-  // A soft lighter wave behind the text (no hard frames, brand book).
-  ctx.fillStyle = "rgba(255,255,255,0.10)";
-  ctx.beginPath(); ctx.arc(120, 760, 420, 0, Math.PI * 2); ctx.fill();
 
-  // The lesson's picture on the right, cut by a gentle diagonal.
-  const left = 600;
+  // The picture: the right two thirds, brighter and more saturated; the subject colour fades into it.
+  const left = 430;
   if (input.picture) {
     const img = await loadImage(input.picture);
-    const w = THUMB_W - left + 80, h = THUMB_H;
+    const w = THUMB_W - left, h = THUMB_H;
     const scale = Math.max(w / img.width, h / img.height);
     ctx.save();
-    ctx.beginPath(); ctx.moveTo(left + 70, 0); ctx.lineTo(THUMB_W, 0); ctx.lineTo(THUMB_W, THUMB_H); ctx.lineTo(left - 30, THUMB_H); ctx.closePath(); ctx.clip();
-    ctx.drawImage(img, left - 30 + (w - img.width * scale) / 2, (h - img.height * scale) / 2, img.width * scale, img.height * scale);
+    ctx.filter = "saturate(1.3) brightness(1.08) contrast(1.05)";
+    ctx.drawImage(img, left + (w - img.width * scale) / 2, (h - img.height * scale) / 2, img.width * scale, img.height * scale);
     ctx.restore();
-    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.moveTo(left + 70, -10); ctx.lineTo(left - 30, THUMB_H + 10); ctx.stroke();
+    const fade = ctx.createLinearGradient(left - 10, 0, left + 330, 0);
+    fade.addColorStop(0, color); fade.addColorStop(0.45, `${color}CC`); fade.addColorStop(1, `${color}00`);
+    ctx.fillStyle = fade;
+    ctx.fillRect(left - 10, 0, 340, THUMB_H);
   } else {
-    // No picture in the lesson: a large «Вогник» on a light circle keeps the cover full.
-    ctx.fillStyle = "rgba(255,255,255,0.16)";
-    ctx.beginPath(); ctx.arc(980, 360, 300, 0, Math.PI * 2); ctx.fill();
+    const glow = ctx.createRadialGradient(930, 340, 40, 930, 340, 420);
+    glow.addColorStop(0, "rgba(255,255,255,0.55)"); glow.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, THUMB_W, THUMB_H);
     const big = await loadImage(await mascotPng("think", 900));
-    ctx.drawImage(big, 755, 120, 450, 450);
+    ctx.drawImage(big, 690, 70, 520, 520);
   }
+  // A light ray behind the text keeps the left side bright, not flat.
+  const ray = ctx.createLinearGradient(0, 0, 0, THUMB_H);
+  ray.addColorStop(0, "rgba(255,255,255,0.22)"); ray.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = ray;
+  ctx.fillRect(0, 0, left + 200, THUMB_H);
 
-  // Chip: «Історія · N клас».
+  // The yellow sticker: «ІСТОРІЯ · N КЛАС», slightly tilted.
   const chip = (input.chip ?? `${input.subject ? prettySubject(input.subject) : "Урок"}${input.grade ? ` · ${input.grade} клас` : ""}`).toUpperCase();
-  ctx.font = "30px Nunito";
-  const cw = ctx.measureText(chip).width + 48;
-  roundRect(ctx, 56, 52, cw, 58, 29);
-  ctx.fillStyle = ink === "#FFFFFF" ? "#FFFFFF" : "#2B2A28"; ctx.fill();
-  ctx.fillStyle = ink === "#FFFFFF" ? color : "#FFFFFF";
-  ctx.textBaseline = "middle";
-  ctx.fillText(chip, 80, 82);
+  ctx.save();
+  ctx.translate(48, 40); ctx.rotate(-0.035);
+  ctx.font = "34px Nunito";
+  const cw = ctx.measureText(chip).width + 52;
+  ctx.shadowColor = "rgba(0,0,0,0.25)"; ctx.shadowOffsetY = 4; ctx.shadowBlur = 8;
+  roundRect(ctx, 0, 0, cw, 66, 33);
+  ctx.fillStyle = "#FFD43B"; ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = "#2B2A28"; ctx.textBaseline = "middle";
+  ctx.fillText(chip, 26, 35);
+  ctx.restore();
 
-  // The topic, as large as it fits.
-  const title = videoTitle(input.title.replace(/\s+\|\s+[^|]*$/u, ""));
-  const box = { x: 56, y: 148, w: left - 56 - 40, h: 400 };
-  const fit = fitTitle(ctx, title, box.w, box.h);
+  // The short title: big white letters with a dark outline, over the colour and the picture's edge.
+  const text = coverText(input.title);
+  const box = { x: 52, y: 140, w: 720, h: 420 };
+  const fit = fitTitle(ctx, text, box.w, box.h, [124, 112, 100, 90, 80, 72, 64, 56]);
   ctx.font = `${fit.size}px Unbounded`;
   ctx.textBaseline = "top";
-  ctx.shadowColor = "rgba(0,0,0,0.18)"; ctx.shadowOffsetY = 3; ctx.shadowBlur = 6;
-  ctx.fillStyle = ink;
-  fit.lines.forEach((line, i) => ctx.fillText(line, box.x, box.y + i * fit.lineHeight));
-  ctx.shadowColor = "transparent";
+  const top = box.y + Math.max(0, (box.h - fit.lines.length * fit.lineHeight) / 2);
+  fit.lines.forEach((line, i) => outlined(ctx, line, box.x, top + i * fit.lineHeight, i === 0 ? "#FFFFFF" : "#FFF3B0", fit.size));
 
-  // «Вогник» and the wordmark.
-  const mascot = await loadImage(await mascotPng("joy", 240));
-  ctx.drawImage(mascot, 44, 572, 120, 120);
+  // «Вогник» peeking from the bottom corner, and the small wordmark.
+  const mascot = await loadImage(await mascotPng("joy", 360));
+  ctx.drawImage(mascot, 30, 560, 160, 160);
   ctx.textBaseline = "alphabetic";
-  ctx.font = "40px Unbounded";
-  ctx.fillStyle = ink === "#FFFFFF" ? "#FFE08A" : "#FFFFFF";
-  ctx.fillText("AI", 170, 640);
+  ctx.font = "34px Unbounded";
+  outlined(ctx, "AI", 196, 676, "#FFD43B", 34);
   const ai = ctx.measureText("AI").width;
-  ctx.fillStyle = ink;
-  ctx.fillText("-TUTOR", 170 + ai, 640);
-  ctx.font = "24px Nunito";
-  ctx.fillText("ШІ-репетитор українською", 172, 676);
+  outlined(ctx, "-TUTOR", 196 + ai, 676, "#FFFFFF", 34);
   return canvas.encode("jpeg", 90);
 }

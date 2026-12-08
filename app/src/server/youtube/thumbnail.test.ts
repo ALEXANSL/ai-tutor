@@ -17,3 +17,12 @@ describe("lesson cover (D-163)", () => {
     expect([meta.width, meta.height]).toEqual([THUMB_W, THUMB_H]);
   }, 20_000);
 });
+
+describe("cover text (Alex 2026-12-08)", () => {
+  it("keeps a few big words: the topic before the colon, cut at a comma", async () => {
+    const { coverText } = await import("./thumbnail");
+    expect(coverText("Крит, Кносс і Мікени: що кажуть міфи й археологія | Історія 6 клас")).toBe("Крит, Кносс і Мікени");
+    expect(coverText("Коло, круг, площа круга, сектор і кільце: задачі")).toBe("Коло, круг, площа круга");
+    expect(coverText("Як утворюється вітер: тиск, бризи")).toBe("Як утворюється вітер");
+  });
+});
