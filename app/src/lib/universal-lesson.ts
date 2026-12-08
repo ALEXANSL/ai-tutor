@@ -14,6 +14,8 @@ const LABEL = new RegExp(`${PARAGRAPH}|${PAGE}`, "giu");
 const BRACKETED = new RegExp(String.raw`\(\s*(?:${PARAGRAPH}|${PAGE})(?:\s*[,;]\s*(?:${PARAGRAPH}|${PAGE}))*\s*\)`, "giu");
 const LEADING_LESSON = new RegExp(String.raw`^\s*${LESSON}\s*[.:,\-–—)]*\s*`, "iu");
 const MENTION = new RegExp(`${PARAGRAPH}|${PAGE}|${LESSON}`, "iu");
+/** "Тема + як виконати домашнє завдання …": the homework is a block inside the lesson, not its topic (D-172). */
+const HOMEWORK_TAIL = /\s*(?:\+|&|[,;]|\s(?:та|і|й))\s+[^+&]*?домашн\p{L}*\s+завдан.*$/iu;
 
 function tidy(text: string) {
   return text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,:;!?…»)])/g, "$1").replace(/([«(])\s+/g, "$1")
@@ -22,7 +24,9 @@ function tidy(text: string) {
 
 /** A lesson or deck title without "Урок N.", § and page labels; first letter capitalised. */
 export function universalTitle(title: string) {
-  const text = universalText(title.replace(LEADING_LESSON, ""));
+  const bare = title.replace(LEADING_LESSON, "");
+  const topic = bare.replace(HOMEWORK_TAIL, "");
+  const text = universalText(topic.trim().length >= 8 ? topic : bare);
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : title.trim();
 }
 
