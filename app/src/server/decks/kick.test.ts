@@ -1,18 +1,19 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ read: vi.fn(), send: vi.fn(), run: vi.fn() }));
+const f = vi.hoisted(() => ({ read: vi.fn(), send: vi.fn(), run: vi.fn(), busy: vi.fn() }));
 vi.mock("@vercel/queue", () => ({ send: f.send }));
 vi.mock("@/server/jobs/runner", () => ({ runJobs: f.run }));
 vi.mock("./workflow", () => ({ registerDeckJobs: vi.fn() }));
 vi.mock("./store", () => ({ WORK_TYPE: "presentation.prepare" }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => {
   const chain = { eq: () => chain, in: () => chain, maybeSingle: f.read };
-  return { select: () => chain };
+  const counter = { eq: () => counter, gt: () => f.busy() };
+  return { select: () => chain, count: () => counter };
 } }));
 import { kickDeck, consumeDeck, WaitForDeck } from "./kick";
 
 const msg = { familyId: "family", id: "presentation", jobId: "job" };
 const initial = { id: msg.jobId, status: "queued", updated_at: "initial", run_after: new Date(0).toISOString(), locked_until: null };
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => { vi.resetAllMocks(); f.busy.mockResolvedValue({ count: 0 }); });
 
 it("drains all remaining checkpoints from slide seven with only broker deliveries after the single start", async () => {
   let pending: typeof initial | null = { ...initial }, scripts = 7, recordings = 6;
@@ -57,4 +58,15 @@ it("recovers an overdue checkpoint even if the broker remembers a previous wake"
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
   } finally { vi.useRealTimers(); }
+});
+
+it("waits its turn while two other decks are already being prepared", async () => {
+  f.read.mockResolvedValue({ data: initial });
+  f.busy.mockResolvedValue({ count: 2 });
+  await expect(consumeDeck(msg)).rejects.toBeInstanceOf(WaitForDeck);
+  expect(f.run).not.toHaveBeenCalled();
+  f.busy.mockResolvedValue({ count: 1 });
+  f.read.mockResolvedValueOnce({ data: initial }).mockResolvedValueOnce({ data: null });
+  await consumeDeck(msg);
+  expect(f.run).toHaveBeenCalledTimes(1);
 });

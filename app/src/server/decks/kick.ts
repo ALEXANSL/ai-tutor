@@ -34,6 +34,17 @@ export async function kickDeck(familyId: string, id: string) {
   await publish({ familyId, id, jobId: work.id }, `wake-${work.id}-${work.updated_at}-${window}`, delayFor(work));
 }
 
+/** Alex 2026-12-08: seven re-layouts at once (each rereads and rewrites a large deck row and
+ * renders an MP4) choked the database for the whole app. At most this many decks work at once;
+ * the rest wait their turn in the queue. */
+export const MAX_PARALLEL_DECKS = 2;
+const TURN_WAIT_SECONDS = 45;
+async function busyWorkers(familyId: string) {
+  const result = await forFamily(familyId).count("jobs").eq("type", WORK_TYPE).eq("status", "running")
+    .gt("locked_until", new Date().toISOString());
+  return result.error ? 0 : result.count ?? 0;
+}
+
 export class WaitForDeck extends Error {
   constructor(readonly seconds: number) { super("Waiting for the saved retry time or worker lease"); }
 }
@@ -46,6 +57,7 @@ export async function consumeDeck(message: Delivery) {
   if (!work || work.id !== jobId) return;
   const delay = delayFor(work);
   if (delay > 0) throw new WaitForDeck(delay);
+  if (work.status === "queued" && await busyWorkers(familyId) >= MAX_PARALLEL_DECKS) throw new WaitForDeck(TURN_WAIT_SECONDS);
   registerDeckJobs();
   await runJobs({ budgetMs: 240000, maxJobs: 1, target: { familyId, type: WORK_TYPE, dedupeKey: `${WORK_TYPE}:${id}`, jobId } });
   const next = await pendingWork(familyId, id);
