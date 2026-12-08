@@ -26,4 +26,9 @@ describe("scenario studio (D-169)", () => {
   it("needs a title and an idea", () => {
     expect(scenarioRequestSchema.safeParse({ title: "", idea: "x", kind: "explainer", audience: "kids", episodes: 3, minutes: 3, sourceText: "" }).success).toBe(false);
   });
+  it("keeps the parent's wishes and accepts series saved without them", () => {
+    const base = { title: "Т", idea: "І", kind: "cartoon", audience: "kids", episodes: 3, minutes: 3, sourceText: "" };
+    expect(scenarioRequestSchema.parse({ ...base, notes: " Без страшних сцен " }).notes).toBe("Без страшних сцен");
+    expect(scenarioRequestSchema.safeParse(base).success).toBe(true);
+  });
 });
