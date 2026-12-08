@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QualityReview, StoredResearch } from "./quality";
 export const STUDIO_PLAN_BATCH_SIZE = 6;
 export const STUDIO_MAX_QUIZZES = 24;
 export const STUDIO_MAX_BLOCKS = 24;
@@ -60,6 +61,13 @@ export interface StudioPendingModelCall { background?: { id: string; started: nu
 export interface StudioFailureDiagnostic { evidence?: "provider_audit"; provider?: string; status?: number; phase: StudioProject["phase"]; code: string; paths: string[]; category: "content" | "processing"; at: string; }
 export interface StudioProject {
   autonomous?: boolean;
+  /** D-175: request analysis + online research before the plan; `skipped` when off or failed (never a stop). */
+  research?: StoredResearch | { skipped: string };
+  /** D-175: the plan is complete and waits for the independent reviewer (its own background step). */
+  planReviewDue?: boolean;
+  /** D-175: each review round of the plan; round 1 with fixes re-plans once with `planFixes`. */
+  planReview?: { round: number; verdict: QualityReview["verdict"]; scores: QualityReview["scores"]; report: string; issues: number; forAlex: QualityReview["issues"]; model: string }[];
+  planFixes?: string;
   unavailableSpecialists?: string[];
   lastTransportRetryHash?: string;
   lastRateLimitRetryHash?: string;
