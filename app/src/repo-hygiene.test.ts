@@ -28,7 +28,8 @@ describe("no personal data or secrets in the repository", () => {
     for (const f of files) {
       const emails = readFileSync(f, "utf8").match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
       for (const e of emails) {
-        if (!/@(example\.com|resend\.dev)$/i.test(e)) {
+        // The channel's public feedback mailbox (Alex 2026-12-08) is printed under every video on purpose.
+        if (!/@(example\.com|resend\.dev)$/i.test(e) && e.toLowerCase() !== "aitutorua@gmail.com") {
           offenders.push(`${relative(REPO, f)}: ${e}`);
         }
       }

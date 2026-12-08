@@ -3,7 +3,7 @@ import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck
 import { qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
 import { writeVideoDescription } from "./describe";
-import { searchTitle, titleKey, videoDescription, videoTags, withChapters } from "@/lib/youtube-metadata";
+import { searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
 import { lessonChapters } from "./chapters";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -142,7 +142,7 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
         title: searchTitle(written?.title ?? deck.title, subject, grade),
         // D-164: chapters from the slide headings, so YouTube shows the parts of the lesson.
-        description: withChapters(written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }), await lessonChapters(family, id, deck)),
+        description: withChannelFooter(withChapters(written?.description ?? videoDescription({ title: deck.title, subject, grade: grade, headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) }), await lessonChapters(family, id, deck))),
         tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });

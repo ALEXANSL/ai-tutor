@@ -95,6 +95,10 @@ export interface LessonForDescription {
 export const NOT_OFFICIAL = "Матеріали не є офіційним джерелом освіти й не замінюють підручника та вчителя.";
 export const FAMILY_STORY = `Ці уроки створює тато для своєї доньки, а потім з радістю ділиться ними з українськими дітьми по всьому світу, які зараз не мають доступу до української школи. ${NOT_OFFICIAL}`;
 const AUTO_FOOTER = FAMILY_STORY;
+/** Alex 2026-12-08: the channel's own mailbox for viewers' feedback, and a reminder to subscribe. */
+export const FEEDBACK_EMAIL = "aitutorua@gmail.com";
+export const SUBSCRIBE_LINE = "Підписуйтеся на канал, щоб не пропустити нові уроки!";
+export const FEEDBACK_LINE = `Побажання, ідеї нових тем і зауваження пишіть на ${FEEDBACK_EMAIL}`;
 /** The footer of descriptions written before 2026-12-04 (still recognised as "thin"). */
 const OLD_FOOTER = "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).";
 
@@ -186,6 +190,16 @@ function utf8Cut(text: string, bytes: number) {
     out = next;
   }
   return `${out}\n…`;
+}
+
+/** The description ending with the subscribe reminder and the feedback mailbox (added once, within the limit). */
+export function withChannelFooter(description: string) {
+  const text = description.trim();
+  const missing = [text.includes("Підписуйтеся на канал") ? "" : SUBSCRIBE_LINE, text.includes(FEEDBACK_EMAIL) ? "" : FEEDBACK_LINE].filter(Boolean);
+  if (!missing.length) return description;
+  const footer = missing.join("\n");
+  const room = DESCRIPTION_LIMIT - new TextEncoder().encode(footer).length - 4;
+  return [utf8Cut(text, room), footer].filter(Boolean).join("\n\n");
 }
 
 export function videoDescription(lesson: LessonForDescription & { grade?: number | null }) {
