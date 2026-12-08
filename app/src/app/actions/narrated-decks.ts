@@ -265,14 +265,17 @@ export async function reformatDeck(id: string) {
 export async function universalizeDecks() {
   const { familyId } = await requireParentAccess();
   const rows = await listDecks(familyId);
+  // Two lessons per press: each re-layout rebuilds files and a video, and many at once overloaded the database (2026-12-08).
+  let started = 0;
   for (const row of rows.filter(r => r.state === "ready")) {
+    if (started >= 2) break;
     // One busy or slow lesson never stops the rest; pressing the button again picks it up.
     try {
       const deck = await getDeck(familyId, row.id);
       const patch = deck && universalDeckPatch(deck);
       if (!deck || !patch) continue;
       await updateDeck(familyId, row.id, deck, patch);
-      if (patch.state === "processing") await schedule(familyId, row.id);
+      if (patch.state === "processing") { await schedule(familyId, row.id); started++; }
     } catch (error) { console.warn(`universal deck ${row.id} skipped: ${(error as Error).message}`); }
   }
   revalidatePath("/parent/studio/presentations");

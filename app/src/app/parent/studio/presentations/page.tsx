@@ -59,7 +59,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
       <button type="submit" className={parentButton}>Знайти</button>
     </form>
     {labelled > 0 && <form action={universalizeDecks} className="flex flex-wrap items-center gap-3 rounded-2xl border border-p-line bg-p-surface p-3">
-      <p className="max-w-3xl text-sm">Уроків із номером уроку, параграфа чи сторінки в назві: {labelled}. На YouTube їх дивляться в будь-якому порядку, тож ці позначки краще прибрати. Майже безкоштовно: слайди перескладуться, заново озвучиться лише титульний слайд (кілька десятків символів голосу), відео на YouTube заміниться новим.</p>
+      <p className="max-w-3xl text-sm">Уроків із номером уроку, параграфа чи сторінки в назві: {labelled}. На YouTube їх дивляться в будь-якому порядку, тож ці позначки краще прибрати. Майже безкоштовно: слайди перескладуться, заново озвучиться лише титульний слайд (кілька десятків символів голосу), відео на YouTube заміниться новим. За одне натискання — два уроки, щоб не перевантажити базу.</p>
       <button className={parentButton}>Прибрати номери з уроків</button>
     </form>}
     <p className="max-w-3xl text-sm text-p-muted">Кожна картка показує, чи бачить урок дитина і що з ним на YouTube. Позначте готові уроки й опублікуйте їх дитині однією кнопкою внизу. Опубліковані уроки самі йдуть на канал, якщо його підключено.</p>
