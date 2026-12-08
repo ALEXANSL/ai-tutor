@@ -113,9 +113,9 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
       </li>)}</ul> : <p className="text-sm text-p-muted">На каналі ще немає уроків із застосунку.</p>}
     </section>
 
-    {via === "account" && <div className="mb-6"><Panel title="Заставка каналу">
+    <div className="mb-6"><Panel title="Заставка каналу">
       <ChannelIntroPanel intro={settings.intro ? { url: introUrl, name: settings.intro.name, when: date(settings.intro.at) } : null} />
-    </Panel></div>}
+    </Panel></div>
     <Panel title="Канал і налаштування">{panel}</Panel>
   </div>;
 }
