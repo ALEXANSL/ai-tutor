@@ -7,7 +7,8 @@ import type { DeckProgressView } from "@/lib/deck-progress";
 export function DeckProgress({ progress, waiting }: { progress: DeckProgressView; waiting?: boolean }) {
   const router = useRouter();
   useEffect(() => {
-    const timer = setInterval(() => router.refresh(), 6000);
+    // Speed (2026-12-08): each refresh rereads the large lesson record; 15 s and only while visible.
+    const timer = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 15000);
     return () => clearInterval(timer);
   }, [router]);
 
