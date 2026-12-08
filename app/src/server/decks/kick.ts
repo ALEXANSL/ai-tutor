@@ -37,8 +37,8 @@ export async function kickDeck(familyId: string, id: string) {
 /** Alex 2026-12-08: seven re-layouts at once (each rereads and rewrites a large deck row and
  * renders an MP4) choked the database for the whole app. At most this many decks work at once;
  * the rest wait their turn in the queue. */
-export const MAX_PARALLEL_DECKS = 2;
-const TURN_WAIT_SECONDS = 45;
+export const MAX_PARALLEL_DECKS = 1;
+const TURN_WAIT_SECONDS = 90;
 async function busyWorkers(familyId: string) {
   const result = await forFamily(familyId).count("jobs").eq("type", WORK_TYPE).eq("status", "running")
     .gt("locked_until", new Date().toISOString());

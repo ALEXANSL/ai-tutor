@@ -25,7 +25,7 @@ it("never stops the work when the check itself fails", async () => {
   expect(await deckSlotsBusy("me")).toBe(false);
 });
 
-it("spreads the waits between 20 and 40 seconds", () => {
-  expect(deckWaitSeconds(0)).toBe(20);
-  expect(deckWaitSeconds(0.999)).toBe(40);
+it("spreads the waits between 60 and 90 seconds", () => {
+  expect(deckWaitSeconds(0)).toBe(60);
+  expect(deckWaitSeconds(0.999)).toBe(90);
 });

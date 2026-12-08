@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { NavItem } from "@/core/registries/navigation";
@@ -77,6 +77,7 @@ export function Sidebar({
                 }`}
               >
                 <span aria-hidden="true">{item.icon}</span> {item.label}
+                <Pending />
                 {/* Audit finding 6: only what needs a decision, in a calm colour (red is for alarms). */}
                 {item.badge === "unread_notifications" && unread > 0 && (
                   <span className="ml-auto rounded-full bg-p-primary px-2 text-[12px] text-white" aria-label={t.needsDecisionBadge(unread)}>
@@ -100,4 +101,12 @@ export function Sidebar({
       </aside>
     </>
   );
+}
+
+/** Shown inside a menu link from the click until the section opens: the click always gets an answer. */
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span role="status" aria-label="Відкриваємо…" className="h-4 w-4 flex-none animate-spin rounded-full border-2 border-p-line border-t-p-primary" />
+  ) : null;
 }

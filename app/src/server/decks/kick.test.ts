@@ -60,12 +60,12 @@ it("recovers an overdue checkpoint even if the broker remembers a previous wake"
   } finally { vi.useRealTimers(); }
 });
 
-it("waits its turn while two other decks are already being prepared", async () => {
+it("waits its turn while another deck is already being prepared", async () => {
   f.read.mockResolvedValue({ data: initial });
-  f.busy.mockResolvedValue({ count: 2 });
+  f.busy.mockResolvedValue({ count: 1 });
   await expect(consumeDeck(msg)).rejects.toBeInstanceOf(WaitForDeck);
   expect(f.run).not.toHaveBeenCalled();
-  f.busy.mockResolvedValue({ count: 1 });
+  f.busy.mockResolvedValue({ count: 0 });
   f.read.mockResolvedValueOnce({ data: initial }).mockResolvedValueOnce({ data: null });
   await consumeDeck(msg);
   expect(f.run).toHaveBeenCalledTimes(1);
