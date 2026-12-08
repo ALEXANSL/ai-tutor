@@ -22,6 +22,8 @@ export const scenarioRequestSchema = z.object({
   episodes: z.number().int().min(1).max(SCENARIO_MAX_EPISODES),
   minutes: z.number().int().min(1).max(12),
   sourceText: z.string().trim().max(40000),
+  /** The parent's wishes and remarks; the AI must follow them (absent on series saved before 2026-12-08). */
+  notes: z.string().trim().max(4000).optional(),
 }).strict();
 export type ScenarioRequest = z.infer<typeof scenarioRequestSchema>;
 
@@ -41,6 +43,8 @@ export type ScenarioScene = z.infer<typeof scenarioScenesSchema>["scenes"][numbe
 
 export interface ScenarioEpisode {
   title: string; logline: string;
+  /** The parent's remark for this episode, used when its script is written. */
+  note?: string;
   script?: { scenes: ScenarioScene[]; model: string; at: string };
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;

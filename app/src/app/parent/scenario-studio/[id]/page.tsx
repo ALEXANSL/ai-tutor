@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { readSeries } from "@/server/scenarios/service";
-import { episodeVideoAction, planSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
 import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_OUTLINE_ESTIMATE_USD, narrationOnly, pictoryScript } from "@/lib/scenario-studio";
@@ -13,9 +14,9 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ghost = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
 
 /** D-169: one series — its plan, the script of each episode (copy for Pictory) and the finished videos. */
-export default async function SeriesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function SeriesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string }> }) {
   const { familyId } = await requireParentAccess();
-  const [{ id }, { error }] = await Promise.all([params, searchParams]);
+  const [{ id }, { error, saved }] = await Promise.all([params, searchParams]);
   if (!UUID.test(id)) notFound();
   const series = await readSeries(familyId, id);
   if (!series) notFound();
@@ -24,8 +25,19 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     <Link href="/parent/scenario-studio" className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← Майстерня сценаріїв</Link>
     <PageTitle>{r.title}</PageTitle>
     <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_KINDS[r.kind]} · {SCENARIO_AUDIENCES[r.audience]} · {r.episodes} серій по {r.minutes} хв · витрачено ${series.spentUsd.toFixed(3)}</p>
-    <p className="mb-5 max-w-3xl whitespace-pre-wrap text-sm">{r.idea}</p>
+    <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm">{r.idea}</p>
+    {r.notes && <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm"><b>Побажання:</b> {r.notes}</p>}
     {error && <p role="alert" className="mb-4 rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
+    {saved && <p role="status" className="mb-4 rounded-xl border border-p-line p-4 text-sm">Завдання збережено. ШІ врахує зміни в наступному плані й сценаріях.</p>}
+    {/* Alex 2026-12-08: the brief and wishes stay editable before and after the plan; editing is free. */}
+    <details open={!series.episodes.length && !saved} className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4">
+      <summary className="min-h-8 cursor-pointer text-sm font-bold">✏️ Змінити завдання й побажання</summary>
+      <form action={updateSeriesAction.bind(null, id)} className="mt-4 space-y-5">
+        <SeriesFields value={r} />
+        {series.episodes.length > 0 && <p className="text-xs text-p-muted">Готові сценарії не зміняться. Щоб змінилися назви й кількість серій, після збереження натисни «Скласти план наново»; щоб змінився сценарій — «Написати наново» біля серії.</p>}
+        <PendingButton className={parentButton} pending="Зберігаю…">Зберегти зміни (безкоштовно)</PendingButton>
+      </form>
+    </details>
 
     {!series.episodes.length ? <section className="rounded-2xl border border-p-line bg-p-surface p-5">
       <h2 className="text-lg font-bold">Крок 1. План серій</h2>
@@ -42,6 +54,16 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         </div>
         <h2 className="mt-1 text-lg font-bold">{episode.title}</h2>
         <p className="mt-1 text-sm text-p-muted">{episode.logline}</p>
+        {episode.note && <p className="mt-1 text-sm"><b>Зауваження:</b> {episode.note}</p>}
+        <details className="mt-2 text-sm"><summary className="min-h-8 cursor-pointer font-bold text-p-primary">✏️ Змінити серію або додати зауваження</summary>
+          <form action={updateEpisodeAction.bind(null, id, index)} className="mt-2 space-y-3">
+            <label className="block font-bold">Назва<input name="title" required maxLength={180} defaultValue={episode.title} className={`${parentInput} mt-1`} /></label>
+            <label className="block font-bold">Зміст серії<textarea name="logline" required maxLength={700} rows={3} defaultValue={episode.logline} className={`${parentInput} mt-1 py-2 font-normal`} /></label>
+            <label className="block font-bold">Зауваження до сценарію<textarea name="note" maxLength={2000} rows={3} defaultValue={episode.note ?? ""} placeholder="Наприклад: додай сцену, де Тріо вперше бачить море; коротше вступ." className={`${parentInput} mt-1 py-2 font-normal`} /></label>
+            <p className="text-xs text-p-muted">Зберігається безкоштовно. ШІ врахує це, коли натиснеш «{episode.script ? "Написати наново" : "Написати сценарій"}».</p>
+            <PendingButton className={ghost} pending="Зберігаю…">Зберегти</PendingButton>
+          </form>
+        </details>
         <div className="mt-3 flex flex-wrap gap-2">
           {episode.script && <CopyButton text={pictoryScript(series, episode, index)} label="📋 Скопіювати для Pictory" className={parentButton} />}
           {episode.script && <CopyButton text={narrationOnly(episode)} label="Лише текст диктора" className={ghost} />}
