@@ -248,3 +248,10 @@ describe("callStructured / embedTexts (router)", () => {
     expect(d.calls[0]).toMatchObject({ role: "passive_narration", provider: "openai", model: "gpt-4o-mini-tts", input_tokens: 5, output_tokens: 0 });
   });
 });
+
+describe("web search cost (D-175)", () => {
+  it("adds $0.01 per search, even when the token price is unknown", () => {
+    expect(estimateCostUsd(null, { inputTokens: 10, outputTokens: 10, webSearches: 3 })).toBe(0.03);
+    expect(estimateCostUsd({ input_usd_per_mtok: 1, output_usd_per_mtok: 0, cache_read_usd_per_mtok: null, cache_write_usd_per_mtok: null }, { inputTokens: 1_000_000, outputTokens: 0, webSearches: 2 })).toBe(1.02);
+  });
+});

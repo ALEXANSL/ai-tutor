@@ -1,11 +1,10 @@
 import "server-only";
 import { universalNarration, universalText, universalTitle } from "@/lib/universal-lesson";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { promptSection } from "@/server/prompt-sections";
+import { seededRoute, type Model } from "@/server/ai/seeded-route";
 import type { z } from "zod";
 import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/server/ai/router";
 import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/ai/types";
-import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
 import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
@@ -15,7 +14,7 @@ import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { cleanSketchSvg } from "./math/sketch";
 import type { Sketch } from "@/lib/lesson-slide-plan";
 import {
-  deckReviewSchema, factSheetSchema, needsEditing, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
+  deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
@@ -24,8 +23,12 @@ import { subjectStyle } from "@/lib/subject-style";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
 import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker } from "./readings";
+import { briefForAuthor, DEFAULT_QUALITY_SETTINGS, type QualitySettings } from "@/lib/quality";
+import { ownerRules, qualitySettings } from "@/server/quality/rules";
+import { researchBrief } from "@/server/quality/research";
+import { REVIEW_SEARCHES } from "@/server/quality/review";
 
-export type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
+export type { Model };
 const OPUS: Model = { provider: "anthropic", model: "claude-opus-5-5" };
 const GPT: Model = { provider: "openai", model: "gpt-5.4" };
 const GEMINI: Model = { provider: "gemini", model: "gemini-3.1-flash-lite" };
@@ -34,6 +37,8 @@ const GEMINI: Model = { provider: "gemini", model: "gemini-3.1-flash-lite" };
  * family into `model_routes` (role `deck.<name>`); an edited row there wins. */
 export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: Model; maxTokens: number }> = {
   analyst: { primary: GEMINI, fallback: GPT, maxTokens: 12000 },
+  // D-175: runs through `quality.research` (server/quality/research.ts); this entry only completes the table.
+  research: { primary: GPT, fallback: OPUS, maxTokens: 14000 },
   council: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
   teacher: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
   art: { primary: GPT, fallback: OPUS, maxTokens: 16000 },
@@ -46,23 +51,11 @@ export const DECK_PART_SLIDES = 10;
 /** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them. */
 export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
-const TIMEOUT_MS = 170_000;
-const PRICES = [
-  { provider: "openai", model: "gpt-5.4", input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 <=272K tokens; docs/03." },
-  { provider: "anthropic", model: "claude-opus-5-5", input_usd_per_mtok: 4, output_usd_per_mtok: 20, cache_read_usd_per_mtok: 0.2, notes: "docs/03 2.1" },
-  { provider: "gemini", model: "gemini-3.1-flash-lite", input_usd_per_mtok: 0.25, output_usd_per_mtok: 1.5, notes: "Workshop source and design, docs/03." },
-];
 
-const sections: Record<string, Record<string, string>> = {};
-export function promptSection(file: string, name: string) {
-  sections[file] ??= Object.fromEntries(readFileSync(join(process.cwd(), "prompts", file), "utf8").split(/^## /m).slice(1).map(part => {
-    const newline = part.indexOf("\n");
-    return [part.slice(0, newline).trim(), part.slice(newline + 1).trim()];
-  }));
-  const own = sections[file]![name];
-  if (!own) throw new Error(`prompts/${file} has no "${name}" section.`);
-  return own;
-}
+
+export { promptSection };
+export { seededRoute };
+
 /** One `## name` section of prompts/deck_team.md (Alex edits the file as text). */
 export function deckPromptSection(name: string) { return promptSection("deck_team.md", name); }
 
@@ -97,25 +90,6 @@ async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRou
   return seededRoute(familyId, `deck.${role}`, DECK_TEAM_ROUTES[role]);
 }
 
-/** Seeds a family's route for `role` once (an edited `model_routes` row wins) and reads it back. */
-export async function seededRoute(familyId: string, role: string, plan: { primary: Model; fallback: Model; maxTokens: number }, timeoutMs = TIMEOUT_MS): Promise<ModelRoute> {
-  const db = createServiceClient();
-  const prices = await db.from("model_prices").upsert(PRICES, { onConflict: "provider,model", ignoreDuplicates: true });
-  if (prices.error) throw new AiNotConfiguredError("deck_team_price");
-  const seeded = await db.from("model_routes").upsert({
-    family_id: familyId, role,
-    primary_provider: plan.primary.provider, primary_model: plan.primary.model,
-    fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model,
-    params: { max_tokens: plan.maxTokens, effort: "medium", timeout_ms: timeoutMs, budget_policy: "primary" },
-  }, { onConflict: "family_id,role", ignoreDuplicates: true });
-  if (seeded.error) throw new AiNotConfiguredError("deck_team_route");
-  const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", role).maybeSingle<ModelRoute>();
-  if (error || !data) throw new AiNotConfiguredError("deck_team_route_read");
-  // Rows seeded before D-145 hold smaller output limits; a longer deck needs at least the plan's.
-  const maxTokens = Math.max(Number(data.params?.max_tokens) || 0, plan.maxTokens);
-  return { ...data, params: { ...data.params, max_tokens: maxTokens } };
-}
-
 /** The workshop's Gemini adapter answers with an envelope; a failed answer is a provider error here. */
 const gemini: ProviderAdapters["structured"][string] = async req => {
   const { data, usage } = await geminiStudio(req);
@@ -128,13 +102,16 @@ const gemini: ProviderAdapters["structured"][string] = async req => {
 export async function callDeckTeam<S extends z.ZodType>(
   familyId: string, deckId: string, role: DeckTeamRole, reserve: boolean,
   request: { system: string; prompt: string; schema: S },
+  webSearches = 0,
 ) {
   const route = await teamRoute(familyId, role);
   const pick = reserve && route.fallback_provider && route.fallback_model
     ? { provider: route.fallback_provider, model: route.fallback_model }
     : { provider: route.primary_provider, model: route.primary_model };
   if (!["anthropic", "openai", "gemini"].includes(pick.provider)) throw new AiNotConfiguredError(`deck_team_provider_${pick.provider}`);
-  const single: ModelRoute = { ...route, primary_provider: pick.provider, primary_model: pick.model, fallback_provider: null, fallback_model: null, escalation_provider: null, escalation_model: null };
+  const single: ModelRoute = { ...route, primary_provider: pick.provider, primary_model: pick.model, fallback_provider: null, fallback_model: null, escalation_provider: null, escalation_model: null,
+    // D-175: the reviewer may check doubtful facts on the web (OpenAI only; Claude as reserve reviews without it).
+    ...(webSearches > 0 ? { params: { ...route.params, web_search: { max_calls: webSearches } } } : {}) };
   const answer = await callStructured(route.role, request, { familyId, ref: { table: "jobs", id: deckId } }, {
     ...defaultRouterDeps,
     loadRoute: async () => single,
@@ -158,16 +135,21 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const math = generated.math;
   const figures = Object.entries(math?.figures ?? {}).map(([key, f]) => ({ key, alt: f.alt }));
   const base = { title: deck.title, wishes: generated.wishes, ...(figures.length ? { figures } : {}) };
-  const role: DeckTeamRole = !team.factSheet ? "analyst" : !team.brief ? "council" : !team.script ? "teacher" : !team.draft ? "art"
-    : !team.review ? "review" : "editor";
+  const role: DeckTeamRole = nextTeamRole(team) ?? "editor";
+  // D-175: Alex's rules (prompts/owner_rules.md + his own) go to every role that writes or judges.
+  const settings: QualitySettings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
+  const rules = role === "analyst" || role === "research" ? "" : `\n\n${await ownerRules(family, ["lesson"], settings)}`;
+  const research = team.research && !("skipped" in team.research) ? team.research : null;
+  const researchNote = research ? { research: briefForAuthor(research) } : {};
+  const recheck = role === "review" && !!team.review && !!team.edited;
   const subject = role === "analyst" ? null : await deckSubjectName(family, deck.subjectId);
   const reserve = !!team.fallback?.includes(role);
-  const call = <S extends z.ZodType>(prompt: object, schema: S) => {
+  const call = <S extends z.ZodType>(prompt: object, schema: S, webSearches = 0) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
-      system: deckTeamSystem(role) + (math ? mathTeamAddendum(role, math.format) : "") + subjectTeamAddendum(role, subject) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      system: deckTeamSystem(role) + rules + (math ? mathTeamAddendum(role, math.format) : "") + subjectTeamAddendum(role, subject) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
       prompt: JSON.stringify({ ...prompt, ...revision }), schema,
-    });
+    }, webSearches);
   };
   const save = (patch: DeckTeamState, plan?: Generated["plan"]) =>
     updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) } });
@@ -175,9 +157,24 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     if (role === "analyst") {
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
       const readings = extractReadings(material, answer.result.readings ?? []);
-      await save({ factSheet: answer.result, readings, models: { ...team.models, analyst: answer.model } });
+      // D-175: with research switched off the council follows at once (no extra step).
+      await save({ factSheet: answer.result, readings, recheck: settings.recheck, ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
+    } else if (role === "research") {
+      // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
+      if (!settings.research) {
+        await save({ research: { skipped: "off" } });
+      } else {
+        const fs = team.factSheet!;
+        const brief = await researchBrief(family, {
+          kind: "lesson", title: deck.title, notes: generated.wishes ?? "", subject: subject ?? fs.subject,
+          audience: "учениця 11–12 років (урок також на YouTube для українських дітей за кордоном)",
+          material: { topic: fs.topic, goals: fs.textbookGoals, keyFacts: fs.keyFacts.map(f => f.fact).slice(0, 40), terms: fs.terms.map(t => t.term), people: fs.people.map(p => p.name), places: fs.places.map(p => p.name), dates: fs.dates, doubts: fs.doubts },
+          ref: { table: "jobs", id },
+        }).catch((error: Error) => { console.error("deck research failed", error.message); return { skipped: "error" } as const; });
+        await save({ research: brief, models: { ...team.models, ...("model" in brief ? { research: brief.model } : {}) } });
+      }
     } else if (role === "council") {
-      const answer = await call({ ...base, factSheet: team.factSheet, lesson: material.slice(0, 24000) }, teachingBriefSchema);
+      const answer = await call({ ...base, factSheet: team.factSheet, ...researchNote, lesson: material.slice(0, 24000) }, teachingBriefSchema);
       await save({ brief: answer.result, models: { ...team.models, council: answer.model } });
     } else if (role === "teacher") {
       const plan = team.brief?.slidePlan ?? [];
@@ -188,7 +185,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
       const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
       const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
-      const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
+      const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
       const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
@@ -207,14 +204,26 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const draft = slides.map((s, i) => ({ ...s, ...visuals[i]! }));
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
-      const answer = await call({ title: deck.title, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, slides: team.draft!.slides, ...verbatimNote(team) }, deckReviewSchema);
+      // D-175: round 2 reviews the editor's slides; the reviewer may check facts on the web.
+      const reviewed = (recheck ? team.editedParts!.flat() : team.draft!.slides) as MathDraftSlide[];
+      const answer = await call({ title: deck.title, wishes: generated.wishes, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, ...researchNote, slides: reviewed, ...verbatimNote(team),
+        ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
       // D-159: every numeric equality on a maths board is also computed exactly by code.
-      const mathSlides = team.draft!.slides as MathDraftSlide[];
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
-      const wrong = math ? [...boardArithmeticFixes(mathSlides), ...missingSketchFixes(mathSlides, math.format)] : [];
+      const wrong = math ? [...boardArithmeticFixes(reviewed), ...missingSketchFixes(reviewed, math.format)] : [];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review);
-      await save({ review, models: { ...team.models, review: answer.model } }, done ? finalPlan(deck.title, team.draft!.slides, team, math) : undefined);
+      const rounds = [...(team.rounds ?? []), { round: recheck ? 2 : 1, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
+      const models = { ...team.models, review: answer.model };
+      if (!recheck) {
+        await save({ review, rounds, models }, done ? finalPlan(deck.title, reviewed, team, math) : undefined);
+      } else if (done) {
+        await save({ review, rounds, round: 2, models }, finalPlan(deck.title, reviewed, team, math));
+      } else {
+        // The editor fixes the second round's remarks on its own slides; facts still weak are shown to Alex.
+        const forAlex = review.scores.facts <= 2 ? review.fixes : [];
+        await save({ review, rounds, round: 2, draft: { slides: reviewed }, editedParts: [], edited: false, forAlex, models });
+      }
     } else {
       const all = team.draft!.slides;
       const done = team.editedParts ?? [];
@@ -233,7 +242,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       }
       const next = [...done, edited];
       const finished = to >= all.length;
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished ? finalPlan(deck.title, next.flat(), team, math) : undefined);
+      // D-175: with the second review round due, the plan waits for it.
+      const recheckDue = !!team.recheck && (team.round ?? 1) < 2;
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a

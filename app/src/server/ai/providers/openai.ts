@@ -2,7 +2,7 @@ import "server-only";
 import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { z } from "zod";
 import { getServerSecret } from "../../env";
-import { BackgroundResponsePending, AiNotConfiguredError, ProviderError, type AudioResult, type PromptContent, type RouteParams, type Usage, type VisionDocument } from "../types";
+import { BackgroundResponsePending, AiNotConfiguredError, ProviderError, type AudioResult, type PromptContent, type RouteParams, type Usage, type VisionDocument, type WebSource } from "../types";
 
 export interface EmbedRequest {
   model: string;
@@ -125,6 +125,8 @@ export interface OpenAiStructuredRequest<S extends z.ZodType> {
 export interface OpenAiStructuredResult<T> {
   data: T;
   usage: Usage;
+  /** D-175: pages the web search returned or the answer cited (only when `params.web_search`). */
+  sources?: WebSource[];
 }
 
 /**
@@ -183,6 +185,8 @@ async function requestOpenAiStructured<S extends z.ZodType>(
         ] }] : input,
         ...(req.params.effort ? { reasoning: { effort: req.params.effort === "xhigh" || req.params.effort === "max" ? "high" : req.params.effort } } : {}),
         max_output_tokens: req.params.max_tokens ?? 16000,
+        // D-175: the model may look things up on the web (OpenAI `web_search`, $10 per 1,000 searches).
+        ...(req.params.web_search ? { tools: [{ type: "web_search" }], max_tool_calls: Math.max(1, Math.min(20, req.params.web_search.max_calls)), include: ["web_search_call.action.sources"] } : {}),
         text: { format: { type: "json_schema", name: "response", strict: true, schema: jsonSchema } },
       }),
       signal: AbortSignal.timeout(req.params.timeout_ms ?? 120_000),
@@ -203,11 +207,15 @@ async function requestOpenAiStructured<S extends z.ZodType>(
   } catch (error) { throw new ProviderError("openai response body unreadable", "openai", res.status, true, ["TimeoutError", "AbortError"].includes((error as Error).name) ? "timeout" : "response_body"); }
 }
 
-interface OpenAiResponseBody {
+export interface OpenAiResponseBody {
   id?: string;
   status?: string;
   output_text?: string;
-  output?: { content?: { type: string; text?: string }[] }[];
+  output?: {
+    type?: string;
+    content?: { type: string; text?: string; annotations?: { type?: string; url?: string; title?: string }[] }[];
+    action?: { sources?: { url?: string; title?: string }[] };
+  }[];
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 }
 
@@ -277,14 +285,33 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
   if (!validated.success) {
     throw new ProviderError(`openai structured output did not match the schema: ${validated.error.issues[0]?.message ?? "invalid"}`, "openai", status, true);
   }
+  const searches = (body.output ?? []).filter((o) => o.type === "web_search_call").length;
   return {
     data: validated.data as z.infer<S>,
     usage: {
       inputTokens: body.usage?.input_tokens ?? 0,
       outputTokens: body.usage?.output_tokens ?? 0,
       cachedInputTokens: body.usage?.input_tokens_details?.cached_tokens ?? 0,
+      ...(searches ? { webSearches: searches } : {}),
     },
+    ...(req.params.web_search ? { sources: openAiWebSources(body) } : {}),
   };
+}
+
+/** D-175: every page the web search returned or the answer cited, once each (http/https only). */
+export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
+  const found = new Map<string, WebSource>();
+  const add = (url?: string, title?: string) => {
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    const clean = url.replace(/[?&]utm_source=openai$/, "");
+    const known = found.get(clean);
+    if (!known || (!known.title && title)) found.set(clean, { url: clean, title: (title ?? "").trim().slice(0, 200) });
+  };
+  for (const item of body.output ?? []) {
+    for (const src of item.action?.sources ?? []) add(src.url, src.title);
+    for (const part of item.content ?? []) for (const a of part.annotations ?? []) if (a.type === "url_citation") add(a.url, a.title);
+  }
+  return [...found.values()];
 }
 
 const TTS_ENDPOINT = "https://api.openai.com/v1/audio/speech";

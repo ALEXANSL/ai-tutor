@@ -15,6 +15,9 @@ import { DRIVE_OAUTH_NOT_CONFIGURED_MESSAGE, DRIVE_UPLOADS_FOLDER_PASTE_HINT } f
 import { isEmailConfigured } from "@/server/notify/email";
 import { loadParentSettings } from "@/server/persona/service";
 import { PageTitle, Panel, parentButton } from "../ui";
+import { saveQualitySettingsAction } from "@/app/actions/quality";
+import { baseOwnerRules, qualitySettings } from "@/server/quality/rules";
+import { OWNER_RULES_MAX } from "@/lib/quality";
 
 type Search = Promise<{ drive?: string; drive_error?: string; }>;
 const KNOWN_ERRORS: DriveConnectQueryStatus[] = ["denied", "state", "not_configured", "failed"];
@@ -28,12 +31,13 @@ export const maxDuration = 300;
 export default async function SettingsPage({ searchParams }: { searchParams: Search }) {
   const { familyId, via } = await requireParentAccess();
   const scope = forFamily(familyId);
-  const [settings, timeZone, drive, query, literatureMaterials] = await Promise.all([
+  const [settings, timeZone, drive, query, literatureMaterials, quality] = await Promise.all([
     loadParentSettings(scope),
     getFamilyTimezone(scope),
     getDriveConnectionStatus(familyId),
     searchParams,
     listLiteratureCandidateMaterials(familyId),
+    qualitySettings(familyId),
   ]);
   const t = uk.parent.settings;
   const queryStatus: DriveConnectQueryStatus =
@@ -56,6 +60,29 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     <>
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
+      <Panel title="Правила для ШІ й контроль якості">
+        {/* D-175: one store of Alex's rules that every agent reads, and the quality switches. */}
+        <p className="mb-3 text-[13px] text-p-muted">Ці правила читає кожен агент: презентації, курси, сценарії й тексти YouTube. Перед роботою агент сам досліджує тему в інтернеті, а після — незалежний рецензент перевіряє результат і відправляє на виправлення. Тобі показується лише короткий звіт і те, що агенти не змогли виправити самі.</p>
+        <form action={saveQualitySettingsAction} className="space-y-3">
+          <label className="flex min-h-11 items-center gap-2.5 text-[14px]">
+            <input type="checkbox" name="research" defaultChecked={quality.research} className="h-5 w-5 accent-[var(--p-primary)]" />
+            Досліджувати тему в інтернеті перед роботою (методики, перевірка фактів, джерела) — ≈ $0.3 за урок
+          </label>
+          <label className="flex min-h-11 items-center gap-2.5 text-[14px]">
+            <input type="checkbox" name="recheck" defaultChecked={quality.recheck} className="h-5 w-5 accent-[var(--p-primary)]" />
+            Друга перевірка після виправлень — до ≈ $0.5 за урок, лише коли перша знайшла помилки
+          </label>
+          <label className="block text-[14px] font-bold">
+            Мої додаткові правила (мають перевагу над загальними)
+            <textarea name="rules" defaultValue={quality.rules} maxLength={OWNER_RULES_MAX} rows={5} placeholder="Наприклад: у курсах для дорослих — приклади з продажів і бізнес-аналізу; у серіях про динозаврів — лише сучасні наукові реконструкції." className="mt-1 block w-full rounded-xl border border-p-line p-3 font-normal" />
+          </label>
+          <button type="submit" className={parentButton}>Зберегти правила</button>
+        </form>
+        <details className="mt-3 text-[13px]">
+          <summary className="cursor-pointer font-bold">Загальні правила, які вже знають агенти</summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-p-muted">{baseOwnerRules(["lesson", "course", "scenario", "youtube"])}</pre>
+        </details>
+      </Panel>
       <Panel title={t.pinTitle}>
         <p className="mb-1 text-sm font-bold">{settings.pin_hash ? t.pinCurrentSet : t.pinCurrentNotSet}</p>
         {lockedUntil && <p className="mb-1 text-sm font-bold text-p-danger">{t.pinLockedUntil(lockedUntil)}</p>}
