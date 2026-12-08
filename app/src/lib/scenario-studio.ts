@@ -87,6 +87,22 @@ export const scenarioScenesSchema = z.object({
     visualPrompt: z.string().trim().min(1).max(1800),
   })).min(2).max(30),
 });
+/** Alex 2026-12-08: before planning, the AI analyses the request — verified facts, what is doubtful, must / nice / later. Editable. */
+const briefList = z.array(z.string().trim().min(1).max(500)).max(30);
+export const scenarioBriefSchema = z.object({
+  summary: z.string().trim().min(1).max(1500),
+  facts: briefList, doubtful: briefList, must: briefList, nice: briefList, later: briefList,
+});
+export type ScenarioBrief = z.infer<typeof scenarioBriefSchema> & { at: string; edited?: boolean };
+export const SCENARIO_BRIEF_ESTIMATE_USD = 0.04;
+export const BRIEF_SECTIONS = [
+  ["facts", "Перевірені факти й джерела", "Що ШІ знає напевно: факти, дати, де записано чи знайдено."],
+  ["doubtful", "Сумнівне — не використовувати", "Вигадки, спірні твердження, чужий фольклор, анахронізми."],
+  ["must", "Обов’язково", "Без чого серія не вдасться."],
+  ["nice", "Бажано", "Що зробить серію кращою, якщо вміститься."],
+  ["later", "Відкласти або відхилити", "Що краще зробити окремо, пізніше чи не робити зовсім."],
+] as const;
+
 /** The independent check of a script against the author's wishes, format and age. */
 export const scenarioCheckSchema = z.object({ ok: z.boolean(), problems: z.array(z.string().trim().min(1).max(400)).max(8) });
 export type ScenarioScene = z.infer<typeof scenarioScenesSchema>["scenes"][number];
@@ -111,10 +127,14 @@ export interface ScenarioSeries {
   spentUsd: number;
   /** Work running in the background (Alex 2026-12-08: the page may be closed). */
   work?: ScenarioWork;
+  /** Analysis of the request made before the plan; the parent can edit it. */
+  brief?: ScenarioBrief;
 }
 
 export interface ScenarioWork {
   plan: boolean;
+  /** Analyse the request (facts, must / nice / later) before planning. */
+  analyze?: boolean;
   /** «Додати серії»: new episodes after the existing ones (and, if asked, their scripts right away). */
   extend?: { count: number; wish: string; write: boolean };
   /** Episode indexes still to write, in order. */
@@ -138,13 +158,13 @@ export function isConsistent(request: Pick<ScenarioRequest, "kind" | "consistent
 }
 
 export function scenarioWorkActive(work: ScenarioWork | undefined): boolean {
-  return !!work && (work.plan || !!work.extend || work.pending.length > 0);
+  return !!work && (work.plan || !!work.analyze || !!work.extend || work.pending.length > 0);
 }
 
 /** A cautious estimate of the time left, shown to the parent (seconds). */
 export function scenarioWorkSecondsLeft(work: ScenarioWork) {
   const extra = work.extend?.write ? work.extend.count : 0;
-  return (work.plan || work.extend ? PLAN_SECONDS : 0) + Math.ceil((work.pending.length + extra) / SCENARIO_PARALLEL) * ROUND_SECONDS;
+  return (work.analyze ? PLAN_SECONDS : 0) + (work.plan || work.extend ? PLAN_SECONDS : 0) + Math.ceil((work.pending.length + extra) / SCENARIO_PARALLEL) * ROUND_SECONDS;
 }
 
 export function formatWait(seconds: number) {

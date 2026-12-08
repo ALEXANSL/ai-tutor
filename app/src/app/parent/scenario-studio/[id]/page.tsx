@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSeries, readSeries, resumeStaleWork } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
-import { bulkWriteAction, clearWorkAction, extendSeriesAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { analyzeSeriesAction, updateBriefAction, bulkWriteAction, clearWorkAction, extendSeriesAction, episodeVideoAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
 import { AutoRefresh } from "@/components/parent/scenario-studio/AutoRefresh";
 import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
-import { SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -45,12 +45,12 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     {work && <section id="work" role="status" className={`mb-5 scroll-mt-4 rounded-2xl border p-4 text-sm ${busy ? "border-p-primary bg-p-surface" : "border-p-line bg-p-surface"}`}>
       {busy && <AutoRefresh />}
       {busy ? <>
-        <p className="font-bold">⏳ {work.plan ? "ШІ складає план серій" : work.extend ? `ШІ придумує ${work.extend.count} нових серій` : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
+        <p className="font-bold">⏳ {work.analyze ? "ШІ аналізує запит і перевіряє факти" : work.plan ? "ШІ складає план серій" : work.extend ? `ШІ придумує ${work.extend.count} нових серій` : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
         {!work.plan && <div className="mt-2 h-2 overflow-hidden rounded-full bg-p-bg"><div className="h-full bg-p-primary" style={{ width: `${Math.round(100 * work.done / Math.max(1, work.total))}%` }} /></div>}
         <p className="mt-2 text-p-muted">Працює на сервері — сторінку можна закрити й повернутися пізніше. Готові сценарії з’являються тут самі.</p>
       </> : <>
         <p className="font-bold">{work.failed.length ? `Готово ${work.done} з ${work.total || 1}. Не вийшло: ${work.failed.length}.` : `Готово: ${work.done}.`}</p>
-        {work.failed.map(f => <p key={f.index} className="mt-1">{f.index === -2 ? "Нові серії" : f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
+        {work.failed.map(f => <p key={f.index} className="mt-1">{f.index === -3 ? "Аналіз запиту" : f.index === -2 ? "Нові серії" : f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
         <form action={clearWorkAction.bind(null, id)} className="mt-2"><PendingButton className={ghost} pending="…" hint={null}>Зрозуміло, сховати</PendingButton></form>
       </>}
     </section>}
@@ -64,10 +64,30 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       </form>
     </details>
 
+    {/* Alex 2026-12-08: first analyse the request (facts, must / nice / later), let Alex edit it, then plan from it. */}
+    <section id="brief" className="mb-5 scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
+      <h2 className="text-lg font-bold">{series.episodes.length ? "Аналіз запиту" : "Крок 1. Аналіз запиту"}</h2>
+      {!series.brief ? <>
+        <p className="mt-1 text-sm text-p-muted">ШІ розбере твій запит: що зрозумів, які факти перевірені й звідки, що сумнівне й не піде в серію, що обов’язково, що бажано, а що краще відкласти. Ти зможеш усе виправити, і лише тоді складемо план. Працює у фоні.</p>
+        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={series.episodes.length ? ghost : parentButton} pending="Ставлю в чергу…" hint={null}>Проаналізувати запит (≈ ${SCENARIO_BRIEF_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
+      </> : <details open={!series.episodes.length} className="mt-1">
+        <summary className="min-h-8 cursor-pointer text-sm font-bold text-p-primary">{series.brief.edited ? "Твій виправлений аналіз" : "Аналіз ШІ"} — переглянути й змінити</summary>
+        <form action={updateBriefAction.bind(null, id)} className="mt-3 space-y-4 text-sm">
+          <label className="block font-bold">Як ШІ зрозумів запит<textarea name="summary" rows={3} maxLength={1500} defaultValue={series.brief.summary} className={`${parentInput} mt-1 py-2 font-normal`} /></label>
+          {BRIEF_SECTIONS.map(([key, title, hint]) => <label key={key} className="block font-bold">{title}<span className="block text-xs font-normal text-p-muted">{hint} Один пункт — один рядок.</span>
+            <textarea name={key} rows={Math.min(12, Math.max(3, series.brief![key].length + 1))} defaultValue={series.brief![key].join("\n")} className={`${parentInput} mt-1 py-2 font-normal`} /></label>)}
+          <div className="flex flex-wrap gap-2">
+            <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти аналіз (безкоштовно)</PendingButton>
+          </div>
+        </form>
+        {!busy && <form action={analyzeSeriesAction.bind(null, id)} className="mt-2"><PendingButton className="text-sm font-bold text-p-primary underline" pending="Ставлю в чергу…" hint={null}>Проаналізувати наново (≈ ${SCENARIO_BRIEF_ESTIMATE_USD.toFixed(2)}; твої правки аналізу зникнуть)</PendingButton></form>}
+      </details>}
+    </section>
+
     {!series.episodes.length ? <section className="rounded-2xl border border-p-line bg-p-surface p-5">
-      <h2 className="text-lg font-bold">Крок 1. План серій</h2>
-      <p className="mt-1 text-sm text-p-muted">ШІ придумає назви й зміст {r.episodes} серій{same ? " і складе «біблію» серії: вигляд персонажів, оповідача, тон і будову серії, щоб усі серії були в одному стилі" : ""}. Це займає до хвилини у фоні — сторінку можна закрити.</p>
-      {!busy && <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={parentButton} pending="Ставлю в чергу…" hint={null}>Скласти план серій (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
+      <h2 className="text-lg font-bold">Крок 2. План серій</h2>
+      <p className="mt-1 text-sm text-p-muted">{series.brief ? "ШІ складе план за аналізом вище" : "Радимо спершу аналіз запиту (крок 1)"}: назви й зміст {r.episodes} серій{same ? " і «біблію» серії: диктора, тон і будову серії" : ""}. Працює у фоні — сторінку можна закрити.</p>
+      {!busy && <form action={planSeriesAction.bind(null, id)} className="mt-3"><PendingButton className={series.brief ? parentButton : ghost} pending="Ставлю в чергу…" hint={null}>Скласти план серій (≈ ${SCENARIO_OUTLINE_ESTIMATE_USD.toFixed(2)})</PendingButton></form>}
     </section> : <>
       <details className="mb-5 rounded-2xl border border-p-line bg-p-surface p-4 text-sm"><summary className="min-h-8 cursor-pointer font-bold">{same ? "Стиль серії (однаковий для всіх серій)" : "План серії"}</summary>
         {same && series.look && <p className="mt-2 whitespace-pre-wrap"><b>Вигляд і персонажі</b> (додається до кожної сцени): {series.look}</p>}

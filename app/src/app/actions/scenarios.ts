@@ -3,7 +3,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
-import { clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
+import { updateSeriesBrief, clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
 import { SCENARIO_MAX_EXTEND, SCENARIO_MAX_PREVIOUS, cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
 
@@ -40,6 +40,26 @@ export async function createSeriesAction(form: FormData) {
   redirect(page(id));
 }
 
+/** Step 1 (≈ $0.04): analyse the request in the background before any plan. */
+export async function analyzeSeriesAction(id: string) {
+  return queueAndGo(id, { analyze: true }, "");
+}
+
+const lines = (form: FormData, key: string) => String(form.get(key) ?? "").split("\n").map(l => l.replace(/^[-•*\s]+/, "").trim()).filter(Boolean).slice(0, 30).map(l => l.slice(0, 500));
+
+/** Free: Alex edits the analysis before the plan (one item per line). */
+export async function updateBriefAction(id: string, form: FormData) {
+  const { familyId } = await requireParentAccess();
+  uuid.parse(id);
+  let error = "";
+  try {
+    await updateSeriesBrief(familyId, id, { summary: String(form.get("summary") ?? "").trim().slice(0, 1500) || "—",
+      facts: lines(form, "facts"), doubtful: lines(form, "doubtful"), must: lines(form, "must"), nice: lines(form, "nice"), later: lines(form, "later") });
+  } catch (e) { error = message(e); }
+  revalidatePath(page(id));
+  redirect(error ? `${page(id)}?error=${encodeURIComponent(error)}#brief` : `${page(id)}?saved=1#brief`);
+}
+
 /** Free to queue: the plan is written in the background (≈ $0.01); the page may be closed. */
 export async function planSeriesAction(id: string) {
   return queueAndGo(id, { plan: true }, "");
@@ -65,7 +85,7 @@ export async function extendSeriesAction(id: string, form: FormData) {
   return queueAndGo(id, { extend: parsed.data }, "#add");
 }
 
-async function queueAndGo(id: string, ask: { plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }, at: string) {
+async function queueAndGo(id: string, ask: { analyze?: boolean; plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }, at: string) {
   const { familyId } = await requireParentAccess();
   uuid.parse(id);
   let error = "";
