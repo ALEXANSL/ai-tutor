@@ -10,7 +10,7 @@ vi.mock("./lesson-content", () => ({ lessonSlideSource: f.material }));
 vi.mock("@/server/studio/gemini", () => ({ geminiStudio: vi.fn() }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, cleanDiagram, DECK_TEAM_ROUTES } from "./team";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES } from "./team";
 import { ProviderError } from "@/server/ai/types";
 
 let deck: NarratedDeck;
@@ -200,5 +200,15 @@ describe("maths modules (D-159)", () => {
     const [, first, second] = deck.generated!.plan!.slides;
     expect(first).toEqual(expect.objectContaining({ board, sketch, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
     expect(second).toEqual(expect.objectContaining({ figure: "figure_03", visualType: "photo", visual: { kind: "photo", path: "fam/f.webp", credit: "Рисунок з підручника" }, caption: "Малюнок 3" }));
+  });
+});
+
+describe("cleanNarration (D-172)", () => {
+  it("drops a stage direction for the artist and keeps the lesson text", () => {
+    expect(cleanNarration("Подивись на цю дівчинку. На картинці має бути зображена дівчинка біля моря. Вона дуже спокійна!")).toBe("Подивись на цю дівчинку. Вона дуже спокійна!");
+  });
+  it("keeps the narration as written when nothing else would be left", () => {
+    expect(cleanNarration("На картинці має бути зображена дівчинка.")).toBe("На картинці має бути зображена дівчинка.");
+    expect(cleanNarration("Звичайний текст. Без ремарок!")).toBe("Звичайний текст. Без ремарок!");
   });
 });

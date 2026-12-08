@@ -113,10 +113,9 @@ async function placeMap(family: string, slide: LessonSlide): Promise<SlideVisual
 /** D-155: re-laying out an old deck (no paid pictures) still keeps its real photos: a slide saved
  * without any picture gets a free Wikimedia Commons photo by its saved search words. */
 export async function freeSlidePhoto(family: string, slide: LessonSlide): Promise<SlideVisual> {
-  if (slide.visualType === "none" || !slide.photoQuery?.trim()) return slide.visualType === "diagram" ? { kind: "diagram" } : { kind: "none" };
-  const picture = await commonsPhoto(family, slide.photoQuery);
-  if (slide.visualType === "diagram") return picture?.path ? { kind: "diagram", path: picture.path, credit: picture.credit } : { kind: "diagram" };
-  return picture ?? { kind: "none" };
+  // Only a slide about a real, named object gets a found photo; a scene or an idea never gets a random one.
+  if (slide.visualType !== "photo" || !slide.photoQuery?.trim()) return slide.visualType === "diagram" ? { kind: "diagram" } : { kind: "none" };
+  return await commonsPhoto(family, slide.photoQuery) ?? { kind: "none" };
 }
 
 /** Picks the slide's picture by what it must explain (ADR-051): a map for places, a real
@@ -127,14 +126,17 @@ export async function prepareSlideVisual(family: string, deckId: string, lessonT
   const ai = () => scene ? generatedIllustration(family, deckId, lessonTitle, scene) : Promise.resolve(undefined);
   const photo = () => commonsPhoto(family, slide.photoQuery);
   // D-153 (Alex 2026-12-03): a diagram slide also gets a picture of its topic beside the cards.
+  // D-172: a Commons search is a backup only for a real, named object (photo, map). For a scene, an
+  // idea or a diagram its free-text search found unrelated files (snow, a scanned report, red cloth
+  // on the teen-development deck, 2026-12-08); no picture is better than a wrong one.
   if (slide.visualType === "diagram" && slide.diagram?.items.length) {
-    const picture = await ai() ?? await photo();
+    const picture = await ai();
     return picture?.path ? { kind: "diagram", path: picture.path, credit: picture.credit } : { kind: "diagram" };
   }
   const order = slide.visualType === "none" ? []
     : slide.visualType === "map" ? [() => placeMap(family, slide), ai, photo]
     : slide.visualType === "photo" ? [photo, ai]
-    : [ai, photo];
+    : [ai];
   for (const next of order) { const visual = await next(); if (visual) return visual; }
   return { kind: "none" };
 }
