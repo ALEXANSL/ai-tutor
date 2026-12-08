@@ -9,7 +9,7 @@ import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
-import { SCENARIO_AUDIENCES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_KINDS, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -36,7 +36,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   return <div className="mx-auto max-w-4xl">
     <Link href="/parent/scenario-studio" className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← Майстерня сценаріїв</Link>
     <PageTitle>{r.title}</PageTitle>
-    <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_KINDS[r.kind]} · {SCENARIO_AUDIENCES[r.audience]} · {r.episodes} серій по {r.minutes} хв · {same ? "однаковий стиль серій" : "кожна серія своя"} · витрачено ${series.spentUsd.toFixed(3)}</p>
+    <p className="-mt-2 mb-2 text-sm text-p-muted">{SCENARIO_FORMATS[formatOf(r)].title} · {SCENARIO_AGES[ageOf(r)]} · {r.episodes} серій по {lengthTarget(r).label} · {same ? "однаковий стиль серій" : "кожна серія своя"} · витрачено ${series.spentUsd.toFixed(3)}</p>
     {continued.length > 0 && <p className="mb-2 text-sm">Продовження: {continued.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/parent/scenario-studio/${o.id}`} className="font-bold text-p-primary">«{o.title}»</Link></span>)}</p>}
     <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm">{r.idea}</p>
     {r.notes && <p className="mb-2 max-w-3xl whitespace-pre-wrap text-sm"><b>Побажання:</b> {r.notes}</p>}
@@ -87,6 +87,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         <h2 className="mt-1 text-lg font-bold">{episode.title}</h2>
         <p className="mt-1 text-sm text-p-muted">{episode.logline}</p>
         {episode.note && <p className="mt-1 text-sm"><b>Зауваження:</b> {episode.note}</p>}
+        {episode.script && <p className="mt-1 text-xs text-p-muted">Текст диктора ≈ {minutesOf(episode.script.scenes).toFixed(1)} хв (треба {lengthTarget(r).label}){episode.script.check ? episode.script.check.ok ? " · ✅ перевірено: відповідає побажанням, формату й фактам" : "" : " · написано до нової перевірки 8 грудня"}</p>}
+        {episode.script?.check && !episode.script.check.ok && <div className="mt-1 rounded-xl border border-p-warn p-3 text-sm"><b>Перевірка знайшла зауваження</b> (натисни «Написати наново», щоб ШІ виправив):<ul className="mt-1 list-disc pl-5">{episode.script.check.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
         <details className="mt-2 text-sm"><summary className="min-h-8 cursor-pointer font-bold text-p-primary">✏️ Змінити серію або додати зауваження</summary>
           <form action={updateEpisodeAction.bind(null, id, index)} className="mt-2 space-y-3">
             <label className="block font-bold">Назва<input name="title" required maxLength={180} defaultValue={episode.title} className={`${parentInput} mt-1`} /></label>

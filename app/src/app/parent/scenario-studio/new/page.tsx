@@ -23,7 +23,7 @@ export default async function NewSeriesPage({ searchParams }: { searchParams: Pr
     <PageTitle>{previous ? "Новий сезон (продовження)" : "Нова серія"}</PageTitle>
     <form action={createSeriesAction} className="space-y-5">
       <SeriesFields value={value} others={all.map(row => ({ id: row.id, title: row.series.request.title }))} />
-      <p className="text-sm text-p-muted">Збереження нічого не коштує. ШІ запускається лише кнопками на сторінці серії: план ≈ $0,01, сценарій однієї серії ≈ $0,02 (з бюджету ШІ сім’ї).</p>
+      <p className="text-sm text-p-muted">Збереження нічого не коштує. ШІ запускається лише кнопками на сторінці серії: план ≈ $0,03, сценарій однієї серії з перевіркою ≈ $0,08 (з бюджету ШІ сім’ї).</p>
       <PendingButton className={parentButton} pending="Зберігаю…" hint={null}>Зберегти серію</PendingButton>
       {error && <p role="alert" className="rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
     </form>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, seasonDigest, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
+import { ageOf, formatOf, lengthTarget, minutesOf, bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, seasonDigest, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
 
 const episode: ScenarioEpisode = { title: "Яйце", logline: "Малюк вилуплюється", script: { model: "m", at: "t", scenes: [
   { title: "Гніздо", narration: "Тихо в гнізді.", visualPrompt: "A nest of eggs at dawn" },
@@ -43,10 +43,10 @@ describe("scenario studio (D-169)", () => {
     expect(text.match(/NO TEXT IN THE VISUAL/g)).toHaveLength(2);
   });
   it("shows the bulk total and a time estimate", () => {
-    expect(bulkEstimateUsd(7)).toBe(0.14);
+    expect(bulkEstimateUsd(7)).toBe(0.56);
     const work: ScenarioWork = { plan: false, pending: [1, 2, 3, 4, 5, 6, 7], total: 8, done: 1, failed: [], startedAt: "t", beatAt: "t" };
     expect(scenarioWorkActive(work)).toBe(true);
-    expect(scenarioWorkSecondsLeft(work)).toBe(100);
+    expect(scenarioWorkSecondsLeft(work)).toBe(300);
     expect(formatWait(100)).toBe("близько 2 хв");
     expect(formatWait(40)).toBe("близько хвилини");
     expect(scenarioWorkActive({ ...work, pending: [] })).toBe(false);
@@ -68,7 +68,27 @@ describe("scenario studio (D-169)", () => {
   it("adding episodes counts as background work and in the estimate", () => {
     const work: ScenarioWork = { plan: false, extend: { count: 3, wish: "", write: true }, pending: [], total: 0, done: 0, failed: [], startedAt: "t", beatAt: "t" };
     expect(scenarioWorkActive(work)).toBe(true);
-    expect(scenarioWorkSecondsLeft(work)).toBe(90);
-    expect(scenarioWorkSecondsLeft({ ...work, extend: { count: 3, wish: "", write: false } })).toBe(40);
+    expect(scenarioWorkSecondsLeft(work)).toBe(210);
+    expect(scenarioWorkSecondsLeft({ ...work, extend: { count: 3, wish: "", write: false } })).toBe(60);
+  });
+  it("format and age are explicit; old explainers become documentaries for teens", () => {
+    expect(formatOf({ kind: "explainer" })).toBe("documentary");
+    expect(formatOf({ kind: "cartoon" })).toBe("cartoon");
+    expect(formatOf({ kind: "explainer", format: "realistic" })).toBe("realistic");
+    expect(ageOf({ audience: "kids" })).toBe("10-14");
+    expect(ageOf({ audience: "adults" })).toBe("adult");
+  });
+  it("«5–7 хвилин» means 5–7 minutes of narration", () => {
+    const t = lengthTarget({ minutes: 5, minutesMax: 7 });
+    expect(t.label).toBe("5–7 хв");
+    expect(t.aim).toBe(780);
+    expect(t.min).toBe(618);
+    expect(lengthTarget({ minutes: 3 }).label).toBe("3 хв");
+    expect(minutesOf([{ narration: Array(260).fill("слово").join(" ") }])).toBe(2);
+  });
+  it("a documentary asks Pictory for real footage and never adds a drawn look", () => {
+    const text = pictoryScript({ request: { title: "Міфи", idea: "і", kind: "explainer", audience: "kids", episodes: 3, minutes: 5, sourceText: "", format: "documentary", consistent: true }, look: "friendly young storyteller boy" }, episode, 0);
+    expect(text).not.toContain("storyteller");
+    expect(text).toContain("РЕАЛЬНІ стокові відео або фото");
   });
 });

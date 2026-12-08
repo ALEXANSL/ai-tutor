@@ -16,12 +16,20 @@ const message = (e: unknown) => {
   return text && /[а-яіїєґ]/i.test(text) ? text : "ШІ не відповів вчасно. Спробуй ще раз — гроші за невдалу спробу не списуються двічі.";
 };
 
-const readRequest = (form: FormData) => scenarioRequestSchema.safeParse({
-  title: String(form.get("title") ?? ""), idea: String(form.get("idea") ?? ""), kind: form.get("kind"), audience: form.get("audience"),
-  episodes: Number(form.get("episodes")), minutes: Number(form.get("minutes")), sourceText: String(form.get("sourceText") ?? ""),
-  notes: String(form.get("notes") ?? ""), consistent: form.get("consistent") === "1",
-  continues: [...new Set(form.getAll("continues").map(String))].filter(v => uuid.safeParse(v).success).slice(0, SCENARIO_MAX_PREVIOUS),
-});
+const readRequest = (form: FormData) => {
+  const format = String(form.get("format") ?? "documentary");
+  const age = String(form.get("age") ?? "10-14");
+  const minutes = Number(form.get("minutes"));
+  const minutesMax = Number(form.get("minutesMax") || minutes);
+  return scenarioRequestSchema.safeParse({
+    title: String(form.get("title") ?? ""), idea: String(form.get("idea") ?? ""),
+    // kind/audience stay for older code paths; format and age are what the writer follows.
+    kind: format === "cartoon" ? "cartoon" : "explainer", audience: age === "adult" ? "adults" : "kids", format, age,
+    episodes: Number(form.get("episodes")), minutes, minutesMax: Math.max(minutes, minutesMax), sourceText: String(form.get("sourceText") ?? ""),
+    notes: String(form.get("notes") ?? ""), consistent: form.get("consistent") === "1",
+    continues: [...new Set(form.getAll("continues").map(String))].filter(v => uuid.safeParse(v).success).slice(0, SCENARIO_MAX_PREVIOUS),
+  });
+};
 
 export async function createSeriesAction(form: FormData) {
   const { familyId } = await requireParentAccess();
