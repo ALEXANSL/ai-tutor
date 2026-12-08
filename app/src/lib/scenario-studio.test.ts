@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageOf, formatOf, lengthTarget, minutesOf, bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, seasonDigest, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
+import { scenarioBriefSchema, ageOf, formatOf, lengthTarget, minutesOf, bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, seasonDigest, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
 
 const episode: ScenarioEpisode = { title: "Яйце", logline: "Малюк вилуплюється", script: { model: "m", at: "t", scenes: [
   { title: "Гніздо", narration: "Тихо в гнізді.", visualPrompt: "A nest of eggs at dawn" },
@@ -90,5 +90,12 @@ describe("scenario studio (D-169)", () => {
     const text = pictoryScript({ request: { title: "Міфи", idea: "і", kind: "explainer", audience: "kids", episodes: 3, minutes: 5, sourceText: "", format: "documentary", consistent: true }, look: "friendly young storyteller boy" }, episode, 0);
     expect(text).not.toContain("storyteller");
     expect(text).toContain("РЕАЛЬНІ стокові відео або фото");
+  });
+  it("the analysis before the plan has facts, doubts and must / nice / later lists", () => {
+    const brief = { summary: "Серія про легенди Києва для 10–14", facts: ["Легенда про Кия — «Повість минулих літ»"], doubtful: ["Змій Горинич — російські билини"], must: ["реальні місця"], nice: [], later: ["окремий сезон про Карпати"] };
+    expect(scenarioBriefSchema.parse(brief).facts).toHaveLength(1);
+    expect(scenarioBriefSchema.safeParse({ ...brief, summary: "" }).success).toBe(false);
+    const work: ScenarioWork = { plan: false, analyze: true, pending: [], total: 0, done: 0, failed: [], startedAt: "t", beatAt: "t" };
+    expect(scenarioWorkActive(work)).toBe(true);
   });
 });
