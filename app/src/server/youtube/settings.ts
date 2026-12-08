@@ -37,6 +37,8 @@ export interface YouTubeSettings {
   titlePairs?: string[];
   /** D-171: the cartoon / video series playlists on the channel (scenario series id -> playlist id). */
   series?: Record<string, string>;
+  /** D-171: series episodes the keeper already made public once (a later hide by hand is respected). */
+  seriesPublished?: string[];
   /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
   covers?: { version: number; done: string[]; blocked?: string };
   /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */

@@ -1,10 +1,10 @@
 import "server-only";
 import { forFamily } from "@/server/db/family-scope";
-import { SCENARIO_SERIES } from "@/server/scenarios/service";
+import { SCENARIO_SERIES, setEpisodeVideo } from "@/server/scenarios/service";
 import { generatedIllustration, loadDeckImage } from "@/server/decks/visuals";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
 import { matchSeriesVideos, seriesCoverChip, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
-import { addToPlaylist, createPlaylist, describePlaylist, playlistItems, updateVideoSnippet, setThumbnail, YouTubeError, type ChannelVideo } from "./client";
+import { addToPlaylist, createPlaylist, describePlaylist, playlistItems, updateVideoSnippet, setThumbnail, setVideoPrivacy, YouTubeError, type ChannelVideo } from "./client";
 import { lessonThumbnail } from "./thumbnail";
 import { COVER_VERSION } from "./covers";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
@@ -18,7 +18,7 @@ export async function channelSeries(family: string): Promise<SeriesRef[]> {
   }));
 }
 
-export const findSeriesVideos = (series: SeriesRef[], uploads: ChannelVideo[]) => matchSeriesVideos(series, uploads);
+export const findSeriesVideos = (series: SeriesRef[], uploads: ChannelVideo[], lessonIds?: ReadonlySet<string>) => matchSeriesVideos(series, uploads, lessonIds);
 
 /**
  * D-171: each series with videos on the channel gets its own public playlist (episodes in order),
@@ -28,6 +28,7 @@ export const findSeriesVideos = (series: SeriesRef[], uploads: ChannelVideo[]) =
 export async function tidySeries(access: string, family: string, settings: YouTubeSettings, series: SeriesRef[], found: Map<string, SeriesVideo>,
   uploads: ChannelVideo[], playlists: { id: string; title: string; description?: string }[], attempt: (what: string, title: string, step: () => Promise<void>) => Promise<boolean>, deadline: number) {
   const slots = { ...settings.series };
+  const published = new Set(settings.seriesPublished ?? []);
   let covered = 0;
   for (const s of series) {
     const mine = [...found.entries()].filter(([, f]) => f.seriesId === s.id).sort((a, b) => a[1].index - b[1].index);
@@ -50,10 +51,23 @@ export async function tidySeries(access: string, family: string, settings: YouTu
         const snippet = { ...video.snippet, title, description, defaultLanguage: video.snippet.defaultLanguage ?? "uk", defaultAudioLanguage: video.snippet.defaultAudioLanguage ?? "uk" };
         if (await attempt("назва й опис серії", video.snippet.title, () => updateVideoSnippet(access, video, snippet))) video.snippet = snippet;
       }
+      // Alex 2026-12-08: «готові і завантажені… нехай будуть»: an episode he uploaded as private or
+      // unlisted goes out with the channel's privacy, once (if he hides one again, it stays hidden).
+      // A scheduled one (publishAt) is left to its schedule.
+      if (video.status.privacyStatus !== settings.privacy && !video.status.publishAt && !published.has(videoId)
+        && await attempt("публікація серії", video.snippet.title, () => setVideoPrivacy(access, videoId, settings.privacy, fetch, s.audience === "kids"))) {
+        video.status.privacyStatus = settings.privacy;
+      }
+      if (video.status.privacyStatus === settings.privacy) published.add(videoId);
+      // The child's «Відеотека» lists an episode by its link: fill it in when only the title matched.
+      if (s.audience === "kids" && !s.episodes[f.index]?.videoUrl && video.status.privacyStatus !== "private") {
+        const url = `https://youtu.be/${videoId}`;
+        if (await attempt("посилання серії у Відеотеці", video.snippet.title, async () => { await setEpisodeVideo(family, s.id, f.index, url); })) s.episodes[f.index]!.videoUrl = url;
+      }
       if (covered < 4 && Date.now() < deadline + 60_000 && await seriesCover(family, access, s, f.index, videoId)) covered++;
     }
   }
-  await updateYouTubeSettings(family, { series: slots });
+  await updateYouTubeSettings(family, { series: slots, seriesPublished: [...published].slice(-500) });
   return covered;
 }
 
