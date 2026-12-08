@@ -7,7 +7,8 @@ import { documentId } from "@/server/audiobooks/store";
 import { queueLessonDeck, scheduleDeck } from "@/server/decks/lesson-deck";
 import { forFamily } from "@/server/db/family-scope";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
+import { DECK_TYPE, getDeck, listDecks, updateDeck } from "@/server/decks/store";
+import { universalDeckPatch } from "@/lib/universal-lesson";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { deleteAudioBytes } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
@@ -257,6 +258,21 @@ export async function reformatDeck(id: string) {
   });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-173: make every prepared lesson universal: no "Урок N", § or page labels on slides, in the
+ * voice or in the title. Free re-layout; only changed voice lines (the title slide) are re-voiced. */
+export async function universalizeDecks() {
+  const { familyId } = await requireParentAccess();
+  const rows = await listDecks(familyId);
+  for (const row of rows) {
+    const deck = await getDeck(familyId, row.id);
+    const patch = deck && universalDeckPatch(deck);
+    if (!deck || !patch) continue;
+    await updateDeck(familyId, row.id, deck, patch);
+    if (patch.state === "processing") await schedule(familyId, row.id);
+  }
+  revalidatePath("/parent/studio/presentations");
 }
 
 /** ADR-054: put this lesson on YouTube now (or again, replacing the old upload). */

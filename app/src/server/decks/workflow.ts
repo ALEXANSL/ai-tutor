@@ -154,9 +154,11 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
     const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true });
     if (saved.error) throw storageFailure("Збереження PDF для перегляду", saved.error);
     if (generated?.layoutOnly) {
-      await updateDeck(family, id, deck, {
-        state: "ready", retry: null, video: { state: "pending" }, generated: { ...generated, layoutOnly: undefined },
-      });
+      // D-173: slides whose voice text was cleaned (the title slide) are voiced first; the video follows.
+      const revoice = deck.slides.some(s => !s.ready);
+      await updateDeck(family, id, deck, revoice
+        ? { retry: null, video: null, generated: { ...generated, layoutOnly: undefined } }
+        : { state: "ready", retry: null, video: { state: "pending" }, generated: { ...generated, layoutOnly: undefined } });
       return { requeue: true as const };
     }
     await updateDeck(family, id, deck, { retry: null, slides: notes.map((note, i) => ({ notes: note, narration: generated?.plan?.slides[i]?.narration ?? "", ready: false })) });

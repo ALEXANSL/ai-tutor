@@ -1,4 +1,5 @@
 import "server-only";
+import { universalTitle } from "@/lib/universal-lesson";
 import { documentId } from "@/server/audiobooks/store";
 import { forFamily } from "@/server/db/family-scope";
 import { enqueueJob } from "@/server/jobs/runner";
@@ -23,7 +24,7 @@ export async function queueLessonDeck(family: string, request: LessonDeckRequest
     const subject = await forFamily(family).select("subjects", "name_uk").eq("id", request.subjectId).maybeSingle<{ name_uk: string }>().then(r => r.data?.name_uk ?? "", () => "");
     if (isMathSubject(subject)) request = { ...request, math: { format: "theory" } };
   }
-  const deck: NarratedDeck = { title: request.title, topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim(), ...(request.source ? { source: request.source } : {}), ...(request.standaloneCourse ? { standaloneCourse: true } : {}), ...(request.math ? { math: request.math } : {}) }, state: "processing", revision: 0, slides: [], published: false, error: "" };
+  const deck: NarratedDeck = { title: universalTitle(request.title), topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim(), ...(request.source ? { source: request.source } : {}), ...(request.standaloneCourse ? { standaloneCourse: true } : {}), ...(request.math ? { math: request.math } : {}) }, state: "processing", revision: 0, slides: [], published: false, error: "" };
   const result = await forFamily(family).insert("jobs", { id, type: DECK_TYPE, status: "done", payload: deck });
   if (result.error && result.error.code !== "23505") throw new Error("Не вдалося зберегти презентацію.");
   let existing = result.error ? await getDeck(family, id) : null;

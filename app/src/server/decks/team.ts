@@ -1,4 +1,5 @@
 import "server-only";
+import { universalNarration, universalText, universalTitle } from "@/lib/universal-lesson";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
@@ -274,6 +275,8 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
   // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
   const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
   parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
+  // D-173: universal lessons; no "Урок 1.", § or page labels on any slide or in the voice.
+  title = universalTitle(title);
   const cover: LessonSlidePlan["slides"][number] = {
     cover: true, heading: title, takeaway: "", caption: "", visualType: "none", visual: { kind: "none" },
     places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM,
@@ -293,7 +296,8 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
-    return { ...s, visualType, diagram, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: "reading" in s && s.reading ? s.narration.trim() : cleanNarration(s.narration), imagePrompt: s.imagePrompt.trim(), caption: s.caption.trim(), places: visualType === "map" ? s.places : [] };
+    const universalDiagram = { ...diagram, items: diagram.items.map(i => ({ title: universalText(i.title), note: universalText(i.note) })) };
+    return { ...s, visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
   })] };
 }
 

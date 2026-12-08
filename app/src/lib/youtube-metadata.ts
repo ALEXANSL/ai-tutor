@@ -14,10 +14,13 @@ export const YOUTUBE_PRIVACY_LABELS: Record<YouTubePrivacy, string> = {
 
 /** Textbook paragraph numbers ("§ 17.", "(§ 17–18)", "параграф 17") differ between textbooks and
  * schools, so they never reach the channel (Alex 2026-12-05). One line at a time, line breaks kept. */
+/** D-173: page references of a textbook or workbook («с. 23», «сторінки 68–69») never reach the channel either. */
+const PAGE_LABEL = /\(?\s*(?:(?<!\p{L})(?:с|ст|стор)\.\s*|(?<!\p{L})сторінк\p{L}*\s*)№?\s*\d+(?:\s*[,–—-]\s*\d+)*\s*\)?/giu;
 export function withoutParagraphNumbers(text: string) {
   return text.split("\n").map(line => line
     .replace(/\(\s*(§+|(?<!\p{L})параграф\p{L}*)\s*№?\s*\d+(\s*[,–—-]\s*\d+)*\s*\)/giu, " ")
     .replace(/(§+|(?<!\p{L})параграф\p{L}*)\s*№?\s*\d+(\s*[,–—-]\s*\d+)*(\s*[.:,](?=\s))?/giu, " ")
+    .replace(PAGE_LABEL, " ")
     .replace(/[ \t]{2,}/g, " ").replace(/\s+([.,:;!?])/g, "$1").trim()).join("\n");
 }
 
