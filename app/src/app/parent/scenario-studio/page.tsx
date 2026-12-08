@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSeries } from "@/server/scenarios/service";
-import { SCENARIO_AUDIENCES, SCENARIO_KINDS } from "@/lib/scenario-studio";
+import { SCENARIO_AGES, SCENARIO_FORMATS, ageOf, formatOf } from "@/lib/scenario-studio";
 import { PageTitle } from "../ui";
 
 /**
@@ -20,7 +20,7 @@ export default async function ScenarioStudioPage() {
       : <ul className="grid gap-4 md:grid-cols-2">{all.map(({ id, series }) => {
         const scripts = series.episodes.filter(e => e.script).length, videos = series.episodes.filter(e => e.videoUrl).length;
         return <li key={id} className="flex flex-col gap-2 rounded-2xl border border-p-line bg-p-surface p-5">
-          <span className="text-xs font-bold text-p-muted">{SCENARIO_KINDS[series.request.kind]} · {SCENARIO_AUDIENCES[series.request.audience]}</span>
+          <span className="text-xs font-bold text-p-muted">{SCENARIO_FORMATS[formatOf(series.request)].title} · {SCENARIO_AGES[ageOf(series.request)]}</span>
           <h2 className="break-words text-lg font-bold">{series.request.title}</h2>
           <p className="text-sm">{series.episodes.length ? `Серій: ${series.episodes.length} · сценаріїв: ${scripts} · готових відео: ${videos}` : "План серій ще не складено"}</p>
           <Link href={`/parent/scenario-studio/${id}`} className="mt-auto inline-flex min-h-11 items-center self-start font-bold text-p-primary">Відкрити →</Link>

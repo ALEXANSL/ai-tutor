@@ -11,7 +11,7 @@ export function BulkWrite({ rows, action, busy, className }: { rows: Row[]; acti
   const picked = raw.filter(i => rows.some(r => r.index === i && !r.queued));
   const toggle = (index: number) => setPicked(p => p.includes(index) ? p.filter(i => i !== index) : [...p, index].sort((a, b) => a - b));
   const missing = rows.filter(r => !r.written && !r.queued).map(r => r.index);
-  const seconds = Math.ceil(picked.length / SCENARIO_PARALLEL) * 50 + (picked.length ? 50 : 0);
+  const seconds = Math.ceil(picked.length / SCENARIO_PARALLEL) * 150 + (picked.length ? 150 : 0);
   return <form action={action} className="rounded-2xl border border-p-line bg-p-surface p-5">
     <h2 className="text-lg font-bold">Написати кілька сценаріїв разом</h2>
     <p className="mt-1 text-sm text-p-muted">Познач серії — ШІ напише їх у фоні, по {SCENARIO_PARALLEL} одночасно. Сторінку можна закрити: готові сценарії з’являться тут самі.</p>

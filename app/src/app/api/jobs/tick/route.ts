@@ -7,6 +7,7 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { enqueueJob, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { keepAllChannelsTidy } from "@/server/youtube/agent";
+import { continueScenarioWork } from "@/server/scenarios/kick";
 
 /**
  * Background tick (ADR-015). Called by Vercel Cron (daily "check the folder",
@@ -34,6 +35,9 @@ async function tick(request: Request) {
     await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
   }
   const { processed } = await runJobs({ budgetMs: 270_000 });
+  // D-169: a long series of scripts continues in the next invocation (bounded hops).
+  const hop = Number(request.headers.get("x-scenario-hop") ?? 0);
+  await continueScenarioWork(Number.isFinite(hop) ? hop : 0).catch(() => undefined);
   return NextResponse.json({ processed });
 }
 

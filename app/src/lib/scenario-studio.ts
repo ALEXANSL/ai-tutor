@@ -6,6 +6,15 @@ import { NO_VISUAL_TEXT } from "./video-script";
  * pastes into Pictory by hand (Pictory has no API). One series = one `jobs` row (type SCENARIO_SERIES).
  */
 export const SCENARIO_KINDS = { explainer: "Пізнавальні відео", cartoon: "Мультфільм" } as const;
+/** Alex 2026-12-08: the format and the viewer's age are explicit choices; documentary for teens is the default for educational series. */
+export const SCENARIO_FORMATS = {
+  documentary: { title: "Документальне відео", hint: "Реальні кадри й фото місць, пам’яток, артефактів і подій. Дикторський текст як у науково-популярному фільмі. Без вигаданих персонажів." },
+  realistic: { title: "Реалістичне навчальне відео", hint: "Реалістичні кадри плюс історичні реконструкції й художні сцени якості художнього фільму. Пояснення для навчання." },
+  cartoon: { title: "Мультфільм", hint: "Мальовані персонажі й історія, наприклад за книгою." },
+} as const;
+export type ScenarioFormat = keyof typeof SCENARIO_FORMATS;
+export const SCENARIO_AGES = { "6-9": "Діти 6–9 років", "10-14": "Підлітки 10–14 років", "15-18": "Старшокласники 15–18 років", adult: "Дорослі" } as const;
+export type ScenarioAge = keyof typeof SCENARIO_AGES;
 export const SCENARIO_AUDIENCES = { kids: "Діти", adults: "Дорослі" } as const;
 export type ScenarioKind = keyof typeof SCENARIO_KINDS;
 export type ScenarioAudience = keyof typeof SCENARIO_AUDIENCES;
@@ -15,8 +24,9 @@ export const SCENARIO_MAX_EXTEND = 10;
 /** Earlier series (seasons) one series can continue. */
 export const SCENARIO_MAX_PREVIOUS = 5;
 /** Shown on the buttons before anything is spent (GPT-4.1 mini list price, a whole script ≈ 3–6k tokens). */
-export const SCENARIO_OUTLINE_ESTIMATE_USD = 0.01;
-export const SCENARIO_EPISODE_ESTIMATE_USD = 0.02;
+/** GPT-5.4 writer + check (+ a rewrite when the check fails), list prices 2026-12-08. */
+export const SCENARIO_OUTLINE_ESTIMATE_USD = 0.03;
+export const SCENARIO_EPISODE_ESTIMATE_USD = 0.08;
 
 export const scenarioRequestSchema = z.object({
   title: z.string().trim().min(1, "Назви серію.").max(200),
@@ -32,7 +42,33 @@ export const scenarioRequestSchema = z.object({
   consistent: z.boolean().optional(),
   /** Alex 2026-12-08: this series continues earlier ones (seasons): their characters, style and story carry over. */
   continues: z.array(z.string().uuid()).max(SCENARIO_MAX_PREVIOUS).optional(),
+  format: z.enum(["documentary", "realistic", "cartoon"]).optional(),
+  /** Upper end of the length («5–7 хв»); absent = exactly `minutes`. */
+  minutesMax: z.number().int().min(1).max(15).optional(),
+  age: z.enum(["6-9", "10-14", "15-18", "adult"]).optional(),
 }).strict();
+
+/** Series saved before 2026-12-08 have no format: an explainer becomes documentary. */
+export function formatOf(r: Pick<ScenarioRequest, "kind" | "format">): ScenarioFormat {
+  return r.format ?? (r.kind === "cartoon" ? "cartoon" : "documentary");
+}
+/** Series saved before 2026-12-08 have no age: «Діти» meant the 10–14 teens the channel is for. */
+export function ageOf(r: Pick<ScenarioRequest, "audience" | "age">): ScenarioAge {
+  return r.age ?? (r.audience === "adults" ? "adult" : "10-14");
+}
+/** Spoken words in a script and the words its length needs (~130 words a minute). */
+export function narrationWords(scenes: { narration: string }[]) {
+  return scenes.reduce((n, s) => n + s.narration.split(/\s+/).filter(Boolean).length, 0);
+}
+export const WORDS_PER_MINUTE = 130;
+/** Alex 2026-12-08: «5–7 хвилин» means 5–7 minutes. Words the narration needs: aim at the middle, never below the lower end. */
+export function lengthTarget(r: Pick<ScenarioRequest, "minutes" | "minutesMax">) {
+  const max = Math.max(r.minutes, r.minutesMax ?? r.minutes);
+  return { min: Math.round(r.minutes * WORDS_PER_MINUTE * 0.95), aim: Math.round(((r.minutes + max) / 2) * WORDS_PER_MINUTE), max: Math.round(max * WORDS_PER_MINUTE * 1.1), label: max > r.minutes ? `${r.minutes}–${max} хв` : `${r.minutes} хв` };
+}
+export function minutesOf(scenes: { narration: string }[]) {
+  return narrationWords(scenes) / WORDS_PER_MINUTE;
+}
 export const scenarioExtendSchema = z.object({
   episodes: z.array(z.object({ title: z.string().trim().min(1).max(180), logline: z.string().trim().min(1).max(700) })).min(1).max(SCENARIO_MAX_EXTEND),
 });
@@ -47,17 +83,21 @@ export const scenarioOutlineSchema = z.object({
 export const scenarioScenesSchema = z.object({
   scenes: z.array(z.object({
     title: z.string().trim().min(1).max(180),
-    narration: z.string().trim().min(1).max(1800),
+    narration: z.string().trim().min(1).max(2400),
     visualPrompt: z.string().trim().min(1).max(1800),
-  })).min(2).max(24),
+  })).min(2).max(30),
 });
+/** The independent check of a script against the author's wishes, format and age. */
+export const scenarioCheckSchema = z.object({ ok: z.boolean(), problems: z.array(z.string().trim().min(1).max(400)).max(8) });
 export type ScenarioScene = z.infer<typeof scenarioScenesSchema>["scenes"][number];
 
 export interface ScenarioEpisode {
   title: string; logline: string;
   /** The parent's remark for this episode, used when its script is written. */
   note?: string;
-  script?: { scenes: ScenarioScene[]; model: string; at: string };
+  script?: { scenes: ScenarioScene[]; model: string; at: string;
+    /** Result of the check against the author's wishes (scripts written after 2026-12-08). */
+    check?: { ok: boolean; problems: string[] } };
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
 }
@@ -89,8 +129,8 @@ export interface ScenarioWork {
 
 /** Scripts written at the same time in the background. */
 export const SCENARIO_PARALLEL = 5;
-const PLAN_SECONDS = 40;
-const ROUND_SECONDS = 50;
+const PLAN_SECONDS = 60;
+const ROUND_SECONDS = 150;
 export const SCENARIO_STALE_MS = 6 * 60_000;
 
 export function isConsistent(request: Pick<ScenarioRequest, "kind" | "consistent">) {
@@ -128,7 +168,9 @@ export function styleSample(series: Pick<ScenarioSeries, "episodes">, skip: numb
 /** Ready-to-paste text for Pictory's "Script to video". */
 export function pictoryScript(series: Pick<ScenarioSeries, "request" | "look">, episode: ScenarioEpisode, index: number): string {
   const same = isConsistent(series.request);
-  const look = same ? series.look : null;
+  const format = formatOf(series.request);
+  // Documentary: real footage only, so a drawn «look» (characters, art style) must never reach the visuals.
+  const look = same && format !== "documentary" ? series.look : null;
   const scenes = (episode.script?.scenes ?? []).map((scene, i) => [
     `СЦЕНА ${i + 1}: ${scene.title}`,
     "ТЕКСТ ОЗВУЧЕННЯ — читати дослівно:", scene.narration,
@@ -137,9 +179,11 @@ export function pictoryScript(series: Pick<ScenarioSeries, "request" | "look">, 
   return [
     `${series.request.title} — серія ${index + 1}: ${episode.title}`,
     "Українська озвучка. Збережи порядок сцен і точний текст диктора. Не додавай реплік, вступів чи висновків. Озвучуй лише поля «ТЕКСТ ОЗВУЧЕННЯ».",
-    series.request.kind === "cartoon"
+    format === "cartoon"
       ? `Стиль: анімований мультфільм${same ? ", однакові персонажі й манера малювання в усіх сценах і серіях" : ""}.`
-      : `Стиль: пізнавальне відео, реалістичні кадри за змістом кожної сцени${same ? ", однакова подача в усіх серіях" : ""}.`,
+      : format === "documentary"
+        ? "Стиль: документальний фільм. Для кожної сцени бери РЕАЛЬНІ стокові відео або фото саме того місця, пам’ятки, артефакту, картини чи події, що названі у візуалізації. Жодних ілюстрацій, мультяшної графіки, аватарів чи вигаданих ведучих."
+        : "Стиль: реалістичне навчальне відео якості художнього фільму: реальні кадри місць і пам’яток, де потрібно — реалістичні історичні реконструкції. Жодної мультяшної графіки.",
     "Вимкни автоматичні субтитри, текстові накладки та титри. Жодного тексту у візуалізаціях.",
     scenes,
   ].join("\n\n");
