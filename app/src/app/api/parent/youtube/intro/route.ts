@@ -17,8 +17,8 @@ export const dynamic = "force-dynamic";
 const ALLOWED = new Map([["video/mp4", "mp4"], ["video/quicktime", "mov"], ["video/webm", "webm"]]);
 
 export async function POST(request: NextRequest) {
-  const { familyId, via } = await requireParentAccess();
-  if (via !== "account") return NextResponse.json({ error: "account_only" }, { status: 403 });
+  // Dad mode on the tablet may change the intro too: it is a video file, not the channel sign-in.
+  const { familyId } = await requireParentAccess();
   const settings = await getYouTubeSettings(familyId);
   if (!settings) return NextResponse.json({ error: "not_connected" }, { status: 409 });
   const body = (await request.json().catch(() => null)) as { action?: unknown; mimeType?: unknown; size?: unknown; path?: unknown; name?: unknown } | null;
