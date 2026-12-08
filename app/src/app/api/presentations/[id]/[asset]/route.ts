@@ -12,7 +12,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id, asset } = await params;
   if (!z.string().uuid().safeParse(id).success) return new Response(null, { status: 404 });
   const query = new URL(req.url).searchParams;
-  const result = await accessibleDeck(id, query.get("preview") === "1");
+  const result = await accessibleDeck(id, query.get("preview") === "1", { cached: true });
   if (!result) return new Response(null, { status: 404 });
   const { deck, familyId } = result;
   let url: string;
