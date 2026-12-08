@@ -170,3 +170,18 @@ describe("withChannelFooter (Alex 2026-12-08)", () => {
     expect(out.endsWith(`пишіть на ${FEEDBACK_EMAIL}`)).toBe(true);
   });
 });
+
+describe("look-alike titles (Alex 2026-12-08)", () => {
+  it("finds near-identical titles and leaves different topics alone", async () => {
+    const { similarTitles } = await import("./youtube-metadata");
+    expect(similarTitles("Як утворюється вітер, бризи, мусони і роза вітрів | Географія 6 клас", "Як утворюється вітер: тиск, бризи, мусони і роза вітрів | Географія 6 клас")).toBe(true);
+    expect(similarTitles("Олександр Гаврош: Різдвяна історія ослика Хвостика", "Олександр Гаврош: образ Хвостика, мрія і художні деталі")).toBe(false);
+    expect(similarTitles("Коло і довжина кола: радіус, діаметр, π і оберти", "Коло, круг, площа круга, сектор і кільце: задачі")).toBe(false);
+  });
+  it("calls two lessons the same only when most slide headings match", async () => {
+    const { sameLessonContent } = await import("./youtube-metadata");
+    const a = ["Вітер", "Атмосферний тиск", "Бризи", "Мусони", "Роза вітрів"];
+    expect(sameLessonContent(a, ["Вітер", "Атмосферний тиск", "Бризи вдень і вночі", "Мусони", "Роза вітрів", "Підсумок"])).toBe(true);
+    expect(sameLessonContent(a, ["Вітер", "Як виміряти швидкість", "Шкала Бофорта", "Ураган", "Підсумок"])).toBe(false);
+  });
+});

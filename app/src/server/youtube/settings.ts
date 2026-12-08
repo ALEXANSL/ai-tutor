@@ -33,6 +33,10 @@ export interface YouTubeSettings {
   seo?: { version: number; done: string[] };
   /** D-162: «Від автора»: its playlist, lessons already announced, its videos (not for kids, comments on), the video in progress. */
   author?: { playlistId?: string; covered: string[]; videos: string[]; deckId?: string; at?: string; remade?: number; hidden?: string[] };
+  /** Alex 2026-12-08: pairs of videos with near-identical titles already looked at ("a:b"). */
+  titlePairs?: string[];
+  /** D-171: the cartoon / video series playlists on the channel (scenario series id -> playlist id). */
+  series?: Record<string, string>;
   /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
   covers?: { version: number; done: string[]; blocked?: string };
   /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */

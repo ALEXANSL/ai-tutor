@@ -144,6 +144,26 @@ export function titleKey(title: string) {
   return title.replace(/\s+\|\s+[^|]*$/u, "").toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean).join(" ");
 }
 
+const stems = (text: string) => new Set(text.replace(/\s+\|\s+[^|]*$/u, "").toLowerCase().replace(/[’ʼ'`]/g, "")
+  .split(/[^\p{L}\d]+/u).filter(w => w.length >= 4).map(w => w.slice(0, 5)));
+
+/** Alex 2026-12-08: two videos whose titles say almost the same thing ("Як утворюється вітер…" twice). */
+export function similarTitles(a: string, b: string) {
+  const x = stems(a), y = stems(b);
+  if (!x.size || !y.size) return false;
+  const shared = [...x].filter(w => y.has(w)).length;
+  return shared / new Set([...x, ...y]).size >= 0.5 || shared / Math.min(x.size, y.size) >= 0.8;
+}
+
+/** Two lessons are the same content when most slide headings of the shorter one appear in the other. */
+export function sameLessonContent(a: string[], b: string[]) {
+  const key = (h: string) => [...stems(h)].sort().join(" ");
+  const x = a.map(key).filter(Boolean), y = new Set(b.map(key).filter(Boolean));
+  if (x.length < 3 || y.size < 3) return false;
+  const [short, long] = x.length <= y.size ? [x, y] : [[...y], new Set(x)];
+  return short.filter(h => long.has(h)).length / short.length >= 0.7;
+}
+
 /**
  * The same lesson uploaded more than once (two versions of one topic, both passed the check):
  * the newest copy stays, the older public/unlisted ones are retired. Private videos are ignored.
