@@ -1,7 +1,7 @@
 import "server-only";
 import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
 import { START_HERE_PLAYLIST, startHereDescription, startHereVideos } from "@/lib/youtube-start-here";
-import { CHAPTERS_HEADING, FAMILY_STORY, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { CHAPTERS_HEADING, FAMILY_STORY, FEEDBACK_EMAIL, withChannelFooter, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -30,7 +30,8 @@ export const CHANNEL_ABOUT = [
   "Привіт! Я тато, який створює уроки для своєї доньки-шестикласниці. Робимо їх разом із ШІ-помічником Вогником: яскраві презентації з озвученням, картами, справжніми фото та простими поясненнями.",
   "Я не вчитель, тому кожен урок перед публікацією проходить перевірку фактів. Ділюся ними безкоштовно з дітьми України, які зараз живуть у різних куточках світу й не мають змоги ходити до української школи.",
   `Важливо: ${NOT_OFFICIAL.charAt(0).toLowerCase()}${NOT_OFFICIAL.slice(1)}`,
-  "Тут уроки з історії, географії, математики, інформатики, української та зарубіжної літератури. Плейлисти згруповані за класами й предметами, нові уроки з'являються щотижня. Якщо урок допоміг вашій дитині, поставте лайк і підпишіться, щоб не пропустити нові.",
+  "Тут уроки з історії, географії, математики, інформатики, української та зарубіжної літератури. Плейлисти згруповані за класами й предметами, нові уроки з'являються щотижня. Якщо урок допоміг вашій дитині, поставте лайк і підпишіться на канал, щоб не пропустити нові.",
+  `Побажання, ідеї нових тем і зауваження пишіть на ${FEEDBACK_EMAIL}`,
 ].join("\n\n");
 
 export const playlistSlot = (grade: number | null, subjectId: string) => `${grade ?? 0}:${subjectId}`;
@@ -236,7 +237,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     const subject = videoSubject.get(video.id) || null;
     const own = gradeOf(subject);
     const title = searchTitle(video.snippet.title, subject, own);
-    const description = withoutParagraphNumbers(video.snippet.description ?? "");
+    const description = withChannelFooter(withoutParagraphNumbers(video.snippet.description ?? ""));
     const phrase = searchPhrases(subject, own)[0]!;
     const tagged = (video.snippet.tags ?? []).includes(phrase);
     if (title === video.snippet.title && tagged && description === (video.snippet.description ?? "")) continue;

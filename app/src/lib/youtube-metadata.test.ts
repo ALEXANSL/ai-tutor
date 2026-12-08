@@ -153,3 +153,20 @@ describe("paragraph numbers (Alex 2026-12-05)", () => {
     expect(cleanWrittenTitle("§ 17. Життя в річкових долинах")).toBe("Життя в річкових долинах");
   });
 });
+
+describe("withChannelFooter (Alex 2026-12-08)", () => {
+  it("adds the subscribe reminder and the feedback mailbox once", async () => {
+    const { withChannelFooter, FEEDBACK_EMAIL } = await import("./youtube-metadata");
+    const once = withChannelFooter("Урок про вітер.");
+    expect(once).toContain("Підписуйтеся на канал");
+    expect(once).toContain(FEEDBACK_EMAIL);
+    expect(withChannelFooter(once)).toBe(once);
+  });
+  it("keeps a long description within YouTube's limit", async () => {
+    const { withChannelFooter, FEEDBACK_EMAIL } = await import("./youtube-metadata");
+    const long = Array.from({ length: 200 }, (_, i) => `Рядок опису номер ${i} про цікавий урок.`).join("\n");
+    const out = withChannelFooter(long);
+    expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(4800);
+    expect(out.endsWith(`пишіть на ${FEEDBACK_EMAIL}`)).toBe(true);
+  });
+});

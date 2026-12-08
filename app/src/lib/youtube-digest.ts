@@ -4,7 +4,7 @@
  * Pure functions (no I/O): the slide plan of the video, its title and description.
  */
 import type { LessonSlide, LessonSlidePlan, SlideVisual } from "./lesson-slide-plan";
-import { FAMILY_STORY, prettySubject, videoTitle, withoutParagraphNumbers } from "./youtube-metadata";
+import { FAMILY_STORY, FEEDBACK_LINE, SUBSCRIBE_LINE, prettySubject, videoTitle, withoutParagraphNumbers } from "./youtube-metadata";
 
 export const AUTHOR_PLAYLIST = "Від автора";
 export const AUTHOR_PLAYLIST_ABOUT = [
@@ -52,8 +52,9 @@ export function digestPlan(lessons: DigestLesson[], script: DigestScript): Lesso
 export function completeScript(lessons: DigestLesson[], script: DigestScript): DigestScript {
   const briefs = lessons.slice(0, DIGEST_MAX_SLIDES).map((l, i) => say(script.briefs[i] ?? "") || `Новий урок: ${videoTitle(l.title)}.`);
   const outro = /побажан/iu.test(script.outro) ? script.outro : `${script.outro} Свої побажання ви можете залишити під цим відео.`.trim();
+  const outroWithSubscribe = /підпис/iu.test(outro) ? outro : `${outro} Підписуйтеся на канал, щоб не пропустити нові уроки.`;
   const title = say(script.title).slice(0, 70) || "Нові уроки на каналі";
-  return { title, intro: say(script.intro) || "Привіт! Це ШІ-Репетитор. На каналі з'явилися нові уроки.", briefs, outro: say(outro) };
+  return { title, intro: say(script.intro) || "Привіт! Це ШІ-Репетитор. На каналі з'явилися нові уроки.", briefs, outro: say(outroWithSubscribe) };
 }
 
 export function digestTitle(script: DigestScript) {
@@ -68,5 +69,6 @@ export function digestDescription(lessons: DigestLesson[], script: DigestScript)
     `Нові уроки:\n${lessons.map(l => `• ${videoTitle(l.title)}${l.subject ? ` (${prettySubject(l.subject)})` : ""} — https://youtu.be/${l.videoId}`).join("\n")}`,
     "Свої побажання, ідеї нових тем і зауваження залишайте в коментарях під цим відео — ми їх читаємо.",
     FAMILY_STORY,
+    `${SUBSCRIBE_LINE}\n${FEEDBACK_LINE}`,
   ].join("\n\n").slice(0, 4800);
 }
