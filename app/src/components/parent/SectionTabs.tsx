@@ -45,6 +45,7 @@ export function SectionTabs({ section }: { section: SectionKey }) {
           <Link
             key={tab.href}
             href={tab.href}
+            prefetch={false}
             aria-current={current ? "page" : undefined}
             className={`inline-flex min-h-11 items-center rounded-xl border px-3.5 text-sm font-bold ${
               current ? "border-p-primary bg-[color-mix(in_srgb,var(--p-primary)_12%,transparent)] text-p-primary" : "border-p-line text-p-muted"
