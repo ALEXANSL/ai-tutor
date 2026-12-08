@@ -67,6 +67,9 @@ export function Sidebar({
               <Link
                 key={item.key}
                 href={item.href}
+                // Speed (2026-12-08): without this every cabinet page prefetched all ~12 menu
+                // sections at once — a dozen server renders and ~50 database calls per click.
+                prefetch={false}
                 onClick={() => setOpen(false)}
                 aria-current={isActive(item) ? "page" : undefined}
                 className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[15px] font-semibold ${

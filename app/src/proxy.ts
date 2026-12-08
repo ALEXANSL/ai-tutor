@@ -11,6 +11,8 @@ export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return response;
+  // A background prefetch does not need its own session refresh: the real visit refreshes it.
+  if (request.headers.get("next-router-prefetch") || request.headers.get("purpose") === "prefetch") return response;
 
   const supabase = createServerClient(url, anonKey, {
     cookies: {
