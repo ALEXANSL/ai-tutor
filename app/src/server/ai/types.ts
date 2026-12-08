@@ -17,6 +17,14 @@ export interface RouteParams {
   batch_size?: number;
   /** What to do in budget mode when no economy model is set (ADR-012). */
   budget_policy?: "defer" | "primary";
+  /** D-175: the model may search the web (OpenAI `web_search` / Claude `web_search` tool), at most this many searches per call. */
+  web_search?: { max_calls: number };
+}
+
+/** D-175: a web page the model actually found or cited during a call with `web_search`. */
+export interface WebSource {
+  url: string;
+  title: string;
 }
 
 export interface ModelRoute {
@@ -53,6 +61,8 @@ export interface Usage {
   cachedInputTokens?: number;
   /** Tokens written to the prompt cache. */
   cacheWriteTokens?: number;
+  /** D-175: web searches run during the call (OpenAI and Claude both bill $10 per 1,000). */
+  webSearches?: number;
 }
 
 /**

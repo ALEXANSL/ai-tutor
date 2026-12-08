@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { deckPromptSection, seededRoute } from "@/server/decks/team";
+import { ownerRules } from "@/server/quality/rules";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
@@ -113,7 +114,7 @@ async function startDigest(familyId: string, author: NonNullable<YouTubeSettings
   }));
   const route = await seededRoute(familyId, DESCRIPTION_ROLE, ROUTE, 90_000);
   const answer = await callStructured(DESCRIPTION_ROLE, {
-    system: deckPromptSection("youtube_digest"),
+    system: `${deckPromptSection("youtube_digest")}\n\n${await ownerRules(familyId, ["youtube"])}`,
     prompt: JSON.stringify({
       lessons: lessons.slice(0, DIGEST_MAX_SLIDES).map((l, i) => {
         const plan = fresh[i]!.payload.generated?.plan?.slides ?? [];

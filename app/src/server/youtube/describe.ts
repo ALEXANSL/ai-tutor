@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { deckPromptSection, seededRoute } from "@/server/decks/team";
+import { ownerRules } from "@/server/quality/rules";
 import { cleanWrittenTitle, richDescription, type WrittenDescription } from "@/lib/youtube-metadata";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 
@@ -38,7 +39,8 @@ export async function writeVideoDescription(family: string, lesson: { title: str
   const route = await seededRoute(family, DESCRIPTION_ROLE, ROUTE, 90_000);
   const slides = lessonOutline(lesson.deck);
   const answer = await callStructured(DESCRIPTION_ROLE, {
-    system: deckPromptSection("youtube_description"),
+    // D-175: Alex's stored rules for YouTube texts (no «Урок N», no НУШ claim, real topic, search words).
+    system: `${deckPromptSection("youtube_description")}\n\n${await ownerRules(family, ["youtube"])}`,
     prompt: JSON.stringify({ title: lesson.title, subject: lesson.subject, grade: lesson.grade, slides: slides.slice(0, 60) }).slice(0, 90000),
     schema,
   }, { familyId: family, ...(lesson.ref ? { ref: { table: "jobs", id: lesson.ref } } : {}) }, { ...defaultRouterDeps, loadRoute: async () => route });

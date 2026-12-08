@@ -4,6 +4,8 @@ import { deckPromptSection, seededRoute } from "@/server/decks/team";
 import { lessonSlideSource } from "@/server/decks/lesson-content";
 import { lessonQualitySchema, type LessonQuality } from "@/lib/youtube-quality";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { briefForAuthor } from "@/lib/quality";
+import { ownerRules } from "@/server/quality/rules";
 
 /**
  * D-150: the independent check of a finished lesson before it goes to the public channel.
@@ -31,13 +33,16 @@ export async function checkLessonQuality(family: string, id: string, deck: Narra
     };
   });
   const generated = deck.generated;
+  const research = generated?.team?.research;
   const lesson = generated ? (generated.source ?? await lessonSlideSource(family, generated.href).catch(() => "")) : "";
   const route = await seededRoute(family, QUALITY_ROLE, ROUTE, 120_000);
   const answer = await callStructured(QUALITY_ROLE, {
-    system: `${deckPromptSection("charter")}\n\n${deckPromptSection("youtube_quality")}\n\n${deckPromptSection("speech")}`,
+    system: `${deckPromptSection("charter")}\n\n${deckPromptSection("youtube_quality")}\n\n${deckPromptSection("speech")}\n\n${await ownerRules(family, ["lesson", "youtube"])}`,
     prompt: JSON.stringify({
       title: deck.title, subject: context.subject, grade: context.grade, slides,
       factSheet: generated?.team?.factSheet ?? null, lesson: lesson.slice(0, 60000),
+      // D-175: the online research behind the lesson (verified facts with sources, corrections).
+      research: research && !("skipped" in research) ? briefForAuthor(research) : null,
     }),
     schema: lessonQualitySchema,
   }, { familyId: family, ref: { table: "jobs", id } }, { ...defaultRouterDeps, loadRoute: async () => route });
