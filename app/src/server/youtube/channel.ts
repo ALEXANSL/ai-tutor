@@ -172,7 +172,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
   const uploads = await myUploads(access);
   const videos = uploads.filter(v => !authorVideos.has(v.id));
-  const seriesFound = findSeriesVideos(series, videos);
+  // Lesson videos never become cartoon episodes by a look-alike title.
+  const lessonIds = new Set(videos.filter(v => lessons.some(d => d.youtube?.videoId === v.id) || matchLesson(v.snippet.title, lessons)).map(v => v.id));
+  const seriesFound = findSeriesVideos(series, videos, lessonIds);
   const seriesVideos = new Set(seriesFound.keys());
   report.videos = videos.length;
 

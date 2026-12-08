@@ -4,7 +4,7 @@
  * get their own playlist in episode order, a title with the series name and the episode number,
  * a description from the episode, and a cover. Pure functions, unit-tested.
  */
-import { FAMILY_STORY, titleKey, withChannelFooter } from "./youtube-metadata";
+import { FAMILY_STORY, similarTitles, titleKey, withChannelFooter } from "./youtube-metadata";
 
 export interface SeriesEpisodeRef { title: string; logline: string; videoUrl?: string }
 export interface SeriesRef { id: string; title: string; idea: string; kind: "explainer" | "cartoon"; audience: "kids" | "adults"; episodes: SeriesEpisodeRef[] }
@@ -17,21 +17,53 @@ export function youtubeId(url: string | undefined) {
   return m ? m[1]! : null;
 }
 
-/** Which uploaded videos are episodes: by the pasted link first, else by the episode title in the video title. */
-export function matchSeriesVideos(series: SeriesRef[], videos: { id: string; snippet: { title: string } }[]) {
+/** "Серія 3", "серія 3", "Episode 3", "#3", "3. …" in a hand-uploaded video title, or null. */
+export function episodeNumber(title: string) {
+  const m = /(?:сері[яії]|епізод|episode|ep\.?|частина|№|#)\s*(\d{1,2})(?!\d)/iu.exec(title) ?? /^\s*(\d{1,2})\s*[.)\-–:]\s*\S/u.exec(title);
+  return m ? Number(m[1]) : null;
+}
+
+const words = (text: string) => new Set(text.toLowerCase().replace(/[’ʼ'`]/g, "").split(/[^\p{L}\d]+/u).filter(w => w.length >= 4).map(w => w.slice(0, 4)));
+const sharesWord = (a: string, b: string) => { const x = words(a); return [...words(b)].some(w => x.has(w)); };
+/** "Прометей дарує вогонь" ≈ "Прометей дарував вогонь людям": most words of the shorter title, by their first letters. */
+export function episodeLike(episode: string, video: string) {
+  const x = words(episode), y = words(video.replace(/\s+\|\s+[^|]*$/u, ""));
+  const shared = [...x].filter(w => y.has(w)).length;
+  const short = Math.min(x.size, y.size);
+  return short > 0 && shared >= Math.min(2, short) && shared / short >= 0.6;
+}
+
+/**
+ * Which uploaded videos are episodes: by the pasted link; else the episode title inside the video
+ * title; else (only among videos that are not lessons, `lessonIds`) a title that says almost the
+ * same, or the series name with "серія N" — Alex uploads the cartoons by hand with his own titles.
+ */
+export function matchSeriesVideos(series: SeriesRef[], videos: { id: string; snippet: { title: string } }[], lessonIds: ReadonlySet<string> = new Set()) {
   const found = new Map<string, SeriesVideo>();
   const taken = new Set<string>();
+  const has = (s: SeriesRef, index: number) => [...found.values()].some(f => f.seriesId === s.id && f.index === index);
+  const take = (id: string, seriesId: string, index: number) => { found.set(id, { seriesId, index }); taken.add(id); };
   for (const s of series) s.episodes.forEach((e, index) => {
     const id = youtubeId(e.videoUrl);
-    if (id && videos.some(v => v.id === id) && !taken.has(id)) { found.set(id, { seriesId: s.id, index }); taken.add(id); }
+    if (id && videos.some(v => v.id === id) && !taken.has(id)) take(id, s.id, index);
   });
   for (const s of series) s.episodes.forEach((e, index) => {
-    if ([...found.values()].some(f => f.seriesId === s.id && f.index === index)) return;
+    if (has(s, index)) return;
     const key = titleKey(e.title);
     if (key.split(" ").length < 2) return;
     const video = videos.find(v => !taken.has(v.id) && ` ${titleKey(v.snippet.title)} `.includes(` ${key} `));
-    if (video) { found.set(video.id, { seriesId: s.id, index }); taken.add(video.id); }
+    if (video) take(video.id, s.id, index);
   });
+  const free = () => videos.filter(v => !taken.has(v.id) && !lessonIds.has(v.id));
+  for (const s of series) s.episodes.forEach((e, index) => {
+    if (has(s, index)) return;
+    const video = free().find(v => similarTitles(e.title, v.snippet.title) || episodeLike(e.title, v.snippet.title));
+    if (video) take(video.id, s.id, index);
+  });
+  for (const s of series) for (const video of free()) {
+    const n = episodeNumber(video.snippet.title);
+    if (n && n <= s.episodes.length && !has(s, n - 1) && sharesWord(s.title, video.snippet.title)) take(video.id, s.id, n - 1);
+  }
   return found;
 }
 
