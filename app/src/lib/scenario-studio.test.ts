@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
+import { bulkEstimateUsd, cleanVideoUrl, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioRequestSchema, scenarioWorkActive, scenarioWorkSecondsLeft, seasonDigest, styleSample, type ScenarioEpisode, type ScenarioWork } from "./scenario-studio";
 
 const episode: ScenarioEpisode = { title: "Яйце", logline: "Малюк вилуплюється", script: { model: "m", at: "t", scenes: [
   { title: "Гніздо", narration: "Тихо в гнізді.", visualPrompt: "A nest of eggs at dawn" },
@@ -55,5 +55,20 @@ describe("scenario studio (D-169)", () => {
     const empty: ScenarioEpisode = { title: "x", logline: "y" };
     expect(styleSample({ episodes: [empty, episode] })).toContain("Тихо в гнізді.");
     expect(styleSample({ episodes: [empty, episode] }, [1])).toBeNull();
+  });
+  it("a series can continue earlier ones (seasons)", () => {
+    const base = { title: "Т", idea: "І", kind: "cartoon", audience: "kids", episodes: 3, minutes: 3, sourceText: "" };
+    const id = "0b6f4f4e-6a44-4b8f-9d0e-2d1b9c3a7e11";
+    expect(scenarioRequestSchema.parse({ ...base, continues: [id] }).continues).toEqual([id]);
+    expect(scenarioRequestSchema.safeParse({ ...base, continues: ["not-an-id"] }).success).toBe(false);
+    const digest = seasonDigest({ request: { ...base, kind: "cartoon", audience: "kids" }, look: "Tri", style: "Оповідач-бабуся", episodes: [episode] });
+    expect(digest.episodes).toEqual(["1. Яйце — Малюк вилуплюється"]);
+    expect(digest.style).toBe("Оповідач-бабуся");
+  });
+  it("adding episodes counts as background work and in the estimate", () => {
+    const work: ScenarioWork = { plan: false, extend: { count: 3, wish: "", write: true }, pending: [], total: 0, done: 0, failed: [], startedAt: "t", beatAt: "t" };
+    expect(scenarioWorkActive(work)).toBe(true);
+    expect(scenarioWorkSecondsLeft(work)).toBe(90);
+    expect(scenarioWorkSecondsLeft({ ...work, extend: { count: 3, wish: "", write: false } })).toBe(40);
   });
 });
