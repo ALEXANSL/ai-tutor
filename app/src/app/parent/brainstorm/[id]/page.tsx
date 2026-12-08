@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { loadSession } from "@/server/brainstorm/service";
-import { githubExportConfigured } from "@/server/brainstorm/export";
 import { BrainstormRoom } from "@/components/parent/brainstorm/BrainstormRoom";
 import { PageTitle } from "../../ui";
 
@@ -24,7 +23,7 @@ export default async function BrainstormSessionPage({ params }: { params: Promis
           <Link href="/parent/brainstorm?new=1#new" className="text-sm font-bold text-p-primary">＋ Нове</Link>
         </span>
       }>Мозковий штурм ШІ</PageTitle>
-      <BrainstormRoom initial={session} githubExport={githubExportConfigured()} />
+      <BrainstormRoom initial={session} />
     </>
   );
 }

@@ -271,9 +271,9 @@ export function missingReplies(s: Pick<BrainstormSession, "messages">, agent: Ag
     .map(a => AGENT_LABEL[a]).filter(name => !answered.has(name as Reply["to"]));
 }
 
-/** Repo path of a session's transcript: docs/brainstorm/<date>-<id8>.md (read by Claude Code and Codex). */
+/** D-169: file name of a downloaded record. Records are private: never commit them to the (public) repo. */
 export function exportPath(s: Pick<BrainstormSession, "id" | "createdAt">) {
-  return `docs/brainstorm/${s.createdAt.slice(0, 10)}-${s.id.slice(0, 8)}.md`;
+  return `brainstorm-${s.createdAt.slice(0, 10)}-${s.id.slice(0, 8)}.md`;
 }
 
 const STATE_UK: Record<BrainstormState, string> = {
@@ -494,7 +494,7 @@ export function devPlanPrompt(s: BrainstormSession) {
   return `Питання Алекса:\n${s.question}\n\nПідсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
 }
 
-/** The plan file both agents read and follow (docs/brainstorm/<date>-<id8>-plan.md). */
+/** The plan both agents follow; Alex hands it over (download or copy), it is not stored in the repo. */
 export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
   const tag = s.id.slice(0, 8);
   const lines = [
@@ -512,6 +512,7 @@ export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
     `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Зелений PR зливає його автор (правило проєкту) і пише результат Алексу.`,
     "4. Якщо задача вимагає змін у чужій зоні або нового платного сервісу — не роби, а напиши Алексу, що потрібно.",
     "5. Документи — джерело правди: рішення спершу в `docs/01-requirements.md` / `docs/STATUS.md`, потім код.",
+    "6. Репозиторій публічний: не коміть цей план і запис обговорення, не цитуй їх дослівно в PR чи комітах.",
     "",
   ];
   if (plan.needsAlex.length) lines.push("## Потрібно від Алекса до старту", "", ...plan.needsAlex.map(x => `- ${x}`), "");

@@ -89,7 +89,6 @@ export function getServerSecret(
     | "ELEVENLABS_VOICE_ID"
     | "ELEVENLABS_MODEL_ID"
     // D-152: fine-grained GitHub token (Contents: write on this repo) for brainstorm transcripts.
-    | "GITHUB_BRAINSTORM_TOKEN",
 ): string | null {
   return process.env[name]?.trim() || null;
 }
