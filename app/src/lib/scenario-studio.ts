@@ -66,6 +66,12 @@ export function lengthTarget(r: Pick<ScenarioRequest, "minutes" | "minutesMax">)
   const max = Math.max(r.minutes, r.minutesMax ?? r.minutes);
   return { min: Math.round(r.minutes * WORDS_PER_MINUTE * 0.95), aim: Math.round(((r.minutes + max) / 2) * WORDS_PER_MINUTE), max: Math.round(max * WORDS_PER_MINUTE * 1.1), label: max > r.minutes ? `${r.minutes}–${max} хв` : `${r.minutes} хв` };
 }
+/** Writers undershoot a total word count; a fixed number of scenes with a per-scene budget (aim + 10 %) lands near the target. */
+export function sceneBudget(aim: number) {
+  const words = Math.round(aim * 1.1);
+  const scenes = Math.min(30, Math.max(2, Math.round(words / 65)));
+  return { words, scenes, perScene: Math.round(words / scenes) };
+}
 export function minutesOf(scenes: { narration: string }[]) {
   return narrationWords(scenes) / WORDS_PER_MINUTE;
 }

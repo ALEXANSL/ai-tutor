@@ -5,7 +5,7 @@ import { AiNotConfiguredError } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { enqueueJob, registerJobHandler } from "@/server/jobs/runner";
-import { scenarioBriefSchema, type ScenarioBrief, SCENARIO_AGES, SCENARIO_FORMATS, WORDS_PER_MINUTE, lengthTarget, ageOf, formatOf, narrationWords, scenarioCheckSchema, type ScenarioAge, type ScenarioFormat, SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioScene, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
+import { sceneBudget, scenarioBriefSchema, type ScenarioBrief, SCENARIO_AGES, SCENARIO_FORMATS, WORDS_PER_MINUTE, lengthTarget, ageOf, formatOf, narrationWords, scenarioCheckSchema, type ScenarioAge, type ScenarioFormat, SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioScene, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
 
 export const SCENARIO_SERIES = "scenario.series";
 /** Background job that writes the plan and queued scripts of one series. */
@@ -194,6 +194,7 @@ async function generateScript(familyId: string, series: ScenarioSeries, index: n
   const same = isConsistent(r);
   const format = formatOf(r);
   const length = lengthTarget(r);
+  const budget = sceneBudget(length.aim);
   const consistency = same
     ? `ОДНАКОВИЙ СТИЛЬ СЕРІЙ: тримайся style серії (диктор, тон, будова серії)${format === "cartoon" ? " і look (ті самі персонажі з тією самою зовнішністю)" : ""}. Якщо style чи styleSample суперечать вимогам автора — виконуй вимоги автора. styleSample — уривок уже написаної серії: тримай манеру, але не повторюй текст.`
     : "Кожна серія може мати власну подачу.";
@@ -201,30 +202,30 @@ async function generateScript(familyId: string, series: ScenarioSeries, index: n
 ${consistency}${seasons.length ? `\n${SEASON_RULE}` : ""}${series.brief ? "\nbrief — затверджений аналіз: спирайся на verifiedFacts і mustHave, не використовуй doNotUse і notNow." : ""}
 Сцени: кожна — назва, ДОСЛІВНИЙ текст диктора (без ремарок і markdown) і visualPrompt англійською.
 VISUALPROMPT — ДИНАМІЧНИЙ ФІЛЬМ, а не слайди (Pictory робить рівно те, що написано): 2–4 різні кадри у форматі "SHOT 1: … | SHOT 2: …", для кожного — що саме в кадрі, дія чи рух у кадрі, рух камери (drone flyover, slow dolly-in, tracking shot, pan, macro close-up, time-lapse), світло й настрій, перехід до наступного кадру. Кадри змінюються разом із тим, про що говорить диктор у цей момент. Не повторюй кадри з інших сцен; чергуй загальні, середні й крупні плани.${format === "cartoon" && same ? " Персонажів описуй так само, як у look." : ""}
-ТРИВАЛІСТЬ — ОБОВ'ЯЗКОВО ${length.label}: текст диктора разом ≈ ${length.aim} слів, не менше ${length.min} і не більше ${length.max} (диктор читає ~${WORDS_PER_MINUTE} слів за хвилину). Кількість сцен не обмежена «7»: одна сцена на 20–30 секунд, тобто приблизно ${Math.round(length.aim / 65)}–${Math.min(30, Math.round(length.aim / 43))} сцен. Розкривай тему глибоко: передісторія, сама легенда чи подія детально, де й коли це записано чи сталося, реальні місця, що з нею пов'язані, цікаві деталі, значення сьогодні. Початок — інтрига чи питання, кінець — висновок і місток до наступної серії.`;
+ТРИВАЛІСТЬ — ОБОВ'ЯЗКОВО ${length.label}: текст диктора разом ≈ ${budget.words} слів, не менше ${length.min} і не більше ${length.max} (диктор читає ~${WORDS_PER_MINUTE} слів за хвилину). Моделі зазвичай пишуть коротше, ніж просять, тому тримай бюджет: рівно ${budget.scenes} сцен (можна ±1), у КОЖНІЙ ${budget.perScene - 10}–${budget.perScene + 15} слів тексту диктора. Перед відповіддю порахуй слова в кожній сцені й допиши ті, що коротші. Розкривай тему глибоко: передісторія, сама легенда чи подія детально, де й коли це записано чи сталося, реальні місця, що з нею пов'язані, цікаві деталі, значення сьогодні. Початок — інтрига чи питання, кінець — висновок і місток до наступної серії.`;
   const prompt = { series: r.title, idea: r.idea, viewers: SCENARIO_AGES[ageOf(r)], format: SCENARIO_FORMATS[format].title, look: same ? series.look : null, style: same ? series.style ?? null : null, styleSample: same ? sample : null,
-    targetLength: length.label, targetNarrationWords: length.aim, minNarrationWords: length.min,
+    targetLength: length.label, targetNarrationWords: budget.words, minNarrationWords: length.min, sceneCount: budget.scenes, wordsPerScene: budget.perScene,
     episode: { number: index + 1, of: series.episodes.length, title: episode.title, logline: episode.logline }, parentNotes: r.notes || null, episodeNote: episode.note || null,
     neighbours: series.episodes.map((e, i) => `${i + 1}. ${e.title}`), authorText: r.sourceText || null,
     previousSeasons: seasons.length ? seasons.map(d => ({ title: d.title, episodes: d.episodes })) : null, brief: briefFor(series) };
   let cost = 0;
-  const write = async (feedback: string[] | null) => {
+  const write = async (feedback: string[] | null, previous: ScenarioScene[] | null) => {
     const result = await callStructured(ROLE, {
       system: feedback ? `${system}\n\nПОПЕРЕДНІЙ ВАРІАНТ ВІДХИЛЕНО. Виправ усе з переліку problems і напиши сценарій наново повністю.` : system,
-      prompt: JSON.stringify(feedback ? { ...prompt, problems: feedback } : prompt),
+      prompt: JSON.stringify(feedback ? { ...prompt, problems: feedback, previousWordsPerScene: previous?.map(sc => narrationWords([sc])) ?? null } : prompt),
       schema: scenarioScenesSchema,
     }, { familyId });
     cost += result.costUsd;
     return { scenes: scenarioScenesSchema.parse(result.result).scenes, model: result.model.model };
   };
-  let script = await write(null);
+  let script = await write(null, null);
   let check: { ok: boolean; problems: string[] } | null = null;
   // Up to two rewrites: the check finds unmet wishes, wrong tone or invented facts; the length is counted by code.
   for (let round = 0; round < 3; round++) {
     check = await checkScript(familyId, r, episode.note ?? null, script.scenes).then(c => { cost += c.costUsd; return c.check; }).catch(() => lengthCheck(r, script.scenes));
     // A rewrite starts only if it can finish in this invocation; otherwise the script is kept with the problems shown.
     if (check.ok || round === 2 || deadline - Date.now() < START_GUARD_MS) break;
-    script = await write(check.problems);
+    script = await write(check.problems, script.scenes);
   }
   return { scenes: script.scenes, model: script.model, costUsd: cost, ...(check ? { check } : {}) };
 }
