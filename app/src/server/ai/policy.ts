@@ -48,9 +48,13 @@ export function fallbackOf(route: ModelRoute, used: ModelRef): ModelRef | null {
   return fb.provider === used.provider && fb.model === used.model ? null : fb;
 }
 
-/** Estimated USD cost of one call; unknown price → 0 (and the caller logs it). */
+/** D-175: OpenAI `web_search` and Claude `web_search` both cost $10 per 1,000 searches (2026-12). */
+export const WEB_SEARCH_USD = 0.01;
+
+/** Estimated USD cost of one call; unknown price → 0 tokens (and the caller logs it). Web searches always count. */
 export function estimateCostUsd(price: ModelPrice | null, usage: Usage): number {
-  if (!price) return 0;
+  const searches = (usage.webSearches ?? 0) * WEB_SEARCH_USD;
+  if (!price) return Math.round(searches * 1e6) / 1e6;
   const cached = usage.cachedInputTokens ?? 0;
   const written = usage.cacheWriteTokens ?? 0;
   const cacheRead = price.cache_read_usd_per_mtok ?? price.input_usd_per_mtok;
@@ -60,5 +64,5 @@ export function estimateCostUsd(price: ModelPrice | null, usage: Usage): number 
     cached * cacheRead +
     written * cacheWrite +
     usage.outputTokens * price.output_usd_per_mtok;
-  return Math.round((usd / 1_000_000) * 1e6) / 1e6;
+  return Math.round((usd / 1_000_000 + searches) * 1e6) / 1e6;
 }

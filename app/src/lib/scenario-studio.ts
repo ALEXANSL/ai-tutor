@@ -99,7 +99,7 @@ export const scenarioBriefSchema = z.object({
   summary: z.string().trim().min(1).max(1500),
   facts: briefList, doubtful: briefList, must: briefList, nice: briefList, later: briefList,
 });
-export type ScenarioBrief = z.infer<typeof scenarioBriefSchema> & { at: string; edited?: boolean };
+export type ScenarioBrief = z.infer<typeof scenarioBriefSchema> & { at: string; edited?: boolean; web?: boolean };
 export const SCENARIO_BRIEF_ESTIMATE_USD = 0.04;
 export const BRIEF_SECTIONS = [
   ["facts", "Перевірені факти й джерела", "Що ШІ знає напевно: факти, дати, де записано чи знайдено."],

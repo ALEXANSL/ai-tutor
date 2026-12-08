@@ -21,6 +21,7 @@ import {
   type RouteParams,
   type Usage,
   type VisionDocument,
+  type WebSource,
 } from "./types";
 
 /**
@@ -36,6 +37,8 @@ export interface ProviderAdapters {
     (req: { model: string; system: string; prompt: PromptContent; schema: z.ZodType; params: RouteParams }) => Promise<{
       data: unknown;
       usage: Usage;
+      /** D-175: pages found or cited when the route allows `web_search`. */
+      sources?: WebSource[];
     }>
   >;
   embed: Record<
@@ -100,6 +103,8 @@ export interface RoutedResult<T> {
   model: ModelRef;
   costUsd: number;
   fallbackUsed: boolean;
+  /** D-175: web pages the model found or cited (only for routes with `web_search`). */
+  sources?: WebSource[];
 }
 
 async function routed<T>(
@@ -107,7 +112,7 @@ async function routed<T>(
   kind: keyof ProviderAdapters,
   ctx: CallContext,
   deps: RouterDeps,
-  run: (model: ModelRef, params: RouteParams) => Promise<{ value: T; usage: Usage }>,
+  run: (model: ModelRef, params: RouteParams) => Promise<{ value: T; usage: Usage; sources?: WebSource[] }>,
 ): Promise<RoutedResult<T>> {
   const route = await deps.loadRoute(ctx.familyId, role);
   if (!route) throw new AiNotConfiguredError(`no model route for role "${role}"`);
@@ -132,7 +137,7 @@ async function routed<T>(
       ...(ctx.jobId ? { job_id: ctx.jobId } : {}),
     };
     try {
-      const { value, usage } = await run(model, route.params);
+      const { value, usage, sources } = await run(model, route.params);
       const price = await deps.loadPrice(model.provider, model.model);
       if (!price) {
         // 2026-10-01 incident: a missing `model_prices` row silently made
@@ -161,7 +166,7 @@ async function routed<T>(
         cost_usd: costUsd,
         latency_ms: deps.now() - started,
       });
-      return { result: value, model, costUsd, fallbackUsed };
+      return { result: value, model, costUsd, fallbackUsed, ...(sources ? { sources } : {}) };
     } catch (e) {
       if (e instanceof BackgroundResponsePending) throw e;
       if (!(e instanceof AiNotConfiguredError)) {
@@ -201,8 +206,8 @@ export async function callStructured<S extends z.ZodType>(
   deps: RouterDeps = defaultRouterDeps,
 ): Promise<RoutedResult<z.infer<S>>> {
   return routed(role, "structured", ctx, deps, async (model, params) => {
-    const { data, usage } = await deps.providers.structured[model.provider]!({ model: model.model, ...req, params });
-    return { value: data as z.infer<S>, usage };
+    const { data, usage, sources } = await deps.providers.structured[model.provider]!({ model: model.model, ...req, params });
+    return { value: data as z.infer<S>, usage, ...(sources ? { sources } : {}) };
   });
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { StoredResearch } from "./quality";
 
 /**
  * ADR-052: the lesson team that writes a narrated deck. Each role is one model
@@ -6,7 +7,7 @@ import { z } from "zod";
  * Schemas use only required fields (OpenAI strict JSON schema and Claude
  * structured output both accept them).
  */
-export const DECK_TEAM_ROLES = ["analyst", "council", "teacher", "art", "review", "editor"] as const;
+export const DECK_TEAM_ROLES = ["analyst", "research", "council", "teacher", "art", "review", "editor"] as const;
 export type DeckTeamRole = (typeof DECK_TEAM_ROLES)[number];
 
 export const factSheetSchema = z.object({
@@ -65,6 +66,8 @@ export function needsEditing(review: DeckReview) {
 
 export interface DeckTeamState {
   factSheet?: FactSheet;
+  /** D-175: request analysis + online research with sources; `skipped` when it was off or failed (the deck goes on). */
+  research?: StoredResearch | { skipped: string };
   brief?: TeachingBrief;
   script?: { slides: NonNullable<DeckTeamState["scriptParts"]>[number] };
   /** D-145: the teacher writes a long deck in parts; `script` is set once all parts exist. */
@@ -81,12 +84,21 @@ export interface DeckTeamState {
   verbatim?: boolean[];
   /** Roles whose primary model failed; the next attempt uses the role's reserve model. */
   fallback?: DeckTeamRole[];
+  /** D-175: the second review round after the editor (on by default; settings «Глибока перевірка»). */
+  recheck?: boolean;
+  /** D-175: 2 while the editor works on the second round's fixes. */
+  round?: number;
+  /** D-175: every review round, for the short report on the deck page. */
+  rounds?: { round: number; verdict: DeckReview["verdict"]; scores: DeckReview["scores"]; summary: string; fixes: number }[];
+  /** D-175: what the second review still found serious after both rounds — shown to Alex. */
+  forAlex?: DeckReview["fixes"];
   /** Model that actually answered for each finished role ("provider/model"). */
   models?: Partial<Record<DeckTeamRole, string>>;
 }
 
 export const DECK_TEAM_STAGE: Record<DeckTeamRole, string> = {
   analyst: "Аналітик джерел складає паспорт фактів уроку.",
+  research: "Дослідник шукає в інтернеті найкращі методики й перевіряє факти.",
   council: "Педагогічна рада (методист, предметник, психолог) продумує урок.",
   teacher: "Учитель-оповідач пише слайди й текст диктора.",
   art: "Художній директор добирає карти, фото й ілюстрації.",
@@ -97,10 +109,13 @@ export const DECK_TEAM_STAGE: Record<DeckTeamRole, string> = {
 /** The next role to run, or undefined when the plan is ready. */
 export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | undefined {
   if (!team?.factSheet) return "analyst";
+  if (!team.research && !team.brief) return "research";
   if (!team.brief) return "council";
   if (!team.script) return "teacher";
   if (!team.draft) return "art";
   if (!team.review) return "review";
   if (!team.edited && needsEditing(team.review)) return "editor";
+  // D-175: after the editor, the reviewer looks once more (round 2) unless that was switched off.
+  if (team.edited && team.recheck && (team.round ?? 1) < 2) return "review";
   return undefined;
 }

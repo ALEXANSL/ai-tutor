@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { DeckReview } from "@/lib/deck-team";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), material: vi.fn(), route: vi.fn(), upsert: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), material: vi.fn(), route: vi.fn(), upsert: vi.fn(), settings: vi.fn(), research: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/ai/router", () => ({ callStructured: f.call, defaultRouterDeps: { providers: { structured: {} } } }));
 vi.mock("./store", () => ({ updateDeck: f.update }));
 vi.mock("./lesson-content", () => ({ lessonSlideSource: f.material }));
 vi.mock("@/server/studio/gemini", () => ({ geminiStudio: vi.fn() }));
+vi.mock("@/server/quality/rules", () => ({ qualitySettings: f.settings, ownerRules: async () => "Правила Алекса: тест" }));
+vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
 import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES } from "./team";
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   deck = { driveId: "", subjectId: "s", state: "processing", title: "Міфи Греції", revision: 0, slides: [], error: "", published: false, generated: { href: "/l/1", wishes: "" } };
   f.material.mockResolvedValue("Текст уроку про Олімп");
+  f.settings.mockResolvedValue({ research: false, recheck: false, rules: "" });
   f.upsert.mockResolvedValue({ error: null });
   let current = "";
   f.route.mockImplementation(async () => ({ data: route(current), error: null }));
@@ -44,6 +47,44 @@ beforeEach(() => {
   });
   f.upsert.mockImplementation(async (row: { role?: string }) => { if (row.role) current = row.role; return { error: null }; });
   f.update.mockImplementation(async (_f, _id, prev, patch) => { deck = { ...prev, ...patch, revision: prev.revision + 1 }; return deck; });
+});
+
+describe("research and the second review round (D-175)", () => {
+  const research = { summary: "Як зрозуміли", audience: "6 клас", format: "15 хв", must: ["Олімп"], nice: [], later: [], methods: [{ name: "Карта", apply: "показати", source: "" }],
+    facts: [{ fact: "Олімп — 2917 м", sources: ["https://en.wikipedia.org/wiki/Mount_Olympus"] }], corrections: [], doubtful: ["точна дата"], sources: [], model: "openai/gpt-5.4", web: true, costUsd: 0.2, at: "" };
+  it("researches online, gives the brief to the council and reviews again after the editor", async () => {
+    f.settings.mockResolvedValue({ research: true, recheck: true, rules: "" });
+    f.research.mockResolvedValue(research);
+    const reviews = [review({ verdict: "revise", fixes: [{ slide: 1, problem: "Немає питання", fix: "Додай питання" }] }), review()];
+    answers["deck.editor"] = { slides: [{ ...slide, ...visual, narration: "А як думаєш?" }] };
+    f.call.mockImplementation(async (role: string, _req, _ctx, deps) => {
+      const r = await deps.loadRoute();
+      return { result: role === "deck.review" ? reviews.shift() : answers[role], model: { provider: r.primary_provider, model: r.primary_model } };
+    });
+    for (let i = 0; i < 7; i++) await step();
+    expect(deck.generated?.plan).toBeUndefined();
+    await step();
+    expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.art", "deck.review", "deck.editor", "deck.review"]);
+    expect(f.research).toHaveBeenCalledOnce();
+    expect(JSON.parse(f.call.mock.calls[1]![1].prompt).research.must).toEqual(["Олімп"]);
+    expect(f.call.mock.calls[1]![1].system).toContain("Правила Алекса: тест");
+    // The reviewer may search the web; the second round sees the editor's slides and the earlier fixes.
+    expect((await f.call.mock.calls[4]![3].loadRoute()).params.web_search).toEqual({ max_calls: 5 });
+    const second = JSON.parse(f.call.mock.calls[6]![1].prompt);
+    expect(second.round).toBe(2);
+    expect(second.slides[0].narration).toBe("А як думаєш?");
+    expect(deck.generated?.team?.rounds?.map(r => r.round)).toEqual([1, 2]);
+    expect(deck.generated?.plan?.slides[1]).toMatchObject({ narration: "А як думаєш?" });
+  });
+
+  it("goes on without research when it fails (no hard stop)", async () => {
+    f.settings.mockResolvedValue({ research: true, recheck: false, rules: "" });
+    f.research.mockRejectedValue(new Error("network"));
+    answers["deck.review"] = review();
+    for (let i = 0; i < 6; i++) await step();
+    expect(deck.generated?.team?.research).toEqual({ skipped: "error" });
+    expect(deck.generated?.plan).toBeDefined();
+  });
 });
 
 describe("lesson team (ADR-052)", () => {
