@@ -22,3 +22,32 @@ it("reads the duration ffmpeg prints", () => {
 it("writes a concat list with escaped quotes", () => {
   expect(concatList(["/t/v0.mp4", "/t/it's.mp4"])).toBe("file '/t/v0.mp4'\nfile '/t/it'\\''s.mp4'\n");
 });
+
+it("D-176: re-encodes the brand intro like the slides and glues it in front without drift", async () => {
+  const { introArgs, SEGMENT_TIMESCALE, INTRO_MAX_SECONDS } = await import("./video-args");
+  const silent = introArgs("/t/in.mov", "/t/intro.mp4", false).join(" ");
+  expect(silent).toContain("anullsrc"); expect(silent).toContain(`-video_track_timescale ${SEGMENT_TIMESCALE}`); expect(silent).toContain(`-t ${INTRO_MAX_SECONDS}`);
+  expect(introArgs("/t/in.mp4", "/t/intro.mp4", true).join(" ")).toContain("[0:a]aresample=44100");
+
+  // With the real ffmpeg (bundled in node_modules): picture and sound of the joined file end together.
+  const { existsSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const ffmpeg = (await import("ffmpeg-static")).default as unknown as string | null;
+  if (!ffmpeg || !existsSync(ffmpeg)) return;
+  const dir = mkdtempSync(`${tmpdir()}/intro-`), f = (n: string) => `${dir}/${n}`;
+  const run = (args: string[]) => spawnSync(ffmpeg, args, { encoding: "utf8" });
+  run(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=8", "-c:v", "libx264", f("clip.mp4")]);
+  run(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:s=1280x720:d=1", "-frames:v", "1", f("slide.png")]);
+  run(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=4", "-ar", "44100", "-ac", "2", f("a.wav")]);
+  run(segmentArgs(f("slide.png"), f("a.wav"), f("seg.mp4"), 4));
+  run(introArgs(f("clip.mp4"), f("intro.mp4"), false));
+  writeFileSync(f("list.txt"), concatList([f("intro.mp4"), f("seg.mp4"), f("seg.mp4")]));
+  run(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", f("list.txt"), "-c", "copy", f("joined.mp4")]);
+  const end = (stream: string) => {
+    const t = /time=(\d+):(\d+):([\d.]+)(?![\s\S]*time=)/.exec(run(["-i", f("joined.mp4"), "-map", stream, "-f", "null", "-"]).stderr);
+    return t ? Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) : NaN;
+  };
+  expect(end("0:v")).toBeCloseTo(14, 0);
+  expect(Math.abs(end("0:v") - end("0:a"))).toBeLessThan(0.2);
+}, 60_000);

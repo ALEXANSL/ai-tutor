@@ -28,7 +28,7 @@ const written = { heading: slide.heading, takeaway: slide.takeaway, narration: s
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
   "deck.analyst": { subject: "Історія", topic: "Міфи", textbookGoals: [], keyFacts: [{ fact: "Олімп — гора", evidence: "гора Олімп" }], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [], readings: [] },
-  "deck.council": { goals: { know: [], understand: [], able: [] }, bigIdeas: ["Боги"], misconceptions: [], hook: "Загадка", associations: [], emotionalArc: "", ageNotes: "", expertNotes: "", slidePlan: [{ purpose: "гачок", idea: "Олімп", image: "Mount Olympus" }], checkQuestions: [] },
+  "deck.council": { goals: { know: [], understand: [], able: [] }, bigIdeas: ["Боги"], misconceptions: [], hook: "Загадка", promise: ["хто жив на Олімпі"], associations: [], emotionalArc: "", ageNotes: "", expertNotes: "", slidePlan: [{ purpose: "гачок", idea: "Олімп", image: "Mount Olympus" }], checkQuestions: [] },
   "deck.teacher": { slides: [slide] },
   "deck.art": { visuals: [visual] },
 };
@@ -97,8 +97,10 @@ describe("lesson team (ADR-052)", () => {
     expect(JSON.parse(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
     expect(f.call.mock.calls[4]![1].system).toContain("незалежний рецензент");
     expect(deck.generated?.plan?.slides).toEqual([
-      expect.objectContaining({ cover: true, heading: deck.title, visual: { kind: "none" }, narration: expect.stringContaining(deck.title) }),
+      // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
+      expect.objectContaining({ cover: true, heading: deck.title, visual: { kind: "none" }, promise: ["хто жив на Олімпі"], narration: expect.stringContaining("ти дізнаєшся: хто жив на Олімпі") }),
       { ...written, ...visual, imagePrompt: "" },
+      expect.objectContaining({ outro: true, heading: "Що далі?" }),
     ]);
     // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).
     expect(JSON.parse(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
@@ -158,7 +160,7 @@ describe("lesson team (ADR-052)", () => {
     for (let i = 0; i < 10; i++) await step();
     expect(teacherCalls).toEqual([{ from: 1, to: 10, previous: 0 }, { from: 11, to: 20, previous: 10 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
-    const slides = deck.generated?.plan?.slides.slice(1) ?? [];
+    const slides = deck.generated?.plan?.slides.slice(1, -1) ?? [];
     expect(slides).toHaveLength(20);
     // Only the part with slide 12 went to the editor; the other parts kept their text.
     expect(f.call.mock.calls.filter(c => c[0] === "deck.editor")).toHaveLength(1);

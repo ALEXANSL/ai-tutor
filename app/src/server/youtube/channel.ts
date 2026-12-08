@@ -1,6 +1,7 @@
 import "server-only";
 import { AUTHOR_PLAYLIST } from "@/lib/youtube-digest";
 import { START_HERE_PLAYLIST, startHereDescription, startHereVideos } from "@/lib/youtube-start-here";
+import { withPlaylistLink } from "@/lib/deck-opening";
 import { similarTitles, sameLessonContent, CHAPTERS_HEADING, FAMILY_STORY, FEEDBACK_EMAIL, withChannelFooter, hasChapters, withChapters, NOT_OFFICIAL, withoutParagraphNumbers, channelKeywords, duplicateUploads, titleKey, isThinAutoDescription, matchLesson, playlistDescription, searchPhrases, searchTitle, matchPlaylist, playlistGrade, playlistKey, playlistTitle, sectionTitle, videoDescription, videoTags, YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
@@ -161,13 +162,18 @@ export async function tidyChannel(access: string, family: string, settings: YouT
 
   // 2. Videos: description, tags, category and the "made for kids" mark where missing.
   const videoSubject = new Map<string, string>();
+  // D-176: the subject playlist of each lesson video, linked from its description.
+  const videoPlaylist = new Map<string, { id: string; title: string }>();
   for (const playlist of playlists) {
     if (isAuthorList(playlist)) {
       for (const id of await playlistVideoIds(access, playlist.id)) authorVideos.add(id);
       continue;
     }
     if (isStartList(playlist) || isSeriesList(playlist)) continue;
-    for (const id of await playlistVideoIds(access, playlist.id)) videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
+    for (const id of await playlistVideoIds(access, playlist.id)) {
+      videoSubject.set(id, subjectOfPlaylist.get(playlist.id) ?? "");
+      videoPlaylist.set(id, playlist);
+    }
   }
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
   const uploads = await myUploads(access);
@@ -284,7 +290,10 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     const subject = videoSubject.get(video.id) || null;
     const own = gradeOf(subject);
     const title = searchTitle(video.snippet.title, subject, own);
-    const description = withChannelFooter(withoutParagraphNumbers(video.snippet.description ?? ""));
+    const list = videoPlaylist.get(video.id);
+    const footed = withChannelFooter(withoutParagraphNumbers(video.snippet.description ?? ""));
+    // D-176: viewers who come from a playlist watch four times longer (channel statistics 2026-12-08).
+    const description = list && playlistKey(subject ?? "") ? withPlaylistLink(footed, list.id, list.title) : footed;
     const phrase = searchPhrases(subject, own)[0]!;
     const tagged = (video.snippet.tags ?? []).includes(phrase);
     if (title === video.snippet.title && tagged && description === (video.snippet.description ?? "")) continue;

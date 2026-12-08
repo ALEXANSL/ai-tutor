@@ -7,6 +7,8 @@ import { channelLessons } from "@/server/youtube/agent";
 import { currentGrade, getYouTubeSettings } from "@/server/youtube/settings";
 import { uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { YouTubePanel } from "@/components/parent/YouTubePanel";
+import { ChannelIntroPanel } from "@/components/parent/ChannelIntroPanel";
+import { createServiceClient } from "@/server/supabase/clients";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { playlistsByGrade, youtubeStudioLists, type StudioVideo } from "@/lib/youtube-studio";
 import { PageTitle, Panel, parentButton } from "../ui";
@@ -32,6 +34,9 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     listSubjects(familyId).catch(() => []),
   ]);
   const names = new Map(subjects.map(s => [s.id, s.name]));
+  // D-176: a short-lived link to watch the uploaded brand intro on this page.
+  const introUrl = settings?.intro ? await createServiceClient().storage.from("video_lessons").createSignedUrl(settings.intro.path, 3600)
+    .then(r => r.data?.signedUrl ?? null, () => null) : null;
   const lists = youtubeStudioLists(videos);
   const playlists = settings ? playlistsByGrade(settings.playlists, id => names.get(id)) : [];
   // Newest first (decks come ordered by creation), lessons and «Від автора» together.
@@ -108,6 +113,9 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
       </li>)}</ul> : <p className="text-sm text-p-muted">На каналі ще немає уроків із застосунку.</p>}
     </section>
 
+    {via === "account" && <div className="mb-6"><Panel title="Заставка каналу">
+      <ChannelIntroPanel intro={settings.intro ? { url: introUrl, name: settings.intro.name, when: date(settings.intro.at) } : null} />
+    </Panel></div>}
     <Panel title="Канал і налаштування">{panel}</Panel>
   </div>;
 }

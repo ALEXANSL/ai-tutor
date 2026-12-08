@@ -41,3 +41,29 @@ export function segmentArgs(image: string, audio: string, output: string, second
 export function concatList(paths: string[]): string {
   return paths.map(p => `file '${p.replace(/'/g, "'\\''")}'`).join("\n") + "\n";
 }
+
+/** D-176: the channel's brand intro is cut to this length at most (Alex: 2–3 s, loud and bright). */
+export const INTRO_MAX_SECONDS = 6;
+export const INTRO_FPS = 25;
+/** The video time scale ffmpeg gives the 2 fps slide segments (checked in video-args.test.ts). */
+export const SEGMENT_TIMESCALE = 16384;
+
+/**
+ * D-176: the uploaded brand intro re-encoded like the slide segments (same size, codec, pixel
+ * format and sound), so it is simply glued in front of the lesson. Silent sound is added when the
+ * clip has none, otherwise the joined video would lose its sound track.
+ */
+export function introArgs(input: string, output: string, hasAudio: boolean): string[] {
+  const video = `[0:v]scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=decrease,pad=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=white,fps=${INTRO_FPS},format=yuv420p[v]`;
+  const audio = hasAudio ? "[0:a]aresample=44100,aformat=channel_layouts=stereo[a]" : "[1:a]aformat=channel_layouts=stereo[a]";
+  return [
+    "-hide_banner", "-loglevel", "error", "-y", "-i", input,
+    ...(hasAudio ? [] : ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
+    "-filter_complex", `${video};${audio}`, "-map", "[v]", "-map", "[a]",
+    // The slides' MP4 time scale (ffmpeg picks 16384 for 2 fps): the joined file keeps the first
+    // part's scale, so a different one would make the slides drift away from their voice.
+    "-c:v", "libx264", "-preset", "veryfast", "-r", String(INTRO_FPS), "-video_track_timescale", String(SEGMENT_TIMESCALE),
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+    "-t", String(INTRO_MAX_SECONDS), "-shortest", output,
+  ];
+}

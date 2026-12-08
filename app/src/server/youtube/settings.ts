@@ -43,6 +43,8 @@ export interface YouTubeSettings {
   covers?: { version: number; done: string[]; blocked?: string };
   /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */
   chapters?: { version: number; done: string[] };
+  /** D-176: the channel's 2–6 s brand intro (file in the video_lessons bucket), put before every new lesson video. */
+  intro?: { path: string; at: string; name?: string };
   /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
   startHere?: { playlistId: string; videos: string[] };
 }

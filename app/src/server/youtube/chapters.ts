@@ -24,7 +24,9 @@ export async function lessonChapters(family: string, id: string, deck: NarratedD
       if (!length) throw new Error("audio length unknown");
       return length + SLIDE_PAUSE_SECONDS;
     }));
-    return videoChapters(deck.title, deck.slides.map((_, i) => ({ heading: plan[i]?.heading ?? "", seconds: seconds[i]! })));
+    // D-176: the brand intro plays before the title slide, so it belongs to «Вступ».
+    const intro = deck.video?.intro ?? 0;
+    return videoChapters(deck.title, deck.slides.map((_, i) => ({ heading: plan[i]?.heading ?? "", seconds: seconds[i]! + (i === 0 ? intro : 0) })));
   } catch (error) {
     console.error(`youtube chapters skipped: ${(error as Error).message}`);
     return "";

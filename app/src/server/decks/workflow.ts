@@ -46,7 +46,7 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
     if (fresh?.state !== "ready" || fresh.video?.state !== "pending" || fresh.video.runId !== video.runId) return;
     const at = new Date().toISOString();
     if ("bytes" in result) {
-      const ready = { state: "ready" as const, bytes: result.bytes, at };
+      const ready = { state: "ready" as const, bytes: result.bytes, at, ...(result.intro ? { intro: result.intro } : {}) };
       // ADR-054: a published lesson goes to YouTube (again, if its video was re-rendered).
       const settings = await getYouTubeSettings(family).catch(() => null);
       const next = { ...fresh, video: ready };

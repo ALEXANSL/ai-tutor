@@ -145,3 +145,23 @@ it("D-155: a deck whose longest heading needs a smaller size uses that size on e
   expect(deckSizes({ heading: 12 }).heading).toBe(26);
   expect(deckSizes({}).body).toBe(TYPE_SCALE.body);
 });
+
+it("D-176: the title slide lists what the child will learn; the last slide invites to the playlist", async () => {
+  const { outroSlide } = await import("@/lib/deck-opening");
+  const jpeg = await sharp({ create: { width: 320, height: 180, channels: 3, background: "#C98A4B" } }).jpeg().toBuffer();
+  const base: LessonSlidePlan["slides"][number] = { heading: "Цивілізації Стародавнього Сходу", takeaway: "", caption: "", photoQuery: "", narration: "Почнімо!", visual: { kind: "none" } };
+  const plan: LessonSlidePlan = { slides: [
+    { ...base, cover: true, promise: ["як жили діти в Шумері", "чому Ніл годував Єгипет", "хто придумав клинопис"] },
+    { ...base, heading: "Загадка піраміди", takeaway: "Піраміди будували тисячі людей", visual: { kind: "photo", path: "p.jpg", credit: "Pyramids" } },
+    { ...base, heading: "Головне", takeaway: "Три річки — три цивілізації" },
+    outroSlide(),
+  ] };
+  const bytes = await buildLessonPptx("Цивілізації", plan, [undefined, jpeg, undefined, undefined], { subject: "Історія" });
+  if (process.env.SAVE_PPTX) (await import("node:fs")).writeFileSync(process.env.SAVE_PPTX, bytes);
+  const parts = unzipSync(bytes);
+  const xml = (n: number) => strFromU8(parts[`ppt/slides/slide${n}.xml`]!);
+  expect(xml(1)).toContain("Як жили діти в Шумері"); expect(xml(1)).toContain("Хто придумав клинопис");
+  expect(xml(4)).toContain("Що далі?"); expect(xml(4)).toContain("youtube.com/@AI-TUTOR-UA");
+  // The conclusion keeps the «last slide» look (Вогник), the outro has its own.
+  expect(xml(3)).toContain('descr="Вогник"');
+});
