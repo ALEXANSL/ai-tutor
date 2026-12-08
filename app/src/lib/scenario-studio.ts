@@ -24,12 +24,15 @@ export const scenarioRequestSchema = z.object({
   sourceText: z.string().trim().max(40000),
   /** The parent's wishes and remarks; the AI must follow them (absent on series saved before 2026-12-08). */
   notes: z.string().trim().max(4000).optional(),
+  /** «Однаковий стиль усіх серій»: shared characters, look, narrator, tone and episode structure (absent on old series: on for cartoons). */
+  consistent: z.boolean().optional(),
 }).strict();
 export type ScenarioRequest = z.infer<typeof scenarioRequestSchema>;
 
 /** Model answer for the plan of a series (strict structured output: no optional fields). */
 export const scenarioOutlineSchema = z.object({
   look: z.string().trim().min(1).max(1500),
+  style: z.string().trim().min(1).max(1500),
   episodes: z.array(z.object({ title: z.string().trim().min(1).max(180), logline: z.string().trim().min(1).max(700) })).min(1).max(SCENARIO_MAX_EPISODES),
 });
 export const scenarioScenesSchema = z.object({
@@ -53,21 +56,78 @@ export interface ScenarioSeries {
   version: 1; revision: number; createdAt: string; request: ScenarioRequest;
   /** Visual bible: characters, setting and art style repeated in every scene prompt so episodes look alike. */
   look: string | null;
+  /** Series bible in words: narrator, tone, rhythm and the recurring structure of an episode (plans made after 2026-12-08). */
+  style?: string | null;
   episodes: ScenarioEpisode[];
   spentUsd: number;
+  /** Work running in the background (Alex 2026-12-08: the page may be closed). */
+  work?: ScenarioWork;
+}
+
+export interface ScenarioWork {
+  plan: boolean;
+  /** Episode indexes still to write, in order. */
+  pending: number[];
+  total: number;
+  done: number;
+  failed: { index: number; reason: string }[];
+  startedAt: string;
+  /** Last sign of life of the background worker; a stale beat means it stopped and must be resumed. */
+  beatAt: string;
+}
+
+/** Scripts written at the same time in the background. */
+export const SCENARIO_PARALLEL = 5;
+const PLAN_SECONDS = 40;
+const ROUND_SECONDS = 50;
+export const SCENARIO_STALE_MS = 6 * 60_000;
+
+export function isConsistent(request: Pick<ScenarioRequest, "kind" | "consistent">) {
+  return request.consistent ?? request.kind === "cartoon";
+}
+
+export function scenarioWorkActive(work: ScenarioWork | undefined): boolean {
+  return !!work && (work.plan || work.pending.length > 0);
+}
+
+/** A cautious estimate of the time left, shown to the parent (seconds). */
+export function scenarioWorkSecondsLeft(work: ScenarioWork) {
+  return (work.plan ? PLAN_SECONDS : 0) + Math.ceil(work.pending.length / SCENARIO_PARALLEL) * ROUND_SECONDS;
+}
+
+export function formatWait(seconds: number) {
+  if (seconds <= 60) return "близько хвилини";
+  return `близько ${Math.ceil(seconds / 60)} хв`;
+}
+
+/** Cost shown before a bulk launch. */
+export function bulkEstimateUsd(count: number) {
+  return Math.round(count * SCENARIO_EPISODE_ESTIMATE_USD * 100) / 100;
+}
+
+/** A short piece of an already written episode, so the next ones keep its manner. */
+export function styleSample(series: Pick<ScenarioSeries, "episodes">, skip: number[] = []): string | null {
+  const written = series.episodes.find((e, i) => e.script && !skip.includes(i));
+  if (!written?.script) return null;
+  const text = written.script.scenes.slice(0, 3).map(s => s.narration).join("\n");
+  return text.length > 700 ? `${text.slice(0, 700)}…` : text;
 }
 
 /** Ready-to-paste text for Pictory's "Script to video". */
 export function pictoryScript(series: Pick<ScenarioSeries, "request" | "look">, episode: ScenarioEpisode, index: number): string {
+  const same = isConsistent(series.request);
+  const look = same ? series.look : null;
   const scenes = (episode.script?.scenes ?? []).map((scene, i) => [
     `СЦЕНА ${i + 1}: ${scene.title}`,
     "ТЕКСТ ОЗВУЧЕННЯ — читати дослівно:", scene.narration,
-    "ВІЗУАЛІЗАЦІЯ — інструкція, не озвучувати:", [series.look ? `Series look: ${series.look}` : "", scene.visualPrompt, NO_VISUAL_TEXT].filter(Boolean).join("\n"),
+    "ВІЗУАЛІЗАЦІЯ — інструкція, не озвучувати:", [look ? `Series look: ${look}` : "", scene.visualPrompt, NO_VISUAL_TEXT].filter(Boolean).join("\n"),
   ].join("\n")).join("\n\n");
   return [
     `${series.request.title} — серія ${index + 1}: ${episode.title}`,
     "Українська озвучка. Збережи порядок сцен і точний текст диктора. Не додавай реплік, вступів чи висновків. Озвучуй лише поля «ТЕКСТ ОЗВУЧЕННЯ».",
-    series.request.kind === "cartoon" ? "Стиль: анімований мультфільм, однакові персонажі в усіх сценах і серіях." : "Стиль: пізнавальне відео, реалістичні кадри за змістом кожної сцени.",
+    series.request.kind === "cartoon"
+      ? `Стиль: анімований мультфільм${same ? ", однакові персонажі й манера малювання в усіх сценах і серіях" : ""}.`
+      : `Стиль: пізнавальне відео, реалістичні кадри за змістом кожної сцени${same ? ", однакова подача в усіх серіях" : ""}.`,
     "Вимкни автоматичні субтитри, текстові накладки та титри. Жодного тексту у візуалізаціях.",
     scenes,
   ].join("\n\n");
