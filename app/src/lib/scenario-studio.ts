@@ -123,6 +123,9 @@ export interface ScenarioEpisode {
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
   /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */
+  /** Alex 2026-12-09: the finished MP4 uploaded from the parent's computer (Pictory gives no direct file link).
+   * Private storage; removed after it is on YouTube. Takes priority over a pasted link. */
+  file?: { path: string; name?: string; size?: number; at: string };
   youtube?: { videoId?: string; source?: string; error?: string; busyAt?: string; at: string;
     /** Length of the uploaded file (seconds), measured before upload. */
     seconds?: number;

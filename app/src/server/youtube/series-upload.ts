@@ -2,9 +2,11 @@ import "server-only";
 import { after } from "next/server";
 import { claimEpisodeUpload, listSeries, setEpisodeYouTube } from "@/server/scenarios/service";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
-import { episodeLengthProblem, isYouTubeLink, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
+import { episodeLengthProblem, episodeSource, FILE_SOURCE, isYouTubeLink, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
 import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
+import { createServiceClient } from "@/server/supabase/clients";
+import { VIDEO_BUCKET } from "@/server/decks/video";
 
 /**
  * D-171b (Alex 2026-12-09: «у додатку є лінки… для скачування з Pictory, чому я маю це робити руками?»):
@@ -35,8 +37,8 @@ function pending(rows: { id: string; series: ScenarioSeries }[], only?: string, 
     if (only && id !== only) continue;
     series.episodes.forEach((e, index) => {
       if (onlyIndex !== undefined && index !== onlyIndex) return;
-      const url = e.videoUrl;
-      if (!url || isYouTubeLink(url)) return;
+      const url = episodeSource(e);
+      if (!url) return;
       const y = e.youtube?.source === url ? e.youtube : undefined;
       if (!y?.approved) return;
       if (y?.busyAt && now - Date.parse(y.busyAt) < BUSY_MS) return;
@@ -51,10 +53,11 @@ function pending(rows: { id: string; series: ScenarioSeries }[], only?: string, 
 export function seriesUploadView(series: ScenarioSeries) {
   const now = Date.now();
   const upload = (e: ScenarioSeries["episodes"][number]) => {
-    if (!e.videoUrl) return null;
-    if (isYouTubeLink(e.videoUrl)) return "done" as const;
-    const y = e.youtube?.source === e.videoUrl ? e.youtube : undefined;
-    if (!y?.approved) return "ready" as const; // a link, waiting for the parent's «Викласти на YouTube»
+    if (e.videoUrl && isYouTubeLink(e.videoUrl)) return "done" as const;
+    const source = episodeSource(e);
+    if (!source) return null;
+    const y = e.youtube?.source === source ? e.youtube : undefined;
+    if (!y?.approved) return "ready" as const; // a file or link, waiting for the parent's «Викласти на YouTube»
     if (y.error) return "failed" as const;
     return y.busyAt && now - Date.parse(y.busyAt) < BUSY_MS ? "uploading" as const : "waiting" as const;
   };
@@ -86,6 +89,15 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch): 
   return bytes;
 }
 
+/** The MP4 the parent uploaded from the computer (private storage). */
+async function storedVideo(path: string): Promise<Uint8Array> {
+  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).download(path);
+  if (error || !data) throw new Error("Не знайшов завантажений файл серії. Завантаж відео ще раз.");
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  if (!looksLikeVideo(bytes)) throw new Error("Завантажений файл не схожий на відео MP4. Завантаж готове відео з Pictory ще раз.");
+  return bytes;
+}
+
 /** Puts waiting episodes on the channel, one after another, until the time budget is used. */
 /** Kill switch. Off after the wrong upload (2026-12-09); back on by Alex's rule (2026-12-09): the file is downloaded
  * exactly from the pasted link, nothing is searched; a page instead of a file is refused; the length is checked. */
@@ -111,7 +123,7 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
     const ref = toRef(item.id, item.series);
     if (!await claimEpisodeUpload(familyId, item.id, item.index, item.url, BUSY_MS).catch(() => false)) continue;
     try {
-      const bytes = await fetchVideo(item.url);
+      const bytes = item.url.startsWith(FILE_SOURCE) ? await storedVideo(item.url.slice(FILE_SOURCE.length)) : await fetchVideo(item.url);
       const seconds = mp4Seconds(bytes);
       const problem = episodeLengthProblem(seconds, item.series.request);
       if (problem) throw new Error(problem);
@@ -122,6 +134,7 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
         privacy: settings.privacy, forKids: ref.audience === "kids",
       });
       await setEpisodeYouTube(familyId, item.id, item.index, { videoId: uploaded.videoId, source: item.url, approved: true, seconds: seconds ?? undefined, at: new Date().toISOString() }, `https://youtu.be/${uploaded.videoId}`);
+      if (item.url.startsWith(FILE_SOURCE)) await createServiceClient().storage.from(VIDEO_BUCKET).remove([item.url.slice(FILE_SOURCE.length)]).catch(() => undefined);
       result.uploaded++;
       result.waiting--;
     } catch (error) {

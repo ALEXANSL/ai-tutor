@@ -12,6 +12,7 @@ import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
 import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { clockOf } from "@/lib/youtube-series";
+import { EpisodeFileUpload } from "@/components/parent/scenario-studio/EpisodeFileUpload";
 import { PICTORY_UPLOADS_ENABLED, seriesUploadView } from "@/server/youtube/series-upload";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
@@ -109,7 +110,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       <ol className="space-y-4">{series.episodes.map((episode, index) => <li key={index} id={`e${index + 1}`} className="scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           <span className="text-p-muted">Серія {index + 1}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-white ${upload(episode) === "done" ? "bg-p-success" : upload(episode) === "failed" ? "bg-p-danger" : upload(episode) === "waiting" || upload(episode) === "uploading" || queued.has(index) ? "bg-p-warn" : upload(episode) === "ready" || episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{upload(episode) === "done" ? `▶ На YouTube${episode.youtube?.seconds ? ` · ${clockOf(episode.youtube.seconds)}` : ""}` : upload(episode) === "failed" ? "Не вдалося викласти на YouTube" : upload(episode) === "uploading" ? "⏳ Викладаю на YouTube…" : upload(episode) === "waiting" ? "⏳ У черзі на YouTube" : upload(episode) === "ready" ? "Відео з Pictory додано" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-white ${upload(episode) === "done" ? "bg-p-success" : upload(episode) === "failed" ? "bg-p-danger" : upload(episode) === "waiting" || upload(episode) === "uploading" || queued.has(index) ? "bg-p-warn" : upload(episode) === "ready" || episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{upload(episode) === "done" ? `▶ На YouTube${episode.youtube?.seconds ? ` · ${clockOf(episode.youtube.seconds)}` : ""}` : upload(episode) === "failed" ? "Не вдалося викласти на YouTube" : upload(episode) === "uploading" ? "⏳ Викладаю на YouTube…" : upload(episode) === "waiting" ? "⏳ У черзі на YouTube" : upload(episode) === "ready" ? "Відео додано" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
           {failed.has(index) && !queued.has(index) && <span className="text-p-danger">Не вийшло: {failed.get(index)}</span>}
           {upload(episode) === "failed" && <span className="font-normal text-p-danger">{episode.youtube!.error}</span>}
         </div>
@@ -135,14 +136,15 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         {episode.script && <details className="mt-3 text-sm"><summary className="min-h-8 cursor-pointer font-bold">Сцени ({episode.script.scenes.length})</summary>
           <ol className="mt-2 space-y-3">{episode.script.scenes.map((scene, i) => <li key={i} className="rounded-xl bg-p-bg p-3"><p className="font-bold">{i + 1}. {scene.title}</p><p className="mt-1 whitespace-pre-wrap">{scene.narration}</p><p className="mt-1 text-xs text-p-muted">Картинка: {scene.visualPrompt}</p></li>)}</ol>
         </details>}
+        {upload(episode) !== "done" && upload(episode) !== "uploading" && <EpisodeFileUpload seriesId={id} index={index} file={episode.file ? { name: episode.file.name, size: episode.file.size } : null} />}
         <form action={episodeVideoAction.bind(null, id, index)} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 text-sm font-bold">Готове відео з Pictory (посилання «Download» на файл MP4)<input name="url" type="url" defaultValue={episode.videoUrl ?? ""} placeholder="https://…" className={`${parentInput} mt-1`} /></label>
+          <label className="min-w-0 flex-1 text-sm font-bold">Або посилання на відео (необов’язково: YouTube чи прямий файл MP4)<input name="url" type="url" defaultValue={episode.videoUrl ?? ""} placeholder="https://…" className={`${parentInput} mt-1`} /></label>
           <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>
         {PICTORY_UPLOADS_ENABLED && (upload(episode) === "ready" || upload(episode) === "failed") && <form action={approveEpisodeUploadAction.bind(null, id, index)} className="mt-2">
           <PendingButton className={parentButton} pending="Викладаю…" hint={null}>▶ Викласти цю серію на YouTube</PendingButton>
-          <p className="mt-1 text-xs text-p-muted">Застосунок сам скачає відео з Pictory і викладе на канал (видимість — як у налаштуваннях YouTube-каналу). Лише цю серію.</p>
+          <p className="mt-1 text-xs text-p-muted">{episode.file ? "Застосунок викладе завантажений файл на канал" : "Застосунок скачає файл за посиланням і викладе на канал"}, якщо тривалість схожа на готову серію (видимість — як у налаштуваннях YouTube-каналу). Лише цю серію.</p>
         </form>}
       </li>)}</ol>
       <section id="add" className="mt-5 scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">

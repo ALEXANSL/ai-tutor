@@ -31,3 +31,10 @@ describe("fetchVideo", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("seriesUploadView with an uploaded file", () => {
+  it("is ready to upload when only a file is there", () => {
+    const series = { episodes: [{ title: "a", logline: "b", file: { path: "scenario-episodes/f/s/1-x.mp4", at: "2026-12-09T00:00:00Z" } }] } as unknown as ScenarioSeries;
+    expect(seriesUploadView(series).upload(series.episodes[0]!)).toBe("ready");
+  });
+});

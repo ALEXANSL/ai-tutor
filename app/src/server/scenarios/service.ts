@@ -8,6 +8,7 @@ import { enqueueJob, registerJobHandler } from "@/server/jobs/runner";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
 import { researchBrief } from "@/server/quality/research";
 import { sceneBudget, scenarioBriefSchema, type ScenarioBrief, SCENARIO_AGES, SCENARIO_FORMATS, WORDS_PER_MINUTE, lengthTarget, ageOf, formatOf, narrationWords, scenarioCheckSchema, type ScenarioAge, type ScenarioFormat, SCENARIO_MAX_EPISODES, SCENARIO_MAX_PREVIOUS, SCENARIO_PARALLEL, SCENARIO_STALE_MS, isConsistent, scenarioExtendSchema, seasonDigest, scenarioOutlineSchema, scenarioScenesSchema, scenarioWorkActive, styleSample, type ScenarioEpisode, type ScenarioRequest, type ScenarioScene, type ScenarioSeries, type ScenarioWork } from "@/lib/scenario-studio";
+import { episodeSource } from "@/lib/youtube-series";
 
 export const SCENARIO_SERIES = "scenario.series";
 /** Background job that writes the plan and queued scripts of one series. */
@@ -349,7 +350,7 @@ export async function runSeriesWork(familyId: string, id: string, deadline: numb
         const { outline, costUsd } = await generatePlan(familyId, series);
         await mutateSeries(familyId, id, s => ({
           look: outline.look, style: outline.style,
-          episodes: outline.episodes.slice(0, s.request.episodes).map((e, i) => ({ ...e, ...(s.episodes[i]?.note ? { note: s.episodes[i]!.note } : {}), ...(s.episodes[i]?.videoUrl ? { videoUrl: s.episodes[i]!.videoUrl } : {}), ...(s.episodes[i]?.youtube ? { youtube: s.episodes[i]!.youtube } : {}) })),
+          episodes: outline.episodes.slice(0, s.request.episodes).map((e, i) => ({ ...e, ...(s.episodes[i]?.note ? { note: s.episodes[i]!.note } : {}), ...(s.episodes[i]?.videoUrl ? { videoUrl: s.episodes[i]!.videoUrl } : {}), ...(s.episodes[i]?.youtube ? { youtube: s.episodes[i]!.youtube } : {}), ...(s.episodes[i]?.file ? { file: s.episodes[i]!.file } : {}) })),
           spentUsd: s.spentUsd + costUsd, work: undefined,
         }));
       } catch (e) {
@@ -462,6 +463,7 @@ export async function setEpisodeYouTube(familyId: string, id: string, index: num
       if (i !== index) return e;
       const next = { ...e, ...(videoUrl ? { videoUrl } : {}) };
       delete next.youtube;
+      if (videoUrl) delete next.file; // on YouTube now: the uploaded file is no longer needed
       return youtube ? { ...next, youtube } : next;
     });
     return { episodes };
@@ -474,7 +476,7 @@ export async function claimEpisodeUpload(familyId: string, id: string, index: nu
   await mutateSeries(familyId, id, series => {
     claimed = false;
     const e = series.episodes[index];
-    if (!e || e.videoUrl !== url) return null;
+    if (!e || episodeSource(e) !== url) return null;
     const y = e.youtube?.source === url ? e.youtube : undefined;
     if (y?.busyAt && Date.now() - Date.parse(y.busyAt) < busyMs) return null;
     if (!y?.approved) return null;
@@ -490,14 +492,30 @@ export async function approveEpisodeUpload(familyId: string, id: string, index: 
   let url: string | null = null;
   await mutateSeries(familyId, id, series => {
     const e = series.episodes[index];
-    if (!e?.videoUrl) return null;
-    url = e.videoUrl;
-    const y = e.youtube?.source === e.videoUrl ? e.youtube : undefined;
-    const youtube = { ...(y ?? {}), source: e.videoUrl, approved: true, at: new Date().toISOString() };
+    const source = e ? episodeSource(e) : null;
+    if (!source) return null;
+    url = source;
+    const y = e!.youtube?.source === source ? e!.youtube : undefined;
+    const youtube = { ...(y ?? {}), source, approved: true, at: new Date().toISOString() };
     delete (youtube as { error?: string }).error; // a retry after a failure starts now
     return { episodes: series.episodes.map((x, i) => i === index ? { ...x, youtube } : x) };
   });
   return url;
+}
+
+/** Alex 2026-12-09: the episode's MP4 uploaded from the computer (or removed). Returns the replaced file's path. */
+export async function setEpisodeFile(familyId: string, id: string, index: number, file: ScenarioEpisode["file"] | null) {
+  let previous: string | undefined;
+  await mutateSeries(familyId, id, series => {
+    const e = series.episodes[index];
+    if (!e) return null;
+    previous = e.file?.path;
+    const next = { ...e };
+    delete next.file;
+    if (e.youtube && !e.youtube.videoId) delete next.youtube; // a new file goes to YouTube afresh
+    return { episodes: series.episodes.map((x, i) => i === index ? (file ? { ...next, file } : next) : x) };
+  });
+  return previous && previous !== file?.path ? previous : undefined;
 }
 
 export async function setEpisodeVideo(familyId: string, id: string, index: number, videoUrl: string | null) {
