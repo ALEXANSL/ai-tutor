@@ -9,7 +9,7 @@ import {
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
 import { CatalogHeader } from "./CatalogHeader";
-import { MaterialsPanel, TaskPackage } from "./RoomMaterials";
+import { CrossReview, MaterialsPanel, TaskPackage } from "./RoomMaterials";
 
 const COLOR: Record<Speaker, string> = {
   claude: "border-l-[#d97757]",
@@ -158,7 +158,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
           <p className="text-[13px] text-p-muted">Спершу «Завершити й підсумувати»: план розробки будується з підсумку.</p>
         ) : (
           <>
-            <p className="text-[13px] text-p-muted">Claude розбиває домовленості на задачі й ділить їх між Claude Code і Codex так, щоб вони не заважали одне одному; GPT (модель Codex) перевіряє й погоджує поділ. Орієнтовно $0,10–0,30.</p>
+            <p className="text-[13px] text-p-muted">Claude розбиває домовленості на задачі й ділить їх між Claude Code і Codex так, щоб вони не заважали одне одному; Gemini перевіряє архітектуру й метод, GPT (модель Codex) враховує це й погоджує поділ. Орієнтовно $0,15–0,40.</p>
             <button type="button" className={`${s.devPlan ? secondary : parentButton} mt-2`} disabled={busy !== null || running} onClick={async () => { setBusy("plan"); apply(await planDevelopmentAction(s.id)); setBusy(null); }}>
               {busy === "plan" ? "Claude і Codex ділять задачі… (1–3 хв)" : s.devPlan ? "Скласти план заново" : "Почати розробку"}
             </button>
@@ -166,6 +166,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
         )}
         {s.devPlan ? <DevPlanView s={s} /> : null}
         {s.devPlan ? <TaskPackage s={s} onSaved={setS} /> : null}
+        {s.devPlan ? <CrossReview s={s} onSaved={setS} /> : null}
       </section>
 
       <form action={deleteBrainstormAction.bind(null, s.id)}>
@@ -253,6 +254,12 @@ function DevPlanView({ s }: { s: BrainstormSession }) {
         ))}
       </div>
       {plan.notes ? <p className="text-[13px]"><b>Як домовились:</b> <Rich text={plan.notes} /></p> : null}
+      {plan.critique?.map(c => (
+        <div key={c.by} className="rounded-xl border border-p-line px-3 py-2 text-[13px]">
+          <p><b>{AGENT_LABEL[c.by]} перевірив архітектуру й метод:</b> {c.verdict === "approve" ? "схвалює" : "мав зауваження (ChatGPT врахував їх у плані)"}. <Rich text={c.summary} /></p>
+          {c.findings.length ? <ul className="list-disc pl-5">{c.findings.map((f, i) => <li key={i}><Rich text={`${f.problem} → ${f.fix}`} /></li>)}</ul> : null}
+        </div>
+      ))}
       <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
         <p className="mb-1 font-bold">Щоб почати:</p>
         <p>1. Натисніть «Скопіювати план».</p>

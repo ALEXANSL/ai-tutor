@@ -3,8 +3,9 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
-import { addMaterials, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
+import { addMaterials, change, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
 import { libraryEntries } from "@/server/brainstorm/materials";
+import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { DEFAULT_ROUNDS, type BrainstormSession } from "@/lib/brainstorm";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
@@ -126,4 +127,31 @@ export async function publishBacklogAction(sessionId: string): Promise<Brainstor
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
   try { return { status: "ok", session: await publishBacklog(familyId, sessionId) }; } catch (e) { return fail(e); }
+}
+
+/** D-178: open PRs of this plan, with their cross-review state. */
+export async function planPrsAction(sessionId: string): Promise<{ status: "ok"; prs: { number: number; title: string; url: string; state: string }[] } | { status: "error"; message: string }> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  const s = await loadSession(familyId, sessionId).catch(() => null);
+  if (!s) return { status: "error", message: "Сесію не знайдено." };
+  try { return { status: "ok", prs: await planPrs(s) }; } catch { return { status: "error", message: "GitHub зараз не відповідає. Спробуйте за хвилину." }; }
+}
+
+/** D-178: Claude, ChatGPT and Gemini review one PR now (the same check the GitHub Action starts). */
+export async function reviewPrAction(sessionId: string, pr: number): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || !Number.isInteger(pr) || pr <= 0) return { status: "error", message: "Невідомий PR." };
+  try {
+    const r = await reviewPr(pr, { familyId });
+    if (r.status === "skip") return { status: "error", message: `Перевірку не запущено: ${r.reason}.` };
+    const s = await loadSession(familyId, sessionId);
+    return s ? { status: "ok", session: s } : { status: "error", message: "Сесію не знайдено." };
+  } catch (e) { return fail(e); }
+}
+
+export async function setAutoReviewAction(sessionId: string, on: boolean): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try { return { status: "ok", session: await change(familyId, sessionId, s => (s.devPlan ? { ...s, devPlan: { ...s.devPlan, autoReview: on } } : s)) }; } catch (e) { return fail(e); }
 }

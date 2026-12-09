@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
+import type { PrReview, ReviewBy } from "@/lib/brainstorm-review";
 
 /**
  * D-152: «Мозковий штурм ШІ». Alex poses a question; Claude, ChatGPT and Gemini discuss it in
@@ -166,6 +167,8 @@ export interface BrainstormSession {
   libraryIndex?: string;
   /** D-177: the task backlog published to the public repository (tasks only, never the discussion). */
   backlog?: { path: string; url: string; publishedAt: string };
+  /** D-178: cross-reviews of the PRs that implement the plan, newest last. */
+  prReviews?: PrReview[];
   createdAt: string;
   updatedAt: string;
 }
@@ -464,7 +467,13 @@ export const devPlanSchema = z.object({
   notes: z.string().describe("Як виконавці домовились: чому саме такий поділ, що змінив рецензент."),
 });
 export type DevTask = z.infer<typeof devTaskSchema>;
-export type DevPlan = z.infer<typeof devPlanSchema> & { drafter: string; reviewer: string; costUsd: number; createdAt: string };
+export type DevPlan = z.infer<typeof devPlanSchema> & {
+  drafter: string; reviewer: string; costUsd: number; createdAt: string;
+  /** D-178: Gemini's and GPT's critique of the architecture and method of Claude's draft. */
+  critique?: ReviewBy[];
+  /** D-178: every PR of this plan is reviewed by the three AIs without Alex pressing anything. */
+  autoReview?: boolean;
+};
 
 export function devPlanPath(s: Pick<BrainstormSession, "id" | "createdAt">) {
   return exportPath(s).replace(/\.md$/, "-plan.md");
@@ -519,7 +528,7 @@ export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
     "",
     `1. Бери лише задачі зі своїм виконавцем (\`claude\` — Claude Code, \`codex\` — Codex). Чужі файли з поля «Що змінює» не чіпай.`,
     `2. Задачу з «Чекає на» починай лише тоді, коли PR тих задач уже злито в main (перевір \`git log origin/main --grep "[plan ${tag} T…]"\`).`,
-    `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Зелений PR зливає його автор (правило проєкту) і пише результат Алексу.`,
+    `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Застосунок сам дає PR на перехресну перевірку Claude, ChatGPT і Gemini (коментар «🧠 Перехресна перевірка»): виправ блокери й важливі зауваження або поясни в PR, чому ні. Зелений PR без блокерів зливає його автор (правило проєкту) і пише результат Алексу.`,
     "4. Якщо задача вимагає змін у чужій зоні або нового платного сервісу — не роби, а напиши Алексу, що потрібно.",
     "5. Документи — джерело правди: рішення спершу в `docs/01-requirements.md` / `docs/STATUS.md`, потім код.",
     "6. Репозиторій публічний: запис обговорення не коміть і не цитуй у PR чи комітах. Публічна версія задач (беклог) лежить у `docs/backlog/`, якщо Алекс її опублікував.",
@@ -536,5 +545,11 @@ export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
     }
   }
   if (plan.notes) lines.push("## Як домовились", "", plan.notes, "");
+  const critique = (plan.critique ?? []).filter(c => c.findings.length);
+  if (critique.length) {
+    lines.push("## Що зауважили рецензенти архітектури", "");
+    for (const c of critique) lines.push(`- **${AGENT_LABEL[c.by]}:** ${c.summary}`, ...c.findings.map(f => `  - ${f.severity}: ${f.problem} → ${f.fix}`));
+    lines.push("");
+  }
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }

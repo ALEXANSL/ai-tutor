@@ -17,7 +17,7 @@ export function backlogConfigured() {
   return Boolean(getServerSecret("GITHUB_BACKLOG_TOKEN"));
 }
 
-async function privateWords(familyId: string) {
+export async function privateWords(familyId: string) {
   const { data } = await forFamily(familyId).select("child_profile", "nickname").returns<{ nickname: string | null }[]>();
   return (data ?? []).map(r => r.nickname ?? "").filter(Boolean);
 }

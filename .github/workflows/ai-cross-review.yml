@@ -1,0 +1,20 @@
+# D-178: PRs of tasks from a brainstorm plan ("[plan <id> T…]" in the title) are cross-reviewed by
+# Claude, ChatGPT and Gemini in the app. This only tells the app the PR number; the app re-checks
+# everything on GitHub and posts the review as a PR comment. No secrets are used.
+name: AI cross-review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  notify:
+    if: contains(github.event.pull_request.title, '[plan ') && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask the app to review this PR
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          curl -fsS --retry 2 -X POST "https://ai-tutor-8zmb.vercel.app/api/brainstorm/pr-review" \
+            -H "content-type: application/json" -d "{\"pr\": ${PR}}"
