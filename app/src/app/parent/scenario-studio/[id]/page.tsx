@@ -11,7 +11,7 @@ import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
 import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
-import { seriesUploadView } from "@/server/youtube/series-upload";
+import { PICTORY_UPLOADS_ENABLED, seriesUploadView } from "@/server/youtube/series-upload";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -139,7 +139,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>
-        {(upload(episode) === "ready" || upload(episode) === "failed") && <form action={approveEpisodeUploadAction.bind(null, id, index)} className="mt-2">
+        {PICTORY_UPLOADS_ENABLED && (upload(episode) === "ready" || upload(episode) === "failed") && <form action={approveEpisodeUploadAction.bind(null, id, index)} className="mt-2">
           <PendingButton className={parentButton} pending="Викладаю…" hint={null}>▶ Викласти цю серію на YouTube</PendingButton>
           <p className="mt-1 text-xs text-p-muted">Застосунок сам скачає відео з Pictory і викладе на канал (видимість — як у налаштуваннях YouTube-каналу). Лише цю серію.</p>
         </form>}
