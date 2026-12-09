@@ -122,6 +122,8 @@ export interface ScenarioEpisode {
     check?: { ok: boolean; problems: string[] } };
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
+  /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */
+  youtube?: { videoId?: string; source?: string; error?: string; busyAt?: string; at: string };
 }
 export interface ScenarioSeries {
   version: 1; revision: number; createdAt: string; request: ScenarioRequest;
@@ -225,7 +227,7 @@ export function cleanVideoUrl(raw: string): string | null {
   if (!text) return null;
   try {
     const url = new URL(text);
-    return url.protocol === "https:" && text.length <= 500 ? url.toString() : null;
+    return url.protocol === "https:" && text.length <= 2000 ? url.toString() : null;
   } catch { return null; }
 }
 

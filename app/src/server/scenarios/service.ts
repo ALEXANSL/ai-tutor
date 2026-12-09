@@ -349,7 +349,7 @@ export async function runSeriesWork(familyId: string, id: string, deadline: numb
         const { outline, costUsd } = await generatePlan(familyId, series);
         await mutateSeries(familyId, id, s => ({
           look: outline.look, style: outline.style,
-          episodes: outline.episodes.slice(0, s.request.episodes).map((e, i) => ({ ...e, ...(s.episodes[i]?.note ? { note: s.episodes[i]!.note } : {}), ...(s.episodes[i]?.videoUrl ? { videoUrl: s.episodes[i]!.videoUrl } : {}) })),
+          episodes: outline.episodes.slice(0, s.request.episodes).map((e, i) => ({ ...e, ...(s.episodes[i]?.note ? { note: s.episodes[i]!.note } : {}), ...(s.episodes[i]?.videoUrl ? { videoUrl: s.episodes[i]!.videoUrl } : {}), ...(s.episodes[i]?.youtube ? { youtube: s.episodes[i]!.youtube } : {}) })),
           spentUsd: s.spentUsd + costUsd, work: undefined,
         }));
       } catch (e) {
@@ -454,6 +454,36 @@ export async function updateEpisode(familyId: string, id: string, index: number,
   return saveSeries(familyId, id, series, { episodes });
 }
 
+/** D-171b: the keeper's progress putting a pasted video on YouTube (re-read on a clash). */
+export async function setEpisodeYouTube(familyId: string, id: string, index: number, youtube: ScenarioEpisode["youtube"] | null, videoUrl?: string) {
+  return mutateSeries(familyId, id, series => {
+    if (!series.episodes[index]) return null;
+    const episodes = series.episodes.map((e, i) => {
+      if (i !== index) return e;
+      const next = { ...e, ...(videoUrl ? { videoUrl } : {}) };
+      delete next.youtube;
+      return youtube ? { ...next, youtube } : next;
+    });
+    return { episodes };
+  });
+}
+
+/** Claims an episode's pasted video for one uploader only (a parallel page open or cron backs off). */
+export async function claimEpisodeUpload(familyId: string, id: string, index: number, url: string, busyMs: number) {
+  let claimed = false;
+  await mutateSeries(familyId, id, series => {
+    claimed = false;
+    const e = series.episodes[index];
+    if (!e || e.videoUrl !== url) return null;
+    const y = e.youtube?.source === url ? e.youtube : undefined;
+    if (y?.busyAt && Date.now() - Date.parse(y.busyAt) < busyMs) return null;
+    claimed = true;
+    const at = new Date().toISOString();
+    return { episodes: series.episodes.map((x, i) => i === index ? { ...x, youtube: { source: url, busyAt: at, at } } : x) };
+  });
+  return claimed;
+}
+
 export async function setEpisodeVideo(familyId: string, id: string, index: number, videoUrl: string | null) {
   const series = await readSeries(familyId, id);
   if (!series?.episodes[index]) throw new Error("Серію не знайдено.");
@@ -461,6 +491,7 @@ export async function setEpisodeVideo(familyId: string, id: string, index: numbe
     if (i !== index) return e;
     const next = { ...e };
     delete next.videoUrl;
+    delete next.youtube; // a new link is put on YouTube afresh (D-171b)
     return videoUrl ? { ...next, videoUrl } : next;
   });
   return saveSeries(familyId, id, series, { episodes });
