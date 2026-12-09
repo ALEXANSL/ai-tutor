@@ -196,8 +196,9 @@ async function requestOpenAiStructured<S extends z.ZodType>(
   }
   if (!res.ok) {
     const retryable = res.status === 429 || res.status >= 500;
-    let code: "http" | "invalid_schema" = "http";
-    try { const detail = await res.json(); if (detail?.error?.code === "invalid_json_schema") code = "invalid_schema"; } catch { /* HTTP status remains safe diagnostic evidence. */ }
+    const failure = await openaiFailure(res);
+    if (failure.quota) throw new ProviderError(`openai responses error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
+    const code: "http" | "invalid_schema" = failure.code === "invalid_json_schema" ? "invalid_schema" : "http";
     throw new ProviderError(`openai responses error ${res.status}`, "openai", res.status, retryable, code);
   }
   try {
@@ -365,8 +366,10 @@ export async function openaiTts(req: OpenAiTtsRequest, fetchImpl: typeof fetch =
     throw new ProviderError(`openai network error: ${(e as Error).name}`, "openai", null, true);
   }
   if (!res.ok) {
+    const failure = await openaiFailure(res);
+    if (failure.quota) throw new ProviderError(`openai tts error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
     const retryable = res.status === 429 || res.status >= 500;
-    throw new ProviderError(`openai tts error ${res.status}`, "openai", res.status, retryable);
+    throw new ProviderError(`openai tts error ${res.status}${failure.code ? `: ${failure.code}` : ""}`, "openai", res.status, retryable);
   }
   const bytes = Buffer.from(await res.arrayBuffer());
   return {
@@ -376,6 +379,19 @@ export async function openaiTts(req: OpenAiTtsRequest, fetchImpl: typeof fetch =
     // test of this function alone doesn't imply a false usage number.
     usage: { inputTokens: 0, outputTokens: 0 },
   };
+}
+
+/**
+ * 2026-12-09: OpenAI answers HTTP 429 both for "too many requests" (wait a minute) and for
+ * "no money left" (insufficient_quota / billing limit) — the second never heals by itself.
+ */
+export async function openaiFailure(res: Response): Promise<{ code: string; quota: boolean }> {
+  let code = "";
+  try {
+    const body = await res.json() as { error?: { code?: unknown; type?: unknown } };
+    code = String(body?.error?.code ?? body?.error?.type ?? "");
+  } catch { /* status alone */ }
+  return { code, quota: /insufficient_quota|billing_hard_limit|billing_not_active|quota_exceeded/.test(code) };
 }
 
 /** Whisper verbose JSON reports duration: billed audio seconds, not guessed token counts. */
@@ -394,7 +410,11 @@ export async function openaiTranscribe(req: { model: string; audio: File; params
       signal: AbortSignal.timeout(req.params.timeout_ms ?? 30_000),
     });
   } catch { throw new ProviderError("openai transcription network error", "openai", null, true); }
-  if (!res.ok) throw new ProviderError(`openai transcription error ${res.status}`, "openai", res.status, res.status === 429 || res.status >= 500);
+  if (!res.ok) {
+    const failure = await openaiFailure(res);
+    if (failure.quota) throw new ProviderError(`openai transcription error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
+    throw new ProviderError(`openai transcription error ${res.status}`, "openai", res.status, res.status === 429 || res.status >= 500);
+  }
   const parsed = z.object({ text: z.string(), duration: z.number().finite().nonnegative() }).parse(await res.json());
   // Never put provider output or audio into logs. The router records the real billed duration.
   return { data: parsed.text.trim(), usage: { inputTokens: Math.ceil(parsed.duration), outputTokens: 0 } };

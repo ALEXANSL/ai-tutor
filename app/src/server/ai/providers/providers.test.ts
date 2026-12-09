@@ -262,6 +262,14 @@ describe("openaiTts (mocked fetch)", () => {
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body).voice).toBe("alloy");
   });
 
+  it("tells an empty OpenAI balance (429 insufficient_quota) apart from a rate limit", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
+    const quota = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: "insufficient_quota", type: "insufficient_quota" } }), { status: 429 }));
+    await expect(openaiTts({ model: "m", text: "a", params: {} }, quota)).rejects.toMatchObject({ code: "quota", retryable: false, status: 429 });
+    const busy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: "rate_limit_exceeded" } }), { status: 429 }));
+    await expect(openaiTts({ model: "m", text: "a", params: {} }, busy)).rejects.toMatchObject({ retryable: true, status: 429 });
+  });
+
   it("rejects empty text without calling the API", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
     const fetchMock = vi.fn();
