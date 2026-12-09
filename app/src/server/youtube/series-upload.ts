@@ -87,9 +87,9 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch): 
 }
 
 /** Puts waiting episodes on the channel, one after another, until the time budget is used. */
-/** Kill switch (Alex 2026-12-09: «це що за жах?» about the first uploaded episode): no Pictory → YouTube
- * upload at all until the result is checked by hand. */
-export const PICTORY_UPLOADS_ENABLED = false;
+/** Kill switch. Off after the wrong upload (2026-12-09); back on by Alex's rule (2026-12-09): the file is downloaded
+ * exactly from the pasted link, nothing is searched; a page instead of a file is refused; the length is checked. */
+export const PICTORY_UPLOADS_ENABLED = true;
 
 export async function uploadSeriesVideos(familyId: string, opts: { access?: string; settings?: YouTubeSettings; seriesId?: string; index?: number; budgetMs?: number; max?: number } = {}): Promise<SeriesUploadResult> {
   const result: SeriesUploadResult = { uploaded: 0, failed: 0, waiting: 0 };
