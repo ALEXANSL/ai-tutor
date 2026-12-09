@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockOf, episodeLengthProblem, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
+import { clockOf, episodeLengthProblem, episodeSource, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
 
 const series: SeriesRef = {
   id: "s1", title: "Міфи народів світу", idea: "Короткі мультики про міфи.", kind: "cartoon", audience: "kids",
@@ -71,5 +71,11 @@ describe("series videos (D-171)", () => {
     expect(episodeLengthProblem(15, { minutes: 3 })).toMatch(/прев’ю/);
     expect(episodeLengthProblem(3600, { minutes: 3, minutesMax: 5 })).toMatch(/довше/);
     expect(episodeLengthProblem(null, { minutes: 3 })).toMatch(/Download/);
+  });
+  it("puts an uploaded file first, then a pasted link, nothing once on YouTube", () => {
+    expect(episodeSource({ videoUrl: "https://video.pictory.ai/a/b", file: { path: "scenario-episodes/f/s/1-x.mp4" } })).toBe("file:scenario-episodes/f/s/1-x.mp4");
+    expect(episodeSource({ videoUrl: "https://cdn.pictory.ai/ep.mp4" })).toBe("https://cdn.pictory.ai/ep.mp4");
+    expect(episodeSource({ videoUrl: "https://youtu.be/RIKQ2R8fBYc", file: { path: "x" } })).toBeNull();
+    expect(episodeSource({})).toBeNull();
   });
 });

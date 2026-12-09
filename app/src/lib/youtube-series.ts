@@ -98,6 +98,15 @@ export function seriesCoverChip(series: SeriesRef, index: number) {
 export const isYouTubeLink = (url: string | undefined) => !!youtubeId(url) && /(^|\.)(youtube\.com|youtu\.be)$/i.test(safeHost(url));
 const safeHost = (url: string | undefined) => { try { return new URL(url ?? "").hostname; } catch { return ""; } };
 
+/** What goes to YouTube for an episode: an uploaded file («file:<path>») first, else a pasted non-YouTube link;
+ * null once the episode holds its YouTube link. */
+export function episodeSource(e: { videoUrl?: string; file?: { path: string } }) {
+  if (e.videoUrl && isYouTubeLink(e.videoUrl)) return null;
+  if (e.file?.path) return `${FILE_SOURCE}${e.file.path}`;
+  return e.videoUrl || null;
+}
+export const FILE_SOURCE = "file:";
+
 /** Length of an MP4/MOV file in seconds, read from its «mvhd» box (null when it cannot be read).
  * Alex 2026-12-09: the first upload put a wrong video on the channel, so every file is measured before it goes up. */
 export function mp4Seconds(bytes: Uint8Array): number | null {
