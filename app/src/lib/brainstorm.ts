@@ -193,6 +193,48 @@ export function reachedConsensus(turns: BrainstormMessage[], round: number) {
   return AGENTS.every(a => own.some(t => t.speaker === a && t.agree === true && !t.error));
 }
 
+/** D-179: rounds without movement before the discussion stops itself. */
+export const STALL_ROUNDS = 2;
+export const STALL_MIN_ROUND = 4;
+export const STALL_SIMILARITY = 0.55;
+
+/** Word stems (first 4 letters, so Ukrainian endings do not matter). */
+function stems(text: string) {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).map(w => w.slice(0, 4)));
+}
+
+/** How much two positions say the same (0–1, Jaccard of word stems). */
+export function similarity(a: string, b: string) {
+  const x = stems(a), y = stems(b);
+  if (!x.size || !y.size) return 0;
+  let common = 0;
+  for (const w of x) if (y.has(w)) common++;
+  return common / (x.size + y.size - common);
+}
+
+/**
+ * D-179: true when the last STALL_ROUNDS rounds changed nothing: every AI that answered kept its
+ * position (or agreed) and Alex did not comment meanwhile. A session that went 31 rounds after
+ * agreeing in substance around round 9 cost $7.98; repeating is not discussing.
+ */
+export function stalled(messages: BrainstormMessage[], round: number) {
+  if (round < Math.max(STALL_MIN_ROUND, STALL_ROUNDS + 1)) return false;
+  if (messages.some(m => m.speaker === "alex" && m.round >= round - STALL_ROUNDS)) return false;
+  const pos = (agent: Agent, r: number) => messages.find(m => m.speaker === agent && m.round === r && !m.error);
+  for (let r = round - STALL_ROUNDS + 1; r <= round; r++) {
+    let answered = 0;
+    for (const agent of AGENTS) {
+      const now = pos(agent, r), before = pos(agent, r - 1);
+      if (!now) continue;
+      answered++;
+      if (!before) return false;
+      if (!now.agree && similarity(now.position || now.text, before.position || before.text) < STALL_SIMILARITY) return false;
+    }
+    if (answered < 2) return false;
+  }
+  return true;
+}
+
 /** The state after a round finished: consensus, a pause for Alex, or carry on. */
 export function afterRound(s: BrainstormSession, round: number, turns: BrainstormMessage[], cost: number): BrainstormSession {
   const messages = [...s.messages, ...turns];
@@ -201,6 +243,7 @@ export function afterRound(s: BrainstormSession, round: number, turns: Brainstor
   const base = { ...s, round, messages, costUsd, note: undefined };
   if (failed === AGENTS.length) return { ...base, state: "paused", note: "Жоден ШІ не відповів у цьому раунді. Спробуйте продовжити пізніше." };
   if (reachedConsensus(messages, round)) return { ...base, state: "consensus" };
+  if (stalled(messages, round)) return { ...base, state: "finished", note: `Позиції не змінювались ${STALL_ROUNDS} раунди поспіль, тож обговорення зупинено й підсумовано, щоб не платити за повтори. Якщо хочете копнути глибше, напишіть коментар і продовжте.` };
   if (costUsd >= s.costCapUsd) return { ...base, state: "paused", note: `Досягнуто ліміт сесії $${s.costCapUsd.toFixed(2)}. Продовження додасть ще стільки ж.` };
   if (round >= s.pauseAt) return { ...base, state: "paused" };
   return { ...base, state: "running" };

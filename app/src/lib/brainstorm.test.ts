@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRound, coerceTurn, turnErrorReason, turnSchema, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
+import { afterRound, coerceTurn, turnErrorReason, turnSchema, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, similarity, stalled, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
 
 const now = "2026-12-03T20:00:00.000Z";
 const turn = (round: number, speaker: "claude" | "gpt" | "gemini", agree = false, extra: Partial<BrainstormMessage> = {}): BrainstormMessage =>
@@ -206,5 +206,37 @@ describe("Gemini's close-but-not-exact turns are kept (D-152 fix 2)", () => {
     expect(turnErrorReason("gemini STUDIO-AI-INCOMPLETE")).toMatch(/обірвалась/);
     expect(turnErrorReason("gemini STUDIO-AI-OUTPUT-SCHEMA replies.0.stance")).toMatch(/формат/);
     expect(turnErrorReason("Gemini request rejected")).toMatch(/відхилив/);
+  });
+});
+
+describe("D-179 stop when the discussion repeats itself", () => {
+  const turn = (round: number, speaker: "claude" | "gpt" | "gemini", position: string, agree = false) =>
+    ({ round, speaker, text: position, position, agree, at: "x" });
+  const P = { claude: "Робимо каталог відео з фільтрами за предметом і класом", gpt: "Спершу кешувати список уроків, потім фільтри", gemini: "Додати пошук за темою в каталог відео" };
+  const rounds = (from: number, to: number, change?: number) => {
+    const out = [];
+    for (let r = from; r <= to; r++) for (const a of ["claude", "gpt", "gemini"] as const) out.push(turn(r, a, r === change && a === "gpt" ? "Зовсім інша ідея: окремий застосунок для вчителів" : `${P[a]}${r % 2 ? "." : " — так"}`));
+    return out;
+  };
+
+  it("measures how much two positions repeat, ignoring Ukrainian endings", () => {
+    expect(similarity("Робимо каталог відео з фільтрами", "Робити каталогу відео з фільтром")).toBeGreaterThan(0.7);
+    expect(similarity("каталог відео", "окремий застосунок для вчителів")).toBe(0);
+  });
+
+  it("stops after two rounds without movement, not earlier and not after Alex spoke", () => {
+    expect(stalled(rounds(1, 3), 3)).toBe(false);
+    expect(stalled(rounds(1, 5), 5)).toBe(true);
+    expect(stalled(rounds(1, 5, 5), 5)).toBe(false);
+    expect(stalled(rounds(1, 5, 4), 5)).toBe(false);
+    expect(stalled([...rounds(1, 5), { round: 4, speaker: "alex", text: "а як щодо вартості?", at: "x" }], 5)).toBe(false);
+  });
+
+  it("finishes the session with a note instead of running more paid rounds", () => {
+    const msgs = rounds(1, 4);
+    const s = { ...newSession("id", "q", 10, "now"), round: 4, messages: msgs };
+    const next = afterRound(s, 5, rounds(5, 5), 0.3);
+    expect(next.state).toBe("finished");
+    expect(next.note).toContain("не змінювались");
   });
 });
