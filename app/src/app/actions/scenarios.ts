@@ -3,6 +3,8 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
+import { kickSeriesUploads } from "@/server/youtube/series-upload";
+import { isYouTubeLink } from "@/lib/youtube-series";
 import { updateSeriesBrief, clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
 import { SCENARIO_MAX_EXTEND, SCENARIO_MAX_PREVIOUS, cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
@@ -109,6 +111,8 @@ export async function episodeVideoAction(id: string, index: number, form: FormDa
   const url = cleanVideoUrl(raw);
   if (raw.trim() && !url) redirect(`${page(id)}?error=${encodeURIComponent("Встав посилання, що починається з https://")}#e${index + 1}`);
   await setEpisodeVideo(familyId, id, z.number().int().min(0).max(50).parse(index), url);
+  // D-171b: a Pictory file goes onto the YouTube channel by itself (no manual upload).
+  if (url && !isYouTubeLink(url)) kickSeriesUploads(familyId, id);
   revalidatePath(page(id));
   redirect(`${page(id)}#e${index + 1}`);
 }

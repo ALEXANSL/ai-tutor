@@ -11,6 +11,7 @@ import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
 import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { kickSeriesUploads, seriesUploadView } from "@/server/youtube/series-upload";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
 export const maxDuration = 300;
@@ -26,6 +27,9 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   if (!series) notFound();
   // A worker stopped by a deploy or timeout is resumed by simply opening the page.
   if (await resumeStaleWork(familyId, id, series).catch(() => false)) kickSeriesWork(familyId, id);
+  // D-171b: pasted Pictory files go onto the YouTube channel by themselves; opening the page continues them.
+  const { upload, uploading, waiting } = seriesUploadView(series);
+  if (uploading) kickSeriesUploads(familyId, id);
   const r = series.request;
   const work = series.work;
   const busy = scenarioWorkActive(work);
@@ -46,7 +50,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     {error && <p role="alert" className="mb-4 rounded-xl border border-p-danger p-4 text-sm">{error}</p>}
     {saved && <p role="status" className="mb-4 rounded-xl border border-p-line p-4 text-sm">Завдання збережено. ШІ врахує зміни в наступному плані й сценаріях.</p>}
     {work && <section id="work" role="status" className={`mb-5 scroll-mt-4 rounded-2xl border p-4 text-sm ${busy ? "border-p-primary bg-p-surface" : "border-p-line bg-p-surface"}`}>
-      {busy && <AutoRefresh />}
+      {(busy || waiting) && <AutoRefresh />}
       {busy ? <>
         <p className="font-bold">⏳ {work.analyze ? "ШІ аналізує запит і перевіряє факти" : work.plan ? "ШІ складає план серій" : work.extend ? `ШІ придумує ${work.extend.count} нових серій` : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
         {!work.plan && <div className="mt-2 h-2 overflow-hidden rounded-full bg-p-bg"><div className="h-full bg-p-primary" style={{ width: `${Math.round(100 * work.done / Math.max(1, work.total))}%` }} /></div>}
@@ -104,8 +108,9 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       <ol className="space-y-4">{series.episodes.map((episode, index) => <li key={index} id={`e${index + 1}`} className="scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           <span className="text-p-muted">Серія {index + 1}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-white ${episode.videoUrl ? "bg-p-success" : queued.has(index) ? "bg-p-warn" : episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{episode.videoUrl ? "Відео готове" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-white ${upload(episode) === "done" ? "bg-p-success" : upload(episode) === "failed" ? "bg-p-danger" : upload(episode) === "waiting" || queued.has(index) ? "bg-p-warn" : episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{upload(episode) === "done" ? "▶ На YouTube" : upload(episode) === "failed" ? "Не вдалося викласти на YouTube" : upload(episode) === "waiting" ? "⏳ Викладаю на YouTube…" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
           {failed.has(index) && !queued.has(index) && <span className="text-p-danger">Не вийшло: {failed.get(index)}</span>}
+          {upload(episode) === "failed" && <span className="font-normal text-p-danger">{episode.youtube!.error} Спробую ще раз сам через кілька годин.</span>}
         </div>
         <h2 className="mt-1 text-lg font-bold">{episode.title}</h2>
         <p className="mt-1 text-sm text-p-muted">{episode.logline}</p>
@@ -130,7 +135,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           <ol className="mt-2 space-y-3">{episode.script.scenes.map((scene, i) => <li key={i} className="rounded-xl bg-p-bg p-3"><p className="font-bold">{i + 1}. {scene.title}</p><p className="mt-1 whitespace-pre-wrap">{scene.narration}</p><p className="mt-1 text-xs text-p-muted">Картинка: {scene.visualPrompt}</p></li>)}</ol>
         </details>}
         <form action={episodeVideoAction.bind(null, id, index)} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 text-sm font-bold">Готове відео з Pictory (посилання)<input name="url" type="url" defaultValue={episode.videoUrl ?? ""} placeholder="https://…" className={`${parentInput} mt-1`} /></label>
+          <label className="min-w-0 flex-1 text-sm font-bold">Готове відео з Pictory (посилання «Download» на файл MP4 — застосунок сам викладе його на YouTube)<input name="url" type="url" defaultValue={episode.videoUrl ?? ""} placeholder="https://…" className={`${parentInput} mt-1`} /></label>
           <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>

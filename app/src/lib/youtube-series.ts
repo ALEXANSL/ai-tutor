@@ -93,3 +93,23 @@ export function seriesPlaylistDescription(series: SeriesRef) {
 export function seriesCoverChip(series: SeriesRef, index: number) {
   return `${series.kind === "cartoon" ? "Мультик" : "Відео"} · серія ${index + 1}`;
 }
+
+/** A YouTube link (watch, youtu.be, shorts…) — anything else pasted is a file to put on the channel. */
+export const isYouTubeLink = (url: string | undefined) => !!youtubeId(url) && /(^|\.)(youtube\.com|youtu\.be)$/i.test(safeHost(url));
+const safeHost = (url: string | undefined) => { try { return new URL(url ?? "").hostname; } catch { return ""; } };
+
+/** A Pictory share page: the first direct .mp4 address in it (og:video, a download button…). */
+export function mp4InPage(html: string, base: string) {
+  const text = html.replace(/&amp;/g, "&").replace(/\\u0026/g, "&").replace(/\\\//g, "/");
+  const m = /(https?:\/\/[^\s"'<>()]+?\.mp4(?:\?[^\s"'<>()]*)?)(?=["'<>\s)]|$)/i.exec(text) ?? /["'](\/[^"'<>\s]+?\.mp4(?:\?[^"'<>\s]*)?)["']/i.exec(text);
+  if (!m) return null;
+  try { return new URL(m[1]!, base).toString(); } catch { return null; }
+}
+
+/** An MP4/MOV («ftyp» box) or WebM file, not an HTML error page. */
+export function looksLikeVideo(bytes: Uint8Array) {
+  if (bytes.length < 50_000) return false;
+  const ftyp = String.fromCharCode(...bytes.slice(4, 8)) === "ftyp";
+  const webm = bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  return ftyp || webm;
+}
