@@ -247,6 +247,15 @@ describe("callStructured / embedTexts (router)", () => {
     expect(res.result).toEqual({ audioBase64: "AAAA", mimeType: "audio/mpeg" });
     expect(d.calls[0]).toMatchObject({ role: "passive_narration", provider: "openai", model: "gpt-4o-mini-tts", input_tokens: 5, output_tokens: 0 });
   });
+
+  it("keeps the real error when the fallback cannot make audio (2026-12-09: OpenAI out of money, Gemini fallback)", async () => {
+    const quota = new ProviderError("openai tts error 429: insufficient_quota", "openai", 429, false, "quota");
+    const d = deps({
+      loadRoute: async () => route({ role: "passive_narration", primary_provider: "openai", primary_model: "gpt-4o-mini-tts", fallback_provider: "gemini", fallback_model: "gemini-tts", params: {} }),
+    });
+    d.providers.audio = { openai: async () => { throw quota; } };
+    await expect(callAudio("passive_narration", { text: "абв" }, ctx, d)).rejects.toBe(quota);
+  });
 });
 
 describe("web search cost (D-175)", () => {

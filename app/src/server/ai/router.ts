@@ -191,7 +191,9 @@ async function routed<T>(
   } catch (e) {
     const fb = fallbackOf(route, choice.model);
     const worthFallback = e instanceof ProviderError || e instanceof AiNotConfiguredError;
-    if (!fb || !worthFallback) throw e;
+    // 2026-12-09: a fallback this kind of call cannot use (e.g. Gemini for narration audio) must not
+    // hide the real reason (OpenAI out of money) behind "provider not supported".
+    if (!fb || !worthFallback || !deps.providers[kind]?.[fb.provider]) throw e;
     const result = await attempt(fb, true);
     await deps.notifyFallback(ctx.familyId, role, choice.model.model, fb.model);
     return result;

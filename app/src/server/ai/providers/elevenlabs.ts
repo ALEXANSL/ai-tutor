@@ -59,7 +59,8 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
     // 401 = wrong key, 402/quota = subscription used up: both are worth falling back to OpenAI.
     const retryable = res.status === 429 || res.status >= 500;
     const reason = await errorReason(res);
-    throw new ProviderError(`elevenlabs tts error ${res.status}${reason ? `: ${reason}` : ""}`, "elevenlabs", res.status, retryable);
+    const quota = res.status === 402 || /quota_exceeded|credits|paid_plan_required/i.test(reason);
+    throw new ProviderError(`elevenlabs tts error ${res.status}${reason ? `: ${reason}` : ""}`, "elevenlabs", res.status, quota ? false : retryable, quota ? "quota" : "http");
   }
   const bytes = Buffer.from(await res.arrayBuffer());
   if (!bytes.length) throw new ProviderError("elevenlabs tts: empty audio", "elevenlabs", res.status, true);

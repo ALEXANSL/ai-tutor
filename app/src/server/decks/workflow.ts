@@ -7,6 +7,7 @@ import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
 import { speechText } from "./speech";
+import { ProviderError } from "@/server/ai/types";
 import { voiceCheckedNarration } from "./voice-check";
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -229,6 +230,16 @@ export function registerDeckJobs() {
         const deck = await getDeck(job.family_id, id);
         if (deck?.state === "ready" && deck.video?.state === "pending") throw error;
         if (!deck || deck.state !== "processing") return;
+        // 2026-12-09: OpenAI money ran out while ElevenLabs has enough characters for the rest
+        // (e.g. after its monthly reset) — switch this lesson to ElevenLabs instead of waiting.
+        if (error instanceof ProviderError && error.code === "quota" && error.provider === "openai" && deck.voice === "openai" && getServerSecret("ELEVENLABS_API_KEY")) {
+          const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration ?? "").length, 0);
+          const left = await elevenLabsCharactersLeft();
+          if (left !== null && needed > 0 && left >= needed) {
+            await updateDeck(job.family_id, id, deck, { voice: "elevenlabs", voiceNote: null, retry: null });
+            return { requeue: true };
+          }
+        }
         const failures = deck.retry?.failures ?? 0;
         const policy = deckRetry(error, failures);
         if (!policy) throw error;

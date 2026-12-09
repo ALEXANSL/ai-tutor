@@ -4,6 +4,10 @@ import { DriveError } from "@/server/drive/google";
 export function deckRetry(error: unknown, failures: number) {
   const message = error instanceof Error ? error.message : "";
   const delay = Math.min(1800, 30 * 2 ** Math.min(failures, 6));
+  if (error instanceof ProviderError && error.code === "quota") {
+    // 2026-12-09: name the provider whose money ran out, so the parent knows which account to top up.
+    return { seconds: 3600, reason: quotaReason(error.provider) };
+  }
   if (error instanceof BudgetBlockedError) return { seconds: 3600, reason: "Досягнуто ліміту бюджету ШІ. Система повторно перевірить ліміт." };
   if (error instanceof AiNotConfiguredError || (error instanceof ProviderError && [401, 403].includes(error.status ?? 0))) {
     return { seconds: 3600, reason: "Перевір налаштування доступу до ШІ. Система перевірить їх повторно." };
@@ -29,3 +33,13 @@ export function legacyDeckRetry(message: string) {
 }
 
 export const legacyDeckLayoutError = (message: string) => /^Слайд \d+: текстове поле завелике\./u.test(message);
+
+const QUOTA_PLACES: Record<string, string> = {
+  openai: "OpenAI: закінчились кошти на рахунку API (platform.openai.com → Settings → Billing). Поповни баланс або підніми ліміт",
+  elevenlabs: "ElevenLabs: закінчились символи цього місяця (elevenlabs.io → Subscription). Докупи символи або дочекайся оновлення ліміту",
+  gemini: "Gemini: немає коштів або не підключена оплата (aistudio.google.com → Billing). Поповни рахунок",
+};
+
+export function quotaReason(provider: string) {
+  return `${QUOTA_PLACES[provider] ?? `${provider}: закінчився ліміт або кошти на рахунку. Поповни рахунок`}, і система продовжить сама.`;
+}
