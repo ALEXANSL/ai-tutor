@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { clockOf, episodeLengthProblem, episodeSource, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
+import { seriesPlaylistDescription, clockOf, episodeLengthProblem, episodeSource, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
 
 const series: SeriesRef = {
-  id: "s1", title: "Міфи народів світу", idea: "Короткі мультики про міфи.", kind: "cartoon", audience: "kids",
+  id: "s1", title: "Міфи народів світу", kind: "cartoon", audience: "kids",
   episodes: [
     { title: "Прометей дарує вогонь", logline: "Титан приносить людям вогонь." },
     { title: "Тор і його молот", logline: "Скандинавський бог шукає молот.", videoUrl: "https://youtu.be/AAAAAAAAAAA" },
@@ -77,5 +77,11 @@ describe("series videos (D-171)", () => {
     expect(episodeSource({ videoUrl: "https://cdn.pictory.ai/ep.mp4" })).toBe("https://cdn.pictory.ai/ep.mp4");
     expect(episodeSource({ videoUrl: "https://youtu.be/RIKQ2R8fBYc", file: { path: "x" } })).toBeNull();
     expect(episodeSource({})).toBeNull();
+  });
+  it("never puts the parent's request into the playlist description", () => {
+    const text = seriesPlaylistDescription({ ...series, idea: "Я хочу створити серію… це буде перший пробний проект" } as SeriesRef);
+    expect(text).not.toMatch(/пробний проект|Я хочу/);
+    expect(text).toMatch(/1\. /);
+    expect(text).toContain("не є офіційним");
   });
 });

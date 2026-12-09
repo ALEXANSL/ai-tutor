@@ -7,7 +7,7 @@
 import { FAMILY_STORY, similarTitles, titleKey, withChannelFooter } from "./youtube-metadata";
 
 export interface SeriesEpisodeRef { title: string; logline: string; videoUrl?: string }
-export interface SeriesRef { id: string; title: string; idea: string; kind: "explainer" | "cartoon"; audience: "kids" | "adults"; episodes: SeriesEpisodeRef[] }
+export interface SeriesRef { id: string; title: string; kind: "explainer" | "cartoon"; audience: "kids" | "adults"; episodes: SeriesEpisodeRef[] }
 export interface SeriesVideo { seriesId: string; index: number }
 
 /** The YouTube video id in a pasted link (youtu.be/…, watch?v=…, shorts/…), or null. */
@@ -84,9 +84,13 @@ export function seriesVideoDescription(series: SeriesRef, index: number) {
   ].join("\n\n"));
 }
 
+/** Alex 2026-12-09 («що ось ця фраза робить в описі списку відтворення?»): public text is built only from the
+ * series title and the episode titles — never from the parent's request/brief to the AI (it is a private prompt). */
 export function seriesPlaylistDescription(series: SeriesRef) {
   const what = series.kind === "cartoon" ? "Мультфільми" : "Пізнавальні відео";
-  return [`${what} «${series.title}» українською: усі серії по порядку.`, series.idea.trim().slice(0, 600), FAMILY_STORY].filter(Boolean).join("\n\n");
+  const who = series.audience === "kids" ? " для дітей" : "";
+  const list = series.episodes.map((e, i) => `${i + 1}. ${e.title.replace(/\s+/g, " ").trim()}`).join("\n");
+  return [`${what}${who} «${series.title}» українською: усі серії по порядку.`, list, FAMILY_STORY].filter(Boolean).join("\n\n").slice(0, 4900);
 }
 
 /** Text on the cover: the episode title, short. */

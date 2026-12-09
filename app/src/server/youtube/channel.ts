@@ -16,6 +16,7 @@ import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
 import { lessonChapters } from "./chapters";
 import { channelSeries, findSeriesVideos, tidySeries } from "./series";
 import { distinctTitles } from "./titles";
+import { publicTextProblem } from "@/lib/youtube-public-text";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -211,7 +212,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const chaptersDone = new Set(settings.chapters?.version === CHAPTERS_VERSION ? settings.chapters.done : []);
   // Lesson passes (descriptions, titles, look-alikes, covers, chapters) leave series episodes alone.
   const live = videos.filter(v => v.status.privacyStatus !== "private" && !seriesVideos.has(v.id));
-  const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)).slice(0, 30);
+  const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)
+    // Alex 2026-12-09: any public text that fails the safety check is rewritten.
+    || !!publicTextProblem(v.snippet.description ?? "") || !!publicTextProblem(v.snippet.title, "title")).slice(0, 30);
   for (let i = 0; i < toWrite.length && Date.now() < deadline; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
     const subject = videoSubject.get(video.id) || null;
     const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
@@ -221,9 +224,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       console.error(`youtube description writer failed for "${video.snippet.title}": ${(error as Error).message}`);
       return null;
     });
-    const description = written?.description
+    const description = (written?.description && !publicTextProblem(written.description) ? written.description : null)
       ?? videoDescription({ title: base, subject, grade: gradeOf(subject), headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
-    const title = searchTitle(written?.title ?? video.snippet.title, subject, gradeOf(subject));
+    const title = searchTitle(written?.title && !publicTextProblem(written.title, "title") ? written.title : video.snippet.title, subject, gradeOf(subject));
     if (written) seoDone.add(video.id);
     if (description === video.snippet.description && title === video.snippet.title) return;
     const snippet = {
