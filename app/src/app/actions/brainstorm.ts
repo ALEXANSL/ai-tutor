@@ -3,8 +3,11 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
-import { continueSession, createSession, updateCatalog, deleteSession, finishSession, pauseSession, planDevelopment, runRound } from "@/server/brainstorm/service";
+import { addMaterials, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
+import { libraryEntries } from "@/server/brainstorm/materials";
+import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { DEFAULT_ROUNDS, type BrainstormSession } from "@/lib/brainstorm";
+import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
 export type CreateState = { status: "idle" | "error"; message?: string };
@@ -21,7 +24,9 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   let sessionId: string;
   const from = String(form.get("from") ?? "");
   const basedOn = id.safeParse(from).success ? from : undefined;
-  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn)).id; }
+  const materials = parseMaterials(String(form.get("materials") ?? "[]"));
+  if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Оновіть сторінку й додайте файли ще раз." };
+  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on" })).id; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося створити сесію." }; }
   redirect(`/parent/brainstorm/${sessionId}`);
 }
@@ -71,4 +76,54 @@ export async function updateBrainstormCatalogAction(sessionId: string, change: {
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
   if (change.title !== undefined && change.title.length > 200) return { status: "error", message: "Назва задовга." };
   try { return { status: "ok", session: await updateCatalog(familyId, sessionId, change) }; } catch (e) { return fail(e); }
+}
+
+const materialsSchema = z.array(materialRequestSchema).max(MAX_ATTACHMENTS);
+function parseMaterials(raw: string): MaterialRequest[] | null {
+  try { const r = materialsSchema.safeParse(JSON.parse(raw)); return r.success ? r.data : null; } catch { return null; }
+}
+
+/** D-177: Alex's files and library items for the AIs to read. */
+export async function addBrainstormMaterialsAction(sessionId: string, materials: MaterialRequest[]): Promise<BrainstormResult & { errors?: string[] }> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  const parsed = materialsSchema.safeParse(materials);
+  if (!parsed.success || !parsed.data.length) return { status: "error", message: "Немає що додати." };
+  try { const r = await addMaterials(familyId, sessionId, parsed.data); return { status: "ok", session: r.session, errors: r.errors }; } catch (e) { return fail(e); }
+}
+
+export async function removeBrainstormMaterialAction(sessionId: string, attachmentId: string): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || !id.safeParse(attachmentId).success) return { status: "error", message: "Невідомий матеріал." };
+  try { return { status: "ok", session: await removeMaterial(familyId, sessionId, attachmentId) }; } catch (e) { return fail(e); }
+}
+
+export async function setBrainstormLibraryAction(sessionId: string, on: boolean): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try { return { status: "ok", session: await setLibraryAccess(familyId, sessionId, on) }; } catch (e) { return fail(e); }
+}
+
+/** Search the app's library (lessons, presentations, videos, audio, books) by title, subject or topic. */
+export async function searchBrainstormLibraryAction(q: string): Promise<{ status: "ok"; items: LibraryEntry[] } | { status: "error"; message: string }> {
+  const { familyId } = await requireParentAccess();
+  try { return { status: "ok", items: findLibrary(await libraryEntries(familyId), q.slice(0, 200), 15) }; }
+  catch { return { status: "error", message: "Не вдалося прочитати бібліотеку. Спробуйте ще раз." }; }
+}
+
+/** D-177: exactly what would go to GitHub (tasks only), before Alex confirms. */
+export async function backlogPreviewAction(sessionId: string): Promise<{ status: "ok"; preview: BacklogPreview; configured: boolean } | { status: "error"; message: string }> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try {
+    const s = await loadSession(familyId, sessionId);
+    if (!s) return { status: "error", message: "Сесію не знайдено." };
+    return { status: "ok", preview: await backlogPreview(familyId, s), configured: backlogConfigured() };
+  } catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося підготувати беклог." }; }
+}
+
+export async function publishBacklogAction(sessionId: string): Promise<BrainstormResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
+  try { return { status: "ok", session: await publishBacklog(familyId, sessionId) }; } catch (e) { return fail(e); }
 }

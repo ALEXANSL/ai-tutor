@@ -9,6 +9,7 @@ import {
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
 import { CatalogHeader } from "./CatalogHeader";
+import { MaterialsPanel, TaskPackage } from "./RoomMaterials";
 
 const COLOR: Record<Speaker, string> = {
   claude: "border-l-[#d97757]",
@@ -81,6 +82,8 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
         </section>
       ) : null}
 
+      <MaterialsPanel s={s} onSaved={setS} />
+
       {[...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([key, list]) => (
         <section key={key} aria-label={Number.isInteger(key) ? `Раунд ${key}` : "Коментар Алекса"}>
           {Number.isInteger(key) ? <h2 className="mb-2 text-[14px] font-bold text-p-muted">Раунд {key}</h2> : null}
@@ -141,7 +144,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
       <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5" aria-label="Для Claude і Codex">
         <h2 className="mb-1.5 text-[15px] font-semibold">Для Claude і Codex</h2>
         <p className="text-[13px] text-p-muted">
-          Обговорення зберігається лише тут, у вашому закритому кабінеті (не в GitHub). Щоб передати його Claude чи Codex, скопіюйте й вставте в чат або завантажте файл і додайте до повідомлення.
+          Обговорення й матеріали зберігаються лише тут, у вашому закритому кабінеті (не в GitHub). Щоб передати його Claude чи Codex, скопіюйте й вставте в чат або завантажте файл і додайте до повідомлення.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <CopyButton text={() => sessionMarkdown(s)} label="Скопіювати запис" />
@@ -162,6 +165,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
           </>
         )}
         {s.devPlan ? <DevPlanView s={s} /> : null}
+        {s.devPlan ? <TaskPackage s={s} onSaved={setS} /> : null}
       </section>
 
       <form action={deleteBrainstormAction.bind(null, s.id)}>

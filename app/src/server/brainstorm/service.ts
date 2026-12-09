@@ -8,6 +8,9 @@ import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/a
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
+import { buildAttachments, libraryIndex, type MaterialRequest } from "@/server/brainstorm/materials";
+import { publishBacklogFiles } from "@/server/brainstorm/backlog";
+import { MAX_ATTACHMENTS } from "@/lib/brainstorm-materials";
 import {
   AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
   devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
@@ -128,9 +131,16 @@ async function save(familyId: string, s: BrainstormSession, expectUpdated: strin
   return (data?.length ?? 0) > 0;
 }
 
-export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string) {
+export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean } = {}) {
   const id = randomUUID();
   let s = newSession(id, question, rounds, new Date().toISOString());
+  // D-177: materials are read before round 1, so every AI starts from them.
+  if (opts.materials?.length) {
+    const read = await buildAttachments(familyId, opts.materials.slice(0, MAX_ATTACHMENTS), { question, afterRound: 0 });
+    s = { ...s, attachments: read.attachments, costUsd: round6(s.costUsd + read.costUsd) };
+    if (read.errors.length) s.note = `Не вдалося прочитати: ${read.errors.join("; ")}`;
+  }
+  if (opts.library) s.libraryIndex = await libraryIndex(familyId).catch(() => undefined);
   if (basedOnId) {
     const base = await loadSession(familyId, basedOnId);
     if (base) {
@@ -155,6 +165,46 @@ export async function updateCatalog(familyId: string, id: string, change: { titl
     if (await save(familyId, next, s.updatedAt)) return next;
   }
   throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+}
+
+/** Saves a change on the latest version (retries if a round saved meanwhile). */
+async function change(familyId: string, id: string, apply: (s: BrainstormSession) => BrainstormSession | Promise<BrainstormSession>) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const s = await loadSession(familyId, id);
+    if (!s) throw new Error("Сесію не знайдено.");
+    const next = { ...(await apply(s)), updatedAt: new Date().toISOString() };
+    if (await save(familyId, next, s.updatedAt)) return next;
+  }
+  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+}
+
+/** D-177: Alex adds files or library items; the AIs read them from the next round. */
+export async function addMaterials(familyId: string, id: string, materials: MaterialRequest[]) {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  const room = MAX_ATTACHMENTS - (s.attachments?.length ?? 0);
+  if (room <= 0) throw new Error(`Уже додано ${MAX_ATTACHMENTS} матеріалів. Приберіть зайві.`);
+  const read = await buildAttachments(familyId, materials.slice(0, room), { question: s.question, afterRound: s.round });
+  const session = await change(familyId, id, cur => ({ ...cur, attachments: [...(cur.attachments ?? []), ...read.attachments], costUsd: round6(cur.costUsd + read.costUsd) }));
+  return { session, errors: read.errors };
+}
+
+export async function removeMaterial(familyId: string, id: string, attachmentId: string) {
+  return change(familyId, id, s => ({ ...s, attachments: (s.attachments ?? []).filter(a => a.id !== attachmentId) }));
+}
+
+/** D-177: give the AIs the overview of the app's library (fresh), or take it away. */
+export async function setLibraryAccess(familyId: string, id: string, on: boolean) {
+  const index = on ? await libraryIndex(familyId) : undefined;
+  return change(familyId, id, s => ({ ...s, libraryIndex: index }));
+}
+
+/** D-177: tasks (never the discussion) to docs/backlog/ in the public repository. */
+export async function publishBacklog(familyId: string, id: string) {
+  const s = await loadSession(familyId, id);
+  if (!s) throw new Error("Сесію не знайдено.");
+  const backlog = await publishBacklogFiles(familyId, s);
+  return change(familyId, id, cur => ({ ...cur, backlog }));
 }
 
 export async function deleteSession(familyId: string, id: string) {
