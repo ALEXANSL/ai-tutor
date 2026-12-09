@@ -477,11 +477,27 @@ export async function claimEpisodeUpload(familyId: string, id: string, index: nu
     if (!e || e.videoUrl !== url) return null;
     const y = e.youtube?.source === url ? e.youtube : undefined;
     if (y?.busyAt && Date.now() - Date.parse(y.busyAt) < busyMs) return null;
+    if (!y?.approved) return null;
     claimed = true;
     const at = new Date().toISOString();
-    return { episodes: series.episodes.map((x, i) => i === index ? { ...x, youtube: { source: url, busyAt: at, at } } : x) };
+    return { episodes: series.episodes.map((x, i) => i === index ? { ...x, youtube: { ...y, source: url, busyAt: at, at } } : x) };
   });
   return claimed;
+}
+
+/** D-171b: the parent approves putting this episode's pasted video on YouTube (one episode, explicit). */
+export async function approveEpisodeUpload(familyId: string, id: string, index: number) {
+  let url: string | null = null;
+  await mutateSeries(familyId, id, series => {
+    const e = series.episodes[index];
+    if (!e?.videoUrl) return null;
+    url = e.videoUrl;
+    const y = e.youtube?.source === e.videoUrl ? e.youtube : undefined;
+    const youtube = { ...(y ?? {}), source: e.videoUrl, approved: true, at: new Date().toISOString() };
+    delete (youtube as { error?: string }).error; // a retry after a failure starts now
+    return { episodes: series.episodes.map((x, i) => i === index ? { ...x, youtube } : x) };
+  });
+  return url;
 }
 
 export async function setEpisodeVideo(familyId: string, id: string, index: number, videoUrl: string | null) {

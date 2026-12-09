@@ -123,7 +123,9 @@ export interface ScenarioEpisode {
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
   /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */
-  youtube?: { videoId?: string; source?: string; error?: string; busyAt?: string; at: string };
+  youtube?: { videoId?: string; source?: string; error?: string; busyAt?: string; at: string;
+    /** The parent pressed «Викласти на YouTube» for this link (nothing is uploaded without it). */
+    approved?: boolean };
 }
 export interface ScenarioSeries {
   version: 1; revision: number; createdAt: string; request: ScenarioRequest;

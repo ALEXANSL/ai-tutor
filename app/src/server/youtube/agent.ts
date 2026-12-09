@@ -103,8 +103,8 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
       return { queued: 0, linked: 0, approved: 0, error: (error as Error).message.slice(0, 200) };
     });
     await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
-    // D-171b: series episodes pasted as Pictory links go onto the channel (a few per run; the rest next run).
-    await uploadSeriesVideos(familyId, { access, settings, budgetMs: 60_000 }).catch(e => console.error(`series uploads failed: ${(e as Error).message}`));
+    // D-171b: only episodes the parent approved one by one (e.g. after a quota stop); never with auto-publish off.
+    if (settings.auto !== false) await uploadSeriesVideos(familyId, { access, settings, budgetMs: 60_000, max: 2 }).catch(e => console.error(`series uploads failed: ${(e as Error).message}`));
     const report = await tidyChannel(access, familyId, (await getYouTubeSettings(familyId)) ?? settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
     upkeep = { at: new Date().toISOString(), report };
     // D-162: once new lessons are on the channel, a short «Від автора» video about them.
