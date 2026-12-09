@@ -209,6 +209,7 @@ export function planJson(plan: PackPlan, meta: { id: string; title: string }) {
       "Take only tasks whose owner is you (claude = Claude Code, codex = Codex).",
       "Start a task only when every task in dependsOn is merged into main.",
       `One task = one branch and one PR titled "[plan ${meta.id.slice(0, 8)} <id>] …".`,
+      "The app cross-reviews each PR with Claude, ChatGPT and Gemini (comment \"🧠 Перехресна перевірка\"): fix blockers and majors or explain why not; merge only without blockers.",
       "Do not touch the area of the other owner's tasks; money or new services need Alex's yes.",
     ],
     tasks: plan.tasks,
@@ -260,8 +261,9 @@ export function publicBacklogMarkdown(plan: PackPlan, meta: { id: string; title:
     "",
     "1. Бери лише задачі зі своїм виконавцем (`claude` — Claude Code, `codex` — Codex); чужі файли з «Що змінює» не чіпай.",
     `2. Задачу з «Чекає на» починай, коли PR тих задач уже в main (\`git log origin/main --grep "[plan ${tag} T…]"\`).`,
-    `3. Одна задача — одна гілка й один PR \`[plan ${tag} T1] …\`. Тести, typecheck, lint; зелений PR зливає автор.`,
-    "4. Гроші, нові сервіси, ключі — лише після «так» Алекса.",
+    `3. Одна задача — одна гілка й один PR \`[plan ${tag} T1] …\`. Тести, typecheck, lint.`,
+    "4. PR автоматично перевіряють Claude, ChatGPT і Gemini (коментар «🧠 Перехресна перевірка»): виправ блокери й важливі зауваження або поясни, чому ні; зелений PR без блокерів зливає автор.",
+    "5. Гроші, нові сервіси, ключі — лише після «так» Алекса.",
     "",
   ];
   if (plan.needsAlex.length) lines.push("## Спершу потрібно від Алекса", "", ...plan.needsAlex.map(x => `- ${x}`), "");

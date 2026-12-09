@@ -11,6 +11,7 @@ import { geminiStudio } from "@/server/studio/gemini";
 import { buildAttachments, libraryIndex, type MaterialRequest } from "@/server/brainstorm/materials";
 import { publishBacklogFiles } from "@/server/brainstorm/backlog";
 import { MAX_ATTACHMENTS } from "@/lib/brainstorm-materials";
+import { planCritiquePrompt, reviewSchema, type ReviewBy } from "@/lib/brainstorm-review";
 import {
   AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
   devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
@@ -47,7 +48,8 @@ const PRICES = [
 const TIMEOUT_MS = 150_000;
 
 let prompts: Record<string, string> | undefined;
-function promptSection(name: "participant" | "summary" | "plan_draft" | "plan_review") {
+type Section = "participant" | "summary" | "plan_draft" | "plan_review" | "plan_critique" | "code_review";
+function promptSection(name: Section) {
   if (!prompts) {
     const text = readFileSync(join(process.cwd(), "prompts/brainstorm.md"), "utf8");
     prompts = Object.fromEntries(text.split(/^## /m).slice(1).map(part => {
@@ -93,9 +95,9 @@ const gemini: ProviderAdapters["structured"][string] = async req => {
 };
 const deps = { ...defaultRouterDeps, providers: { ...defaultRouterDeps.providers, structured: { ...defaultRouterDeps.providers.structured, gemini } } };
 
-async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Who, prompt: string, schema: S) {
+export async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Who, prompt: string, schema: S, sectionOverride?: Section) {
   const r = await route(familyId, who);
-  const section = who === "summary" || who === "plan_draft" || who === "plan_review" ? who : "participant";
+  const section = sectionOverride ?? (who === "summary" || who === "plan_draft" || who === "plan_review" ? who : "participant");
   const answer = await callStructured(r.role, { system: promptSection(section), prompt, schema },
     { familyId, ref: { table: "jobs", id: sessionId } }, { ...deps, loadRoute: async () => r });
   return { result: schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}`, costUsd: answer.costUsd };
@@ -168,7 +170,7 @@ export async function updateCatalog(familyId: string, id: string, change: { titl
 }
 
 /** Saves a change on the latest version (retries if a round saved meanwhile). */
-async function change(familyId: string, id: string, apply: (s: BrainstormSession) => BrainstormSession | Promise<BrainstormSession>) {
+export async function change(familyId: string, id: string, apply: (s: BrainstormSession) => BrainstormSession | Promise<BrainstormSession>) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const s = await loadSession(familyId, id);
     if (!s) throw new Error("Сесію не знайдено.");
@@ -329,7 +331,15 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
   const base = devPlanPrompt(s);
   const draft = await ask(familyId, id, "plan_draft", base, devPlanSchema);
   let cost = draft.costUsd;
-  let review = await ask(familyId, id, "plan_review", `${base}\n\nЧернетка плану від Claude:\n${JSON.stringify(draft.result)}`, devPlanSchema);
+  // D-178: Gemini (who writes no code) checks the architecture and method before anyone builds.
+  const critique: ReviewBy[] = [];
+  try {
+    const g = await ask(familyId, id, "gemini", planCritiquePrompt(base, draft.result), reviewSchema, "plan_critique");
+    cost += g.costUsd;
+    critique.push({ ...g.result, by: "gemini", model: g.model, costUsd: g.costUsd });
+  } catch (e) { console.error("brainstorm plan critique failed", e); }
+  const critiqueText = critique.length ? `\n\nЗауваження Gemini до архітектури й методу (врахуй обґрунтовані, у notes скажи, що змінив):\n${JSON.stringify(critique[0]!.findings)}` : "";
+  let review = await ask(familyId, id, "plan_review", `${base}\n\nЧернетка плану від Claude:\n${JSON.stringify(draft.result)}${critiqueText}`, devPlanSchema);
   cost += review.costUsd;
   const problems = planProblems(review.result);
   if (problems.length) {
@@ -337,7 +347,7 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
     cost += again.costUsd;
     if (planProblems(again.result).length < problems.length) review = again;
   }
-  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString() };
+  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique, autoReview: s.devPlan?.autoReview ?? true };
   const next: BrainstormSession = { ...s, devPlan: plan, costUsd: round6(s.costUsd + cost), updatedAt: new Date().toISOString() };
   if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
   return published(next);
