@@ -86,8 +86,13 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch, d
 }
 
 /** Puts waiting episodes on the channel, one after another, until the time budget is used. */
+/** Kill switch (Alex 2026-12-09: «це що за жах?» about the first uploaded episode): no Pictory → YouTube
+ * upload at all until the result is checked by hand. */
+export const PICTORY_UPLOADS_ENABLED = false;
+
 export async function uploadSeriesVideos(familyId: string, opts: { access?: string; settings?: YouTubeSettings; seriesId?: string; index?: number; budgetMs?: number; max?: number } = {}): Promise<SeriesUploadResult> {
   const result: SeriesUploadResult = { uploaded: 0, failed: 0, waiting: 0 };
+  if (!PICTORY_UPLOADS_ENABLED) return result;
   const settings = opts.settings ?? await getYouTubeSettings(familyId).catch(() => null);
   if (!settings) return result;
   const todo = pending(await listSeries(familyId).catch(() => []), opts.seriesId, opts.index).slice(0, opts.max ?? 50);
