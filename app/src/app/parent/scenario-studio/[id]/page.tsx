@@ -11,6 +11,7 @@ import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
 import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { clockOf } from "@/lib/youtube-series";
 import { PICTORY_UPLOADS_ENABLED, seriesUploadView } from "@/server/youtube/series-upload";
 import { PageTitle, parentButton, parentInput } from "../../ui";
 
@@ -108,7 +109,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       <ol className="space-y-4">{series.episodes.map((episode, index) => <li key={index} id={`e${index + 1}`} className="scroll-mt-4 rounded-2xl border border-p-line bg-p-surface p-5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           <span className="text-p-muted">Серія {index + 1}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-white ${upload(episode) === "done" ? "bg-p-success" : upload(episode) === "failed" ? "bg-p-danger" : upload(episode) === "waiting" || upload(episode) === "uploading" || queued.has(index) ? "bg-p-warn" : upload(episode) === "ready" || episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{upload(episode) === "done" ? "▶ На YouTube" : upload(episode) === "failed" ? "Не вдалося викласти на YouTube" : upload(episode) === "uploading" ? "⏳ Викладаю на YouTube…" : upload(episode) === "waiting" ? "⏳ У черзі на YouTube" : upload(episode) === "ready" ? "Відео з Pictory додано" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-white ${upload(episode) === "done" ? "bg-p-success" : upload(episode) === "failed" ? "bg-p-danger" : upload(episode) === "waiting" || upload(episode) === "uploading" || queued.has(index) ? "bg-p-warn" : upload(episode) === "ready" || episode.script ? "bg-p-primary" : "bg-p-muted"}`}>{upload(episode) === "done" ? `▶ На YouTube${episode.youtube?.seconds ? ` · ${clockOf(episode.youtube.seconds)}` : ""}` : upload(episode) === "failed" ? "Не вдалося викласти на YouTube" : upload(episode) === "uploading" ? "⏳ Викладаю на YouTube…" : upload(episode) === "waiting" ? "⏳ У черзі на YouTube" : upload(episode) === "ready" ? "Відео з Pictory додано" : queued.has(index) ? "⏳ ШІ пише сценарій" : episode.script ? "Сценарій готовий" : "Без сценарію"}</span>
           {failed.has(index) && !queued.has(index) && <span className="text-p-danger">Не вийшло: {failed.get(index)}</span>}
           {upload(episode) === "failed" && <span className="font-normal text-p-danger">{episode.youtube!.error}</span>}
         </div>

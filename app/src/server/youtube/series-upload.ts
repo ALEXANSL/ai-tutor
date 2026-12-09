@@ -2,7 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { claimEpisodeUpload, listSeries, setEpisodeYouTube } from "@/server/scenarios/service";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
-import { isYouTubeLink, looksLikeVideo, mp4InPage, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
+import { episodeLengthProblem, isYouTubeLink, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
 import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 
@@ -66,8 +66,10 @@ export async function seriesUploadsWaiting(familyId: string) {
   return pending(await listSeries(familyId).catch(() => [])).length;
 }
 
-/** Downloads the video behind a pasted link: a direct file, or the first .mp4 on a share page. */
-export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch, depth = 0): Promise<Uint8Array> {
+/** Downloads the video behind a pasted link. Only a direct file is accepted: a share page (HTML) is never
+ * searched for "some" .mp4, because on 2026-12-09 that put a wrong video on the channel (the page's first
+ * .mp4 was not the episode). */
+export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch): Promise<Uint8Array> {
   const res = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(150_000), headers: { "user-agent": "Mozilla/5.0 (AI-TUTOR uploader)" } });
   if (!res.ok) throw new Error(res.status === 403 || res.status === 404 || res.status === 410
     ? "Pictory не віддає відео за цим посиланням: мабуть, воно застаріло. Візьміть у Pictory нове посилання «Download» і вставте його замість старого."
@@ -76,9 +78,8 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch, d
   if (size > MAX_BYTES) throw new Error("Відео більше 1,5 ГБ: таке краще викласти на YouTube вручну.");
   const type = res.headers.get("content-type") ?? "";
   if (/text\/html/i.test(type)) {
-    const next = depth === 0 ? mp4InPage(await res.text(), res.url || url) : null;
-    if (!next) throw new Error("За посиланням сторінка, а не файл відео. У Pictory натисніть «Download» і скопіюйте посилання на сам файл MP4.");
-    return fetchVideo(next, fetchImpl, depth + 1);
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error("Це посилання на сторінку перегляду в Pictory, а не на сам файл. Звідти я не можу надійно взяти саме цю серію, тому нічого не виклав. У Pictory натисніть «Download» і вставте посилання на файл MP4.");
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (!looksLikeVideo(bytes)) throw new Error("За посиланням не відео MP4. У Pictory натисніть «Download» і скопіюйте посилання на сам файл.");
@@ -111,13 +112,16 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
     if (!await claimEpisodeUpload(familyId, item.id, item.index, item.url, BUSY_MS).catch(() => false)) continue;
     try {
       const bytes = await fetchVideo(item.url);
+      const seconds = mp4Seconds(bytes);
+      const problem = episodeLengthProblem(seconds, item.series.request);
+      if (problem) throw new Error(problem);
       const title = seriesVideoTitle(ref, item.index);
       const uploaded = await uploadVideo(access, bytes, {
         title, description: seriesVideoDescription(ref, item.index),
         tags: [ref.title, item.series.episodes[item.index]!.title, ref.kind === "cartoon" ? "мультики українською" : "пізнавальні відео українською", "для дітей", "українською"].map(t => t.slice(0, 60)),
         privacy: settings.privacy, forKids: ref.audience === "kids",
       });
-      await setEpisodeYouTube(familyId, item.id, item.index, { videoId: uploaded.videoId, source: item.url, approved: true, at: new Date().toISOString() }, `https://youtu.be/${uploaded.videoId}`);
+      await setEpisodeYouTube(familyId, item.id, item.index, { videoId: uploaded.videoId, source: item.url, approved: true, seconds: seconds ?? undefined, at: new Date().toISOString() }, `https://youtu.be/${uploaded.videoId}`);
       result.uploaded++;
       result.waiting--;
     } catch (error) {

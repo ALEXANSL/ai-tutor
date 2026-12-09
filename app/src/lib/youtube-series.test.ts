@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isYouTubeLink, looksLikeVideo, mp4InPage, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
+import { clockOf, episodeLengthProblem, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
 
 const series: SeriesRef = {
   id: "s1", title: "Міфи народів світу", idea: "Короткі мультики про міфи.", kind: "cartoon", audience: "kids",
@@ -55,12 +55,21 @@ describe("series videos (D-171)", () => {
     expect(isYouTubeLink("https://www.youtube.com/watch?v=RIKQ2R8fBYc")).toBe(true);
     expect(isYouTubeLink("https://pictory-prod.s3.amazonaws.com/a/b/video.mp4?X-Amz-Signature=abc&v=RIKQ2R8fBYc")).toBe(false);
   });
-  it("finds the mp4 in a share page and checks the file", () => {
-    expect(mp4InPage('<meta property="og:video" content="https://cdn.pictory.ai/x/ep1.mp4?sig=1&amp;e=2">', "https://video.pictory.ai/v/1")).toBe("https://cdn.pictory.ai/x/ep1.mp4?sig=1&e=2");
-    expect(mp4InPage('<a href="/download/ep1.mp4">', "https://video.pictory.ai/v/1")).toBe("https://video.pictory.ai/download/ep1.mp4");
-    expect(mp4InPage("<html>no video</html>", "https://x.ai")).toBeNull();
+  it("checks the file is a video", () => {
     const mp4 = new Uint8Array(60_000); mp4.set([0, 0, 0, 32, 0x66, 0x74, 0x79, 0x70]);
     expect(looksLikeVideo(mp4)).toBe(true);
     expect(looksLikeVideo(new TextEncoder().encode("<html>".repeat(20_000)))).toBe(false);
+  });
+  it("measures an mp4 and refuses previews or stray clips", () => {
+    const box = (name: string, body: Uint8Array) => { const b = new Uint8Array(8 + body.length); new DataView(b.buffer).setUint32(0, b.length); b.set([...name].map(c => c.charCodeAt(0)), 4); b.set(body, 8); return b; };
+    const mvhd = new Uint8Array(100); const v = new DataView(mvhd.buffer); v.setUint32(12, 1000); v.setUint32(16, 121_000);
+    const file = new Uint8Array([...box("ftyp", new Uint8Array(16)), ...box("free", new Uint8Array(40)), ...box("moov", box("mvhd", mvhd))]);
+    expect(mp4Seconds(file)).toBe(121);
+    expect(clockOf(121)).toBe("2:01");
+    expect(mp4Seconds(new Uint8Array(64))).toBeNull();
+    expect(episodeLengthProblem(121, { minutes: 3, minutesMax: 5 })).toBeNull();
+    expect(episodeLengthProblem(15, { minutes: 3 })).toMatch(/прев’ю/);
+    expect(episodeLengthProblem(3600, { minutes: 3, minutesMax: 5 })).toMatch(/довше/);
+    expect(episodeLengthProblem(null, { minutes: 3 })).toMatch(/Download/);
   });
 });

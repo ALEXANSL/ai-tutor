@@ -98,12 +98,44 @@ export function seriesCoverChip(series: SeriesRef, index: number) {
 export const isYouTubeLink = (url: string | undefined) => !!youtubeId(url) && /(^|\.)(youtube\.com|youtu\.be)$/i.test(safeHost(url));
 const safeHost = (url: string | undefined) => { try { return new URL(url ?? "").hostname; } catch { return ""; } };
 
-/** A Pictory share page: the first direct .mp4 address in it (og:video, a download button…). */
-export function mp4InPage(html: string, base: string) {
-  const text = html.replace(/&amp;/g, "&").replace(/\\u0026/g, "&").replace(/\\\//g, "/");
-  const m = /(https?:\/\/[^\s"'<>()]+?\.mp4(?:\?[^\s"'<>()]*)?)(?=["'<>\s)]|$)/i.exec(text) ?? /["'](\/[^"'<>\s]+?\.mp4(?:\?[^"'<>\s]*)?)["']/i.exec(text);
-  if (!m) return null;
-  try { return new URL(m[1]!, base).toString(); } catch { return null; }
+/** Length of an MP4/MOV file in seconds, read from its «mvhd» box (null when it cannot be read).
+ * Alex 2026-12-09: the first upload put a wrong video on the channel, so every file is measured before it goes up. */
+export function mp4Seconds(bytes: Uint8Array): number | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const find = (from: number, to: number, path: string[]): number | null => {
+    let at = from;
+    while (at + 8 <= to) {
+      let size = view.getUint32(at);
+      const name = String.fromCharCode(bytes[at + 4]!, bytes[at + 5]!, bytes[at + 6]!, bytes[at + 7]!);
+      let head = 8;
+      if (size === 1) { if (at + 16 > to) return null; size = Number(view.getBigUint64(at + 8)); head = 16; }
+      else if (size === 0) size = to - at;
+      if (size < head || at + size > to) return null;
+      if (name === path[0]) return path.length === 1 ? at + head : find(at + head, at + size, path.slice(1));
+      at += size;
+    }
+    return null;
+  };
+  const mvhd = find(0, bytes.length, ["moov", "mvhd"]);
+  if (mvhd === null || mvhd + 32 > bytes.length) return null;
+  const v1 = bytes[mvhd] === 1;
+  const scale = view.getUint32(mvhd + (v1 ? 20 : 12));
+  const length = v1 ? Number(view.getBigUint64(mvhd + 24)) : view.getUint32(mvhd + 16);
+  return scale > 0 ? Math.round(length / scale) : null;
+}
+
+/** «2:01» for 121 seconds. */
+export const clockOf = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** Whether a downloaded file can be the finished episode: not a short preview or a stray clip.
+ * The planned length is the series' «хвилини»; Pictory episodes are often shorter, so the floor is generous. */
+export function episodeLengthProblem(seconds: number | null, plan: { minutes: number; minutesMax?: number }) {
+  if (seconds === null) return "Не вдалося прочитати тривалість файлу, тож я його не виклав. У Pictory натисніть «Download» і вставте посилання на сам файл MP4.";
+  const min = Math.max(45, plan.minutes * 60 * 0.3);
+  const max = Math.max(plan.minutes, plan.minutesMax ?? plan.minutes) * 60 * 2.5 + 60;
+  if (seconds < min) return `Файл триває лише ${clockOf(seconds)}: це схоже на уривок або прев’ю, а не на готову серію. Я його не виклав. У Pictory натисніть «Download» і вставте посилання на сам файл MP4.`;
+  if (seconds > max) return `Файл триває ${clockOf(seconds)}: це набагато довше за заплановану серію. Я його не виклав. Перевірте, що посилання саме на цю серію.`;
+  return null;
 }
 
 /** An MP4/MOV («ftyp» box) or WebM file, not an HTML error page. */

@@ -4,7 +4,7 @@ vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/server/scenarios/service", () => ({ claimEpisodeUpload: vi.fn(), listSeries: vi.fn(), setEpisodeYouTube: vi.fn() }));
 vi.mock("./client", () => ({ uploadVideo: vi.fn(), YouTubeError: class extends Error {}, youtubeAccessToken: vi.fn() }));
 vi.mock("./settings", () => ({ getYouTubeSettings: vi.fn(), openToken: vi.fn() }));
-import { seriesUploadView } from "./series-upload";
+import { fetchVideo, seriesUploadView } from "./series-upload";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
 
 const ep = (extra: object) => ({ title: "t", logline: "l", ...extra });
@@ -19,5 +19,15 @@ describe("Pictory → YouTube only by the parent's button (review of PR #292)", 
     ] } as unknown as ScenarioSeries;
     const { upload } = seriesUploadView(series);
     expect(series.episodes.map(upload)).toEqual(["ready", "waiting", "done", "ready"]);
+  });
+});
+
+describe("fetchVideo", () => {
+  it("never takes a video out of a share page", async () => {
+    const page = "<html><meta property=\"og:video\" content=\"https://cdn.pictory.ai/other.mp4\"></html>";
+    const calls: string[] = [];
+    const fake = (async (u: string) => { calls.push(String(u)); return new Response(page, { headers: { "content-type": "text/html" } }); }) as unknown as typeof fetch;
+    await expect(fetchVideo("https://video.pictory.ai/a/b?el=app_video_share", fake)).rejects.toThrow(/сторінку перегляду/);
+    expect(calls).toHaveLength(1);
   });
 });
