@@ -353,7 +353,8 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   report.section = await refreshGradeSection(access, grade, playlists);
   await refreshCoursesSection(access, [...coursePlaylists]);
   // 4. Channel keywords for search (the parent's own description and keywords stay).
-  const names = [...new Set([...subjectOfPlaylist.values()].filter(n => playlistKey(n)))];
+  // School subjects only (a course's long name is not a channel keyword).
+  const names = [...new Set((subjects ?? []).filter(s => !courseIds.has(s.id)).map(s => s.name_uk).filter(n => [...subjectOfPlaylist.values()].includes(n)))];
   if (await attempt("ключові слова каналу", "канал", async () => { if (await tuneChannelSearch(access, channelKeywords(names, grade), CHANNEL_ABOUT)) report.searchTuned!++; })) { /* counted above */ }
 
   // 5. D-164: the channel home for new visitors: the latest «Від автора» as the trailer and «Почни тут».

@@ -170,23 +170,31 @@ export async function describePlaylist(access: string, playlistId: string, title
  * family story ("Я тато…") is set to the current one; any other text of the parent's stays, with the
  * story added on top once. Their own keywords stay.
  */
+/** Clean, short, comma-separated channel keywords within YouTube's 500 characters. */
+export function channelKeywordList(keywords: string[]) {
+  const clean = keywords.map(k => k.replace(/["'«»<>,:;|]/g, " ").replace(/\s+/g, " ").trim().toLowerCase())
+    .filter(k => k && k.length <= 30 && k.split(" ").length <= 4);
+  const out: string[] = [];
+  let length = 0;
+  for (const k of [...new Set(clean)]) {
+    if (length + k.length + 2 > 450) break;
+    out.push(k);
+    length += k.length + 2;
+  }
+  return out.join(", ");
+}
+
 export async function tuneChannelSearch(access: string, keywords: string[], description: string, fetchImpl: typeof fetch = fetch) {
   type Branding = { channel?: Record<string, unknown> & { keywords?: string; description?: string }; [k: string]: unknown };
   const json = await call<{ items?: { id: string; brandingSettings?: Branding }[] }>(access, "GET", "channels?part=brandingSettings&mine=true", null, fetchImpl);
   const item = json.items?.[0];
   if (!item) return false;
   const current = item.brandingSettings?.channel ?? {};
-  const own = (current.keywords ?? "").match(/"[^"]+"|\S+/g)?.map(k => k.replace(/"/g, "")) ?? [];
-  const all = [...new Set([...own, ...keywords])];
-  const quoted: string[] = [];
-  let length = 0;
-  for (const k of all) {
-    const q = /\s/.test(k) ? `"${k}"` : k;
-    if (length + q.length + 1 > 480) break;
-    quoted.push(q);
-    length += q.length + 1;
-  }
-  const channel = { ...current, keywords: quoted.join(" "), description: !current.description?.trim() || /я тато/iu.test(current.description) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
+  // Alex 2026-12-09: YouTube Studio reads channel keywords as a comma-separated list (≤ 500 characters);
+  // the old space-and-quotes form merged into one over-long keyword that Studio marks as an error.
+  // The keeper owns this field: short channel-wide keywords only, never a lesson's or course's name.
+  const keywordsText = channelKeywordList(keywords);
+  const channel = { ...current, keywords: keywordsText, description: !current.description?.trim() || /я тато/iu.test(current.description) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
   if (channel.keywords === current.keywords && channel.description === current.description && current.defaultLanguage === "uk") return false;
   await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
   return true;
