@@ -219,7 +219,7 @@ describe("maths modules (D-159)", () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
-    expect(f.call.mock.calls[2]![1].system).toContain("Розв’язування задач з підручника");
+    expect(f.call.mock.calls[2]![1].system).toContain("Формат «Розв’язування задач»");
     expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
     expect(JSON.parse(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
     const team = deck.generated!.team!;
@@ -232,6 +232,24 @@ describe("maths modules (D-159)", () => {
       expect.objectContaining({ slide: 1, problem: expect.stringContaining("без рисунка") }),
     ]);
     expect(deck.generated!.plan).toBeUndefined();
+  });
+
+  it("gives the editor one extra pass when its numbers are still wrong, then finishes (D-180)", async () => {
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    const draft = (deck.generated!.team!.draft!.slides as { heading: string; board: { note: string; tex: string }[] }[]).map(s => ({ ...s, sketch: noSketch }));
+    answers["deck.editor"] = { slides: draft };
+    await step();
+    let team = deck.generated!.team!;
+    expect(team.numbersFixed).toBe(true);
+    expect(team.edited).toBe(false);
+    expect(team.review!.fixes).toEqual([expect.objectContaining({ slide: 3, problem: expect.stringContaining("7\\cdot 8=54") })]);
+    expect(deck.generated!.plan).toBeUndefined();
+    answers["deck.editor"] = { slides: draft.map(s => s.heading === "Неправильно" ? { ...s, board: [{ note: "", tex: "7\\cdot 8=56" }] } : s) };
+    await step();
+    team = deck.generated!.team!;
+    expect(team.edited).toBe(true);
+    expect(deck.generated!.plan!.slides.some(s => s.board?.some(b => b.tex === "7\\cdot 8=56"))).toBe(true);
   });
 
   it("draws board slides without paid pictures and a figure slide with the textbook picture", async () => {

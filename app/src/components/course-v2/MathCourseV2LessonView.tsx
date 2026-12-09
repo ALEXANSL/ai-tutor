@@ -317,6 +317,9 @@ function ExerciseCard({
   onFocusTarget: (target: VoiceTarget) => void;
 }) {
   const [revealed, setRevealed] = useState<{ hint: string; parts: { label: string; stepsMd: string[]; answerMd: string }[]; sourceIssueWarning: string | null } | null>(null);
+  // D-180 task_rules (Alex 2026-12-09, soft): the hint comes first, the full solution only after it.
+  // Never a lock: the child can open the solution right after the hint or skip the task.
+  const [showSolution, setShowSolution] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -325,7 +328,10 @@ function ExerciseCard({
     setError(null);
     try {
       const res = await revealExerciseSolutionAction({ exerciseId: exercise.id });
-      if (res.status === "ok") setRevealed(res.result);
+      if (res.status === "ok") {
+        setRevealed(res.result);
+        if (!res.result.hint.trim()) setShowSolution(true);
+      }
       else setError(res.message);
     } catch (e) {
       setError(`Не вдалося показати розв'язання (${(e as Error).message}). Спробуй ще раз.`);
@@ -354,7 +360,12 @@ function ExerciseCard({
         <ExplainButton subjectId={subjectId} topicId={topicId} stepText={exercise.displayMd} refTable="course_v2_exercises" refId={exercise.id} />
         {!revealed && (
           <button type="button" onClick={reveal} disabled={busy} className="min-h-9 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold disabled:opacity-60">
-            {busy ? "…" : "Показати розв'язання"}
+            {busy ? "…" : "💡 Підказка"}
+          </button>
+        )}
+        {revealed && !showSolution && (
+          <button type="button" onClick={() => setShowSolution(true)} className="min-h-9 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold">
+            Показати розв&apos;язання
           </button>
         )}
         {textbook && (
@@ -366,8 +377,16 @@ function ExerciseCard({
           {error}
         </p>
       )}
-      {revealed && (
+      {revealed && !showSolution && (
         <div className="mt-2 rounded-xl border border-line bg-surface-alt p-2.5 text-sm">
+          <p className="font-bold">💡 Підказка</p>
+          <MathText text={revealed.hint} />
+          <p className="mt-1 text-xs text-muted">Спробуй розв&apos;язати в зошиті. Якщо не виходить — відкрий розв&apos;язання або переходь до наступної задачі.</p>
+        </div>
+      )}
+      {revealed && showSolution && (
+        <div className="mt-2 rounded-xl border border-line bg-surface-alt p-2.5 text-sm">
+          {revealed.hint.trim() && <p className="mb-1"><span className="font-bold">💡 Підказка: </span><MathText text={revealed.hint} /></p>}
           {revealed.sourceIssueWarning && <p className="course-warning">{revealed.sourceIssueWarning}</p>}
           {revealed.parts.map((p, i) => (
             <div key={i} className="mb-2">
