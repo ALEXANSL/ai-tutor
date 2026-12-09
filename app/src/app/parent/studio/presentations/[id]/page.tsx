@@ -70,6 +70,7 @@ export default async function ParentDeckPage({ params }: { params: Promise<{id: 
     {deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :
       <form action={changeDeckPlacement.bind(null, id)} className="flex flex-wrap items-end gap-3"><label>Урок (необов’язково)<select className={parentInput} name="topicId" defaultValue={deck.topicId ?? ""}><option value="">Додатковий матеріал предмета</option>{options.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label><button className={parentButton}>Зберегти прив’язку</button></form>}
     {deck.state === "processing" && deck.retry && <p role="status">{deck.retry.reason} {retryMinutes ? `Автоматична спроба приблизно через ${retryMinutes} хв.` : "Повтор заплановано. Сторінку можна закрити, підготовка продовжується у фоновій черзі."}</p>}
+    {deck.state === "processing" && deck.retry && <form action={retryDeck.bind(null, id)}><button className={parentButton}>Спробувати зараз</button></form>}
     {(deck.state === "processing" || (deck.state === "ready" && deck.video?.state === "pending")) &&
       <DeckProgress progress={deckProgressView(deck)} waiting={deck.state === "processing" && !!deck.retry} />}
     {deck.state === "error" && <><p role="alert">Підготовка зупинилась. {deck.error}</p><form action={retryDeck.bind(null, id)}><button className={parentButton}>Продовжити зі збереженого слайда</button></form></>}

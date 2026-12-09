@@ -7,7 +7,7 @@ import { documentId } from "@/server/audiobooks/store";
 import { queueLessonDeck, scheduleDeck } from "@/server/decks/lesson-deck";
 import { forFamily } from "@/server/db/family-scope";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { DECK_TYPE, getDeck, listDecks, updateDeck } from "@/server/decks/store";
+import { DECK_TYPE, WORK_TYPE, getDeck, listDecks, updateDeck } from "@/server/decks/store";
 import { universalDeckPatch } from "@/lib/universal-lesson";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { deleteAudioBytes } from "@/server/audiobooks/storage";
@@ -93,6 +93,12 @@ export async function retryDeck(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state === "ready") return;
   if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "" });
+  // D-181: after a top-up the parent need not wait up to an hour for the next automatic attempt.
+  if (deck.state === "processing" && deck.retry) {
+    await updateDeck(familyId, id, deck, { retry: null });
+    await forFamily(familyId).update("jobs", { run_after: new Date().toISOString() })
+      .eq("type", WORK_TYPE).eq("dedupe_key", `${WORK_TYPE}:${id}`).eq("status", "queued");
+  }
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
   revalidatePath("/parent/youtube");
