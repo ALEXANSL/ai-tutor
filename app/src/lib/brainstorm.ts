@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
 
 /**
  * D-152: «Мозковий штурм ШІ». Alex poses a question; Claude, ChatGPT and Gemini discuss it in
@@ -159,6 +160,12 @@ export interface BrainstormSession {
   archived?: boolean;
   /** Started from an earlier discussion: its conclusion is the context of this one. */
   basedOn?: { id: string; title: string; verdict: string };
+  /** D-177: Alex's files and library items the AIs read (text only; originals are not kept). */
+  attachments?: Attachment[];
+  /** D-177: overview of what the app already has (lessons, decks, videos, books), when Alex gave access. */
+  libraryIndex?: string;
+  /** D-177: the task backlog published to the public repository (tasks only, never the discussion). */
+  backlog?: { path: string; url: string; publishedAt: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -244,6 +251,7 @@ export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
     `Ти — ${AGENT_LABEL[agent]}. Інші учасники: ${others}.`,
     `Питання Алекса:\n${s.question}`,
     basedOnContext(s),
+    materialsBlock(s.attachments, s.libraryIndex),
     history ? `Обговорення досі:\n\n${history}` : "",
     stage,
     lastAlex && lastAlex.round === round - 1 ? `Алекс щойно написав: «${lastAlex.text}». Врахуй це в першу чергу.` : "",
@@ -256,7 +264,8 @@ function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
 }
 
 export function summaryPrompt(s: BrainstormSession) {
-  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  const materials = materialsBlock(s.attachments, s.libraryIndex);
+  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {
@@ -491,7 +500,8 @@ export function planProblems(plan: Pick<DevPlan, "tasks">) {
 }
 
 export function devPlanPrompt(s: BrainstormSession) {
-  return `Питання Алекса:\n${s.question}\n\nПідсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
+  const materials = materialsBlock(s.attachments, s.libraryIndex);
+  return `Питання Алекса:\n${s.question}\n\n${materials ? `${materials}\n\n` : ""}Підсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
 }
 
 /** The plan both agents follow; Alex hands it over (download or copy), it is not stored in the repo. */
@@ -512,7 +522,7 @@ export function devPlanMarkdown(s: BrainstormSession, plan: DevPlan) {
     `3. Одна задача — одна гілка й один PR з назвою \`[plan ${tag} T1] …\`. Перед PR: тести, typecheck, lint. Зелений PR зливає його автор (правило проєкту) і пише результат Алексу.`,
     "4. Якщо задача вимагає змін у чужій зоні або нового платного сервісу — не роби, а напиши Алексу, що потрібно.",
     "5. Документи — джерело правди: рішення спершу в `docs/01-requirements.md` / `docs/STATUS.md`, потім код.",
-    "6. Репозиторій публічний: не коміть цей план і запис обговорення, не цитуй їх дослівно в PR чи комітах.",
+    "6. Репозиторій публічний: запис обговорення не коміть і не цитуй у PR чи комітах. Публічна версія задач (беклог) лежить у `docs/backlog/`, якщо Алекс її опублікував.",
     "",
   ];
   if (plan.needsAlex.length) lines.push("## Потрібно від Алекса до старту", "", ...plan.needsAlex.map(x => `- ${x}`), "");
