@@ -24,7 +24,7 @@ const MAX_BYTES = 1_500_000_000;
 export interface SeriesUploadResult { uploaded: number; failed: number; waiting: number; quota?: boolean }
 
 const toRef = (id: string, s: ScenarioSeries): SeriesRef => ({
-  id, title: s.request.title.trim(), idea: s.request.idea, kind: s.request.kind, audience: s.request.audience,
+  id, title: s.request.title.trim(), kind: s.request.kind, audience: s.request.audience,
   episodes: s.episodes.map(e => ({ title: e.title, logline: e.logline, videoUrl: e.videoUrl })),
 });
 

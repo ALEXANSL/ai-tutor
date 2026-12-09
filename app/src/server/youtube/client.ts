@@ -1,6 +1,7 @@
 import "server-only";
 import { getServerSecret } from "@/server/env";
 import type { YouTubePrivacy } from "@/lib/youtube-metadata";
+import { assertPublicText } from "@/lib/youtube-public-text";
 
 /**
  * ADR-054: YouTube Data API v3 for the family's own channel. Free (daily quota),
@@ -102,6 +103,7 @@ export async function myPlaylists(access: string, fetchImpl: typeof fetch = fetc
 }
 
 export async function createPlaylist(access: string, title: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch) {
+  assertPublicText({ playlistTitle: title });
   const json = await call<{ id: string }>(access, "POST", "playlists?part=snippet,status", {
     snippet: { title, defaultLanguage: "uk" }, status: { privacyStatus: privacy },
   }, fetchImpl);
@@ -129,6 +131,7 @@ export interface VideoMeta { title: string; description: string; tags: string[];
 
 /** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
 export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
+  assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags });
   const start = await fetchImpl(`${UPLOAD}?uploadType=resumable&part=snippet,status`, {
     method: "POST",
     headers: {
@@ -156,11 +159,13 @@ export async function uploadVideo(access: string, bytes: Uint8Array, meta: Video
 
 /** Playlist rename (YouTube's update replaces the whole snippet, so the language is restated). */
 export async function renamePlaylist(access: string, playlistId: string, title: string, fetchImpl: typeof fetch = fetch) {
+  assertPublicText({ playlistTitle: title });
   await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, defaultLanguage: "uk" } }, fetchImpl);
 }
 
 /** Playlist title and description together (the update replaces the whole snippet). */
 export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch) {
+  assertPublicText({ playlistTitle: title, description });
   await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, description, defaultLanguage: "uk" } }, fetchImpl);
 }
 
@@ -196,6 +201,7 @@ export async function tuneChannelSearch(access: string, keywords: string[], desc
   const keywordsText = channelKeywordList(keywords);
   const channel = { ...current, keywords: keywordsText, description: !current.description?.trim() || /я тато/iu.test(current.description) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
   if (channel.keywords === current.keywords && channel.description === current.description && current.defaultLanguage === "uk") return false;
+  if (channel.description !== current.description) assertPublicText({ description: channel.description });
   await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
   return true;
 }
@@ -247,6 +253,7 @@ export async function playlistVideoIds(access: string, playlistId: string, fetch
 /** Fills in the text of a video; every other snippet field is sent back unchanged (YouTube replaces the whole part). */
 export async function updateVideoSnippet(access: string, video: ChannelVideo, snippet: ChannelVideo["snippet"], fetchImpl: typeof fetch = fetch) {
   const next = { ...video.snippet, ...snippet };
+  assertPublicText({ title: next.title, description: next.description ?? "", tags: next.tags ?? [] });
   await call(access, "PUT", "videos?part=snippet", { id: video.id, snippet: {
     title: next.title, description: next.description ?? "", tags: next.tags ?? [], categoryId: next.categoryId ?? EDUCATION_CATEGORY,
     ...(next.defaultLanguage ? { defaultLanguage: next.defaultLanguage } : {}), ...(next.defaultAudioLanguage ? { defaultAudioLanguage: next.defaultAudioLanguage } : {}),

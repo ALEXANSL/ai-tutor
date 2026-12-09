@@ -13,7 +13,7 @@ import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from 
 export async function channelSeries(family: string): Promise<SeriesRef[]> {
   const { data } = await forFamily(family).select("jobs", "id,payload").eq("type", SCENARIO_SERIES).returns<{ id: string; payload: ScenarioSeries }[]>();
   return (data ?? []).filter(r => r.payload?.episodes?.length).map(r => ({
-    id: r.id, title: r.payload.request.title.trim(), idea: r.payload.request.idea, kind: r.payload.request.kind, audience: r.payload.request.audience,
+    id: r.id, title: r.payload.request.title.trim(), kind: r.payload.request.kind, audience: r.payload.request.audience,
     episodes: r.payload.episodes.map(e => ({ title: e.title, logline: e.logline, videoUrl: e.videoUrl })),
   }));
 }
