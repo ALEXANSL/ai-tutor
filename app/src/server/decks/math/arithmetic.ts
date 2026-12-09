@@ -1,7 +1,8 @@
 /** D-159: a deterministic check of the numbers written on a maths board. Each line without letters
  * ("3/4 + 1/6 = 9/12 + 2/12 = 11/12", "50 000 · 0,08 = 4000") is computed exactly with fractions;
- * a line whose parts are not equal goes back to the editor as a fix. Lines with letters, %, ≈, <, >
- * or anything not understood are skipped (never a false alarm). */
+ * a line whose parts are not equal goes back to the editor as a fix. D-179: comparisons (<, >, ≤, ≥, ≠,
+ * "3/8 < 3/4") are computed too. Lines with letters, %, ≈ or anything not understood are skipped
+ * (never a false alarm). */
 
 type Q = { n: bigint; d: bigint };
 const gcd = (a: bigint, b: bigint): bigint => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
@@ -11,6 +12,7 @@ const sub = (a: Q, b: Q) => q(a.n * b.d - b.n * a.d, a.d * b.d);
 const mul = (a: Q, b: Q) => q(a.n * b.n, a.d * b.d);
 const div = (a: Q, b: Q) => q(a.n * b.d, a.d * b.n);
 const eq = (a: Q, b: Q) => a.n === b.n && a.d === b.d;
+const cmp = (a: Q, b: Q) => { const l = a.n * b.d, r = b.n * a.d; return l < r ? -1 : l > r ? 1 : 0; };
 
 /** Takes the brace group starting at `i` ("{...}"), returns its inside and the index after it. */
 function group(s: string, i: number): [string, number] {
@@ -44,12 +46,14 @@ function plain(tex: string): string {
 }
 function normalise(tex: string): string | null {
   let s = tex.replace(/\\left|\\right|\\[,;:! ]|\\quad|\\qquad|~/gu, "").replace(/\s+/gu, "");
+  s = s.replace(/\\leqslant|\\leq|\\le(?![a-z])/gu, "≤").replace(/\\geqslant|\\geq|\\ge(?![a-z])/gu, "≥")
+    .replace(/\\neq|\\ne(?![a-z])/gu, "≠").replace(/\\lt(?![a-z])/gu, "<").replace(/\\gt(?![a-z])/gu, ">");
   s = s.replace(/\{,\}/gu, ".").replace(/(\d),(?=\d)/gu, "$1.");
   s = s.replace(/\\cdot|\\times|·|×/gu, "*").replace(/\\div|:|÷/gu, "/").replace(/−|–/gu, "-");
   s = s.replace(/\\[dt]?frac/gu, m => m); // kept for plain()
   try { s = plain(s); } catch { return null; }
   s = s.replace(/\{/gu, "(").replace(/\}/gu, ")");
-  if (/[^0-9.+\-*/()=^]/u.test(s)) return null; // letters, %, ≈, <, >, \text, … — not checked
+  if (/[^0-9.+\-*/()=^<>≤≥≠]/u.test(s)) return null; // letters, %, ≈, \text, … — not checked
   return s;
 }
 
@@ -100,28 +104,39 @@ function evaluate(src: string): Q {
   return v;
 }
 
-/** null when the line is not a checkable numeric equality; otherwise whether all its parts agree. */
-export function checkEquality(tex: string): { ok: boolean; parts: string[] } | null {
+const RELATIONS = /(=|<|>|≤|≥|≠)/u;
+const holds = (op: string, a: Q, b: Q) => {
+  const c = cmp(a, b);
+  return op === "=" ? c === 0 : op === "<" ? c < 0 : op === ">" ? c > 0 : op === "≤" ? c <= 0 : op === "≥" ? c >= 0 : c !== 0;
+};
+
+/** null when the line is not a checkable numeric equality or comparison; otherwise whether every
+ * pair of neighbouring parts holds ("1/2 = 2/4 < 3/4"). */
+export function checkRelation(tex: string): { ok: boolean; parts: string[] } | null {
   const s = normalise(tex);
-  if (!s || !s.includes("=")) return null;
-  const parts = s.split("=");
+  if (!s || !RELATIONS.test(s)) return null;
+  const tokens = s.split(RELATIONS);
+  const parts = tokens.filter((_, i) => i % 2 === 0), ops = tokens.filter((_, i) => i % 2 === 1);
   if (parts.length < 2 || parts.some(p => !p)) return null;
   try {
     const values = parts.map(evaluate);
-    return { ok: values.every(v => eq(v, values[0]!)), parts };
+    return { ok: ops.every((op, i) => holds(op, values[i]!, values[i + 1]!)), parts };
   } catch { return null; }
 }
+
+/** D-159 name, kept: equalities and (D-179) comparisons. */
+export const checkEquality = checkRelation;
 
 /** The board lines whose arithmetic is wrong, as review fixes (slide numbers from 1). */
 export function boardArithmeticFixes(slides: { board?: { tex: string }[] }[]) {
   const fixes: { slide: number; problem: string; fix: string }[] = [];
   slides.forEach((slide, index) => {
     for (const line of slide.board ?? []) {
-      const check = checkEquality(line.tex);
+      const check = checkRelation(line.tex);
       if (check && !check.ok) fixes.push({
         slide: index + 1,
-        problem: `Обчислення на дошці неправильне: ${line.tex}`,
-        fix: "Перерахуй цей рядок крок за кроком, виправ числа на дошці й у тексті диктора, щоб усі частини рівності були рівні.",
+        problem: `Обчислення чи порівняння на дошці неправильне: ${line.tex}`,
+        fix: "Перерахуй цей рядок крок за кроком, виправ числа на дошці й у тексті диктора, щоб рівність чи порівняння були правильними.",
       });
     }
   });

@@ -2,6 +2,7 @@ import "server-only";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
 import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
+import { checkAnswers } from "@/server/decks/math/check-answers";
 import { writeVideoDescription } from "./describe";
 import { playlistTitle, searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
 import { withPlaylistLink } from "@/lib/deck-opening";
@@ -111,6 +112,15 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         const reason = `Без картинок ${pictures.missing} із ${pictures.planned} слайдів: сервіс зображень не відповів. Після «Перемалювати ілюстрації» урок перевіриться й викладеться сам.`;
         await save(family, id, { ...y, state: "held", failures: 0, error: undefined,
           quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: [], reasons: [reason], model: "code", at: new Date().toISOString() } });
+        return;
+      }
+      // D-179 check_answers: a maths lesson with a number the code computes as wrong never goes to the
+      // channel (the brainstorm's "zero maths errors"); the parent sees the lines on the lesson page.
+      const wrongNumbers = deck.generated?.math ? checkAnswers(deck.generated.plan?.slides ?? []) : [];
+      if (wrongNumbers.length) {
+        const reason = `Програма знайшла неправильні числа (${wrongNumbers.length}): ${wrongNumbers.slice(0, 3).map(w => `слайд ${w.slide}: ${w.problem}`).join("; ")}. Після «Переробити командою» урок перевіриться знову.`.slice(0, 600);
+        await save(family, id, { ...y, state: "held", failures: 0, error: undefined,
+          quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: wrongNumbers.map(w => ({ slide: w.slide, severity: "critical" as const, problem: w.problem.slice(0, 300) })).slice(0, 20), reasons: [reason], model: "code", at: new Date().toISOString() } });
         return;
       }
       if (y.quality?.videoAt !== deck.video.at) {

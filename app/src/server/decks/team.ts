@@ -10,7 +10,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
 import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
-import { boardArithmeticFixes } from "./math/arithmetic";
+import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { cleanSketchSvg } from "./math/sketch";
 import type { Sketch } from "@/lib/lesson-slide-plan";
@@ -66,6 +66,11 @@ export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
   if (role === "council" || role === "teacher" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", format));
   if (role === "teacher" || role === "art" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "board"));
   if (role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "review"));
+  // D-179: the agreed lesson rules (theory, summary) and task rules (problems) from the maths brainstorm.
+  const planners = role === "council" || role === "teacher" || role === "review" || role === "editor";
+  if (planners && format === "theory") parts.push(promptSection("math_lesson_rules.md", "lesson"));
+  if (planners && format === "problems") parts.push(promptSection("math_task_rules.md", "deck"));
+  if ((role === "review" || role === "editor") && format === "theory") parts.push(promptSection("math_lesson_rules.md", "review"));
   return "\n\n" + parts.join("\n\n");
 }
 
@@ -209,9 +214,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const reviewed = (recheck ? team.editedParts!.flat() : team.draft!.slides) as MathDraftSlide[];
       const answer = await call({ title: deck.title, wishes: generated.wishes, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, ...researchNote, slides: reviewed, ...verbatimNote(team),
         ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
-      // D-159: every numeric equality on a maths board is also computed exactly by code.
+      // D-159/D-179: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
-      const wrong = math ? [...boardArithmeticFixes(reviewed), ...missingSketchFixes(reviewed, math.format)] : [];
+      const wrong = math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format)] : [];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review);
       const rounds = [...(team.rounds ?? []), { round: recheck ? 2 : 1, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
@@ -231,7 +236,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const from = done.flat().length, to = Math.min(all.length, from + DECK_PART_SLIDES);
       const chunk = all.slice(from, to);
       const fixes = team.review!.fixes.filter(fix => fix.slide > from && fix.slide <= to);
-      const lowScores = REVIEW_CRITERIA.some(key => team.review!.scores[key] <= 3);
+      // D-179: the extra pass for wrong numbers touches only the slides with those numbers.
+      const lowScores = !team.numbersFixed && REVIEW_CRITERIA.some(key => team.review!.scores[key] <= 3);
       let edited: unknown[] = chunk, model = team.models?.editor;
       // Slides without fixes keep their text when no criterion was scored low: no paid call.
       if (fixes.length || lowScores || team.review!.verdict === "revise" && !team.review!.fixes.length) {
@@ -245,6 +251,14 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const finished = to >= all.length;
       // D-175: with the second review round due, the plan waits for it.
       const recheckDue = !!team.recheck && (team.round ?? 1) < 2;
+      // D-179 check_answers: numbers the editor left wrong get one more editor pass before the plan
+      // is final; what is still wrong after it keeps the video off YouTube (publish.ts).
+      const wrongNumbers = math && finished && !recheckDue && !team.numbersFixed ? checkAnswers(next.flat() as MathCheckSlide[]) : [];
+      if (wrongNumbers.length) {
+        await save({ review: { ...team.review!, verdict: "revise", fixes: wrongNumbers }, draft: { slides: next.flat() }, editedParts: [], edited: false, numbersFixed: true,
+          models: { ...team.models, ...(model ? { editor: model } : {}) } });
+        return { requeue: true as const };
+      }
       await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math) : undefined);
     }
   } catch (error) {

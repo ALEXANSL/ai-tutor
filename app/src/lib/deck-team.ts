@@ -92,6 +92,8 @@ export interface DeckTeamState {
   rounds?: { round: number; verdict: DeckReview["verdict"]; scores: DeckReview["scores"]; summary: string; fixes: number }[];
   /** D-175: what the second review still found serious after both rounds — shown to Alex. */
   forAlex?: DeckReview["fixes"];
+  /** D-179: the editor already had its extra pass for numbers that code found wrong. */
+  numbersFixed?: boolean;
   /** Model that actually answered for each finished role ("provider/model"). */
   models?: Partial<Record<DeckTeamRole, string>>;
 }
