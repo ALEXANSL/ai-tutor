@@ -257,7 +257,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   for (let attempt = 0; attempt < 3; attempt++) {
     let next = afterRound({ ...base, busyUntil: undefined }, round, turns, cost);
     if (base.state !== "running" && next.state === "running") next = { ...next, state: base.state };
-    if (next.state === "consensus") next = await withSummary(familyId, next);
+    if (next.state === "consensus" || (next.state === "finished" && !next.summary)) next = await withSummary(familyId, next);
     next = { ...next, updatedAt: new Date().toISOString() };
     if (await save(familyId, next, base.updatedAt)) return published(next);
     const latest = await loadSession(familyId, id);

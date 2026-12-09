@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkRelation } from "./arithmetic";
 import { checkAnswers, textRelations } from "./check-answers";
 
-describe("comparisons on the board (D-179)", () => {
+describe("comparisons on the board (D-180)", () => {
   it("computes fraction comparisons", () => {
     expect(checkRelation("\\frac{3}{8}<\\frac{3}{4}")?.ok).toBe(true);
     expect(checkRelation("\\frac{3}{8}>\\frac{3}{4}")?.ok).toBe(false);
@@ -17,7 +17,7 @@ describe("comparisons on the board (D-179)", () => {
   });
 });
 
-describe("textRelations / checkAnswers (D-179)", () => {
+describe("textRelations / checkAnswers (D-180)", () => {
   it("finds equalities and comparisons in slide text", () => {
     expect(textRelations("Отже, 3/8 < 3/4, бо восьма частина менша.")).toEqual(["3/8 < 3/4"]);
     expect(textRelations("0,5 = 1/2.")).toEqual(["0,5 = 1/2"]);

@@ -22,7 +22,10 @@ export function missingSketchFixes(slides: MathDraftSlide[], format: MathDeckFor
   const fixes: { slide: number; problem: string; fix: string }[] = [];
   slides.forEach((slide, i) => {
     if (drawn(slide)) return;
-    const startsProblem = format === "problems" && /задач[аі]\s*№/iu.test(slide.heading ?? "") && !/задач[аі]\s*№/iu.test(slides[i - 1]?.heading ?? "x");
+    // D-180: problems are "Задача 1, 2…" in the deck (rephrased); older decks say "Задача № 131".
+    const number = (heading?: string) => heading?.match(/задач[аі]\s*(?:№\s*)?(\d+)/iu)?.[1];
+    const own = number(slide.heading);
+    const startsProblem = format === "problems" && !!own && number(slides[i - 1]?.heading) !== own;
     const explains = (slide.board?.length ?? 0) > 0 && DRAWABLE.test(text(slide));
     if (!startsProblem && !explains) return;
     fixes.push({

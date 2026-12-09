@@ -114,7 +114,7 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
           quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: [], reasons: [reason], model: "code", at: new Date().toISOString() } });
         return;
       }
-      // D-179 check_answers: a maths lesson with a number the code computes as wrong never goes to the
+      // D-180 check_answers: a maths lesson with a number the code computes as wrong never goes to the
       // channel (the brainstorm's "zero maths errors"); the parent sees the lines on the lesson page.
       const wrongNumbers = deck.generated?.math ? checkAnswers(deck.generated.plan?.slides ?? []) : [];
       if (wrongNumbers.length) {

@@ -1,7 +1,7 @@
 import { boardArithmeticFixes, checkRelation } from "./arithmetic";
 
 /**
- * D-179 check_answers (maths brainstorm 2026-12-08): before a maths deck is published, code
+ * D-180 check_answers (maths brainstorm 2026-12-08): before a maths deck is published, code
  * recomputes every number the AI wrote — the board lines and the plain-text equalities and
  * comparisons on the slide ("3/8 < 3/4", "0,5 = 1/2"). The brainstorm named it check_answers.py;
  * it lives here in TypeScript because the server runs on Node (Vercel), with no Python.

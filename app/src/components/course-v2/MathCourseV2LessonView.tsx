@@ -317,7 +317,7 @@ function ExerciseCard({
   onFocusTarget: (target: VoiceTarget) => void;
 }) {
   const [revealed, setRevealed] = useState<{ hint: string; parts: { label: string; stepsMd: string[]; answerMd: string }[]; sourceIssueWarning: string | null } | null>(null);
-  // D-179 task_rules (Alex 2026-12-09, soft): the hint comes first, the full solution only after it.
+  // D-180 task_rules (Alex 2026-12-09, soft): the hint comes first, the full solution only after it.
   // Never a lock: the child can open the solution right after the hint or skip the task.
   const [showSolution, setShowSolution] = useState(false);
   const [busy, setBusy] = useState(false);

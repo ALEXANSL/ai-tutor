@@ -1,6 +1,6 @@
 /** D-159: a deterministic check of the numbers written on a maths board. Each line without letters
  * ("3/4 + 1/6 = 9/12 + 2/12 = 11/12", "50 000 · 0,08 = 4000") is computed exactly with fractions;
- * a line whose parts are not equal goes back to the editor as a fix. D-179: comparisons (<, >, ≤, ≥, ≠,
+ * a line whose parts are not equal goes back to the editor as a fix. D-180: comparisons (<, >, ≤, ≥, ≠,
  * "3/8 < 3/4") are computed too. Lines with letters, %, ≈ or anything not understood are skipped
  * (never a false alarm). */
 
@@ -124,7 +124,7 @@ export function checkRelation(tex: string): { ok: boolean; parts: string[] } | n
   } catch { return null; }
 }
 
-/** D-159 name, kept: equalities and (D-179) comparisons. */
+/** D-159 name, kept: equalities and (D-180) comparisons. */
 export const checkEquality = checkRelation;
 
 /** The board lines whose arithmetic is wrong, as review fixes (slide numbers from 1). */

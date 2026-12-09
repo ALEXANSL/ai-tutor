@@ -219,7 +219,7 @@ describe("maths modules (D-159)", () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
-    expect(f.call.mock.calls[2]![1].system).toContain("Розв’язування задач з підручника");
+    expect(f.call.mock.calls[2]![1].system).toContain("Формат «Розв’язування задач»");
     expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
     expect(JSON.parse(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
     const team = deck.generated!.team!;
@@ -234,7 +234,7 @@ describe("maths modules (D-159)", () => {
     expect(deck.generated!.plan).toBeUndefined();
   });
 
-  it("gives the editor one extra pass when its numbers are still wrong, then finishes (D-179)", async () => {
+  it("gives the editor one extra pass when its numbers are still wrong, then finishes (D-180)", async () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     const draft = (deck.generated!.team!.draft!.slides as { heading: string; board: { note: string; tex: string }[] }[]).map(s => ({ ...s, sketch: noSketch }));
