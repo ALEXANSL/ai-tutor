@@ -3,7 +3,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { SCENARIO_SERIES, setEpisodeVideo } from "@/server/scenarios/service";
 import { generatedIllustration, loadDeckImage } from "@/server/decks/visuals";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
-import { matchSeriesVideos, seriesCoverChip, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
+import { matchSeriesVideos, youtubeId, seriesCoverChip, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
 import { addToPlaylist, createPlaylist, describePlaylist, playlistItems, updateVideoSnippet, setThumbnail, YouTubeError, type ChannelVideo } from "./client";
 import { lessonThumbnail } from "./thumbnail";
 import { COVER_VERSION } from "./covers";
@@ -51,8 +51,9 @@ export async function tidySeries(access: string, family: string, settings: YouTu
         if (await attempt("назва й опис серії", video.snippet.title, () => updateVideoSnippet(access, video, snippet))) video.snippet = snippet;
       }
       // Privacy is never changed here (review of PR #292): a hand-uploaded private video stays private.
-      // The child's «Відеотека» lists an episode by its link: fill it in when only the title matched.
-      if (s.audience === "kids" && !s.episodes[f.index]?.videoUrl && video.status.privacyStatus !== "private") {
+      // The child's «Відеотека» lists an episode by its link: fill it in when only the title matched, and replace
+      // a Pictory link or a link to another (hidden) video — 2026-12-09, Alex uploaded the myths by hand.
+      if (s.audience === "kids" && youtubeId(s.episodes[f.index]?.videoUrl) !== videoId && video.status.privacyStatus !== "private") {
         const url = `https://youtu.be/${videoId}`;
         if (await attempt("посилання серії у Відеотеці", video.snippet.title, async () => { await setEpisodeVideo(family, s.id, f.index, url); })) s.episodes[f.index]!.videoUrl = url;
       }
