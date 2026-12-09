@@ -124,6 +124,8 @@ export interface ScenarioEpisode {
   videoUrl?: string;
   /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */
   youtube?: { videoId?: string; source?: string; error?: string; busyAt?: string; at: string;
+    /** Length of the uploaded file (seconds), measured before upload. */
+    seconds?: number;
     /** The parent pressed «Викласти на YouTube» for this link (nothing is uploaded without it). */
     approved?: boolean };
 }
