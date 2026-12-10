@@ -1,4 +1,5 @@
 import "server-only";
+import { guessSchoolSubject, isSingleLesson } from "@/lib/content-placement";
 import { isDeepStrictEqual } from "node:util";
 import { readStudioPaidResult, writeStudioPaidResult, type StudioPaidModelResult } from "./paid-result";
 import { studioFailureDiagnostic, studioFailureMessage, StudioCapturedOutputError } from "./diagnostics";
@@ -40,7 +41,8 @@ function studioReviewFeedback(review: import("@/lib/studio").StudioReview | null
 export async function scheduleStudio(familyId: string, id: string, token: string) {
   await enqueueJob(familyId, STUDIO_STEP, { projectId: id, token }, { dedupeKey: `studio:${id}:${token}`, maxAttempts: 1 });
 }
-export async function startStudio(familyId: string, request: StudioRequest, requestId: string, revisionRequestId?: string): Promise<string> {
+export async function startStudio(familyId: string, raw: StudioRequest, requestId: string, revisionRequestId?: string): Promise<string> {
+  const request = await placeStudioRequest(familyId, raw);
   const existing = await readStudioProject(familyId, requestId);
   if (existing) { if (!isDeepStrictEqual(existing.request, request)) throw new Error("Ця чернетка вже має інший запит. Створи нову з оновленими полями."); return requestId; }
   const available = await studioBaseCandidates(familyId, request);
@@ -52,6 +54,14 @@ export async function startStudio(familyId: string, request: StudioRequest, requ
   try { await scheduleStudio(familyId, id, project.token); }
   catch { await saveStudioProject(familyId, id, project, { state: "failed", error: "Не вдалося поставити план у чергу. Чернетку збережено; можна повторити." }); }
   return id;
+}
+/** D-182: a single lesson about a school subject belongs to that subject, as if the parent had chosen it. */
+async function placeStudioRequest(familyId: string, request: StudioRequest): Promise<StudioRequest> {
+  if (request.subjectId || request.mode !== "course" || !isSingleLesson({ request })) return request;
+  // Best effort: when the subjects cannot be read, the lesson goes to «Цікаві уроки» as before.
+  const data = await Promise.resolve().then(() => forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject").eq("active", true).eq("is_stub", false).returns<{ id: string; name: string }[]>()).then(r => r.data, () => null);
+  const subjectId = guessSchoolSubject([request.title, request.idea], data ?? []);
+  return subjectId ? { ...request, subjectId } : request;
 }
 export function studioNeedsInAppTyping(value: string): boolean {
   return /(?:^|[\s.!?,:;(])(?:\d+[.)]\s*)?(?:введи|введіть|надрукуй|надрукуйте)(?=\s|[«"“]|$)/iu.test(value)

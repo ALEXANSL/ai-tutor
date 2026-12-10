@@ -154,6 +154,8 @@ export async function publishDecks(form: FormData) {
 async function setDeckPublished(familyId: string, id: string, published: boolean) {
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.ready && s.narration)) throw new Error("Публікація доступна після озвучення всіх слайдів.");
+  // D-182: «Від автора» goes to the YouTube channel by itself; it is not a lesson for the child.
+  if (published && deck.digest) throw new Error("Ролик «Від автора» — лише для YouTube, дитині його не публікуємо.");
   if (published && deck.generated?.standaloneCourse) {
     const activated = await forFamily(familyId).update("subjects", { active: true }).eq("id", deck.subjectId).eq("kind", "course");
     if (activated.error) throw new Error("Не вдалося активувати курс для презентації.");

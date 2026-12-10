@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { after } from "next/server";
+import { tidyChildContentSoon } from "@/server/content/tidy";
 import { uk } from "@/i18n/uk";
 import { requireParentAccess } from "@/server/auth/guards";
 import { forFamily } from "@/server/db/family-scope";
@@ -18,6 +20,8 @@ import { PageTitle, Panel } from "./ui";
 /** Overview (D-131/D-132): real homework, AI Studio queue, spend and notifications — no fixed placeholder texts. */
 export default async function ParentDashboard() {
   const { familyId } = await requireParentAccess();
+  // D-182: lessons placed in a course of their own before the fix move to their subject (in the background).
+  after(() => tidyChildContentSoon(familyId));
   const scope = forFamily(familyId);
   const [{ count: unread }, { data: child }, settings, access, homework, budget, studio] = await Promise.all([
     scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
