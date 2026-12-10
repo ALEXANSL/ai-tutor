@@ -1,5 +1,5 @@
 import "server-only";
-import { ensureStudioCourse } from "./course";
+import { studioCourseSubject } from "./course";
 import { getSubjectDetail } from "@/server/subjects/queries";
 import { importedLessonHref } from "@/lib/imported-lesson-link";
 import type { StudioProject } from "@/lib/studio";
@@ -73,7 +73,7 @@ export async function prepareStudioPublication(familyId: string, projectId: stri
     if (!base || importedLessonHref(base) !== project.baseHref) throw new Error("Базовий урок змінено або більше недоступний. Створи нову чернетку розширення для актуального уроку.");
   }
   if (!subjectId) {
-    subjectId = await ensureStudioCourse(familyId, projectId, project.plan!.title);
+    subjectId = await studioCourseSubject(familyId, projectId, project);
   } else {
     const found = await scope.select("subjects", "id").eq("id", subjectId).maybeSingle<{ id: string }>();
     if (found.error || !found.data) throw new Error("Предмет більше недоступний.");

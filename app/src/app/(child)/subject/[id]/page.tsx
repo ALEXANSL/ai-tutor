@@ -20,6 +20,7 @@ import { studioPublicationsForSubject } from "@/server/studio/links";
 import { listSubjectVideos } from "@/server/videos/subject-videos";
 import { SubjectTopicFilter, type TopicFilter } from "@/components/child/SubjectTopicFilter";
 import { SUBJECT_VIDEO_ROLES } from "@/lib/video-library";
+import { isChannelPromo } from "@/lib/content-placement";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,7 +45,8 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
   const audioLessons = await listAudioCards(ctx.familyId, subject.id, true).catch(() => []);
   const query = await searchParams;
   const school = query?.school;
-  const subjectVideos = await listSubjectVideos(ctx.familyId, subject.id).catch(() => []);
+  // D-182: videos made to promote the YouTube channel are not for the child.
+  const subjectVideos = (await listSubjectVideos(ctx.familyId, subject.id).catch(() => [])).filter(video => !isChannelPromo(video.title));
   const focus = typeof school === "string" ? await schoolSubjectFocus(ctx.familyId, profile.id, subject.id, school, topics).catch(() => null) : null;
   const topicHref = (topic: typeof topics[number]) => {
     const replacement = publications.find(item => item.mode === "revision" && item.baseTopicId === topic.id)?.lessons[0];

@@ -1,5 +1,5 @@
 import "server-only";
-import { ensureStudioCourse } from "./course";
+import { studioCourseSubject } from "./course";
 import type { StudioSource, StudioProject } from "@/lib/studio";
 import { queueLessonDeck, studioDeckId, studioDeckKey } from "@/server/decks/lesson-deck";
 import { getDeck } from "@/server/decks/store";
@@ -71,7 +71,7 @@ export async function queueStudioPresentation(family: string, projectId: string,
     "Навчальна мета і побажання тата:\n" + project.request.idea,
     ...sources.map(item => `${item.title}\n${item.text}`),
   ].filter(Boolean).join("\n\n").slice(0, 120000);
-  const subjectId = project.request.subjectId ?? await ensureStudioCourse(family, projectId, project.plan!.title);
+  const subjectId = project.request.subjectId ?? await studioCourseSubject(family, projectId, project);
   return queueLessonDeck(family, {
     key: studioDeckKey(family, projectId, project.cursor), subjectId,
     topicId: project.request.mode === "extension" ? project.request.topicId : null,

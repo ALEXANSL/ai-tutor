@@ -9,7 +9,8 @@ import { getDeck } from "./store";
 async function childDeck(familyId: string, id: string): Promise<NarratedDeck | null> {
   const deck = await getDeck(familyId, id);
   if (!deck) return null;
-  if (!deck.published || deck.state !== "ready") return null;
+  // D-182: a «Від автора» video is for YouTube only, never for the child.
+  if (!deck.published || deck.state !== "ready" || deck.digest) return null;
   const subject = await getSubjectDetail(familyId, deck.subjectId);
   if (!subject?.childVisible) return null;
   if (deck.topicId && !subject.topics.some(t => t.id === deck.topicId && importedLessonHref(t))) return null;

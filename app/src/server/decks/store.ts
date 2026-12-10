@@ -50,7 +50,8 @@ export async function listDecks(family: string, publishedSubject?: string, topic
 
 async function readDecks(family: string, publishedSubject?: string, topicId?: string) {
   let query = forFamily(family).select("jobs", "id,topicId:payload->>topicId,title:payload->>title,state:payload->>state,published:payload->>published").eq("type", DECK_TYPE);
-  if (publishedSubject) query = query.eq("payload->>published", "true").eq("payload->>state", "ready").eq("payload->>subjectId", publishedSubject);
+  // D-182: the child never sees a «Від автора» video (it is for the YouTube channel only).
+  if (publishedSubject) query = query.eq("payload->>published", "true").eq("payload->>state", "ready").eq("payload->>subjectId", publishedSubject).is("payload->digest", null);
   if (topicId) query = query.eq("payload->>topicId", topicId);
   const { data, error } = await query.order("created_at", { ascending: false }).returns<DeckListRow[]>();
   if (error) throw new Error("Не вдалося отримати список презентацій.");

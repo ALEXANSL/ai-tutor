@@ -20,7 +20,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
   const filter: Filter = isFilter(input.filter) ? input.filter : "all";
   const q = typeof input.q === "string" ? input.q.trim().slice(0, 120) : "";
   const subject = typeof input.subject === "string" ? input.subject : "";
-  const [subjects, enabled, decks] = await Promise.all([listSubjects(familyId), isUploadsFolderConfigured(familyId), listStudioDeckVideos(familyId)]);
+  const [subjects, enabled, decks] = await Promise.all([listSubjects(familyId), isUploadsFolderConfigured(familyId), listStudioDeckVideos(familyId).then(rows => rows.filter(row => !row.digestTitle))]);
   const search = q.toLocaleLowerCase("uk-UA");
   const isPublished = (deck: (typeof decks)[number]) => deck.published === true || deck.published === "true";
   const staleOnYouTube = (deck: (typeof decks)[number]) => deck.youtube === "ready" && !!deck.youtubeVideoAt && !!deck.videoAt && deck.youtubeVideoAt !== deck.videoAt;
