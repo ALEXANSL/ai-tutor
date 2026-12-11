@@ -59,7 +59,7 @@ export async function startStudio(familyId: string, raw: StudioRequest, requestI
 async function placeStudioRequest(familyId: string, request: StudioRequest): Promise<StudioRequest> {
   if (request.subjectId || request.mode !== "course" || !isSingleLesson({ request })) return request;
   // Best effort: when the subjects cannot be read, the lesson goes to «Цікаві уроки» as before.
-  const data = await Promise.resolve().then(() => forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject").eq("active", true).eq("is_stub", false).returns<{ id: string; name: string }[]>()).then(r => r.data, () => null);
+  const data = await Promise.resolve().then(() => forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject").returns<{ id: string; name: string }[]>()).then(r => r.data, () => null);
   const subjectId = guessSchoolSubject([request.title, request.idea], data ?? []);
   return subjectId ? { ...request, subjectId } : request;
 }
