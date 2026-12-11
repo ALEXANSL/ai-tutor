@@ -11,6 +11,9 @@ const subjects = [
   { id: "hist-world", name: "Всесвітня історія" },
   { id: "nature", name: "Пізнаємо природу" },
   { id: "geo", name: "Географія" },
+  { id: "it", name: "Інформатика" },
+  { id: "zbd", name: "Здоров’я, безпека та добробут" },
+  { id: "tech", name: "Технології" },
 ];
 
 describe("guessSchoolSubject", () => {
@@ -26,6 +29,11 @@ describe("guessSchoolSubject", () => {
   it("tells Ukrainian language from Ukrainian literature", () => {
     expect(guessSchoolSubject(["Іменник", "українська мова, 6 клас"], subjects)).toBe("ua-lang");
     expect(guessSchoolSubject(["Шевченко", "урок української літератури"], subjects)).toBe("ua-lit");
+  });
+  it("recognises subjects a lesson rarely names by its topic words", () => {
+    expect(guessSchoolSubject(["Безпека в Соціальних Мережах", "Як захистити себе в соцмережах"], subjects)).toBe("it");
+    expect(guessSchoolSubject(["Здоров’я, безпека, добробут: профілактика інфекційних захворювань"], subjects)).toBe("zbd");
+    expect(guessSchoolSubject(["Технології: Технологія виготовлення виробів з текстильних матеріалів"], subjects)).toBe("tech");
   });
   it("returns null when unclear or when nothing matches", () => {
     expect(guessSchoolSubject(["Як працює ШІ", "Цікавий урок про нейромережі"], subjects)).toBeNull();

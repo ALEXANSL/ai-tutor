@@ -29,6 +29,13 @@ export function isSingleLesson(project: { request: { lessonCount: number }; plan
 
 const unique = (list: Subject[]) => (list.length === 1 ? list[0]!.id : null);
 
+/** [subject name, topic words]: only used when no subject is named; a single match only. */
+const TOPIC_HINTS: [RegExp, RegExp][] = [
+  [/інформат/, / (?:соц\S* мереж|соціальн\S* мереж|інтернет|кібер|парол|програмуван|алгоритм|компютер|scratch|python|браузер|штучн\S* інтелект|цифров\S* безпек)/],
+  [/технолог/, / (?:виготовлен|текстильн|виріб|вироб|конструюван|рукоділ)/],
+  [/здоров/, / (?:інфекці|гігієн|профілактик|здоровий спосіб|харчуванн|перш\S* допомог)/],
+];
+
 /** Words that many subject names share: they only break a tie, never decide alone. */
 const GENERIC = new Set(["мова", "мови", "мову", "література", "літератури", "основи", "курс", "та", "і", "й"]);
 const stem = (word: string) => word.slice(0, Math.max(4, word.length - 2));
@@ -62,9 +69,12 @@ export function guessSchoolSubject(texts: readonly (string | null | undefined)[]
     return name.length >= 4 && text.includes(` ${name} `);
   });
   if (full.length) return unique(narrowest(full));
+  // 4. Topic words of subjects a lesson rarely names (Alex 2026-12-11: «Безпека в соціальних мережах» is informatics).
+  const hinted = subjects.filter(subject => TOPIC_HINTS.some(([name, topic]) => name.test(normalizedSchoolSubject(subject.name)) && topic.test(text)));
   const scored = subjects.map(subject => ({ subject, score: nameScore(subject.name, text) })).filter(item => item.score > 0);
   const best = Math.max(0, ...scored.map(item => item.score));
-  return unique(scored.filter(item => item.score === best).map(item => item.subject));
+  if (scored.length) return unique(scored.filter(item => item.score === best).map(item => item.subject));
+  return unique(hinted);
 }
 
 /** «Українська мова» and «Українська література» both contain «українськ»: keep the longest names only. */

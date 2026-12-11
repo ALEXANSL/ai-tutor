@@ -92,7 +92,9 @@ export async function activateStudioPublication(familyId: string, publication: N
     const result = await scope.update("subjects", { active: true, is_stub: false }).eq("id", publication.subjectId);
     if (result.error) throw new Error("Уроки готові, але курс ще не активовано. Повтори публікацію.");
   } else {
+    // D-182: a lesson published into a school subject makes the subject visible to the child.
     const result = await scope.update("subjects", { is_stub: false }).eq("id", publication.subjectId);
-    if (result.error) throw new Error("Уроки готові, але статус предмета ще не оновлено. Повтори публікацію.");
+    const shown = result.error ? result : await scope.update("subjects", { active: true }).eq("id", publication.subjectId).eq("kind", "school_subject");
+    if (shown.error) throw new Error("Уроки готові, але статус предмета ще не оновлено. Повтори публікацію.");
   }
 }
