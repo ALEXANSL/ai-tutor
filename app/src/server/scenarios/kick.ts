@@ -6,8 +6,8 @@ import { runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { SCENARIO_WORK } from "./service";
 
-/** Each invocation writes about one batch of scripts; a long series chains a few background ticks (bounded). */
-const MAX_HOPS = 15;
+/** Each invocation writes about one review round of a batch; the review loop (≤ 3 rewrites, D-184) chains more ticks (bounded). */
+const MAX_HOPS = 40;
 
 function tickUrl(): string | null {
   const configured = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : process.env.APP_BASE_URL || "";

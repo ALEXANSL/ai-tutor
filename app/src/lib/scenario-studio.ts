@@ -26,7 +26,9 @@ export const SCENARIO_MAX_PREVIOUS = 5;
 /** Shown on the buttons before anything is spent (GPT-4.1 mini list price, a whole script ≈ 3–6k tokens). */
 /** GPT-5.4 writer + check (+ a rewrite when the check fails), list prices 2026-12-08. */
 export const SCENARIO_OUTLINE_ESTIMATE_USD = 0.03;
-export const SCENARIO_EPISODE_ESTIMATE_USD = 0.08;
+export const SCENARIO_EPISODE_ESTIMATE_USD = 0.1;
+/** D-184 (Alex 2026-12-11): the review loop rewrites a script automatically, but never more than 3 times. */
+export const SCENARIO_MAX_REWRITES = 3;
 
 export const scenarioRequestSchema = z.object({
   title: z.string().trim().min(1, "Назви серію.").max(200),
@@ -119,7 +121,11 @@ export interface ScenarioEpisode {
   note?: string;
   script?: { scenes: ScenarioScene[]; model: string; at: string;
     /** Result of the check against the author's wishes (scripts written after 2026-12-08). */
-    check?: { ok: boolean; problems: string[] } };
+    check?: { ok: boolean; problems: string[] };
+    /** D-184: rewrites after the review so far (at most SCENARIO_MAX_REWRITES). */
+    rewrites?: number;
+    /** D-184: the write → review → rewrite loop is not finished yet; the background worker continues it. */
+    reviewing?: boolean };
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
   /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */

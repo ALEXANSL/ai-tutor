@@ -43,7 +43,7 @@ describe("scenario studio (D-169)", () => {
     expect(text.match(/NO TEXT IN THE VISUAL/g)).toHaveLength(2);
   });
   it("shows the bulk total and a time estimate", () => {
-    expect(bulkEstimateUsd(7)).toBe(0.56);
+    expect(bulkEstimateUsd(7)).toBe(0.7);
     const work: ScenarioWork = { plan: false, pending: [1, 2, 3, 4, 5, 6, 7], total: 8, done: 1, failed: [], startedAt: "t", beatAt: "t" };
     expect(scenarioWorkActive(work)).toBe(true);
     expect(scenarioWorkSecondsLeft(work)).toBe(300);
