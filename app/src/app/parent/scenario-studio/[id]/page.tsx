@@ -10,7 +10,7 @@ import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { CopyButton } from "@/components/parent/scenario-studio/CopyButton";
-import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
+import { BRIEF_SECTIONS, SCENARIO_BRIEF_ESTIMATE_USD, SCENARIO_AGES, SCENARIO_EPISODE_ESTIMATE_USD, SCENARIO_FORMATS, ageOf, formatOf, lengthTarget, minutesOf, SCENARIO_MAX_EPISODES, SCENARIO_MAX_EXTEND, SCENARIO_MAX_REWRITES, SCENARIO_OUTLINE_ESTIMATE_USD, formatWait, isConsistent, narrationOnly, pictoryScript, scenarioWorkActive, scenarioWorkSecondsLeft } from "@/lib/scenario-studio";
 import { clockOf } from "@/lib/youtube-series";
 import { EpisodeFileUpload } from "@/components/parent/scenario-studio/EpisodeFileUpload";
 import { PICTORY_UPLOADS_ENABLED, seriesUploadView } from "@/server/youtube/series-upload";
@@ -117,8 +117,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         <h2 className="mt-1 text-lg font-bold">{episode.title}</h2>
         <p className="mt-1 text-sm text-p-muted">{episode.logline}</p>
         {episode.note && <p className="mt-1 text-sm"><b>Зауваження:</b> {episode.note}</p>}
-        {episode.script && <p className="mt-1 text-xs text-p-muted">Текст диктора ≈ {minutesOf(episode.script.scenes).toFixed(1)} хв (треба {lengthTarget(r).label}){episode.script.check ? episode.script.check.ok ? " · ✅ перевірено: відповідає побажанням, формату й фактам" : "" : " · написано до нової перевірки 8 грудня"}</p>}
-        {episode.script?.check && !episode.script.check.ok && <div className="mt-1 rounded-xl border border-p-warn p-3 text-sm"><b>Перевірка знайшла зауваження</b> (натисни «Написати наново», щоб ШІ виправив):<ul className="mt-1 list-disc pl-5">{episode.script.check.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
+        {episode.script && <p className="mt-1 text-xs text-p-muted">Текст диктора ≈ {minutesOf(episode.script.scenes).toFixed(1)} хв (треба {lengthTarget(r).label}){episode.script.reviewing ? ` · 🔁 ШІ перевіряє й виправляє сам${episode.script.rewrites ? ` (виправлення ${episode.script.rewrites} з ${SCENARIO_MAX_REWRITES})` : ""}` : episode.script.check ? episode.script.check.ok ? ` · ✅ перевірено: відповідає побажанням, формату й фактам${episode.script.rewrites ? ` (після ${episode.script.rewrites} виправл.)` : ""}` : "" : " · написано до нової перевірки 8 грудня"}</p>}
+        {episode.script?.check && !episode.script.check.ok && !episode.script.reviewing && <div className="mt-1 rounded-xl border border-p-warn p-3 text-sm"><b>{(episode.script.rewrites ?? 0) >= SCENARIO_MAX_REWRITES ? `ШІ виправляв сценарій ${SCENARIO_MAX_REWRITES} рази, але рецензент лишив зауваження` : "Перевірка знайшла зауваження"}</b> (можна додати своє зауваження й натиснути «Написати наново»):<ul className="mt-1 list-disc pl-5">{episode.script.check.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
         <details className="mt-2 text-sm"><summary className="min-h-8 cursor-pointer font-bold text-p-primary">✏️ Змінити серію або додати зауваження</summary>
           <form action={updateEpisodeAction.bind(null, id, index)} className="mt-2 space-y-3">
             <label className="block font-bold">Назва<input name="title" required maxLength={180} defaultValue={episode.title} className={`${parentInput} mt-1`} /></label>
