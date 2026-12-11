@@ -147,7 +147,9 @@ async function runStructured<S extends z.ZodType>(
       // that surfaces this message straight to a parent had nothing but the
       // bare status code to go on — include a short slice of the real
       // detail too (still short enough for the 500-char DB columns above).
-      throw new ProviderError(`anthropic request error ${e.status}: ${detail.slice(0, 300)}`, "anthropic", e.status ?? null, false);
+      // 2026-12-11: "Your credit balance is too low" = no money on the Anthropic account.
+      const quota = /credit balance is too low/i.test(detail);
+      throw new ProviderError(`anthropic request error ${e.status}: ${detail.slice(0, 300)}`, "anthropic", e.status ?? null, false, quota ? "quota" : undefined);
     }
     if (e instanceof Anthropic.APIError) {
       console.error(`anthropic error ${e.status ?? "network"}: ${safeJson((e as { error?: unknown }).error ?? e.message)}`);

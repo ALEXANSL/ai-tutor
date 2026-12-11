@@ -6,16 +6,13 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { kickEpisodeUpload } from "@/server/youtube/series-upload";
 import { approveEpisodeUpload, updateSeriesBrief, clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
+import { scenarioErrorText } from "@/server/scenarios/errors";
 import { SCENARIO_MAX_EXTEND, SCENARIO_MAX_PREVIOUS, cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
 
 /** D-169 «Майстерня сценаріїв»: plain form actions; a problem comes back as ?error= on the same page. */
 const uuid = z.string().uuid();
 const page = (id: string) => `/parent/scenario-studio/${id}`;
-const message = (e: unknown) => {
-  const text = e instanceof Error ? e.message : "";
-  if (/budget|бюджет/i.test(text)) return "Бюджет ШІ на цей місяць вичерпано. Збільш його в «Бюджет і моделі».";
-  return text && /[а-яіїєґ]/i.test(text) ? text : "ШІ не відповів вчасно. Спробуй ще раз — гроші за невдалу спробу не списуються двічі.";
-};
+const message = (e: unknown) => scenarioErrorText(e, true);
 
 const readRequest = (form: FormData) => {
   const format = String(form.get("format") ?? "documentary");

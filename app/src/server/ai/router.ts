@@ -194,7 +194,14 @@ async function routed<T>(
     // 2026-12-09: a fallback this kind of call cannot use (e.g. Gemini for narration audio) must not
     // hide the real reason (OpenAI out of money) behind "provider not supported".
     if (!fb || !worthFallback || !deps.providers[kind]?.[fb.provider]) throw e;
-    const result = await attempt(fb, true);
+    let result: RoutedResult<T>;
+    try {
+      result = await attempt(fb, true);
+    } catch (reserve) {
+      // 2026-12-11: keep the main provider's error too, so "OpenAI is out of money" is not lost behind the reserve's failure.
+      if (reserve instanceof Error && !("primaryError" in reserve)) Object.defineProperty(reserve, "primaryError", { value: e });
+      throw reserve;
+    }
     await deps.notifyFallback(ctx.familyId, role, choice.model.model, fb.model);
     return result;
   }
