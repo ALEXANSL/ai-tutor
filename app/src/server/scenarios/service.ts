@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { callStructured } from "@/server/ai/router";
 import { AiNotConfiguredError } from "@/server/ai/types";
+import { scenarioErrorText } from "./errors";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { enqueueJob, registerJobHandler } from "@/server/jobs/runner";
@@ -20,6 +21,9 @@ const CHECK_MODEL = "gpt-4.1-mini";
 const ROLE = "scenario_writer";
 const MODEL = "gpt-5.4";
 const WRITER_TIMEOUT_MS = 120_000;
+/** Reserve models when OpenAI fails (e.g. no money on the account, 2026-12-11). */
+const WRITER_FALLBACK = "claude-opus-5-5";
+const CHECK_FALLBACK = "claude-sonnet-5";
 /** Do not start a paid call that may not finish inside the function's remaining time. */
 const START_GUARD_MS = WRITER_TIMEOUT_MS + 5_000;
 /** A batch of scripts starts only with room for its check and one rewrite. */
@@ -78,6 +82,7 @@ async function ensureConfig(familyId: string) {
   const prices = await client.from("model_prices").upsert([
     { provider: "openai", model: CHECK_MODEL, input_usd_per_mtok: 0.4, output_usd_per_mtok: 1.6, cache_read_usd_per_mtok: 0.1, notes: "Initial GPT-4.1 mini public list-price estimate ($/1M tokens); preserve existing prices. Verify against provider billing." },
     { provider: "openai", model: MODEL, input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "Existing verified GPT-5.4 price; preserve owner overrides." },
+    { provider: "anthropic", model: WRITER_FALLBACK, input_usd_per_mtok: 4, output_usd_per_mtok: 20, cache_read_usd_per_mtok: 0.2, notes: "docs/03 2.1" },
   ], { onConflict: "provider,model", ignoreDuplicates: true });
   if (prices.error) throw new AiNotConfiguredError("scenario_price_setup");
   const { error } = await client.from("model_routes").upsert([
@@ -85,6 +90,13 @@ async function ensureConfig(familyId: string) {
     { family_id: familyId, role: ROLE, primary_provider: "openai", primary_model: MODEL, params: { max_tokens: 16_000, effort: "low", timeout_ms: WRITER_TIMEOUT_MS, budget_policy: "defer" } },
   ], { onConflict: "family_id,role", ignoreDuplicates: true });
   if (error) throw new AiNotConfiguredError("scenario_route_setup");
+  // 2026-12-11: when OpenAI runs out of money the studio must keep going on Claude (Alex's set-and-forget rule).
+  // Older rows were seeded without a reserve; a reserve Alex set himself is kept.
+  for (const [role, model] of [[ROLE, WRITER_FALLBACK], [CHECK_ROLE, CHECK_FALLBACK]] as const) {
+    const reserve = await client.from("model_routes").update({ fallback_provider: "anthropic", fallback_model: model })
+      .eq("family_id", familyId).eq("role", role).is("fallback_provider", null);
+    if (reserve.error) throw new AiNotConfiguredError("scenario_route_setup");
+  }
 }
 
 export async function createSeries(familyId: string, request: ScenarioRequest): Promise<string> {
@@ -283,11 +295,7 @@ async function checkScript(familyId: string, r: ScenarioRequest, episodeNote: st
   return { check: { ok: verdict.ok && !lengthProblem.length, problems }, costUsd: result.costUsd };
 }
 
-const reasonOf = (e: unknown) => {
-  const text = e instanceof Error ? e.message : "";
-  if (/budget|бюджет/i.test(text)) return "Бюджет ШІ на цей місяць вичерпано.";
-  return text && /[а-яіїєґ]/i.test(text) ? text : "ШІ не відповів вчасно.";
-};
+const reasonOf = (e: unknown) => scenarioErrorText(e);
 
 /** Free: puts the plan and/or episodes in the background queue; the page may be closed right after. */
 export async function queueSeriesWork(familyId: string, id: string, ask: { analyze?: boolean; plan?: boolean; episodes?: number[]; extend?: { count: number; wish: string; write: boolean } }) {
