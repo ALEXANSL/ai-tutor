@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
 import { kickEpisodeUpload } from "@/server/youtube/series-upload";
-import { approveEpisodeUpload, updateSeriesBrief, clearSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
+import { approveEpisodeUpload, updateSeriesBrief, clearSeriesWork, stopSeriesWork, createSeries, queueSeriesWork, setEpisodeVideo, updateEpisode, updateSeriesRequest } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
 import { scenarioErrorText } from "@/server/scenarios/errors";
 import { SCENARIO_MAX_EXTEND, SCENARIO_MAX_PREVIOUS, cleanVideoUrl, scenarioRequestSchema } from "@/lib/scenario-studio";
@@ -90,6 +90,14 @@ async function queueAndGo(id: string, ask: { analyze?: boolean; plan?: boolean; 
   try { await queueSeriesWork(familyId, id, ask); kickSeriesWork(familyId, id); } catch (e) { error = message(e); }
   revalidatePath(page(id));
   redirect(error ? `${page(id)}?error=${encodeURIComponent(error)}${at}` : `${page(id)}#work`);
+}
+
+export async function stopWorkAction(id: string) {
+  const { familyId } = await requireParentAccess();
+  uuid.parse(id);
+  await stopSeriesWork(familyId, id).catch(() => undefined);
+  revalidatePath(page(id));
+  redirect(page(id));
 }
 
 export async function clearWorkAction(id: string) {
