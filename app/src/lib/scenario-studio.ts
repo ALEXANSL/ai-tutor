@@ -113,6 +113,13 @@ export const BRIEF_SECTIONS = [
 
 /** The independent check of a script against the author's wishes, format and age. */
 export const scenarioCheckSchema = z.object({ ok: z.boolean(), problems: z.array(z.string().trim().min(1).max(400)).max(8) });
+/** D-185: the reviewer sorts what it finds; only `critical` sends a script back for a rewrite. */
+export const scenarioReviewSchema = z.object({
+  critical: z.array(z.string().trim().min(1).max(400)).max(6),
+  minor: z.array(z.string().trim().min(1).max(400)).max(6),
+});
+/** Version of the reviewer; drafts checked by an older one are reviewed again before any rewrite. */
+export const SCENARIO_REVIEWER = 2;
 export type ScenarioScene = z.infer<typeof scenarioScenesSchema>["scenes"][number];
 
 export interface ScenarioEpisode {
@@ -125,7 +132,11 @@ export interface ScenarioEpisode {
     /** D-184: rewrites after the review so far (at most SCENARIO_MAX_REWRITES). */
     rewrites?: number;
     /** D-184: the write → review → rewrite loop is not finished yet; the background worker continues it. */
-    reviewing?: boolean };
+    reviewing?: boolean;
+    /** D-185: reviewer version that produced `check`. */
+    reviewer?: number;
+    /** D-185: the reviewer's non-blocking tips (shown, never cause a rewrite). */
+    tips?: string[] };
   /** The finished Pictory video (a link the parent pastes), which marks the episode done. */
   videoUrl?: string;
   /** D-171b: the keeper puts a pasted Pictory video on YouTube itself; then `videoUrl` becomes the YouTube link. */

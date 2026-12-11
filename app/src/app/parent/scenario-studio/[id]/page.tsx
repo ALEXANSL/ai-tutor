@@ -4,7 +4,7 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { listSeries, readSeries, resumeStaleWork } from "@/server/scenarios/service";
 import { kickSeriesWork } from "@/server/scenarios/kick";
 import { qualitySettings } from "@/server/quality/rules";
-import { analyzeSeriesAction, updateBriefAction, bulkWriteAction, clearWorkAction, extendSeriesAction, episodeVideoAction, approveEpisodeUploadAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
+import { analyzeSeriesAction, updateBriefAction, bulkWriteAction, clearWorkAction, stopWorkAction, extendSeriesAction, episodeVideoAction, approveEpisodeUploadAction, planSeriesAction, updateEpisodeAction, updateSeriesAction, writeEpisodeAction } from "@/app/actions/scenarios";
 import { AutoRefresh } from "@/components/parent/scenario-studio/AutoRefresh";
 import { BulkWrite } from "@/components/parent/scenario-studio/BulkWrite";
 import { SeriesFields } from "@/components/parent/scenario-studio/SeriesFields";
@@ -56,7 +56,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
       {busy ? <>
         <p className="font-bold">⏳ {work.analyze ? "ШІ аналізує запит і перевіряє факти" : work.plan ? "ШІ складає план серій" : work.extend ? `ШІ придумує ${work.extend.count} нових серій` : `ШІ пише сценарії: готово ${work.done} з ${work.total}`}. Залишилось {formatWait(scenarioWorkSecondsLeft(work))}.</p>
         {!work.plan && <div className="mt-2 h-2 overflow-hidden rounded-full bg-p-bg"><div className="h-full bg-p-primary" style={{ width: `${Math.round(100 * work.done / Math.max(1, work.total))}%` }} /></div>}
-        <p className="mt-2 text-p-muted">Працює на сервері — сторінку можна закрити й повернутися пізніше. Готові сценарії з’являються тут самі.</p>
+        <p className="mt-2 text-p-muted">Працює на сервері — сторінку можна закрити й повернутися пізніше. Готові сценарії з’являються тут самі. ШІ сам перевіряє кожен сценарій і виправляє до {SCENARIO_MAX_REWRITES} разів.</p>
+        <form action={stopWorkAction.bind(null, id)} className="mt-2"><PendingButton className={ghost} pending="Зупиняю…" hint={null}>⏹ Зупинити (написане лишиться, далі можна «Написати наново» біля серії)</PendingButton></form>
       </> : <>
         <p className="font-bold">{work.failed.length ? `Готово ${work.done} з ${work.total || 1}. Не вийшло: ${work.failed.length}.` : `Готово: ${work.done}.`}</p>
         {work.failed.map(f => <p key={f.index} className="mt-1">{f.index === -3 ? "Аналіз запиту" : f.index === -2 ? "Нові серії" : f.index < 0 ? "План серій" : `Серія ${f.index + 1}`}: {f.reason} Можна запустити ще раз — за невдалу спробу гроші не списуються двічі.</p>)}
@@ -119,6 +120,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         {episode.note && <p className="mt-1 text-sm"><b>Зауваження:</b> {episode.note}</p>}
         {episode.script && <p className="mt-1 text-xs text-p-muted">Текст диктора ≈ {minutesOf(episode.script.scenes).toFixed(1)} хв (треба {lengthTarget(r).label}){episode.script.reviewing ? ` · 🔁 ШІ перевіряє й виправляє сам${episode.script.rewrites ? ` (виправлення ${episode.script.rewrites} з ${SCENARIO_MAX_REWRITES})` : ""}` : episode.script.check ? episode.script.check.ok ? ` · ✅ перевірено: відповідає побажанням, формату й фактам${episode.script.rewrites ? ` (після ${episode.script.rewrites} виправл.)` : ""}` : "" : " · написано до нової перевірки 8 грудня"}</p>}
         {episode.script?.check && !episode.script.check.ok && !episode.script.reviewing && <div className="mt-1 rounded-xl border border-p-warn p-3 text-sm"><b>{(episode.script.rewrites ?? 0) >= SCENARIO_MAX_REWRITES ? `ШІ виправляв сценарій ${SCENARIO_MAX_REWRITES} рази, але рецензент лишив зауваження` : "Перевірка знайшла зауваження"}</b> (можна додати своє зауваження й натиснути «Написати наново»):<ul className="mt-1 list-disc pl-5">{episode.script.check.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
+        {episode.script?.tips?.length && !episode.script.reviewing ? <details className="mt-1 text-sm"><summary className="cursor-pointer text-p-muted">Поради рецензента (не обов’язково): {episode.script.tips.length}</summary><ul className="mt-1 list-disc pl-5 text-p-muted">{episode.script.tips.map((p, i) => <li key={i}>{p}</li>)}</ul></details> : null}
         <details className="mt-2 text-sm"><summary className="min-h-8 cursor-pointer font-bold text-p-primary">✏️ Змінити серію або додати зауваження</summary>
           <form action={updateEpisodeAction.bind(null, id, index)} className="mt-2 space-y-3">
             <label className="block font-bold">Назва<input name="title" required maxLength={180} defaultValue={episode.title} className={`${parentInput} mt-1`} /></label>
