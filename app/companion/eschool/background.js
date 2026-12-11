@@ -3,11 +3,12 @@ import { collectEsSchool } from "./collector.mjs";
 import { syncRange, syncDue } from "./auto.mjs";
 
 const APP = "https://ai-tutor-8zmb.vercel.app";
+const APP_ORIGINS = ["https://aitutorua.com", APP];
 const DIARY = "https://diary.eschool-ua.com/";
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   let trusted = false;
-  try { const url = new URL(sender.url || sender.tab?.url || ""); trusted = url.origin === APP && url.pathname === "/parent/school"; } catch { /* Ignore other senders. */ }
+  try { const url = new URL(sender.url || sender.tab?.url || ""); trusted = APP_ORIGINS.includes(url.origin) && url.pathname === "/parent/school"; } catch { /* Ignore other senders. */ }
   if (!trusted || !["eschool.read", "eschool.clear", "eschool.pair"].includes(message?.type)) return false;
   (async () => {
     if (message.type === "eschool.pair") {
