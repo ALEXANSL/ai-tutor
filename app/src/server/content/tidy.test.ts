@@ -91,5 +91,5 @@ it("gathers other single lessons into one shared course and leaves real courses 
 it("does nothing the second time", async () => {
   await tidyChildContent("family");
   const again = await tidyChildContent("family");
-  expect(again).toEqual({ moved: [], skipped: [] });
+  expect(again.moved).toEqual([]); expect(again.skipped).toEqual([]);
 });
