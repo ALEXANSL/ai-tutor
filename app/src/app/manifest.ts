@@ -9,7 +9,8 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: uk.app.shortName,
     description: uk.app.description,
     lang: "uk",
-    start_url: "/",
+    // D-187: "/" is now the public landing page; the installed app opens at sign-in, which sends a signed-in child straight on.
+    start_url: "/login",
     scope: "/",
     display: "standalone",
     orientation: "any",

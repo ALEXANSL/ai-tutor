@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChildCard } from "@/components/child/ChildCard";
 import { TutorAvatar } from "@/components/TutorAvatar";
@@ -56,6 +57,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
           </button>
         </form>
         <p className="mt-4 text-sm text-muted">{t.hint}</p>
+        <Link href="/" className="mt-5 inline-block text-sm font-bold text-muted underline underline-offset-4">
+          {t.backHome}
+        </Link>
       </ChildCard>
     </main>
   );
