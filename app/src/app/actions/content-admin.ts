@@ -25,6 +25,15 @@ const SYSTEMS: readonly LessonSystem[] = ["literature", "course", "course_v2", "
 const t = uk.parent.contentAdmin;
 const legacyCleanupMessage = "Стара масова очистка вимкнена: вона не відрізняє актуальні курси від залишків імпорту. Для прибирання потрібен вибірковий аудит матеріалів.";
 
+/**
+ * Every export of a "use server" file is also a public server action, so the helpers below that take a
+ * familyId from their caller must check it is the caller's own family (security review 2026-12-12).
+ */
+async function assertOwnFamily(familyId: string) {
+  const { familyId: own } = await requireParentAccess();
+  if (own !== familyId) throw new Error("forbidden");
+}
+
 function isSystem(v: string): v is LessonSystem {
   return (SYSTEMS as readonly string[]).includes(v);
 }
@@ -142,6 +151,7 @@ export async function linkPackageTextbookAction(kind: string, packageId: string,
  * can reuse the exact same КП-3 page-coverage check instead of duplicating it.
  */
 export async function listSubjectPackagesForMaterialCheck(familyId: string, packageId: string, kind: PackageKind) {
+  await assertOwnFamily(familyId);
   const scope = forFamily(familyId);
   const table = kind === "course_v2" ? "course_v2_lessons" : "literature_v2_lessons";
   const { data } = await scope.select(table, "printed_page_to").eq("package_id", packageId).returns<{ printed_page_to: number | null }[]>();
@@ -150,6 +160,7 @@ export async function listSubjectPackagesForMaterialCheck(familyId: string, pack
 }
 
 export async function listSubjectPdfMaterialsById(familyId: string, materialId: string) {
+  await assertOwnFamily(familyId);
   const scope = forFamily(familyId);
   const { data } = await scope.select("materials", "page_count").eq("id", materialId).maybeSingle<{ page_count: number | null }>();
   return data ? { pageCount: data.page_count } : null;
@@ -187,6 +198,7 @@ export interface TextbookLinkWarning {
  * import summary instead (caller's `warnings` array).
  */
 export async function linkTextbookBestEffort(familyId: string, kind: PackageKind, packageId: string, materialId: string): Promise<TextbookLinkWarning | null> {
+  await assertOwnFamily(familyId);
   const scope = forFamily(familyId);
   const { error } = await scope.client.rpc("admin_set_package_textbook", { p_family_id: familyId, p_kind: kind, p_package_id: packageId, p_material_id: materialId });
   if (error) {
