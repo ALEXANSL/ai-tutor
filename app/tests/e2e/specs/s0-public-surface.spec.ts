@@ -44,6 +44,27 @@ test.describe("Login screen (US-1.1)", () => {
   });
 });
 
+test.describe("Public landing page (D-186)", () => {
+  test("shows the story, YouTube, e-mail and «Увійти» in the top-right corner", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Тато створює уроки");
+    await expect(page.locator(`a[href="https://www.youtube.com/@AI-TUTOR-UA"]`).first()).toBeVisible();
+    await expect(page.locator(`a[href="mailto:aitutorua@gmail.com"]`).first()).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("НУШ");
+    const signIn = page.getByTestId("landing-sign-in");
+    await expect(signIn).toBeVisible();
+    const box = await signIn.boundingBox();
+    const width = page.viewportSize()!.width;
+    expect(box!.y).toBeLessThan(80);
+    expect(box!.x + box!.width).toBeGreaterThan(width - 80);
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrollWidth).toBeLessThanOrEqual(width + 1);
+    await signIn.click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole("button", { name: /Увійти через Google/i })).toBeVisible();
+  });
+});
+
 test.describe("No secrets in delivered HTML/JS (NFR-PRIV-3, defence in depth)", () => {
   test("home, login and offline pages carry no secret variable values", async ({ request }) => {
     for (const path of ["/", "/login", "/offline", "/denied", "/no-access"]) {
@@ -63,7 +84,7 @@ test.describe("PWA manifest (US-1.4)", () => {
     expect(res.ok()).toBe(true);
     const manifest = await res.json();
     expect(manifest.display).toBe("standalone");
-    expect(manifest.start_url).toBe("/");
+    expect(manifest.start_url).toBe("/login"); // D-186: "/" is the public landing page
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
     for (const icon of manifest.icons) {
       const iconRes = await request.get(icon.src);
