@@ -44,7 +44,7 @@ test.describe("Login screen (US-1.1)", () => {
   });
 });
 
-test.describe("Public landing page (D-186)", () => {
+test.describe("Public landing page (D-187)", () => {
   test("shows the story, YouTube, e-mail and «Увійти» in the top-right corner", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Тато створює уроки");
@@ -84,7 +84,7 @@ test.describe("PWA manifest (US-1.4)", () => {
     expect(res.ok()).toBe(true);
     const manifest = await res.json();
     expect(manifest.display).toBe("standalone");
-    expect(manifest.start_url).toBe("/login"); // D-186: "/" is the public landing page
+    expect(manifest.start_url).toBe("/login"); // D-187: "/" is the public landing page
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
     for (const icon of manifest.icons) {
       const iconRes = await request.get(icon.src);

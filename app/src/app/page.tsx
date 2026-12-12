@@ -4,7 +4,7 @@ import { Landing } from "@/components/landing/Landing";
 import { uk } from "@/i18n/uk";
 import { getSessionContext } from "@/server/auth/session";
 
-// D-186: the landing page is the only page search engines may index.
+// D-187: the landing page is the only page search engines may index.
 export const metadata: Metadata = {
   title: uk.landing.metaTitle,
   description: uk.landing.metaDescription,
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 
 /**
  * Signed-in people go straight to their part of the app (US-1.2 KP-1);
- * everyone else sees the public landing page with «Увійти» in the top-right (D-186).
+ * everyone else sees the public landing page with «Увійти» in the top-right (D-187).
  */
 export default async function Home() {
   const ctx = await getSessionContext();

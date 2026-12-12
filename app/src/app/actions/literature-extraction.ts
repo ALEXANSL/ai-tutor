@@ -41,6 +41,9 @@ export interface LiteratureCandidateMaterial {
 
 /** Books with a subject attached, for the settings-page picker — no raw ids typed by hand. */
 export async function listLiteratureCandidateMaterials(familyId: string): Promise<LiteratureCandidateMaterial[]> {
+  // Exported from a "use server" file, so it is callable as a server action: only the caller's own family.
+  const access = await requireParentAccess();
+  if (access.familyId !== familyId) return [];
   const client = createServiceClient();
   const { data } = await client
     .from("materials")

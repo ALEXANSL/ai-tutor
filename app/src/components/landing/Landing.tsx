@@ -11,7 +11,7 @@ export const CONTACT_EMAIL = "aitutorua@gmail.com";
 const HOW_COLORS = ["#3BA9FF", "#7C6CF0", "#2EC4B6"];
 
 /**
- * D-186: the public face of https://aitutorua.com for visitors who are not signed in.
+ * D-187: the public face of https://aitutorua.com for visitors who are not signed in.
  * Tells the channel story (a dad makes lessons for his daughter and shares them with
  * Ukrainian kids worldwide), points to YouTube and the feedback e-mail. Sign-in sits
  * in the top-right corner, as on most sites; the app itself stays family-only.

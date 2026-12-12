@@ -61,7 +61,7 @@ export const uk = {
     dark: "🌙 Темна",
     label: "Тема оформлення",
   },
-  // D-186: public landing page at https://aitutorua.com for visitors who are not signed in.
+  // D-187: public landing page at https://aitutorua.com for visitors who are not signed in.
   landing: {
     metaTitle: "AI-TUTOR — уроки, які тато створює для доньки",
     metaDescription:
