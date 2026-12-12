@@ -3,7 +3,7 @@
  * matched by the subject's Ukrainian name so courses and new subjects pick it up too.
  * The same colours are used by lesson decks (server/decks/design.ts DECK_THEME.subjects).
  */
-export type SubjectIconKey = "math" | "ukrLang" | "ukrLit" | "worldLit" | "history" | "geography" | "english" | "german" | "informatics" | "nature" | "book";
+export type SubjectIconKey = "math" | "ukrLang" | "ukrLit" | "worldLit" | "history" | "geography" | "english" | "german" | "informatics" | "nature" | "art" | "tech" | "book";
 
 const RULES: [RegExp, SubjectIconKey, string][] = [
   [/математ|алгебр|геометр/iu, "math", "#3BA9FF"],
@@ -16,6 +16,8 @@ const RULES: [RegExp, SubjectIconKey, string][] = [
   [/англ/iu, "english", "#E5487D"],
   [/німец/iu, "german", "#1FA89B"],
   [/інформат/iu, "informatics", "#7C6CF0"],
+  [/мистецт|музик|образотвор/iu, "art", "#FF5C8A"],
+  [/технолог/iu, "tech", "#2EC4B6"],
 ];
 
 export function subjectBrand(name: string | null | undefined): { icon: SubjectIconKey; color: string } {
