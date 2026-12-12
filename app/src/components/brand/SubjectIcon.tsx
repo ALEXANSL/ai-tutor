@@ -25,6 +25,10 @@ function Glyph({ icon }: { icon: SubjectIconKey }) {
       return <text x="20" y="27" textAnchor="middle" fontSize="15" fill="#fff" style={LABEL}>En</text>;
     case "german":
       return <text x="20" y="27" textAnchor="middle" fontSize="15" fill="#fff" style={LABEL}>De</text>;
+    case "art":
+      return <><path d="M20 8c-7 0-12 5-12 11 0 5 4 7 7 6 2-1 3 1 3 3 0 2 1 4 4 4 6-1 10-7 10-13S28 8 20 8z" {...line} /><circle cx="14" cy="17" r="1.8" fill="#fff" /><circle cx="20" cy="13" r="1.8" fill="#fff" /><circle cx="26" cy="16" r="1.8" fill="#fff" /></>;
+    case "tech":
+      return <><circle cx="20" cy="20" r="5" {...line} /><path d="M20 7v5M20 28v5M7 20h5M28 20h5M11 11l3.5 3.5M25.5 25.5L29 29M11 29l3.5-3.5M25.5 14.5L29 11" {...line} /></>;
     case "informatics":
       return <><rect x="7" y="9" width="26" height="17" rx="3" {...line} /><path d="M15 32h10M20 26v6" {...line} /></>;
   }
