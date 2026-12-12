@@ -18,12 +18,15 @@ export function LastLessonHighlight({
   children,
   focusRequest,
   schoolContext = false,
+  className = "",
 }: {
   subjectId: string;
   topicId: string;
   children: React.ReactNode;
   focusRequest?: string;
   schoolContext?: boolean;
+  /** Lesson cards stretch to the row height in the grid. */
+  className?: string;
 }) {
   const [isLast, setIsLast] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -57,10 +60,10 @@ export function LastLessonHighlight({
       ref={card}
       id={`topic-${topicId}`}
       aria-current={focusRequest ? "location" : undefined}
-      className={highlighted ? "relative rounded-[22px] ring-2 ring-primary" : ""}
+      className={`${highlighted ? "relative rounded-3xl ring-4 ring-primary" : ""} ${className}`.trim() || undefined}
     >
       {highlighted && (
-        <span className="absolute -top-2.5 left-3 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-white">
+        <span className="absolute -top-2.5 left-3 z-10 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-white">
           {focusRequest ? "Тема зі щоденника" : `▶ ${t.continueBadge}`}
         </span>
       )}

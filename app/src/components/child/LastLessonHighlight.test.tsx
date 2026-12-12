@@ -9,11 +9,11 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 it("scrolls to the requested card and highlights it instead of the last visited lesson", async () => {
   localStorage.setItem("lastLesson:subject", JSON.stringify({ topicId: "previous" }));
   await act(async () => root.render(<><LastLessonHighlight subjectId="subject" topicId="previous" schoolContext><p>Previous</p></LastLessonHighlight><LastLessonHighlight subjectId="subject" topicId="selected" schoolContext focusRequest="record"><p>Selected</p></LastLessonHighlight></>));
-  expect(container.querySelectorAll(".ring-2")).toHaveLength(1); expect(container.querySelector('[aria-current="location"]')?.id).toBe("topic-selected");
+  expect(container.querySelectorAll(".ring-4")).toHaveLength(1); expect(container.querySelector('[aria-current="location"]')?.id).toBe("topic-selected");
   expect(container.textContent).toContain("Тема зі щоденника"); expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
 });
 it("retains ordinary last-lesson highlighting outside a diary navigation", async () => {
   localStorage.setItem("lastLesson:subject", JSON.stringify({ topicId: "previous" }));
   await act(async () => root.render(<LastLessonHighlight subjectId="subject" topicId="previous"><p>Previous</p></LastLessonHighlight>));
-  expect(container.querySelector(".ring-2")).not.toBeNull(); expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+  expect(container.querySelector(".ring-4")).not.toBeNull(); expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
 });
