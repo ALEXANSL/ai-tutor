@@ -10,7 +10,7 @@ import { HomeLink } from "@/components/shared/HomeLink";
 import { uk } from "@/i18n/uk";
 
 /** Optional supplement; never changes the underlying lesson or its progress. */
-export function VideoLessonButton({ topicId, title, videoId, compact = false, label }: { topicId: string; title?: string; videoId?: string; compact?: boolean; /** D-170: visible text instead of «🎬 Відео-урок» (e.g. «▶ Дивитись» on a library card). */ label?: string }) {
+export function VideoLessonButton({ topicId, title, videoId, compact = false, label, className }: { topicId: string; title?: string; videoId?: string; compact?: boolean; /** Lesson cards style the trigger as one of their format chips. */ className?: string; /** D-170: visible text instead of «🎬 Відео-урок» (e.g. «▶ Дивитись» on a library card). */ label?: string }) {
   const t = uk.child.subject.video;
   const modalTitle = title ?? t.button;
   const [videos, setVideos] = useState<TopicVideoOption[] | null>(null);
@@ -118,7 +118,7 @@ export function VideoLessonButton({ topicId, title, videoId, compact = false, la
   }, [url, mediaVersion]);
 
   return <>
-    <button ref={trigger} type="button" aria-label={label ? `${label}: ${modalTitle}` : t.button} title={label ?? t.button} onClick={show} disabled={open} className={label ? "inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 text-base font-bold text-white" : "inline-flex min-h-12 items-center rounded-2xl border-2 border-line bg-surface px-4 text-base font-bold"}>{compact ? <><span aria-hidden="true">🎬</span><span className="video-short-label">Відео</span></> : label ?? t.button}</button>
+    <button ref={trigger} type="button" aria-label={label ? `${label}: ${modalTitle}` : t.button} title={label ?? t.button} onClick={show} disabled={open} className={className ?? (label ? "inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 text-base font-bold text-white" : "inline-flex min-h-12 items-center rounded-2xl border-2 border-line bg-surface px-4 text-base font-bold")}>{compact ? <><span aria-hidden="true">🎬</span><span className="video-short-label">Відео</span></> : label ?? t.button}</button>
     {open && createPortal(
       <div role="dialog" aria-modal="true" aria-labelledby={headingId} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2 sm:p-4" onClick={close}>
         <div ref={dialog} onClick={event => event.stopPropagation()} className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-auto rounded-2xl bg-bg">
