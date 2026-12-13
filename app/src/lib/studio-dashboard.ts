@@ -1,0 +1,71 @@
+import { studioStateLabels, type StudioState } from "./studio";
+import type { DeckProgressView } from "./deck-progress";
+
+/** D-189 (Alex 2026-12-13): one glance at the Майстерня — what is being prepared now (with
+ * progress), what is ready for the parent, and what stopped and needs a click. */
+export interface DashboardProjectRow {
+  id: string; updated_at: string; title: string | null; requestTitle: string | null; subjectId: string | null; subjectName: string | null;
+  state: string; phase: string | null; cursor: string | number | null; lessonCount: string | number | null; output: string | null; publication: string | null;
+}
+export interface DashboardDeckRow {
+  id: string; updated_at: string; title: string | null; subjectId: string | null; state: string; published: string | boolean | null; video: string | null;
+}
+export interface DashboardProgress { steps: string[]; active: number; detail: string; count?: { done: number; total: number; label: string } }
+export interface DashboardItem {
+  id: string; kind: "lesson" | "presentation"; title: string; subject: string; href: string; status: string; updatedAt: string;
+  progress?: DashboardProgress;
+}
+export interface StudioDashboard {
+  working: DashboardItem[]; ready: DashboardItem[]; attention: DashboardItem[];
+  /** Lessons and presentations the child already sees. */
+  published: number;
+}
+
+const ACTIVE = new Set(["planning", "generating", "publishing"]);
+const ATTENTION = new Set(["failed", "paused", "needs_changes"]);
+const num = (value: string | number | null) => Number(value) || 0;
+const yes = (value: string | boolean | null) => value === true || value === "true";
+
+function projectProgress(row: DashboardProjectRow): DashboardProgress {
+  const lessons = Math.max(1, num(row.lessonCount));
+  const lesson = Math.min(lessons, num(row.cursor) + 1);
+  if (row.output === "presentation") {
+    const steps = ["Джерела й план", "Передача на презентацію"];
+    return { steps, active: row.state === "generating" ? 1 : 0, detail: row.state === "generating" ? "Передаємо план команді презентації" : "Шукаємо джерела й складаємо план" };
+  }
+  const steps = ["План", "Зміст уроку", "Перевірка", "Публікація"];
+  const phase = row.phase ?? "";
+  const active = row.state === "publishing" ? 3 : row.state === "planning" || ["resolve", "assess", "analyze", "outline", "plan"].includes(phase) ? 0
+    : phase === "review" || phase === "repair" ? 2 : 1;
+  const detail = active === 0 ? "Складаємо план і шукаємо джерела" : active === 2 ? (phase === "repair" ? "Виправляємо зауваження рецензента" : "Рецензент перевіряє урок")
+    : active === 3 ? "Зберігаємо урок для дитини" : "Автор готує зміст і схеми";
+  return { steps, active, detail, count: lessons > 1 ? { done: lesson - 1, total: lessons, label: "Уроків курсу готово" } : undefined };
+}
+
+export function studioDashboard(projects: readonly DashboardProjectRow[], decks: readonly DashboardDeckRow[], subjects: ReadonlyMap<string, string>,
+  deckProgress: ReadonlyMap<string, DeckProgressView> = new Map()): StudioDashboard {
+  const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
+  const working: DashboardItem[] = [], ready: DashboardItem[] = [], attention: DashboardItem[] = [];
+  let published = 0;
+  for (const row of projects) {
+    const state = row.state as StudioState;
+    const base = { id: row.id, kind: "lesson" as const, title: (row.title || row.requestTitle || "Урок без назви").trim(), subject: subjectOf(row.subjectId, row.subjectName),
+      href: `/parent/studio/${row.id}`, status: studioStateLabels[state] ?? "Невідомий стан", updatedAt: row.updated_at };
+    if (ACTIVE.has(row.state)) working.push({ ...base, progress: projectProgress(row) });
+    else if (ATTENTION.has(row.state)) attention.push(base);
+    // A presentation-only project hands over to its presentation: the presentation row shows it from here.
+    else if (row.state === "ready" && row.output !== "presentation") ready.push({ ...base, status: "Готово: переглянь і опублікуй" });
+    else if (row.state === "published") published += 1;
+  }
+  for (const row of decks) {
+    const base = { id: row.id, kind: "presentation" as const, title: (row.title || "Презентація").trim(), subject: subjectOf(row.subjectId),
+      href: `/parent/studio/presentations/${row.id}`, status: "", updatedAt: row.updated_at };
+    const progress = deckProgress.get(row.id);
+    if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
+    else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась" });
+    else if (row.state === "ready" && !yes(row.published)) ready.push({ ...base, status: row.video === "pending" ? "Можна переглядати · відео MP4 ще збирається" : "Готово: переглянь і опублікуй", progress: row.video === "pending" ? progress : undefined });
+    else if (row.state === "ready") published += 1;
+  }
+  const newest = (a: DashboardItem, b: DashboardItem) => b.updatedAt.localeCompare(a.updatedAt);
+  return { working: working.sort(newest), ready: ready.sort(newest), attention: attention.sort(newest), published };
+}

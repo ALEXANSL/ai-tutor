@@ -110,11 +110,11 @@ export default async function ParentDashboard() {
             <p className="mb-3 text-sm text-p-muted">Не вдалося завантажити стан Майстерні.</p>
           )}
           {[...review, ...working].slice(0, 4).map(item => (
-            <Link key={item.id} href={`/parent/studio/${item.id}`} className="mb-2 block rounded-xl border border-p-line p-3 text-[13px]">
+            <Link key={item.id} href={`/parent/studio/${item.id}?from=%2Fparent`} className="mb-2 block rounded-xl border border-p-line p-3 text-[13px]">
               <b>{item.title}</b> · <span className="text-p-muted">{studioStateLabels[item.state]}</span>
             </Link>
           ))}
-          <Link href="/parent/studio" className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Усі уроки в роботі ▸</Link>
+          <Link href="/parent/studio" className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Огляд Майстерні: прогрес і готові уроки ▸</Link>
         </Panel>
         <Panel title={t.stateTitle}>
           <dl className="text-[13px]">

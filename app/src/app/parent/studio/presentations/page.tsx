@@ -6,7 +6,9 @@ import { listStudioDeckVideos } from "@/server/decks/store";
 import { publishDecks, remakeDeckVideo, universalizeDecks, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { hasSchoolLabels } from "@/lib/universal-lesson";
 import { DeckUpload } from "@/components/decks/DeckUpload";
-import { PageTitle, parentButton, parentInput } from "@/app/parent/ui";
+import { parentButton, parentInput } from "@/app/parent/ui";
+import { StudioNav } from "@/components/parent/studio/StudioNav";
+import { withReturnTo } from "@/lib/return-to";
 
 export const maxDuration = 300;
 const link = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
@@ -37,6 +39,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
   // D-173: lessons are universal; titles with "Урок N", § or pages (or file names) get cleaned in one go.
   const labelled = decks.filter(deck => deck.state === "ready" && (hasSchoolLabels(deck.title) || deck.title.includes("_"))).length;
   const names = new Map(subjects.map(item => [item.id, item.name]));
+  const here = `/parent/studio/presentations?${new URLSearchParams({ q, subject, filter })}`;
   const groups = new Map<string, typeof decks>();
   for (const deck of visible) {
     const group = groups.get(deck.subjectId) ?? [];
@@ -44,8 +47,8 @@ export default async function PresentationsPage({ searchParams }: { searchParams
     groups.set(deck.subjectId, group);
   }
   return <main className="mx-auto max-w-6xl space-y-5">
-    <Link href="/parent/studio">← Майстерня ШІ</Link>
-    <PageTitle action={<Link className={link} href="/parent/videos">Завантажені відео</Link>}>Відеоуроки й презентації</PageTitle>
+    <div><StudioNav active="presentations" from={here} /></div>
+    <p className="-mt-3 text-sm"><Link className="font-bold text-p-primary" href="/parent/videos">Завантажені власні відео — у Бібліотеці →</Link></p>
     <nav aria-label="Готовність відеоуроку" className="flex flex-wrap gap-2">
       {Object.entries(statuses).map(([key, label]) => <Link key={key} className={`${link} ${filter === key ? "border-p-primary text-p-primary" : ""}`}
         aria-current={filter === key ? "page" : undefined} href={`?${new URLSearchParams({ q, subject, filter: key })}`}>{label}</Link>)}
@@ -66,7 +69,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
     {[...groups].map(([id, group]) => <section key={id} className="space-y-2">
       <h2 className="text-lg font-bold">{names.get(id) ?? "Інші матеріали"}</h2>
       <ul className="grid gap-3 lg:grid-cols-2">{group.map(deck => {
-        const route = `/parent/studio/presentations/${deck.id}`;
+        const route = withReturnTo(`/parent/studio/presentations/${deck.id}`, here);
         const mp4 = `/api/presentations/${deck.id}/lesson.mp4?preview=1`;
         const ready = deck.state === "ready";
         const videoReady = ready && deck.video === "ready";

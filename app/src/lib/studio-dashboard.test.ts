@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { studioDashboard, type DashboardDeckRow, type DashboardProjectRow } from "./studio-dashboard";
+
+const project = (id: string, extra: Partial<DashboardProjectRow>): DashboardProjectRow => ({ id, updated_at: "2026-12-12T10:00:00Z", title: `Урок ${id}`, requestTitle: null, subjectId: "m", subjectName: null,
+  state: "generating", phase: "author", cursor: 0, lessonCount: 1, output: null, publication: null, ...extra });
+const deck = (id: string, extra: Partial<DashboardDeckRow>): DashboardDeckRow => ({ id, updated_at: "2026-12-12T11:00:00Z", title: `Презентація ${id}`, subjectId: "m", state: "processing", published: false, video: null, ...extra });
+
+it("sorts the Studio into being prepared, ready for the parent and needing attention", () => {
+  const view = studioDashboard([
+    project("a", {}), project("b", { state: "ready" }), project("c", { state: "failed" }), project("d", { state: "published" }),
+    project("e", { state: "ready", output: "presentation" }), project("f", { state: "planning", phase: "plan", lessonCount: 8 }),
+  ], [
+    deck("x", {}), deck("y", { state: "ready" }), deck("z", { state: "ready", published: "true" }), deck("w", { state: "error" }), deck("v", { state: "ready", video: "pending" }),
+  ], new Map([["m", "Математика"]]), new Map([["x", { steps: ["План уроку", "Сценарій"], active: 1, detail: "Пишемо сценарій", count: { done: 3, total: 10, label: "Слайдів" } }]]));
+  expect(view.working.map(item => item.id).sort()).toEqual(["a", "f", "x"]);
+  expect(view.ready.map(item => item.id).sort()).toEqual(["b", "v", "y"]);
+  expect(view.attention.map(item => item.id).sort()).toEqual(["c", "w"]);
+  expect(view.published).toBe(2);
+  expect(view.working.find(item => item.id === "x")?.progress?.count?.done).toBe(3);
+  expect(view.working.find(item => item.id === "f")?.progress).toMatchObject({ active: 0, count: { done: 0, total: 8 } });
+  expect(view.working[0]!.subject).toBe("Математика");
+  expect(view.ready.find(item => item.id === "y")?.href).toBe("/parent/studio/presentations/y");
+});
