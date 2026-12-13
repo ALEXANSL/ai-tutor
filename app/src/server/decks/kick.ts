@@ -7,10 +7,10 @@ import { registerDeckJobs } from "./workflow";
 
 const topic = "presentation-narration";
 interface Delivery { familyId: string; id: string; jobId: string }
-interface Work { id: string; status: string; run_after: string; locked_until: string | null; updated_at: string }
+interface Work { id: string; status: string; run_after: string; locked_until: string | null; updated_at: string; created_at?: string }
 
 async function pendingWork(familyId: string, id: string) {
-  const result = await forFamily(familyId).select("jobs", "id,status,run_after,locked_until,updated_at")
+  const result = await forFamily(familyId).select("jobs", "id,status,run_after,locked_until,updated_at,created_at")
     .eq("type", WORK_TYPE).eq("dedupe_key", `${WORK_TYPE}:${id}`).in("status", ["queued", "running"]).maybeSingle<Work>();
   if (result.error) throw new Error("Не вдалося перевірити фонове завдання.");
   return result.data;
@@ -45,6 +45,20 @@ async function busyWorkers(familyId: string) {
   return result.error ? 0 : result.count ?? 0;
 }
 
+/** D-190 (Alex 2026-12-13 «чому зупиняється підготовка»): with one slot and twelve decks queued,
+ * whichever redelivered message hit the free slot ran one step, so every deck started and none
+ * finished. Oldest live deck goes first; a deck whose job has not moved for ALIVE_MS is skipped so a
+ * lost delivery cannot block the line. */
+const ALIVE_MS = 10 * 60 * 1000;
+async function olderDeckWaiting(familyId: string, work: Work) {
+  if (!work.created_at) return false;
+  const now = Date.now();
+  const result = await forFamily(familyId).count("jobs").eq("type", WORK_TYPE).eq("status", "queued")
+    .lte("run_after", new Date(now).toISOString()).gte("updated_at", new Date(now - ALIVE_MS).toISOString())
+    .lt("created_at", work.created_at);
+  return !result.error && (result.count ?? 0) > 0;
+}
+
 export class WaitForDeck extends Error {
   constructor(readonly seconds: number) { super("Waiting for the saved retry time or worker lease"); }
 }
@@ -58,6 +72,7 @@ export async function consumeDeck(message: Delivery) {
   const delay = delayFor(work);
   if (delay > 0) throw new WaitForDeck(delay);
   if (work.status === "queued" && await busyWorkers(familyId) >= MAX_PARALLEL_DECKS) throw new WaitForDeck(TURN_WAIT_SECONDS);
+  if (work.status === "queued" && await olderDeckWaiting(familyId, work)) throw new WaitForDeck(TURN_WAIT_SECONDS);
   registerDeckJobs();
   await runJobs({ budgetMs: 240000, maxJobs: 1, target: { familyId, type: WORK_TYPE, dedupeKey: `${WORK_TYPE}:${id}`, jobId } });
   const next = await pendingWork(familyId, id);

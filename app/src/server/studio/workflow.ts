@@ -224,7 +224,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
         });
         return { requeue: true as const, delaySeconds: 10 };
       }
-      if (config.specialist && error instanceof ProviderError && [400, 401, 403, 404, 429].includes(error.status ?? 0)) {
+      if (config.specialist && error instanceof ProviderError && [400, 401, 402, 403, 404, 429].includes(error.status ?? 0)) {
         await saveStudioProject(job.family_id, id, project, {
           unavailableSpecialists: [...(project.unavailableSpecialists ?? []), role],
           activeCall: false, pendingModelCall: undefined, heldUsd: Math.max(0, project.heldUsd - reserved),
