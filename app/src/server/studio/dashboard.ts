@@ -1,0 +1,32 @@
+import "server-only";
+import { forFamily } from "@/server/db/family-scope";
+import { DECK_TYPE, getDeck } from "@/server/decks/store";
+import { deckProgressView } from "@/lib/deck-progress";
+import { studioDashboard, type DashboardDeckRow, type DashboardProjectRow, type StudioDashboard } from "@/lib/studio-dashboard";
+import { STUDIO_PROJECT } from "./store";
+
+const READ = 300;
+/** Full deck payloads are read only for presentations in progress, a handful at a time. */
+const PROGRESS_READS = 12;
+
+const projectColumns = "id,updated_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectId:payload->request->>subjectId,subjectName:payload->>subjectName,"
+  + "state:payload->>state,phase:payload->>phase,cursor:payload->>cursor,lessonCount:payload->request->>lessonCount,output:payload->request->>output,publication:payload->publication->>subjectId";
+const deckColumns = "id,updated_at,title:payload->>title,subjectId:payload->>subjectId,state:payload->>state,published:payload->>published,video:payload->video->>state,digest:payload->digest->>title";
+
+/** D-189: «Огляд» of the Майстерня — what is being prepared, what is ready, what needs the parent. */
+export async function readStudioDashboard(familyId: string): Promise<StudioDashboard> {
+  const scope = forFamily(familyId);
+  const [projects, decks, subjects] = await Promise.all([
+    scope.select("jobs", projectColumns).eq("type", STUDIO_PROJECT).eq("payload->>version", "1").order("updated_at", { ascending: false }).limit(READ).returns<DashboardProjectRow[]>(),
+    scope.select("jobs", deckColumns).eq("type", DECK_TYPE).order("updated_at", { ascending: false }).limit(READ).returns<(DashboardDeckRow & { digest: string | null })[]>(),
+    scope.select("subjects", "id,name:name_uk").returns<{ id: string; name: string }[]>(),
+  ]);
+  if (projects.error || decks.error) throw new Error("Не вдалося завантажити огляд Майстерні.");
+  const deckRows = (decks.data ?? []).filter(row => !row.digest);
+  const working = deckRows.filter(row => row.state === "processing" || (row.state === "ready" && row.video === "pending")).slice(0, PROGRESS_READS);
+  const progress = new Map((await Promise.all(working.map(async row => {
+    const deck = await getDeck(familyId, row.id).catch(() => undefined);
+    return deck ? [row.id, deckProgressView(deck)] as const : null;
+  }))).filter(item => item !== null));
+  return studioDashboard(projects.data ?? [], deckRows, new Map((subjects.data ?? []).map(item => [item.id, item.name])), progress);
+}

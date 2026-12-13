@@ -23,6 +23,8 @@ type Props = {
   uploadEnabled?: boolean; initialMaterial?: string;
   /** D-169 «Майстерня курсів»: a course of several lessons; the lesson count is shown up front. */
   courseMode?: boolean;
+  /** D-189: the screen the parent came from; the launched project's «Назад» returns there. */
+  returnTo?: string | null;
 };
 // Recovery is deliberately looser than launch validation, so partially entered
 // ranges and empty fields survive. Rebuild from shape to omit launch refinements.
@@ -50,7 +52,8 @@ export function StudioCreate(props: Props) {
 
 function StudioCreateSession({ subjects, books, storageKey, initialDraft, initialSaved = false,
   initialSubject = "", initialTopic = "", initialTitle = "", initialGrade = 6, initialIdea = "", contextId = "",
-  uploadEnabled = false, initialMaterial = "", courseMode = false }: Props) {
+  uploadEnabled = false, initialMaterial = "", courseMode = false, returnTo = null }: Props) {
+  const fromParam = returnTo ? `&from=${encodeURIComponent(returnTo)}` : "";
   const router = useRouter();
   const defaultValues: StudioDraftValues = {
     mode: initialTopic ? "extension" : "course", targetLanguage: /англій/iu.test(subjects.find(item => item.id === initialSubject)?.name ?? "") ? "en" : /німець/iu.test(subjects.find(item => item.id === initialSubject)?.name ?? "") ? "de" : null,
@@ -195,7 +198,7 @@ function StudioCreateSession({ subjects, books, storageKey, initialDraft, initia
       const result = await persistCurrent();
       if (!mounted.current) return;
       setNotice(savedMessage);
-      router.replace(`/parent/studio/new?draft=${result.id}&saved=1`, { scroll: false });
+      router.replace(`/parent/studio/new?draft=${result.id}&saved=1${fromParam}`, { scroll: false });
     } catch (failure) { if (mounted.current) setError(failure instanceof DraftActionError ? failure.message : "Не вдалося зберегти чернетку. Заповнення залишилося у формі; перевір з’єднання і спробуй ще раз."); }
     finally { lock.current = false; if (mounted.current) setPending(false); }
   }
@@ -211,13 +214,13 @@ function StudioCreateSession({ subjects, books, storageKey, initialDraft, initia
       if (!mounted.current) return;
       if (result.status === "ok") {
         try { localStorage.removeItem(recoveryKey.current); localStorage.removeItem(contextKey); } catch { /* Durable project exists. */ }
-        router.push(`/parent/studio/${result.id}`);
+        router.push(`/parent/studio/${result.id}${returnTo ? `?from=${encodeURIComponent(returnTo)}` : ""}`);
       } else {
         setError(result.message); setNotice("Чернетку збережено. Підготовку не вдалося запустити — заповнення не втрачено.");
-        router.replace(`/parent/studio/new?draft=${saved.id}`, { scroll: false });
+        router.replace(`/parent/studio/new?draft=${saved.id}${fromParam}`, { scroll: false });
       }
     } catch (failure) {
-      if (mounted.current) { setError(failure instanceof DraftActionError ? failure.message : "Не вдалося запустити підготовку. Перевір збережену чернетку перед повторною спробою."); if (revision.current !== null && draftId.current) router.replace(`/parent/studio/new?draft=${draftId.current}`, { scroll: false }); }
+      if (mounted.current) { setError(failure instanceof DraftActionError ? failure.message : "Не вдалося запустити підготовку. Перевір збережену чернетку перед повторною спробою."); if (revision.current !== null && draftId.current) router.replace(`/parent/studio/new?draft=${draftId.current}${fromParam}`, { scroll: false }); }
     } finally { lock.current = false; if (mounted.current) setPending(false); }
   }
   return <form onSubmit={event => { event.preventDefault(); void submit(); }} className="space-y-5">

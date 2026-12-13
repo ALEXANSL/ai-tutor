@@ -129,9 +129,9 @@ export function prepKey(subjectId: string | null, topic: string, lessonId: strin
   return subjectId && normalized ? `${subjectId}:${normalized}` : `lesson:${lessonId ?? normalized}`;
 }
 
-/** Topics already started from «Підготовка на тиждень» (so they are not suggested or paid for twice). */
-export async function preparedKeys(familyId: string) {
-  return new Set((await readLedger(familyId)).items.filter(item => !item.skipped).map(item => item.key));
+/** Topics already started from the week plan (not suggested or paid for twice). D-189: started topics with the Studio project of each (the latest launch wins), so the week plan links to it. */
+export async function preparedProjects(familyId: string) {
+  return new Map((await readLedger(familyId)).items.filter(item => !item.skipped).map(item => [item.key, item.projectId] as const));
 }
 
 /** The monthly limit and what is left of it, from the real AI call log of started topics. */

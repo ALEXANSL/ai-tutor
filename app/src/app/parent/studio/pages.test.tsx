@@ -46,7 +46,7 @@ beforeEach(() => {
 describe("Studio draft server pages", () => {
   it("lists unlaunched form drafts separately from AI projects", async () => {
     f.drafts.mockResolvedValue([draft, { ...draft, id: "88888888-8888-4888-8888-888888888888", projectId }]);
-    const html = renderToStaticMarkup(await StudioPage({ searchParams: Promise.resolve({}) }));
+    const html = renderToStaticMarkup(await StudioPage({ searchParams: Promise.resolve({ tab: "catalog" }) }));
     expect(f.drafts).toHaveBeenCalledWith(familyId);
     expect(html).toContain("Чернетка — не запущено");
     expect(html).toContain(`/parent/studio/new?draft=${draftId}`);
@@ -57,8 +57,8 @@ describe("Studio draft server pages", () => {
 
   it("keeps existing projects accessible if the separate draft list fails", async () => {
     f.drafts.mockRejectedValueOnce(new Error("temporary database error"));
-    const html = renderToStaticMarkup(await StudioPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Не вдалося завантажити збережене заповнення");
+    const html = renderToStaticMarkup(await StudioPage({ searchParams: Promise.resolve({ tab: "catalog" }) }));
+    expect(html).toContain("Не вдалося завантажити збережені чернетки");
     expect(html).toContain("Готовий урок");
   });
 

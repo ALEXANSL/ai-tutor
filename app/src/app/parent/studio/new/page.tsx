@@ -13,18 +13,20 @@ import { voiceActor } from "@/server/voice/service";
 import { readSchoolDoc, SCHOOL_ENTRY } from "@/server/eschool/store";
 import { schoolStudioPrefill } from "@/lib/school-day";
 import type { SchoolEntry } from "@/lib/eschool";
+import { returnLabel, safeReturnTo } from "@/lib/return-to";
 export const maxDuration = 300;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 export default async function StudioNewPage({ searchParams }: {
-  searchParams: Promise<{ subject?: string; topic?: string; material?: string; draft?: string; saved?: string; school?: string; course?: string }>;
+  searchParams: Promise<{ subject?: string; topic?: string; material?: string; draft?: string; saved?: string; school?: string; course?: string; from?: string }>;
 }) {
   const { familyId } = await requireParentAccess();
   const query = await searchParams;
   if (query.draft && !UUID.test(query.draft)) notFound();
   const draft = query.draft ? await readStudioFormDraft(familyId, query.draft) : null;
   if (query.draft && !draft) notFound();
-  if (draft?.projectId) redirect(`/parent/studio/${draft.projectId}`);
+  const from = safeReturnTo(query.from);
+  if (draft?.projectId) redirect(`/parent/studio/${draft.projectId}${from ? `?from=${encodeURIComponent(from)}` : ""}`);
   // A diary entry from the "Школа на завтра" tab prefills subject, title and goal; nothing is launched.
   const schoolEntry = !draft && UUID.test(query.school ?? "")
     ? await voiceActor(familyId).then(({ child }) => readSchoolDoc<SchoolEntry>(familyId, child.id, query.school!, SCHOOL_ENTRY)).catch(() => null) : null;
@@ -54,7 +56,7 @@ export default async function StudioNewPage({ searchParams }: {
   const storageKey = `studio-form:${createHash("sha256").update(familyId).digest("hex").slice(0, 32)}`;
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href={courseMode ? "/parent/course-studio" : "/parent/studio"} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{courseMode ? "← Майстерня курсів" : "← Майстерня ШІ"}</Link>
+      <Link href={from ?? (courseMode ? "/parent/course-studio" : "/parent/studio")} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : courseMode ? "← Майстерня курсів" : "← Майстерня ШІ"}</Link>
       <PageTitle>{draft ? "Продовжити чернетку" : prefill ? (schoolEntry!.source.kind === "homework" ? "Допомога з домашнім завданням" : "Урок до шкільної теми") : topic ? "Розширити урок" : courseMode ? "Новий курс" : "Новий урок або курс"}</PageTitle>
       {prefill && <p className="mb-4 text-sm text-p-muted">Поля заповнено зі щоденника. Додай фото сторінки підручника чи зошита в «Матеріали для уроку», якщо є, і запусти підготовку.</p>}
       {books === null && <p role="status" className="mb-4 text-sm text-p-muted">Бібліотека книг зараз недоступна. Можна працювати з ідеєю, власним текстом або базовим уроком.</p>}
@@ -62,7 +64,7 @@ export default async function StudioNewPage({ searchParams }: {
         uploadEnabled={uploadEnabled} initialMaterial={initialMaterial} subjects={subjects} books={choices}
         initialSubject={subject?.id} initialTopic={prefill ? undefined : topic?.id} initialTitle={prefill?.title ?? topic?.title}
         initialIdea={prefill?.idea} contextId={schoolEntry ? `school:${query.school}` : undefined}
-        initialGrade={year.data?.grade} courseMode={courseMode} />
+        initialGrade={year.data?.grade} courseMode={courseMode} returnTo={from} />
     </div>
   );
 }
