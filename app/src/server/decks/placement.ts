@@ -10,8 +10,8 @@ export const deckStateLabel = (deck: { state: string; published: boolean }) =>
 
 /** Parent view: the newest presentation of each lesson of the subject, any state. */
 export async function lessonDeckStates(family: string, subjectId: string) {
-  const { data, error } = await forFamily(family).select("jobs", "id,topicId:payload->>topicId,state:payload->>state,published:payload->>published")
-    .eq("type", DECK_TYPE).eq("payload->>subjectId", subjectId).order("created_at", { ascending: false })
+  const { data, error } = await forFamily(family).select("jobs", "id,topicId:deck_card->>topicId,state:deck_card->>state,published:deck_card->>published")
+    .eq("type", DECK_TYPE).eq("deck_card->>subjectId", subjectId).order("created_at", { ascending: false })
     .returns<{ id: string; topicId: string | null; state: string; published: string | boolean }[]>();
   if (error) throw new Error("Не вдалося отримати список презентацій.");
   const states: Record<string, { id: string; label: string }> = {};

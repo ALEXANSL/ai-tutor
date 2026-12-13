@@ -158,7 +158,7 @@ async function holdsContent(familyId: string, subjectId: string) {
   const scope = forFamily(familyId);
   const [topics, decks] = await Promise.all([
     scope.select("topics", "id").eq("subject_id", subjectId).limit(1).returns<{ id: string }[]>(),
-    scope.select("jobs", "id").eq("type", DECK_TYPE).eq("payload->>subjectId", subjectId).limit(1).returns<{ id: string }[]>(),
+    scope.select("jobs", "id").eq("type", DECK_TYPE).eq("deck_card->>subjectId", subjectId).limit(1).returns<{ id: string }[]>(),
   ]);
   return !!(topics.data?.length || decks.data?.length);
 }

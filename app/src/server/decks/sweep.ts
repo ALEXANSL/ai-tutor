@@ -9,8 +9,8 @@ export async function recoverDeckQueue() {
   const db = createServiceClient();
   let cursor: string | undefined;
   for (;;) {
-    let query = db.from("jobs").select("id,family_id,state:payload->>state,error:payload->>error,video:payload->video->>state")
-      .eq("type", DECK_TYPE).in("payload->>state", ["processing", "error", "ready"]).order("id").limit(50);
+    let query = db.from("jobs").select("id,family_id,state:deck_card->>state,error:deck_card->>error,video:deck_card->video->>state")
+      .eq("type", DECK_TYPE).in("deck_card->>state", ["processing", "error", "ready"]).order("id").limit(50);
     if (cursor) query = query.gt("id", cursor);
     const { data, error } = await query.returns<{ id: string; family_id: string; state: string; error: string; video: string | null }[]>();
     if (error) throw new Error("Presentation queue recovery lookup failed");

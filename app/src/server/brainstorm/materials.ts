@@ -208,7 +208,7 @@ async function libraryAttachment(familyId: string, req: Extract<MaterialRequest,
     body = deck ? `Текст лектора по слайдах:\n${deckText(deck)}` : "";
   } else if (kind === "lesson") {
     // The lesson's own presentation, when there is one, plus what the books say about the topic.
-    const { data } = await forFamily(familyId).select("jobs", "id").eq("type", "presentation.deck").eq("payload->>topicId", id).is("payload->digest", null).limit(1).returns<{ id: string }[]>();
+    const { data } = await forFamily(familyId).select("jobs", "id").eq("type", "presentation.deck").eq("deck_card->>topicId", id).eq("deck_card->>digest", "false").limit(1).returns<{ id: string }[]>();
     const deck = data?.[0] ? await getDeck(familyId, data[0].id) : undefined;
     const books = await bookSnippets(familyId, null, entry.title, 6);
     body = [deck ? `Презентація уроку, текст лектора:\n${deckText(deck)}` : "", books ? `Що про цю тему є в книгах застосунку:\n${books}` : ""].filter(Boolean).join("\n\n");

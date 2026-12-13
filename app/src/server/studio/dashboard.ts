@@ -11,7 +11,8 @@ const PROGRESS_READS = 12;
 
 const projectColumns = "id,updated_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectId:payload->request->>subjectId,subjectName:payload->>subjectName,"
   + "state:payload->>state,phase:payload->>phase,cursor:payload->>cursor,lessonCount:payload->request->>lessonCount,output:payload->request->>output,publication:payload->publication->>subjectId";
-const deckColumns = "id,updated_at,title:payload->>title,subjectId:payload->>subjectId,state:payload->>state,published:payload->>published,video:payload->video->>state,digest:payload->digest->>title";
+// D-191: deck lists read the small `deck_card` summary, never the 100–230 KB deck payload.
+const deckColumns = "id,updated_at,title:deck_card->>title,subjectId:deck_card->>subjectId,state:deck_card->>state,published:deck_card->>published,video:deck_card->video->>state,digest:deck_card->>digestTitle";
 
 /** D-189: «Огляд» of the Майстерня — what is being prepared, what is ready, what needs the parent. */
 export async function readStudioDashboard(familyId: string): Promise<StudioDashboard> {
