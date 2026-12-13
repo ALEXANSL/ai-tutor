@@ -9,7 +9,7 @@ import { withPlaylistLink } from "@/lib/deck-opening";
 import { lessonChapters } from "./chapters";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
-import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
+import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
@@ -171,7 +171,7 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       // One lesson, one video: another version of this topic already on the channel becomes
       // private (never deleted) and its lesson now points at the new video.
       const key = titleKey(deck.title);
-      const { data: siblings } = await forFamily(family).select("jobs", "id,payload").eq("type", DECK_TYPE).neq("id", id).returns<{ id: string; payload: NarratedDeck }[]>();
+      const { data: siblings } = await forFamily(family).select("jobs", "id,payload:deck_card").eq("type", DECK_TYPE).neq("id", id).returns<{ id: string; payload: DeckCard }[]>();
       const twins = [...new Set((siblings ?? []).filter(r => r.payload.youtube?.videoId && titleKey(r.payload.title) === key).map(r => r.payload.youtube!.videoId!))]
         .filter(v => v !== uploaded.videoId && v !== y.videoId);
       for (const twin of twins) {

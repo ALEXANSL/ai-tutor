@@ -46,7 +46,7 @@ export async function setArchived(familyId: string, keys: string[], archived: bo
 
 type SubjectRow = { id: string; name_uk: string; active: boolean };
 type TopicRow = { id: string; title: string; subject_id: string; grade: number | null; created_at: string };
-type DeckRow = { id: string; created_at: string; title: string | null; state: string | null; published: string | null; subjectId: string | null; topicId: string | null; videoState: string | null; slides: { visual?: { kind?: string; path?: string } }[] | null };
+type DeckRow = { id: string; created_at: string; title: string | null; state: string | null; published: string | null; subjectId: string | null; topicId: string | null; videoState: string | null; cover: string | null; slides: string | null };
 
 async function pages<T>(load: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, message: string): Promise<T[]> {
   const rows: T[] = [];
@@ -61,12 +61,6 @@ async function pages<T>(load: (from: number, to: number) => PromiseLike<{ data: 
 
 function chunks<T>(list: T[], size: number) { const out: T[][] = []; for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out; }
 
-/** First real picture of the deck: a scene or photo before a map. */
-export function deckCoverPath(slides: DeckRow["slides"]): string | null {
-  const visuals = (Array.isArray(slides) ? slides : []).map(slide => slide?.visual).filter(visual => visual?.path && visual.kind !== "none");
-  return (visuals.find(visual => visual!.kind !== "map") ?? visuals[0])?.path ?? null;
-}
-
 const deckStatus = (row: DeckRow): CatalogStatus => row.state === "error" ? "attention" : row.state === "ready" ? (row.published === "true" ? "child" : "review") : "preparing";
 const audioStatus = (card: AudioCard): CatalogStatus => card.state === "failed" ? "attention" : card.state === "ready" ? (card.published ? "child" : "review") : card.state === "paused" || card.state === "draft" ? "review" : "preparing";
 const bookStatus = (status: string): CatalogStatus => ["ready", "ready_partial"].includes(status) ? "ready" : ["error", "scan_no_text", "scan_awaiting_ocr"].includes(status) ? "attention" : "preparing";
@@ -76,7 +70,7 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   const [subjects, topics, decks, videos, audio, books, archived] = await Promise.all([
     pages<SubjectRow>((a, b) => scope.select("subjects", "id, name_uk, active").order("id").range(a, b).returns<SubjectRow[]>(), "Не вдалося прочитати предмети."),
     pages<TopicRow>((a, b) => scope.select("topics", "id, title, subject_id, grade, created_at").order("id").range(a, b).returns<TopicRow[]>(), "Не вдалося прочитати уроки."),
-    pages<DeckRow>((a, b) => scope.select("jobs", "id,created_at,title:payload->>title,state:payload->>state,published:payload->>published,subjectId:payload->>subjectId,topicId:payload->>topicId,videoState:payload->video->>state,slides:payload->generated->plan->slides").eq("type", DECK_TYPE).is("payload->digest", null).order("id").range(a, b).returns<DeckRow[]>(), "Не вдалося прочитати презентації."),
+    pages<DeckRow>((a, b) => scope.select("jobs", "id,created_at,title:deck_card->>title,state:deck_card->>state,published:deck_card->>published,subjectId:deck_card->>subjectId,topicId:deck_card->>topicId,videoState:deck_card->video->>state,cover:deck_card->>cover,slides:deck_card->>slides").eq("type", DECK_TYPE).eq("deck_card->>digest", "false").order("id").range(a, b).returns<DeckRow[]>(), "Не вдалося прочитати презентації."),
     listVideoLibrary(familyId),
     listAudioCards(familyId),
     listBooks(familyId),
@@ -87,7 +81,7 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   const lessonByTopic = new Map<string, unknown>();
   for (const part of chunks(topics.map(topic => topic.id), IN_CHUNK)) for (const [id, lesson] of await getActiveImportedLessonsForTopics(familyId, part)) lessonByTopic.set(id, lesson);
 
-  const coverPaths = decks.map(deck => deckCoverPath(deck.slides)).filter((path): path is string => !!path);
+  const coverPaths = decks.map(deck => deck.cover).filter((path): path is string => !!path);
   const signed = new Map<string, string>();
   for (const part of chunks([...new Set(coverPaths)], 100)) {
     const { data } = await scope.client.storage.from(DECK_IMAGE_BUCKET).createSignedUrls(part, COVER_TTL_S);
@@ -95,7 +89,7 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   }
   // A lesson shows the cover of its own presentation, when it has one.
   const coverByTopic = new Map<string, string>();
-  for (const deck of decks) { const path = deckCoverPath(deck.slides); const url = path ? signed.get(path) : undefined; if (deck.topicId && url && !coverByTopic.has(deck.topicId)) coverByTopic.set(deck.topicId, url); }
+  for (const deck of decks) { const path = deck.cover; const url = path ? signed.get(path) : undefined; if (deck.topicId && url && !coverByTopic.has(deck.topicId)) coverByTopic.set(deck.topicId, url); }
 
   const subjectOf = (id: string | null | undefined) => (id ? subjectById.get(id) : undefined);
   const items: Omit<CatalogItem, "archived">[] = [];
@@ -107,8 +101,8 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   for (const deck of decks) {
     const topic = deck.topicId ? topicById.get(deck.topicId) : undefined;
     const subjectId = deck.subjectId ?? topic?.subject_id ?? null;
-    const path = deckCoverPath(deck.slides);
-    items.push({ key: `presentation:${deck.id}`, kind: "presentation", title: deck.title || "Презентація без назви", subjectId, subjectName: subjectOf(subjectId)?.name_uk ?? null, topicTitle: topic && topic.title !== deck.title ? topic.title : null, grade: topic?.grade ?? null, createdAt: deck.created_at, status: deckStatus(deck), href: `/parent/studio/presentations/${deck.id}`, cover: path ? signed.get(path) ?? null : null, notes: [...(Array.isArray(deck.slides) ? [`Слайдів: ${deck.slides.length}`] : []), ...(deck.videoState === "ready" ? ["Є відео MP4"] : [])] });
+    const path = deck.cover;
+    items.push({ key: `presentation:${deck.id}`, kind: "presentation", title: deck.title || "Презентація без назви", subjectId, subjectName: subjectOf(subjectId)?.name_uk ?? null, topicTitle: topic && topic.title !== deck.title ? topic.title : null, grade: topic?.grade ?? null, createdAt: deck.created_at, status: deckStatus(deck), href: `/parent/studio/presentations/${deck.id}`, cover: path ? signed.get(path) ?? null : null, notes: [...(deck.slides != null ? [`Слайдів: ${deck.slides}`] : []), ...(deck.videoState === "ready" ? ["Є відео MP4"] : [])] });
   }
   for (const video of videos) {
     const topic = topicById.get(video.topicId);

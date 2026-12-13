@@ -1,10 +1,9 @@
 import "server-only";
 import { createServiceClient } from "@/server/supabase/clients";
-import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
+import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
 import { forFamily } from "@/server/db/family-scope";
 import { matchLesson, titleKey } from "@/lib/youtube-metadata";
-import type { NarratedDeck } from "@/lib/narrated-deck";
 import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
 import { tidyChannel, type TidyReport } from "./channel";
@@ -38,7 +37,8 @@ const TIDY_BUDGET_MS = 120_000;
  */
 export async function auditLessonsForYouTube(familyId: string, access: string) {
   const uploads = await myUploads(access);
-  const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).eq("payload->>state", "ready").returns<{ id: string; payload: NarratedDeck }[]>();
+  // D-191: the list reads the small `deck_card` summary; a whole deck is read only lesson by lesson below.
+  const { data } = await forFamily(familyId).select("jobs", "id,payload:deck_card").eq("type", DECK_TYPE).eq("deck_card->>state", "ready").returns<{ id: string; payload: DeckCard }[]>();
   const result = { queued: 0, linked: 0, approved: 0 };
   const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
   // Two versions of one topic: only the newest goes to the channel (Alex saw doubles on 2026-12-04).
@@ -127,16 +127,17 @@ export interface ChannelLessons { onChannel: number; checking: number; held: { i
 
 /** For the Settings panel: where each finished lesson stands on the way to the channel. */
 export async function channelLessons(familyId: string): Promise<ChannelLessons> {
-  const { data } = await forFamily(familyId).select("jobs", "id,payload").eq("type", DECK_TYPE).returns<{ id: string; payload: NarratedDeck }[]>();
+  // D-191: the small `deck_card` summary instead of every whole deck.
+  const { data } = await forFamily(familyId).select("jobs", "id,title:deck_card->>title,state:deck_card->>state,digest:deck_card->>digest,y:deck_card->youtube")
+    .eq("type", DECK_TYPE).returns<{ id: string; title: string; state: string; digest: string; y: { state: string | null; videoId: string | null; verdict: string | null } | null }[]>();
   const out: ChannelLessons = { onChannel: 0, checking: 0, held: [], remarks: [], passed: 0 };
-  for (const { id, payload: d } of data ?? []) {
-    const y = d.youtube;
-    if (!y || d.digest) continue;
+  for (const { id, title, state, digest, y } of data ?? []) {
+    if (!y?.state || digest === "true") continue;
     if (y.state === "ready" && y.videoId) out.onChannel++;
-    else if (y.state === "held" && d.state === "ready") out.held.push({ id, title: d.title });
+    else if (y.state === "held" && state === "ready") out.held.push({ id, title });
     else if (y.state === "pending" || y.state === "held") out.checking++;
-    if (y.quality?.verdict === "publish") out.passed++;
-    else if (y.state === "ready" && y.videoId && y.quality?.verdict === "hold") out.remarks.push({ id, title: d.title });
+    if (y.verdict === "publish") out.passed++;
+    else if (y.state === "ready" && y.videoId && y.verdict === "hold") out.remarks.push({ id, title });
   }
   return out;
 }
