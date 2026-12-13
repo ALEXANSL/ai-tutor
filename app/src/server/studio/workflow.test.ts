@@ -389,6 +389,16 @@ it("recovers from a specialist quota rejection using a fresh reservation and ind
   expect(project.state).toBe("ready");
   expect(project.spentUsd).toBeCloseTo(0.02);
 });
+it("falls back to the default route when a specialist provider has no funds (402)", async () => {
+  const { ProviderError } = await import("@/server/ai/types");
+  project = studioProjectFixture({autonomous:true,state:"generating",phase:"review",plan:studioPlanFixture,units:[{content:studioLessonFixture,visuals:[],review:null}]});
+  f.config.mockResolvedValueOnce({specialist:true,route:{params:{max_tokens:1000}},rates:{}});
+  f.call.mockRejectedValueOnce(new ProviderError("Gemini request rejected","gemini",402,false));
+  expect(await step()).toMatchObject({requeue:true});
+  expect(project.unavailableSpecialists).toContain("studio.review");
+  await step();
+  expect(project.state).toBe("ready");
+});
 it("resumes an accepted background author response without resubmitting or charging two calls", async () => {
   const { BackgroundResponsePending } = await import("@/server/ai/types");
   const openai = await import("@/server/ai/providers/openai");
