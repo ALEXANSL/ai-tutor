@@ -13,7 +13,7 @@ import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/st
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
-import { uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-pacing";
+import { dailyUploads, uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-pacing";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 import { authorPlaylist, rememberAuthorVideo } from "./digest";
 import { applyCover } from "./covers";
@@ -154,9 +154,10 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       // D-192: a new lesson waits its turn (a few a day, the channel gets something new every day).
       // A new version of a lesson already on the channel replaces it at once.
       if (!y.videoId) {
-        const wait = uploadWaitMs(settings.uploads);
+        const cap = dailyUploads(settings.dailyUploads);
+        const wait = uploadWaitMs(settings.uploads, Date.now(), cap);
         if (wait > 0) {
-          await save(family, id, { ...y, error: waitNote(wait, await getFamilyTimezone(forFamily(family))), failures: 0 });
+          await save(family, id, { ...y, error: waitNote(wait, await getFamilyTimezone(forFamily(family)), Date.now(), cap), failures: 0 });
           return { requeue: true as const, delaySeconds: Math.ceil(wait / 1000) };
         }
       }

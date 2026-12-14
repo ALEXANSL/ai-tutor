@@ -47,6 +47,8 @@ export interface YouTubeSettings {
   intro?: { path: string; at: string; name?: string };
   /** D-192: when the latest new lesson videos were uploaded (a few a day, see youtube-pacing). */
   uploads?: string[];
+  /** D-192: the parent's daily number of new lesson videos (0 = no limit); default in youtube-pacing. */
+  dailyUploads?: number;
   /** D-192: literature videos already retitled "work first, then author". */
   workFirst?: string[];
   /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
