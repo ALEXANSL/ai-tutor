@@ -50,7 +50,11 @@ it("adopts a saved layout failure and never restarts unchecked or newly rejected
 
   const unchecked = { ...saved, generated: { ...saved.generated, plan: { slides: [{ ...saved.generated.plan.slides[0]!, visual: { kind: "ai" as const } }] } } };
   expect(await reconcileDeck("family", "deck", unchecked)).toBe(unchecked);
-  const rejected = { ...saved, error: "Слайд 48: після адаптації макета не вміщується фрагмент «…»." };
+  const rejected = { ...saved, error: "Слайд 48: інша помилка." };
   expect(await reconcileDeck("family", "deck", rejected)).toBe(rejected);
   expect(f.enqueue).toHaveBeenCalledOnce();
+  // 2026-12-14: the layout no longer stops a deck, so its old stop resumes by itself.
+  const fitted = { ...saved, error: "Слайд 11: після адаптації макета не вміщується фрагмент «Тихий океан»." };
+  expect(await reconcileDeck("family", "deck", fitted)).toMatchObject({ state: "processing", error: "" });
+  expect(f.enqueue).toHaveBeenCalledTimes(2);
 });

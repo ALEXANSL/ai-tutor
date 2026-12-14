@@ -32,7 +32,8 @@ export function legacyDeckRetry(message: string) {
     !!deckRetry(new Error(message), 0);
 }
 
-export const legacyDeckLayoutError = (message: string) => /^Слайд \d+: текстове поле завелике\./u.test(message);
+/** Layout stops of older versions: the layout no longer stops a deck (2026-12-14), so such decks resume by themselves. */
+export const legacyDeckLayoutError = (message: string) => /^Слайд \d+: (текстове поле завелике\.|після адаптації макета не вміщується)/u.test(message);
 
 const QUOTA_PLACES: Record<string, string> = {
   openai: "OpenAI: закінчились кошти на рахунку API (platform.openai.com → Settings → Billing). Поповни баланс або підніми ліміт",

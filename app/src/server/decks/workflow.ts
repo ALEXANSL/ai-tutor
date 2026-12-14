@@ -2,7 +2,8 @@ import { PPTX_BUCKET, PPTX_MIME, powerpointDestination, storageFailure } from ".
 import { buildLessonPptx } from "./design";
 import { callHomeworkModel } from "@/server/homework/model";
 import { slideVisualsSchema } from "@/lib/lesson-slide-plan";
-import { DECK_IMAGES_PER_STEP, freeSlidePhoto, loadDeckImage, prepareSlideVisual } from "./visuals";
+import { DECK_IMAGES_PER_STEP, freeSlidePhoto, loadDeckImage, prepareSlideVisual, redrawBrokenMap } from "./visuals";
+import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
@@ -100,6 +101,14 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
           const visualType = v.visualType === "diagram" && !diagram?.items.length ? "illustration" as const : v.visualType;
           return { ...slide, visualType, places: visualType === "map" ? v.places : [], photoQuery: v.photoQuery, imagePrompt: v.imagePrompt.trim(), ...(diagram?.items.length ? { diagram } : {}), caption: v.caption.trim() || slide.caption, visual: undefined };
         });
+        await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
+        return { requeue: true as const };
+      }
+      // 2026-12-14: maps saved with places outside the picture are drawn again before the layout.
+      const brokenMaps = plan.slides.flatMap((slide, index) => slide.visual?.kind === "map" && !labelsOnMap(slide.visual.labels) ? [index] : []);
+      if (brokenMaps.length) {
+        const slides = [...plan.slides];
+        for (const index of brokenMaps) slides[index] = { ...slides[index]!, visual: await redrawBrokenMap(family, slides[index]!) };
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }

@@ -19,20 +19,32 @@ const PADDING = 90;
 /** Smallest shown area in degrees, so one city still shows its country and sea. */
 const MIN_SPAN = 9;
 
+/** Mercator cannot show the poles; a place near one (the Arctic Ocean at 82°) is drawn at the edge of the
+ * shown world instead of being dropped. */
+const MAX_LAT = 80;
 export function validPlaces(places: MapPlace[] | undefined) {
-  return (places ?? []).filter(p => p.name.trim() && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 80 && Math.abs(p.lon) <= 180).slice(0, 8);
+  return (places ?? []).filter(p => p.name.trim() && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+    .map(p => Math.abs(p.lat) > MAX_LAT ? { ...p, lat: Math.sign(p.lat) * MAX_LAT } : p).slice(0, 8);
+}
+
+/** True when every label of a stored map lies on its picture. Maps drawn before the 2026-12-14 fix
+ * could put places spread over the whole world far outside it (x = -4.4), and the slide then stopped. */
+export function labelsOnMap(labels: MapLabel[] | undefined) {
+  return (labels ?? []).every(l => Number.isFinite(l.x) && Number.isFinite(l.y) && l.x >= 0 && l.x <= 1 && l.y >= 0 && l.y <= 1);
 }
 
 function frame(places: MapPlace[]) {
   const lats = places.map(p => p.lat), lons = places.map(p => p.lon);
   let [south, north, west, east] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
-  const grow = (low: number, high: number, min: number): [number, number] => {
-    const span = Math.max(high - low, min) * 1.35;
-    const middle = (low + high) / 2;
+  // The frame never crosses the date line or the edge of the projection: a wider frame wrapped around
+  // and made d3 fit a tiny strip of the world, so places landed far outside the picture (2026-12-14).
+  const grow = (low: number, high: number, min: number, limit: number): [number, number] => {
+    const span = Math.min(Math.max(high - low, min) * 1.35, 2 * limit);
+    const middle = Math.min(Math.max((low + high) / 2, -limit + span / 2), limit - span / 2);
     return [middle - span / 2, middle + span / 2];
   };
-  [south, north] = grow(south, north, MIN_SPAN * 0.75);
-  [west, east] = grow(west, east, MIN_SPAN);
+  [south, north] = grow(south, north, MIN_SPAN * 0.75, MAX_LAT + 4);
+  [west, east] = grow(west, east, MIN_SPAN, 179.9);
   return { type: "Feature" as const, properties: {}, geometry: { type: "MultiPoint" as const, coordinates: [[west, south], [east, south], [west, north], [east, north]] } };
 }
 
