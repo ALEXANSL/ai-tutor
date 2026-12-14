@@ -13,9 +13,11 @@ export const AUTHOR_PLAYLIST_ABOUT = [
   FAMILY_STORY,
 ].join("\n\n");
 
-/** At least this many new lessons, or the oldest one has waited this long, before a video is made. */
-export const DIGEST_MIN_LESSONS = 2;
-export const DIGEST_MAX_WAIT_MS = 24 * 3600_000;
+/** At least this many new lessons, or the oldest one has waited this long, before a video is made.
+ * D-192 (statistics 15.11–13.12): eight daily «Нові уроки» videos got 17 views in all and were
+ * watched for seconds; now one weekly video about the week's lessons. */
+export const DIGEST_MIN_LESSONS = 20;
+export const DIGEST_MAX_WAIT_MS = 7 * 24 * 3600_000;
 /** More lessons than this are named in the description but only these get a slide each. */
 export const DIGEST_MAX_SLIDES = 8;
 

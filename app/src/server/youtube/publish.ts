@@ -7,12 +7,13 @@ import { writeVideoDescription } from "./describe";
 import { playlistTitle, searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
 import { withPlaylistLink } from "@/lib/deck-opening";
 import { lessonChapters } from "./chapters";
-import { forFamily } from "@/server/db/family-scope";
+import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
-import { currentGrade, getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
+import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
+import { uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-pacing";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 import { authorPlaylist, rememberAuthorVideo } from "./digest";
 import { applyCover } from "./covers";
@@ -150,6 +151,15 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       }
     }
     if (y.videoAt !== deck.video.at) {
+      // D-192: a new lesson waits its turn (a few a day, the channel gets something new every day).
+      // A new version of a lesson already on the channel replaces it at once.
+      if (!y.videoId) {
+        const wait = uploadWaitMs(settings.uploads);
+        if (wait > 0) {
+          await save(family, id, { ...y, error: waitNote(wait, await getFamilyTimezone(forFamily(family))), failures: 0 });
+          return { requeue: true as const, delaySeconds: Math.ceil(wait / 1000) };
+        }
+      }
       const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
       if (file.error || !file.data) throw new Error("Не вдалося прочитати відео уроку.");
       const plan = deck.generated?.plan?.slides ?? [];
@@ -168,6 +178,7 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         tags: videoTags(deck.title, subject, grade, written?.tags),
         privacy: settings.privacy,
       });
+      if (!y.videoId) await updateYouTubeSettings(family, { uploads: withUpload((await getYouTubeSettings(family))?.uploads) });
       // One lesson, one video: another version of this topic already on the channel becomes
       // private (never deleted) and its lesson now points at the new video.
       const key = titleKey(deck.title);

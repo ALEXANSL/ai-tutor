@@ -80,7 +80,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
         const canPublish = matches.unpublished(deck);
         const youtubeLink = deck.youtubeVideo ? `https://youtu.be/${deck.youtubeVideo}` : null;
         const tube = deck.youtube === "ready" ? staleOnYouTube(deck) ? "На каналі стара версія, нова ще не викладена" : "На YouTube"
-          : deck.youtube === "pending" ? "Викладаємо на YouTube…" : deck.youtube === "held" ? "Рецензент затримав урок: причини на сторінці уроку"
+          : deck.youtube === "pending" ? deck.youtubeError || "Викладаємо на YouTube…" : deck.youtube === "held" ? "Рецензент затримав урок: причини на сторінці уроку"
             : deck.youtube === "error" ? deck.youtubeError || "Не вдалося викласти на YouTube" : published ? "На YouTube ще немає" : null;
         return <li key={deck.id} className={`space-y-2 rounded-2xl border bg-p-surface p-4 ${canPublish ? "border-p-primary" : "border-p-line"}`}>
           <p className="text-xs font-bold text-p-muted">{status}</p>
