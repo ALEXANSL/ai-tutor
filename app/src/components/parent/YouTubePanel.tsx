@@ -2,6 +2,7 @@ import { disconnectYouTube, saveYouTubeOptions, tidyYouTubeChannel } from "@/app
 import { parentButton } from "@/app/parent/ui";
 import { PendingButton } from "./PendingButton";
 import { YOUTUBE_PRIVACY, YOUTUBE_PRIVACY_LABELS, type YouTubePrivacy } from "@/lib/youtube-metadata";
+import { DAILY_UPLOAD_CHOICES, dailyUploadLabel } from "@/lib/youtube-pacing";
 
 const ERRORS: Record<string, string> = {
   denied: "YouTube не підключено: дозвіл не надано.",
@@ -15,7 +16,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export interface YouTubePanelProps {
-  channel: { title: string; handle: string | null; connectedAt: string | null; auto: boolean; privacy: YouTubePrivacy; grade: number | null } | null;
+  channel: { title: string; handle: string | null; connectedAt: string | null; auto: boolean; privacy: YouTubePrivacy; daily: number; grade: number | null } | null;
   connected: boolean;
   error: string | null;
   /** D-150: the channel keeper's last run (after connecting and every night). */
@@ -60,6 +61,13 @@ export function YouTubePanel({ channel, connected, error, upkeep, lessons }: You
               <select name="privacy" defaultValue={channel.privacy} className="min-h-11 rounded-lg border border-p-line bg-p-surface px-2">
                 {YOUTUBE_PRIVACY.map(p => <option key={p} value={p}>{YOUTUBE_PRIVACY_LABELS[p]}</option>)}
               </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              Скільки нових уроків викладати за добу
+              <select name="daily" defaultValue={String(channel.daily)} className="min-h-11 rounded-lg border border-p-line bg-p-surface px-2">
+                {DAILY_UPLOAD_CHOICES.map(n => <option key={n} value={n}>{dailyUploadLabel(n)}</option>)}
+              </select>
+              <span className="text-[13px] text-p-muted">Решта чекає своєї черги, тож нові відео з’являються на каналі щодня, а не пачкою за один день. Нова версія вже викладеного уроку йде одразу.</span>
             </label>
             <p className="text-[13px] text-p-muted">{channel.grade ? `Клас для плейлистів: ${channel.grade}-й (з поточного навчального року; новий рік — нові плейлисти).` : "Навчальний рік не задано, тому плейлисти будуть без класу."}</p>
             <span className="self-start"><PendingButton className={parentButton} pending="Зберігаю…">Зберегти</PendingButton></span>

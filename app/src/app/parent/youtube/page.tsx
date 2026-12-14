@@ -5,6 +5,7 @@ import { listSubjects } from "@/server/books/queries";
 import { listStudioDeckVideos } from "@/server/decks/store";
 import { channelLessons } from "@/server/youtube/agent";
 import { currentGrade, getYouTubeSettings } from "@/server/youtube/settings";
+import { dailyUploads } from "@/lib/youtube-pacing";
 import { uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { YouTubePanel } from "@/components/parent/YouTubePanel";
 import { ChannelIntroPanel } from "@/components/parent/ChannelIntroPanel";
@@ -46,7 +47,7 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
   const date = (iso: string) => new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
   const panel = via === "account" ? <YouTubePanel
-    channel={settings ? { title: settings.channelTitle, handle: settings.channelHandle, auto: settings.auto, privacy: settings.privacy, grade,
+    channel={settings ? { title: settings.channelTitle, handle: settings.channelHandle, auto: settings.auto, privacy: settings.privacy, daily: dailyUploads(settings.dailyUploads), grade,
       connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(settings.connectedAt)) } : null}
     connected={query.youtube === "connected"} error={query.youtube_error ?? null} lessons={lessons}
     upkeep={settings?.upkeep ? { ...settings.upkeep, when: date(settings.upkeep.at) } : null} />

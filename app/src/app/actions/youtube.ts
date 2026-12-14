@@ -6,12 +6,15 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { forgetYouTube, updateYouTubeSettings } from "@/server/youtube/settings";
 import { keepChannelTidy } from "@/server/youtube/agent";
 import { YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
+import { DAILY_UPLOAD_CHOICES, dailyUploads } from "@/lib/youtube-pacing";
 
 /** ADR-054: YouTube options (D-169: in the «Майстерня YouTube»): auto-upload and privacy of new lessons. */
 export async function saveYouTubeOptions(form: FormData) {
   const { familyId } = await requireParentAccess();
   const privacy = z.enum(YOUTUBE_PRIVACY as [string, ...string[]]).parse(form.get("privacy")) as (typeof YOUTUBE_PRIVACY)[number];
-  await updateYouTubeSettings(familyId, { auto: form.get("auto") === "on", privacy });
+  const daily = Number(form.get("daily"));
+  const update = (DAILY_UPLOAD_CHOICES as readonly number[]).includes(daily) ? { dailyUploads: dailyUploads(daily) } : {};
+  await updateYouTubeSettings(familyId, { auto: form.get("auto") === "on", privacy, ...update });
   revalidatePath("/parent/youtube");
 }
 
