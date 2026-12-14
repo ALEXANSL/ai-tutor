@@ -212,7 +212,10 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const chaptersDone = new Set(settings.chapters?.version === CHAPTERS_VERSION ? settings.chapters.done : []);
   // Lesson passes (descriptions, titles, look-alikes, covers, chapters) leave series episodes alone.
   const live = videos.filter(v => v.status.privacyStatus !== "private" && !seriesVideos.has(v.id));
-  const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id)
+  // D-192: literature titles that open with the author are written again once ("work first, then author").
+  const workFirstDone = new Set(settings.workFirst ?? []);
+  const workFirstDue = (v: ChannelVideo) => /літератур/iu.test(videoSubject.get(v.id) ?? "") && !workFirstDone.has(v.id);
+  const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id) || workFirstDue(v)
     // Alex 2026-12-09: any public text that fails the safety check is rewritten.
     || !!publicTextProblem(v.snippet.description ?? "") || !!publicTextProblem(v.snippet.title, "title")).slice(0, 30);
   for (let i = 0; i < toWrite.length && Date.now() < deadline; i += 10) await Promise.all(toWrite.slice(i, i + 10).map(async video => {
@@ -227,7 +230,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     const description = (written?.description && !publicTextProblem(written.description) ? written.description : null)
       ?? videoDescription({ title: base, subject, grade: gradeOf(subject), headings: plan.map(s => s.heading), takeaways: plan.map(s => s.takeaway) });
     const title = searchTitle(written?.title && !publicTextProblem(written.title, "title") ? written.title : video.snippet.title, subject, gradeOf(subject));
-    if (written) seoDone.add(video.id);
+    if (written) { seoDone.add(video.id); workFirstDone.add(video.id); }
     if (description === video.snippet.description && title === video.snippet.title) return;
     const snippet = {
       ...video.snippet,
@@ -244,9 +247,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       video.snippet = snippet;
       report.descriptionsAdded++;
       chaptersDone.delete(video.id); // the new text has no chapters yet: added below
-    } else seoDone.delete(video.id);
+    } else { seoDone.delete(video.id); workFirstDone.delete(video.id); }
   }));
-  await updateYouTubeSettings(family, { seo: { version: SEO_VERSION, done: [...seoDone].slice(-500) } });
+  await updateYouTubeSettings(family, { seo: { version: SEO_VERSION, done: [...seoDone].slice(-500) }, workFirst: [...workFirstDone].slice(-500) });
 
   // The same lesson twice under the same new title (the writer named both copies alike): the newest stays.
   for (const { keep, retire: olds } of duplicateUploads(videos)) for (const old of olds) await retire(old.id, keep.id);

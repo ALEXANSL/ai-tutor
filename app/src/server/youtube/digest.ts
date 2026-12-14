@@ -63,8 +63,8 @@ function firstPicture(deck: NarratedDeck) {
 
 /**
  * Called by the keeper on every run. The first run remembers the lessons that were on the channel
- * before 2026-12-05 12:00 UTC (no video about those). Then, once at least two new lessons are on the channel (or
- * one has waited a day), it writes the script and queues the video. One video at a time.
+ * before 2026-12-05 12:00 UTC (no video about those). Then, once the oldest new lesson has waited a week
+ * (or DIGEST_MIN_LESSONS are on the channel, D-192), it writes the script and queues the video. One video at a time.
  */
 export async function planAuthorDigest(familyId: string, access?: string): Promise<"started" | "waiting" | "none"> {
   const settings = await getYouTubeSettings(familyId);
