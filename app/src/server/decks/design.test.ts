@@ -165,3 +165,15 @@ it("D-176: the title slide lists what the child will learn; the last slide invit
   // The conclusion keeps the «last slide» look (Вогник), the outro has its own.
   expect(xml(3)).toContain('descr="Вогник"');
 });
+
+it("never stops a deck on its layout: an off-map label is left out and an overlong word is rescued (2026-12-14)", async () => {
+  const jpeg = await sharp({ create: { width: 120, height: 100, channels: 3, background: "#BFDDE6" } }).jpeg().toBuffer();
+  const map: LessonSlidePlan["slides"][number] = { heading: "Океан — фабрика пари", takeaway: "Найбільше пари дає Світовий океан", caption: "Океани", photoQuery: "", narration: "Карта.",
+    visual: { kind: "map", path: "m.jpg", credit: "Карта: Natural Earth", labels: [{ name: "Тихий океан", x: -4.43, y: 0.39 }, { name: "Індійський океан", x: 0.97, y: 0.8 }] } };
+  const word = { ...map, heading: "Н".repeat(400), visual: { kind: "none" as const } };
+  const parts = unzipSync(await buildLessonPptx("Природознавство", { slides: [map, word] }, [jpeg, undefined]));
+  const first = strFromU8(parts["ppt/slides/slide1.xml"]!);
+  expect(first).not.toContain("Тихий океан"); expect(first).toContain(">Індійський океан<");
+  for (const [, x] of first.matchAll(/<a:off x="(-?\d+)"/g)) expect(Number(x)).toBeGreaterThanOrEqual(0);
+  expect(strFromU8(parts["ppt/slides/slide2.xml"]!)).toContain("…");
+});

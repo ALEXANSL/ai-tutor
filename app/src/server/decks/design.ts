@@ -56,20 +56,40 @@ function slideText(page: Page, slide: number, pass: Pass): SlideText {
   return (value, x, y, w, h, size, options = {}) => {
     const { display, ...rest } = options;
     const role = typeof size === "string" ? size : undefined;
-    const fit = fitSlideText(value, w, h, role ? pass.sizes[role] : size as number, display || options.bold, display);
+    const preferred = role ? pass.sizes[role] : size as number;
+    const measured = fitSlideText(value, w, h, preferred, display || options.bold, display);
     if (pass.need) {
-      if (role && value.trim()) pass.need[role] = Math.min(pass.need[role] ?? Infinity, fit?.fontSize ?? FLOOR[role]);
+      if (role && value.trim()) pass.need[role] = Math.min(pass.need[role] ?? Infinity, measured?.fontSize ?? FLOOR[role]);
       return;
     }
-    if (!fit || x < 0 || y < 0 || x + w > W + 0.001 || y + h > H + 0.001) {
-      throw new Error(`Слайд ${slide}: після адаптації макета не вміщується фрагмент «${value.slice(0, 80)}».`);
+    // 2026-12-14 (Alex: the studio must never stop on a layout): a box that leaves the slide is moved
+    // back onto it, and text that still does not fit is rescued instead of failing the whole deck.
+    if (x < 0 || y < 0 || x + w > W + 0.001 || y + h > H + 0.001) {
+      w = Math.min(w, W); h = Math.min(h, H);
+      x = Math.min(Math.max(x, 0), W - w); y = Math.min(Math.max(y, 0), H - h);
     }
+    const fit = measured ?? rescueText(value, w, h, preferred, display);
+    if (!measured) console.warn(`deck layout: slide ${slide} text rescued: «${value.slice(0, 80)}»`);
     const start = options.valign === "top" ? y : options.valign === "bottom" ? y + h - fit.lines.length * fit.lineHeight : y + (h - fit.lines.length * fit.lineHeight) / 2;
     fit.lines.forEach((line, index) => page.addText(line, {
       fontFace: display ? T.display : T.font, color: T.ink, margin: 0, ...rest, ...(display ? { bold: true } : {}), valign: "middle",
       x, y: start + index * fit.lineHeight, w, h: fit.lineHeight, fontSize: fit.fontSize, wrap: false,
     }));
   };
+}
+/** Last resort for text that does not fit its box even at the smallest size: the smallest readable
+ * size in the box, and if even that is too long, the words that fit with «…». Never throws. */
+export function rescueText(value: string, w: number, h: number, preferred: number, display = false) {
+  const small = Math.min(preferred, 6);
+  const whole = fitSlideText(value, w, h, small, true, display);
+  if (whole) return whole;
+  const words = value.trim().split(/\s+/u);
+  for (let n = words.length - 1; n >= 1; n--) {
+    const cut = fitSlideText(words.slice(0, n).join(" ") + "…", w, h, small, true, display);
+    if (cut) return cut;
+  }
+  const lineHeight = small * (display ? 1.22 : 1.28) / 72;
+  return { lines: ["…"], fontSize: small, lineHeight };
 }
 export const fits = (value: string, w: number, h: number, size: number, display = false) => !value.trim() || !!fitSlideText(value, w, h, size, true, display);
 /** True when the text fits at exactly this size, without any shrinking (D-155). */
@@ -518,8 +538,10 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       for (const label of visual?.kind === "map" ? visual.labels ?? [] : []) {
         // The chip is as wide as its words at the deck's label size, so every label has one size.
         const lw = Math.min(w - 0.2, 0.3 + measuredWidth(label.name, pass.sizes.label) / 72 / 0.93), lh = 0.38;
+        // A place outside the drawn map has no marker on it: its label is left out, not drawn off the slide.
+        if (!(label.x >= -0.02 && label.x <= 1.02 && label.y >= -0.02 && label.y <= 1.02)) continue;
         const dx = ix + label.x * w, dy = iy + label.y * h;
-        const lx = dx + 0.16 + lw <= ix + w ? dx + 0.16 : Math.max(ix, dx - 0.16 - lw);
+        const lx = Math.min(Math.max(dx + 0.16 + lw <= ix + w ? dx + 0.16 : dx - 0.16 - lw, ix), ix + w - lw);
         let ly = Math.min(Math.max(dy - lh / 2, iy), iy + h - lh);
         const hits = (y: number) => placed.some(b => lx < b.x + b.w && b.x < lx + lw && y < b.y + b.h && b.y < y + lh);
         for (const step of [0.4, -0.4, 0.8, -0.8]) { if (!hits(ly)) break; const next = ly + step; if (next >= iy && next + lh <= iy + h && !hits(next)) ly = next; }

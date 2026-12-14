@@ -104,10 +104,16 @@ async function placeMap(family: string, slide: LessonSlide): Promise<SlideVisual
   if (!places.length) return;
   try {
     const { bytes, labels } = await renderPlaceMap(places);
-    const path = `deck-images/${family}/${createHash("sha256").update(`deck-map-v1\n${JSON.stringify(places)}`).digest("hex")}.jpg`;
+    const path = `deck-images/${family}/${createHash("sha256").update(`deck-map-v2\n${JSON.stringify(places)}`).digest("hex")}.jpg`;
     await save(path, bytes);
     return { kind: "map", path, labels, credit: "Карта: Natural Earth (суспільне надбання)" };
   } catch { return; }
+}
+
+/** A map saved before the 2026-12-14 frame fix whose places lie outside the picture is drawn again
+ * (free: code draws it); if that fails, the slide keeps no picture rather than stopping the deck. */
+export async function redrawBrokenMap(family: string, slide: LessonSlide): Promise<SlideVisual> {
+  return await placeMap(family, slide) ?? { kind: "none" };
 }
 
 /** D-155: re-laying out an old deck (no paid pictures) still keeps its real photos: a slide saved
