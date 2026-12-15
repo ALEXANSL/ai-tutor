@@ -15,7 +15,12 @@ import { homeworkSummary } from "@/lib/homework-summary";
 import { studioCatalog } from "@/server/studio/catalog";
 import { studioActive, studioStateLabels } from "@/lib/studio";
 import { NEEDS_DECISION_FILTER } from "@/lib/notification-priority";
+import { parentNav, sortedNav, type NavItem } from "@/core/registries/navigation";
+import { registerAll } from "@/modules";
+import { SectionCards, type SectionCard } from "@/components/parent/SectionCards";
 import { PageTitle, Panel } from "./ui";
+
+registerAll();
 
 /** Overview (D-131/D-132): real homework, AI Studio queue, spend and notifications — no fixed placeholder texts. */
 export default async function ParentDashboard() {
@@ -40,6 +45,27 @@ export default async function ParentDashboard() {
   const review = studioItems.filter(item => requiresReview(item.state));
   const t = uk.parent.dashboard;
 
+  // Section cards: every menu section except the overview itself, plus notifications first.
+  const nav = sortedNav(parentNav.list()).filter((item): item is NavItem & { href: string } => !!item.href && item.key !== "dashboard");
+  const liveLine: Record<string, string | undefined> = {
+    studio: studio ? `Готуються: ${working.length} · Чекають перегляду: ${review.length}` : undefined,
+    school: homework ? `ДЗ на сьогодні: ${homework.today} · Незабаром: ${homework.soon}${homework.overdue > 0 ? ` · Прострочені: ${homework.overdue}` : ""}` : "Щоденник ще не підключено",
+    settings: budget ? `Витрати ШІ: $${budget.forecast.spentUsd.toFixed(2)} з $${budget.forecast.limitUsd.toFixed(0)}` : undefined,
+  };
+  const sections: SectionCard[] = [
+    { key: "notifications", href: "/parent/notifications", label: uk.parent.nav.notifications, icon: "🔔", color: "#FF5C8A", line: (unread ?? 0) > 0 ? t.unread : "Нічого не чекає на твоє рішення", count: unread ?? 0, countLabel: t.unread },
+    ...nav.map(item => ({
+      key: item.key,
+      href: item.href,
+      label: item.label,
+      icon: item.icon,
+      color: item.color ?? "#6B7280",
+      line: liveLine[item.key] ?? item.hint ?? "",
+      count: item.key === "studio" ? review.length : 0,
+      countLabel: "Чекають перегляду",
+    })),
+  ];
+
   return (
     <>
       <PageTitle
@@ -55,39 +81,9 @@ export default async function ParentDashboard() {
       {/* US-2.1 KP-2: the warning is shown in the cabinet, not only in "Мої книги". */}
       <FolderAccessBanner status={access} />
 
-      <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
-        <Link href="/parent/school" className="rounded-2xl border border-p-line bg-p-surface px-4.5 py-4">
-          <div className="text-xs font-bold uppercase text-p-muted">Домашні завдання</div>
-          {homework ? (
-            <>
-              <div className="mt-1.5 text-2xl font-extrabold">{homework.today}</div>
-              <div className="mt-1 text-xs text-p-muted">
-                На сьогодні: {homework.today} · Незабаром: {homework.soon}{homework.overdue > 0 ? ` · Прострочені — окремою вкладкою (${homework.overdue})` : ""}
-              </div>
-            </>
-          ) : (
-            <div className="mt-1.5 text-sm text-p-muted">Щоденник ще не підключено або він недоступний</div>
-          )}
-          <div className="mt-1 text-xs text-p-primary">Відкрити «Школу» ▸</div>
-        </Link>
-        <Link href="/parent/notifications" className="rounded-2xl border border-p-line bg-p-surface px-4.5 py-4">
-          <div className="text-xs font-bold uppercase text-p-muted">{t.unread}</div>
-          <div className="mt-1.5 text-2xl font-extrabold">{unread ?? 0}</div>
-          <div className="mt-1 text-xs text-p-primary">{t.openNotifications}</div>
-        </Link>
-        <Link href="/parent/budget" className="rounded-2xl border border-p-line bg-p-surface px-4.5 py-4">
-          <div className="text-xs font-bold uppercase text-p-muted">Витрати ШІ цього місяця</div>
-          {budget ? (
-            <>
-              <div className="mt-1.5 text-2xl font-extrabold">${budget.forecast.spentUsd.toFixed(2)}</div>
-              <div className="mt-1 text-xs text-p-muted">з ${budget.forecast.limitUsd.toFixed(0)} · прогноз ${budget.forecast.forecastUsd.toFixed(2)}</div>
-            </>
-          ) : (
-            <div className="mt-1.5 text-sm text-p-muted">Не вдалося завантажити витрати</div>
-          )}
-          <div className="mt-1 text-xs text-p-primary">Бюджет і моделі ▸</div>
-        </Link>
-      </div>
+      {/* Alex 2026-12-15 (D-199): the cabinet home is a set of section cards, like the subject
+          tiles on the child's home — each with its colour, icon and the one thing that matters now. */}
+      <SectionCards cards={sections} />
 
       {homework && homework.open.length > 0 && (
         <Panel title="Найближчі домашні завдання">
@@ -105,7 +101,7 @@ export default async function ParentDashboard() {
       <div className="grid gap-4 min-[980px]:grid-cols-[1.4fr_1fr]">
         <Panel title="Майстерня ШІ">
           {studio ? (
-            <p className="mb-3 text-sm">Готуються: <b>{working.length}</b> · Чекають на твій перегляд: <b>{review.length}</b></p>
+            working.length + review.length === 0 && <p className="mb-3 text-sm text-p-muted">Зараз нічого не готується і нічого не чекає на перегляд.</p>
           ) : (
             <p className="mb-3 text-sm text-p-muted">Не вдалося завантажити стан Майстерні.</p>
           )}

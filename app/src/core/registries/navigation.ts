@@ -17,6 +17,10 @@ export interface NavItem {
   status: NavStatus;
   order: number;
   badge?: "unread_notifications";
+  /** Brand colour of the section card (cabinet overview tiles, like the child's subject tiles). */
+  color?: string;
+  /** One plain line under the card title: what the parent does there. */
+  hint?: string;
   /** Other route prefixes that belong to this section (sub-tabs), so the item stays highlighted there. */
   match?: string[];
 }
