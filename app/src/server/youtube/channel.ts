@@ -311,6 +311,24 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       video.snippet = { ...video.snippet, title, description, tags };
     }
   }
+  // Alex 2026-12-15: «ніяких номерів уроків чи параграфів в назвах» also covers the older copies the
+  // keeper made private: he sees them in YouTube Studio («Урок 1 …»). Title only (and a description that
+  // would fail the public check gets the plain template), no AI, a batch per run.
+  const hidden = videos.filter(v => v.status.privacyStatus === "private" && !seriesVideos.has(v.id) && !!publicTextProblem(v.snippet.title, "title")).slice(0, 30);
+  for (const video of hidden) {
+    if (Date.now() >= deadline) break;
+    const subject = videoSubject.get(video.id) || null;
+    const title = searchTitle(video.snippet.title, subject, gradeOf(subject));
+    if (title === video.snippet.title || publicTextProblem(title, "title")) continue;
+    const cleaned = withoutParagraphNumbers(video.snippet.description ?? "");
+    const description = publicTextProblem(cleaned) ? videoDescription({ title, subject, grade: gradeOf(subject), headings: [], takeaways: [] }) : cleaned;
+    const tags = (video.snippet.tags ?? []).filter(t => !publicTextProblem(t, "tag"));
+    if (await attempt("назва прихованої копії", video.snippet.title, () => updateVideoSnippet(access, video, { ...video.snippet, title, description, tags }))) {
+      report.titlesFixed!++;
+      video.snippet = { ...video.snippet, title, description, tags };
+    }
+  }
+
   const adults = new Set(series.filter(x => x.audience === "adults").map(x => x.id));
   for (const video of videos) {
     if (adults.has(seriesFound.get(video.id)?.seriesId ?? "")) continue;
