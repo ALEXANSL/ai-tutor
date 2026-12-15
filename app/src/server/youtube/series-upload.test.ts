@@ -4,6 +4,7 @@ vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/server/scenarios/service", () => ({ claimEpisodeUpload: vi.fn(), listSeries: vi.fn(), setEpisodeYouTube: vi.fn() }));
 vi.mock("./client", () => ({ uploadVideo: vi.fn(), YouTubeError: class extends Error {}, youtubeAccessToken: vi.fn() }));
 vi.mock("./settings", () => ({ getYouTubeSettings: vi.fn(), openToken: vi.fn() }));
+vi.mock("./series", () => ({ syncSeriesPlaylist: vi.fn(async () => "PL") }));
 import { fetchVideo, seriesUploadView } from "./series-upload";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
 
@@ -68,6 +69,10 @@ describe("one episode at a time (2026-12-15: four approved at once crashed toget
     expect(most).toBe(1);
     expect(vi.mocked(client.uploadVideo)).toHaveBeenCalledTimes(3);
     expect(result.uploaded).toBe(3);
+    const { syncSeriesPlaylist } = await import("./series");
+    // After each upload the series playlist is brought up to date with every episode already on YouTube.
+    expect(vi.mocked(syncSeriesPlaylist)).toHaveBeenCalledTimes(3);
+    expect([...vi.mocked(syncSeriesPlaylist).mock.calls[2]![3].keys()].sort()).toEqual([0, 1, 2]);
     expect(await seriesUploadRunning("fam")).toBe(false);
   });
 
