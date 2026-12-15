@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({ read: vi.fn(), send: vi.fn(), run: vi.fn(), busy: vi.fn(), older: vi.fn() }));
 vi.mock("@vercel/queue", () => ({ send: f.send }));
 vi.mock("@/server/jobs/runner", () => ({ runJobs: f.run }));
@@ -10,7 +10,7 @@ vi.mock("@/server/db/family-scope", () => ({ forFamily: () => {
   const counter = { eq: (column: string, value: string) => (column === "status" && value === "queued" ? older : counter), gt: () => f.busy() };
   return { select: () => chain, count: () => counter };
 } }));
-import { kickDeck, consumeDeck, WaitForDeck } from "./kick";
+import { kickDeck, consumeDeck, handOffToNewest, resetNewestDeployment, WaitForDeck } from "./kick";
 
 const msg = { familyId: "family", id: "presentation", jobId: "job" };
 const initial = { id: msg.jobId, status: "queued", updated_at: "initial", run_after: new Date(0).toISOString(), locked_until: null };
@@ -81,4 +81,33 @@ it("lets the oldest live deck finish before a newer deck takes the free slot", a
   f.read.mockResolvedValueOnce({ data: { ...initial, created_at: "2026-12-13T10:50:00Z" } }).mockResolvedValueOnce({ data: null });
   await consumeDeck(msg);
   expect(f.run).toHaveBeenCalledTimes(1);
+});
+
+describe("D-197: a deck started on an older deployment moves to the newest one", () => {
+  const env = { ...process.env };
+  beforeEach(() => { resetNewestDeployment(); process.env.VERCEL_ENV = "production"; process.env.VERCEL_DEPLOYMENT_ID = "dpl_old"; process.env.VERCEL_PROJECT_PRODUCTION_URL = "aitutorua.com"; process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key"; });
+  afterEach(() => { process.env = { ...env }; });
+  it("hands over and does no work here when production runs newer code", async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => { calls.push([url, init]); return init?.method === "POST" ? new Response(null, { status: 202 }) : Response.json({ deployment: "dpl_new" }); });
+    expect(await handOffToNewest("family", "deck", fetchImpl as unknown as typeof fetch)).toBe(true);
+    expect(calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual(["GET https://aitutorua.com/api/presentations/continue", "POST https://aitutorua.com/api/presentations/continue"]);
+    expect(JSON.parse(String(calls[1]![1]!.body))).toEqual({ familyId: "family", id: "deck", handoff: true });
+  });
+  it("keeps the deck here on the newest deployment or when production cannot be asked", async () => {
+    const same = vi.fn(async () => Response.json({ deployment: "dpl_old" }));
+    expect(await handOffToNewest("family", "deck", same as unknown as typeof fetch)).toBe(false);
+    resetNewestDeployment();
+    const down = vi.fn(async () => { throw new Error("offline"); });
+    expect(await handOffToNewest("family", "deck", down as unknown as typeof fetch)).toBe(false);
+    resetNewestDeployment();
+    const refused = vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? new Response(null, { status: 403 }) : Response.json({ deployment: "dpl_new" }));
+    expect(await handOffToNewest("family", "deck", refused as unknown as typeof fetch)).toBe(false);
+  });
+  it("does nothing outside production", async () => {
+    process.env.VERCEL_ENV = "preview";
+    const fetchImpl = vi.fn();
+    expect(await handOffToNewest("family", "deck", fetchImpl as unknown as typeof fetch)).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

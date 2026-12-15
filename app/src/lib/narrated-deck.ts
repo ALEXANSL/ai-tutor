@@ -15,6 +15,8 @@ export interface NarratedDeck {
   subjectId: string;
   topicId?: string | null;
   driveId: string;
+  /** D-197: the parent's wishes for the voice-over of their own PPTX (slides stay as they are). */
+  wishes?: string;
   generated?: { href: string; wishes: string; source?: string; standaloneCourse?: boolean; revisionNotes?: string; previousOutline?: string; layoutOnly?: boolean; layoutChecked?: true; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState;
     /** D-159: a maths module (theory, textbook problems or a summary); absent for an ordinary lesson. */
     math?: MathDeckInfo };

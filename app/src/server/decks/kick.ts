@@ -24,9 +24,11 @@ async function publish(message: Delivery, key: string, delaySeconds: number) {
 }
 
 /** Await the broker's acceptance before acknowledging the parent request. */
-export async function kickDeck(familyId: string, id: string) {
+export async function kickDeck(familyId: string, id: string, handoff = false) {
   const work = await pendingWork(familyId, id);
   if (!work) return;
+  // D-197: a deck handed over by an older deployment gets a key of its own (the old wake key may be spent).
+  if (handoff) { await publish({ familyId, id, jobId: work.id }, `handoff-${work.id}-${work.updated_at}-${process.env.VERCEL_DEPLOYMENT_ID ?? "local"}`, delayFor(work)); return; }
   // Recover a lost delivery even when the broker still remembers the original start key.
   // Polls in the same recovery window share a key; the DB lease guards actual execution.
   const due = Date.parse((work.status === "running" ? work.locked_until : work.run_after) ?? work.updated_at);
@@ -59,6 +61,39 @@ async function olderDeckWaiting(familyId: string, work: Work) {
   return !result.error && (result.count ?? 0) > 0;
 }
 
+function productionBase(): string | null {
+  const configured = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+  try { const url = new URL(configured); return url.protocol === "https:" && !url.username && !url.password ? url.origin : null; } catch { return null; }
+}
+let newest: { id: string | null; at: number } | undefined;
+/** The deployment serving the production domain now (cached a minute per instance); null when unknown. */
+async function newestDeployment(base: string, fetchImpl: typeof fetch): Promise<string | null> {
+  if (newest && Date.now() - newest.at < 60_000) return newest.id;
+  const id = await fetchImpl(`${base}/api/presentations/continue`, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) })
+    .then(r => r.ok ? r.json() as Promise<{ deployment?: unknown }> : null)
+    .then(body => typeof body?.deployment === "string" && body.deployment.startsWith("dpl_") ? body.deployment : null)
+    .catch(() => null);
+  newest = { id, at: Date.now() };
+  return id;
+}
+/** True when the newest production deployment accepted the deck; any doubt keeps it here (never a stop). */
+export async function handOffToNewest(familyId: string, id: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const own = process.env.VERCEL_DEPLOYMENT_ID;
+  const base = productionBase();
+  if (process.env.VERCEL_ENV !== "production" || !own || !base) return false;
+  const latest = await newestDeployment(base, fetchImpl);
+  if (!latest || latest === own) return false;
+  const { deckWakeToken } = await import("./wake-auth");
+  const response = await fetchImpl(`${base}/api/presentations/continue`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+    headers: { "content-type": "application/json", authorization: `Bearer ${deckWakeToken(familyId, id)}` },
+    body: JSON.stringify({ familyId, id, handoff: true }),
+  }).catch(() => null);
+  return response?.status === 202;
+}
+/** Test hook: forget the cached newest deployment. */
+export function resetNewestDeployment() { newest = undefined; }
+
 export class WaitForDeck extends Error {
   constructor(readonly seconds: number) { super("Waiting for the saved retry time or worker lease"); }
 }
@@ -69,6 +104,9 @@ export async function consumeDeck(message: Delivery) {
   const { familyId, id, jobId } = message;
   const work = await pendingWork(familyId, id);
   if (!work || work.id !== jobId) return;
+  // D-197: queue messages stay on the deployment that sent them, so a lesson started from a tab
+  // opened before a release ran wholly on the old code. Hand it to the newest deployment instead.
+  if (await handOffToNewest(familyId, id)) return;
   const delay = delayFor(work);
   if (delay > 0) throw new WaitForDeck(delay);
   if (work.status === "queued" && await busyWorkers(familyId) >= MAX_PARALLEL_DECKS) throw new WaitForDeck(TURN_WAIT_SECONDS);

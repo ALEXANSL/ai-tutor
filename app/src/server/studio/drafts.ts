@@ -23,6 +23,8 @@ export const draftValuesSchema = z.object({
   pageFrom: z.number().finite().min(0).max(10000).nullable(), pageTo: z.number().finite().min(0).max(10000).nullable(),
   narratedDeck: z.boolean().optional(),
   output: z.enum(["presentation", "practice"]).optional(),
+  /** D-197: voice the selected PPTX as it is (no AI rewrite). */
+  voiceAsIs: z.boolean().optional(),
 }).strict();
 export type StudioDraftValues = z.infer<typeof draftValuesSchema>;
 const payloadSchema = z.object({
