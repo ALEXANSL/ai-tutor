@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { speakerNotes } from "./notes";
+import { narrationFromNotes, speakerNotes } from "./notes";
 
 describe("speaker notes", () => {
   it("follows the presentation order through both relationship files and omits footer placeholders", () => {
@@ -12,5 +12,19 @@ describe("speaker notes", () => {
     };
     const bytes = zipSync(Object.fromEntries(Object.entries(xml).map(([k,v]) => [k,strToU8(v)])));
     expect(speakerNotes(bytes)).toEqual(["Карта & легенда",""]);
+  });
+});
+
+describe("narration from notes (D-201)", () => {
+  it("takes the text after the marker word for word", () => {
+    expect(narrationFromNotes("ОЗВУЧКА: Подивись на цю карту.\nЦе Греція!")).toBe("Подивись на цю карту.\nЦе Греція!");
+    expect(narrationFromNotes("  озвучка：Привіт")).toBe("Привіт");
+    expect(narrationFromNotes("🎙 ОЗВУЧКА: Так")).toBe("Так");
+  });
+  it("leaves ordinary notes and over-long scripts to the AI", () => {
+    expect(narrationFromNotes("Пояснити дітям про карту")).toBeNull();
+    expect(narrationFromNotes("Нотатка. ОЗВУЧКА: не на початку")).toBeNull();
+    expect(narrationFromNotes("ОЗВУЧКА:   ")).toBeNull();
+    expect(narrationFromNotes("ОЗВУЧКА: " + "а".repeat(4001))).toBeNull();
   });
 });

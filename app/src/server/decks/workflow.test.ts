@@ -16,7 +16,7 @@ vi.mock("./team", async original => ({ cleanDiagram: (await original<typeof impo
 vi.mock("./look", () => ({ DECK_LOOKS_PER_STEP: 4, lookAtSlide: f.look }));
 vi.mock("./design", () => ({ buildLessonPptx: f.design }));
 vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, freeSlidePhoto: f.free, loadDeckImage: f.image }));
-vi.mock("./notes", () => ({ speakerNotes: f.notes }));
+vi.mock("./notes", async original => ({ narrationFromNotes: (await original<typeof import("./notes")>()).narrationFromNotes, speakerNotes: f.notes }));
 vi.mock("./convert", () => ({ renderDeckPdf: f.render }));
 vi.mock("@/server/drive/google", async original => ({ ...await original<typeof import("@/server/drive/google")>(), downloadFile: f.source }));
 vi.mock("@/server/drive/oauth", () => ({ getUserAccessToken: async () => "test" }));
@@ -97,6 +97,16 @@ describe("narrated teacher decks", () => {
     await run();
     expect(deck.slides[0]?.ready).toBe(true); expect(deck.retry).toBeNull();
     expect(f.vision).toHaveBeenCalledTimes(1);
+  });
+  it("voices a ready «ОЗВУЧКА:» script from the notes word for word, without the AI lecturer (D-201)", async () => {
+    f.notes.mockReturnValue(["ОЗВУЧКА: Подивись на цю карту.", "Звичайна нотатка"]);
+    await run();
+    expect(deck.slides[0]?.narration).toBe("Подивись на цю карту.");
+    expect(deck.slides[1]?.narration).toBe("");
+    await run(); await run(); await run(); await run();
+    expect(deck.state).toBe("ready");
+    expect(f.vision).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(f.vision.mock.calls[0]![1].prompt).slide).toBe(2);
   });
   it("stops before narration when a converted slide is missing", async () => {
     f.notes.mockReturnValue(["only one"]);
