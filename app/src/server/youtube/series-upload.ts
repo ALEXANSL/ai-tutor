@@ -2,8 +2,9 @@ import "server-only";
 import { after } from "next/server";
 import { claimEpisodeUpload, listSeries, setEpisodeYouTube } from "@/server/scenarios/service";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
-import { episodeLengthProblem, episodeSource, FILE_SOURCE, isYouTubeLink, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
+import { episodeLengthProblem, episodeSource, FILE_SOURCE, isYouTubeLink, youtubeId, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
 import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { syncSeriesPlaylist } from "./series";
 import { getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 import { createServiceClient } from "@/server/supabase/clients";
 import { VIDEO_BUCKET } from "@/server/decks/video";
@@ -149,6 +150,12 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
       if (item.url.startsWith(FILE_SOURCE)) await createServiceClient().storage.from(VIDEO_BUCKET).remove([item.url.slice(FILE_SOURCE.length)]).catch(() => undefined);
       result.uploaded++;
       result.waiting = Math.max(0, result.waiting - 1);
+      // The series playlist at once, with every episode already on the channel in order (not only at night).
+      const fresh = (await listSeries(familyId).catch(() => [])).find(r => r.id === item.id)?.series ?? item.series;
+      const onYouTube = new Map<number, string>();
+      fresh.episodes.forEach((e, i) => { const id = e.youtube?.videoId ?? youtubeId(e.videoUrl); if (id) onYouTube.set(i, id); });
+      onYouTube.set(item.index, uploaded.videoId);
+      await syncSeriesPlaylist(access, familyId, toRef(item.id, fresh), onYouTube).catch(e => console.error(`series playlist failed for ${item.id}: ${(e as Error).message}`));
     } catch (error) {
       const quota = error instanceof YouTubeError && error.code === "quota";
       const text = quota ? "YouTube на сьогодні вичерпав ліміт завантажень. Продовжу сам наступного запуску." : (error as Error).message.slice(0, 300);

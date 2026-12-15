@@ -110,9 +110,10 @@ export async function createPlaylist(access: string, title: string, privacy: You
   return json.id;
 }
 
-export async function addToPlaylist(access: string, playlistId: string, videoId: string, fetchImpl: typeof fetch = fetch) {
+/** `position` (from 0) puts the video at that place; without it the video goes to the end. */
+export async function addToPlaylist(access: string, playlistId: string, videoId: string, fetchImpl: typeof fetch = fetch, position?: number) {
   const json = await call<{ id: string }>(access, "POST", "playlistItems?part=snippet", {
-    snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } },
+    snippet: { playlistId, resourceId: { kind: "youtube#video", videoId }, ...(position === undefined ? {} : { position }) },
   }, fetchImpl);
   return json.id;
 }

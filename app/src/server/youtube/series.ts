@@ -4,10 +4,43 @@ import { SCENARIO_SERIES, setEpisodeVideo } from "@/server/scenarios/service";
 import { generatedIllustration, loadDeckImage } from "@/server/decks/visuals";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
 import { matchSeriesVideos, youtubeId, seriesCoverChip, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
-import { addToPlaylist, createPlaylist, describePlaylist, playlistItems, updateVideoSnippet, setThumbnail, YouTubeError, type ChannelVideo } from "./client";
+import { addToPlaylist, createPlaylist, describePlaylist, myPlaylists, playlistItems, updateVideoSnippet, setThumbnail, YouTubeError, type ChannelVideo } from "./client";
 import { lessonThumbnail } from "./thumbnail";
 import { COVER_VERSION } from "./covers";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
+
+/**
+ * Alex 2026-12-15 («серію про сонячну систему потрібно об'єднати в список відтворення»): right after an episode
+ * goes up, the series gets its public playlist (found by the remembered id or the series name, else made once)
+ * and every episode already on YouTube is in it, in episode order — not only at the night tidy-up.
+ * `onYouTube` is episode index -> video id. Returns the playlist id.
+ */
+export async function syncSeriesPlaylist(access: string, family: string, series: SeriesRef, onYouTube: Map<number, string>) {
+  if (!onYouTube.size) return null;
+  const settings = await getYouTubeSettings(family);
+  if (!settings) return null;
+  const playlists = await myPlaylists(access);
+  const remembered = settings.series?.[series.id];
+  let playlistId = remembered && playlists.some(p => p.id === remembered) ? remembered
+    : playlists.find(p => p.title.trim().toLowerCase() === series.title.toLowerCase())?.id;
+  if (!playlistId) {
+    playlistId = await createPlaylist(access, series.title, "public");
+    await describePlaylist(access, playlistId, series.title, seriesPlaylistDescription(series));
+  }
+  if (remembered !== playlistId) await updateYouTubeSettings(family, { series: { ...((await getYouTubeSettings(family))?.series ?? {}), [series.id]: playlistId } });
+  // What is in the list now, as episode numbers in their current order (other videos stay where they are).
+  const indexOf = new Map([...onYouTube].map(([index, videoId]) => [videoId, index]));
+  const order = (await playlistItems(access, playlistId)).map(i => indexOf.get(i.videoId) ?? -1);
+  for (const [index, videoId] of [...onYouTube].sort((a, b) => a[0] - b[0])) {
+    if (order.includes(index)) continue;
+    // Right after the last earlier episode already in the list (or first, if there is none).
+    let position = 0;
+    order.forEach((at, i) => { if (at >= 0 && at < index) position = i + 1; });
+    await addToPlaylist(access, playlistId, videoId, fetch, position);
+    order.splice(position, 0, index);
+  }
+  return playlistId;
+}
 
 /** The parent's «Майстерня сценаріїв» series that may have videos on the channel. */
 export async function channelSeries(family: string): Promise<SeriesRef[]> {
