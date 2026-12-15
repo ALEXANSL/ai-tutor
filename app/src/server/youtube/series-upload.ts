@@ -17,7 +17,9 @@ import { VIDEO_BUCKET } from "@/server/decks/video";
  * plays it. Only after the parent presses «Викласти на YouTube» on that episode (never from a pasted link or an
  * opened page); a retry of an approved episode (quota, a failed download) runs with the keeper when auto-publish is on.
  */
-const BUSY_MS = 15 * 60_000;
+/** A worker lives at most 300 s (the page's maxDuration), so a mark older than 6 min belongs to a dead one
+ * (2026-12-15: four episodes approved at once crashed together and stayed «Викладаю…» for 15 min). */
+const BUSY_MS = 6 * 60_000;
 const RETRY_MS = 6 * 60 * 60_000;
 const MAX_BYTES = 1_500_000_000;
 
@@ -91,9 +93,12 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch): 
 
 /** The MP4 the parent uploaded from the computer (private storage). */
 async function storedVideo(path: string): Promise<Uint8Array> {
-  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).download(path);
+  // One copy in memory (a signed link read straight into bytes), not a Blob plus its copy: episodes are 200–350 MB.
+  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).createSignedUrl(path, 600);
   if (error || !data) throw new Error("Не знайшов завантажений файл серії. Завантаж відео ще раз.");
-  const bytes = new Uint8Array(await data.arrayBuffer());
+  const res = await fetch(data.signedUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error("Не знайшов завантажений файл серії. Завантаж відео ще раз.");
+  const bytes = new Uint8Array(await res.arrayBuffer());
   if (!looksLikeVideo(bytes)) throw new Error("Завантажений файл не схожий на відео MP4. Завантаж готове відео з Pictory ще раз.");
   return bytes;
 }
@@ -108,9 +113,10 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
   if (!PICTORY_UPLOADS_ENABLED) return result;
   const settings = opts.settings ?? await getYouTubeSettings(familyId).catch(() => null);
   if (!settings) return result;
-  const todo = pending(await listSeries(familyId).catch(() => []), opts.seriesId, opts.index).slice(0, opts.max ?? 50);
-  result.waiting = todo.length;
-  if (!todo.length) return result;
+  const max = opts.max ?? 50;
+  const first = pending(await listSeries(familyId).catch(() => []), opts.seriesId, opts.index);
+  result.waiting = first.length;
+  if (!first.length) return result;
   let access = opts.access;
   if (!access) {
     const refresh = openToken(settings.token);
@@ -118,8 +124,14 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
     access = await youtubeAccessToken(refresh);
   }
   const deadline = Date.now() + (opts.budgetMs ?? 90_000);
-  for (const item of todo) {
-    if (Date.now() > deadline) break;
+  // One episode at a time, the list read afresh each round: episodes the parent approves meanwhile join this run
+  // instead of starting a parallel one (several 300 MB files at once ran the server out of memory, 2026-12-15).
+  const tried = new Set<string>();
+  for (let round = 0; round < max && Date.now() < deadline; round++) {
+    const list = round === 0 ? first : pending(await listSeries(familyId).catch(() => []), opts.seriesId, opts.index);
+    const item = list.find(x => !tried.has(`${x.id}#${x.index}`));
+    if (!item) break;
+    tried.add(`${item.id}#${item.index}`);
     const ref = toRef(item.id, item.series);
     if (!await claimEpisodeUpload(familyId, item.id, item.index, item.url, BUSY_MS).catch(() => false)) continue;
     try {
@@ -136,7 +148,7 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
       await setEpisodeYouTube(familyId, item.id, item.index, { videoId: uploaded.videoId, source: item.url, approved: true, seconds: seconds ?? undefined, at: new Date().toISOString() }, `https://youtu.be/${uploaded.videoId}`);
       if (item.url.startsWith(FILE_SOURCE)) await createServiceClient().storage.from(VIDEO_BUCKET).remove([item.url.slice(FILE_SOURCE.length)]).catch(() => undefined);
       result.uploaded++;
-      result.waiting--;
+      result.waiting = Math.max(0, result.waiting - 1);
     } catch (error) {
       const quota = error instanceof YouTubeError && error.code === "quota";
       const text = quota ? "YouTube на сьогодні вичерпав ліміт завантажень. Продовжу сам наступного запуску." : (error as Error).message.slice(0, 300);
@@ -150,9 +162,20 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
   return result;
 }
 
-/** After the parent's «Викласти на YouTube» for ONE episode: upload just that one, within the request's time. */
-export function kickEpisodeUpload(familyId: string, seriesId: string, index: number) {
+/** After the parent's «Викласти на YouTube»: put the approved episodes on the channel one after another, within the request's time. */
+export function kickEpisodeUpload(familyId: string) {
   after(async () => {
-    await uploadSeriesVideos(familyId, { seriesId, index, max: 1, budgetMs: 150_000 }).catch(e => console.error(`series upload failed: ${(e as Error).message}`));
+    // Another run is putting an episode on YouTube now: it takes this one next (it re-reads the queue each round).
+    if (await seriesUploadRunning(familyId)) return;
+    await uploadSeriesVideos(familyId, { max: 10, budgetMs: 150_000 }).catch(e => console.error(`series upload failed: ${(e as Error).message}`));
   });
+}
+
+/** Whether some episode of this family is being put on YouTube right now (a live, not a dead, worker). */
+export async function seriesUploadRunning(familyId: string) {
+  const now = Date.now();
+  return (await listSeries(familyId).catch(() => [])).some(({ series }) => series.episodes.some(e => {
+    const y = e.youtube;
+    return !!y?.busyAt && !y.videoId && !y.error && now - Date.parse(y.busyAt) < BUSY_MS;
+  }));
 }

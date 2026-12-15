@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { withBusySignal } from "@/lib/busy-signal";
-import { getBrowserSupabaseStorageClient } from "@/lib/supabase-browser";
+import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
 import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
 import { parentButton } from "@/app/parent/ui";
+import { UploadBar } from "@/components/parent/UploadBar";
 
 /** Alex 2026-12-09: the finished episode video from the computer (Pictory gives no direct file link).
  * The file goes straight to private storage; YouTube only after «Викласти цю серію на YouTube». */
@@ -13,6 +14,7 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const tooBig = `Файл завеликий: до ${Math.round(MAX_VIDEO_LESSON_BYTES / 1024 / 1024)} МБ.`;
 
   const call = async (body: object) => {
@@ -24,15 +26,16 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
 
   const upload = async (picked: File) => {
     setState({ busy: true, message: "Завантажую відео… Не закривай сторінку." });
+    setProgress({ loaded: 0, total: picked.size });
+    const release = guardUnload();
     try {
       await withBusySignal(async () => {
         if (picked.size > MAX_VIDEO_LESSON_BYTES) throw new Error(tooBig);
         const mimeType = picked.type || "video/mp4";
         const init = await call({ action: "init", mimeType, size: picked.size });
-        const client = getBrowserSupabaseStorageClient();
-        if (!client) throw new Error("Сховище недоступне.");
-        const { error } = await client.storage.from("video_lessons").uploadToSignedUrl(init.path!, init.token!, picked, { contentType: mimeType });
-        if (error) throw new Error("Не вдалося завантажити файл. Спробуй ще раз.");
+        await uploadToSignedUrlWithProgress({ bucket: "video_lessons", path: init.path!, token: init.token!, file: picked, onProgress: setProgress })
+          .catch(e => { throw e instanceof UploadStalledError ? e : new Error("Не вдалося завантажити файл. Спробуй ще раз."); });
+        setState({ busy: true, message: "Зберігаю…" });
         await call({ action: "save", path: init.path, name: picked.name, size: picked.size });
       });
       setState({ busy: false, message: "Відео завантажено. Тепер можна викласти серію на YouTube." });
@@ -40,6 +43,8 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
     } catch (e) {
       setState({ busy: false, message: (e as Error).message });
     } finally {
+      release();
+      setProgress(null);
       if (input.current) input.current.value = "";
     }
   };
@@ -61,5 +66,6 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
       {file && <button type="button" onClick={() => void remove()} disabled={state.busy} className="min-h-11 rounded-xl px-3 font-bold text-p-danger">Прибрати</button>}
     </div>
     {state.message && <p role="status">{state.message}</p>}
+    {progress && <UploadBar progress={progress} />}
   </div>;
 }
