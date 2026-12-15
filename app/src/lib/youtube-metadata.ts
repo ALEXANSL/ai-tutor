@@ -35,7 +35,14 @@ export function videoTitle(title: string) {
   // and neither are textbook paragraphs (Alex 2026-12-05): "§ 17. Життя…" → "Життя…".
   const plain = title.replace(/[<>]/g, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
   const spaced = clean(plain);
-  const unnumbered = spaced.replace(/^урок\s*№?\s*\d+[a-zа-я]?\s*[.:,\-–—)]*\s*/iu, "").trim();
+  // Alex 2026-12-15: nobody searches YouTube for "урок 1", wherever it stands: "Хмарна безпека. Урок 1",
+  // "HTML (урок 2)", "Урок 3 — Теги" all lose the number.
+  const unnumbered = spaced
+    .replace(/^урок\s*№?\s*\d+[a-zа-я]?\s*[.:,\-–—)]*\s*/iu, "")
+    .replace(/\s*\(\s*урок\s*№?\s*\d+[a-zа-я]?\s*\)/giu, "")
+    .replace(/(?<!\p{L})урок\s*№?\s*\d+[a-zа-я]?(?![\p{L}\d])/giu, " ")
+    .replace(/\s+([.,:;!?])/g, "$1").replace(/([.,:;—–-])(\s*[.,:;—–-])+/g, "$1")
+    .replace(/^[\s.:,;\-–—|]+|[\s.:,;\-–—|]+$/gu, "").replace(/\s{2,}/g, " ").trim();
   const text = (unnumbered && unnumbered !== plain ? unnumbered.charAt(0).toUpperCase() + unnumbered.slice(1) : spaced) || "Урок";
   return text.length <= 100 ? text : `${text.slice(0, 99).trimEnd()}…`;
 }
@@ -51,8 +58,13 @@ export function cleanWrittenTitle(title: string | undefined) {
 /** The words people type into search ("історія N клас") go into the title (Alex 2026-12-04:
  * reach more children): "Природа Давньої Греції | Історія N клас", when it fits in 100 characters. */
 export function searchTitle(title: string, subject: string | null, grade?: number | null) {
-  const base = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, ""));
+  let base = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, ""));
   if (!subject) return base;
+  // "Моя перша вебсторінка HTML — інформатика, 6 клас" would end up with the subject twice.
+  const named = prettySubject(subject).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const doubled = new RegExp(`\\s*[—–\\-,:(]\\s*${named}\\s*,?\\s*(\\d+\\s*клас\\p{L}*)?\\s*\\)?\\s*$`, "iu");
+  const trimmed = base.replace(doubled, "").trim();
+  if (trimmed.length >= 8) base = trimmed;
   const tail = `${prettySubject(subject)}${grade ? ` ${grade} клас` : ""}`;
   const withTail = `${base} | ${tail}`;
   return withTail.length <= 100 ? withTail : base;

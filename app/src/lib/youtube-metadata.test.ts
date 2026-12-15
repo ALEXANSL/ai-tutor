@@ -90,6 +90,11 @@ describe("one lesson, one video (2026-12-04)", () => {
     expect(videoTitle("Урок 19. Від слайда до короткого відео")).toBe("Від слайда до короткого відео");
     expect(videoTitle("Урок 1. Безпека і мультимедіа")).toBe("Безпека і мультимедіа");
     expect(videoTitle("Урок 5")).toBe("Урок 5");
+    // Alex 2026-12-15: the number goes wherever it stands.
+    expect(videoTitle("Хмарна безпека. Урок 1")).toBe("Хмарна безпека");
+    expect(videoTitle("HTML (урок 2): теги")).toBe("HTML: теги");
+    expect(videoTitle("Урок 1, частина 2: HTML")).toBe("Частина 2: HTML");
+    expect(videoTitle("Розширений урок про теги")).toBe("Розширений урок про теги");
     expect(videoTitle("§ 17. Життя в річкових долинах")).toBe("Життя в річкових долинах");
     expect(videoTitle("§17 життя в річкових долинах")).toBe("Життя в річкових долинах");
     expect(videoTitle("Давня Греція (§ 20–21)")).toBe("Давня Греція");
@@ -183,5 +188,13 @@ describe("look-alike titles (Alex 2026-12-08)", () => {
     const a = ["Вітер", "Атмосферний тиск", "Бризи", "Мусони", "Роза вітрів"];
     expect(sameLessonContent(a, ["Вітер", "Атмосферний тиск", "Бризи вдень і вночі", "Мусони", "Роза вітрів", "Підсумок"])).toBe(true);
     expect(sameLessonContent(a, ["Вітер", "Як виміряти швидкість", "Шкала Бофорта", "Ураган", "Підсумок"])).toBe(false);
+  });
+});
+
+describe("searchTitle (Alex 2026-12-15)", () => {
+  it("never names the subject twice", async () => {
+    const { searchTitle } = await import("./youtube-metadata");
+    expect(searchTitle("Моя перша вебсторінка HTML — інформатика, 6 клас", "ІНФОРМАТИКА", 6)).toBe("Моя перша вебсторінка HTML | Інформатика 6 клас");
+    expect(searchTitle("Хмарна безпека. Урок 1 | Інформатика 6 клас", "ІНФОРМАТИКА", 6)).toBe("Хмарна безпека | Інформатика 6 клас");
   });
 });
