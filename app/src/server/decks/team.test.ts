@@ -21,7 +21,8 @@ const route = (role: string) => {
   const plan = DECK_TEAM_ROUTES[role.replace("deck.", "") as keyof typeof DECK_TEAM_ROUTES];
   return { role, primary_provider: plan.primary.provider, primary_model: plan.primary.model, fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model, params: {} };
 };
-const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", narration: "Уяви гору до неба…" };
+const noExample = { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" };
+const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", example: noExample, narration: "Уяви гору до неба…" };
 const noDiagram = { layout: "cards", items: [] };
 const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
 const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
@@ -271,5 +272,33 @@ describe("cleanNarration (D-172)", () => {
   it("keeps the narration as written when nothing else would be left", () => {
     expect(cleanNarration("На картинці має бути зображена дівчинка.")).toBe("На картинці має бути зображена дівчинка.");
     expect(cleanNarration("Звичайний текст. Без ремарок!")).toBe("Звичайний текст. Без ремарок!");
+  });
+});
+
+describe("D-195 examples", () => {
+  it("keeps a real example readable and drops an empty one", async () => {
+    const { cleanExample } = await import("./team");
+    expect(cleanExample({ kind: "none", language: "", source: "x", highlight: [], showResult: false, result: "" })).toBeUndefined();
+    expect(cleanExample({ kind: "code", language: "html", source: "  \n", highlight: [], showResult: true, result: "" })).toBeUndefined();
+    const code = cleanExample({ kind: "code", language: "HTML", source: "\n<p>\n\tПривіт</p>   \n" + "<br>\n".repeat(30), highlight: ["<p>", "немає"], showResult: true, result: "" })!;
+    expect(code.language).toBe("html");
+    expect(code.source.split("\n")).toHaveLength(18);
+    expect(code.source.startsWith("<p>\n  Привіт</p>")).toBe(true);
+    expect(code.highlight).toEqual(["<p>"]);
+    const text = cleanExample({ kind: "text", language: "Приклад", source: " Прилетіли   шпаки. ", highlight: ["шпаки"], showResult: true, result: "Підмет" })!;
+    expect(text).toMatchObject({ source: "Прилетіли шпаки.", showResult: false });
+  });
+
+  it("shows the example instead of a paid picture in the final plan", async () => {
+    const { finalPlan } = await import("./team");
+    const slide = { heading: "Тег p", takeaway: "Абзац", caption: "", visualType: "illustration" as const, places: [], photoQuery: "", imagePrompt: "a page", diagram: { layout: "cards" as const, items: [] },
+      example: { kind: "code" as const, language: "html", source: "<p>Привіт</p>", highlight: [], showResult: true, result: "" }, narration: "Подивись на рядок." };
+    const plain = { ...slide, heading: "Без прикладу", example: { kind: "none" as const, language: "", source: "", highlight: [], showResult: false, result: "" } };
+    const plan = finalPlan("HTML", [slide, plain]);
+    expect(plan.slides[1]).toMatchObject({ visual: { kind: "example" }, example: { source: "<p>Привіт</p>" } });
+    expect(plan.slides[2]!.visual).toBeUndefined(); expect(plan.slides[2]!.example).toBeUndefined();
+    // Drafts saved before D-195 have no example field and still give a plan.
+    const { example: _e, ...old } = plain;
+    expect(finalPlan("HTML", [old]).slides).toHaveLength(3);
   });
 });

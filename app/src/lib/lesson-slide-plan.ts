@@ -17,6 +17,22 @@ export const slideDiagramSchema = z.object({
   items: z.array(z.object({ title: z.string(), note: z.string() })),
 });
 export type SlideDiagram = z.infer<typeof slideDiagramSchema>;
+/** D-195 (Alex 2026-12-15: "an HTML lesson without a single line of code"): a real example drawn by
+ * code on the slide. kind "code": a code editor with line numbers and colours (`language`: html, css,
+ * javascript, python, scratch, text…); for HTML with `showResult` the app draws the page beside it in
+ * a browser window, for other languages `result` is what the program prints. kind "text": an example
+ * sentence, word or rule written large, `highlight` fragments marked, `result` the short explanation
+ * under it. "none": no example (source empty). */
+export const slideExampleSchema = z.object({
+  kind: z.enum(["none", "code", "text"]),
+  language: z.string(),
+  source: z.string(),
+  highlight: z.array(z.string()),
+  showResult: z.boolean(),
+  result: z.string(),
+});
+export type SlideExample = z.infer<typeof slideExampleSchema>;
+export const NO_EXAMPLE: SlideExample = { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" };
 const outlineSlide = z.object({
   heading: z.string(), takeaway: z.string(), caption: z.string(),
   /** map: places named on the slide; photo: a real object (monument, artefact, portrait, mineral); illustration: a scene; none: no picture. */
@@ -28,6 +44,8 @@ const outlineSlide = z.object({
   imagePrompt: z.string(),
   /** visualType "diagram": the code-drawn graphic; empty items otherwise. */
   diagram: slideDiagramSchema,
+  /** D-195: the code or text example shown on the slide (kind "none" when there is none). */
+  example: slideExampleSchema,
   narration: z.string(),
 });
 export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
@@ -44,7 +62,7 @@ export type Sketch = z.infer<typeof sketchSchema>;
 export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
 export const slideVisualSchema = z.object({
-  kind: z.enum(["ai", "photo", "map", "diagram", "none"]),
+  kind: z.enum(["ai", "photo", "map", "diagram", "example", "none"]),
   path: z.string().optional(),
   /** kind "map": Ukrainian names placed by the slide layout, at 0–1 of the picture. */
   labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number() })).optional(),
@@ -62,6 +80,7 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   places: z.array(place).optional(),
   imagePrompt: z.string().optional(),
   diagram: slideDiagramSchema.optional(),
+  example: slideExampleSchema.optional(),
   /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */
   board: z.array(boardLineSchema).optional(),
   /** D-165: the code-drawn maths drawing of the slide (shown beside the board, or as its picture). */

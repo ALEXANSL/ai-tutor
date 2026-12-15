@@ -6,7 +6,7 @@ import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, stopDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { getYouTubeSettings } from "@/server/youtube/settings";
 import { REVIEW_CRITERIA, REVIEW_LABELS } from "@/lib/deck-team";
 import { deckProgressView } from "@/lib/deck-progress";
@@ -31,7 +31,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   catch { queueUnavailable = true; }
   const retryMinutes = deck.retry ? Math.max(0, Math.ceil((Date.parse(deck.retry.at) - Date.now()) / 60000)) : 0;
   const plan = deck.generated?.plan;
-  const illustrated = plan?.slides.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo" || slide.visual?.kind === "map" || slide.visual?.kind === "diagram").length ?? 0;
+  const illustrated = plan?.slides.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo" || slide.visual?.kind === "map" || slide.visual?.kind === "diagram" || slide.visual?.kind === "example").length ?? 0;
   const redrawCost = plan ? deckImageEstimateUsd(plan.slides.length) : 0;
   const failures = deck.state === "ready" && plan && illustrated < plan.slides.length ? await loadIllustrationFailures(familyId, id) : [];
   const team = deck.generated?.team;
@@ -75,6 +75,10 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
     {deck.state === "processing" && deck.retry && <form action={retryDeck.bind(null, id)}><button className={parentButton}>Спробувати зараз</button></form>}
     {(deck.state === "processing" || (deck.state === "ready" && deck.video?.state === "pending")) &&
       <DeckProgress progress={deckProgressView(deck)} waiting={deck.state === "processing" && !!deck.retry} />}
+    {deck.state === "processing" && <form action={stopDeck.bind(null, id)} className="space-y-1">
+      <p className="text-sm">{deck.generated?.layoutOnly ? "Зараз урок лише перескладається зі збереженого тексту." : "Якщо урок переробляється, після зупинки повернеться його попередня готова версія. Нічого нового за зупинку не платиться."}</p>
+      <button className={parentButton}>Зупинити підготовку</button>
+    </form>}
     {deck.state === "error" && <><p role="alert">Підготовка зупинилась. {deck.error}</p><form action={retryDeck.bind(null, id)}><button className={parentButton}>Продовжити зі збереженого слайда</button></form></>}
     {deck.state === "ready" && <><p>{deck.published ? (deck.topicId ? "Опубліковано як додатковий матеріал уроку." : "Опубліковано в додаткових матеріалах предмета.") : "Готово до попереднього перегляду."}</p><form action={publishDeck.bind(null, id, !deck.published)}><button className={parentButton}>{deck.published ? "Приховати від дитини" : "Опублікувати дитині"}</button></form><DeckPlayer id={id} scripts={deck.slides.map(s => s.narration)} preview />
       {deck.voice === "openai" && <p role="alert" className="font-bold">Цей урок озвучив запасний голос OpenAI: у ElevenLabs лишалось {Math.round((deck.voiceNote?.left ?? 0) / 1000)} тис. символів, а уроку потрібно {Math.round((deck.voiceNote?.needed ?? 0) / 1000)} тис. Після поповнення ElevenLabs натисніть «Переозвучити» нижче, і урок отримає голос ElevenLabs.</p>}
@@ -99,6 +103,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         </label>
         {deck.generated.revisionNotes && <details className="text-sm"><summary className="cursor-pointer">Попередні зауваження</summary><p className="whitespace-pre-wrap break-words">{deck.generated.revisionNotes}</p></details>}
         <p className="text-sm">Команда врахує зауваження під час підготовки нового сценарію, ілюстрацій та озвучення. Генерація використовує бюджет сім’ї.</p>
+        <p className="text-sm">Передумали під час підготовки? Кнопка «Зупинити підготовку» поверне цю версію уроку.</p>
         <button className={parentButton}>Переробити командою ШІ</button>
       </form>}
   </main>;

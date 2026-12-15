@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { StoredResearch } from "./quality";
+import { slideExampleSchema, type SlideExample } from "./lesson-slide-plan";
 
 /**
  * ADR-052: the lesson team that writes a narrated deck. Each role is one model
@@ -44,7 +45,8 @@ export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise">
 
 /** D-147: `screen` is what the child sees while the voice speaks (one picture or one code-drawn
  * graphic); the narration may point only at what `screen` holds, so voice and picture agree. */
-export const scriptSchema = z.object({ slides: z.array(z.object({ heading: z.string(), takeaway: z.string(), screen: z.string(), narration: z.string() })) });
+/** D-195: `example` is the real code or sentence the slide shows (drawn by code, read by the child). */
+export const scriptSchema = z.object({ slides: z.array(z.object({ heading: z.string(), takeaway: z.string(), screen: z.string(), example: slideExampleSchema, narration: z.string() })) });
 export type DeckScript = z.infer<typeof scriptSchema>;
 
 export const REVIEW_CRITERIA = ["facts", "coverage", "age", "pedagogy", "voice", "visuals"] as const;
@@ -71,7 +73,7 @@ export interface DeckTeamState {
   brief?: TeachingBrief;
   script?: { slides: NonNullable<DeckTeamState["scriptParts"]>[number] };
   /** D-145: the teacher writes a long deck in parts; `script` is set once all parts exist. */
-  scriptParts?: (DeckScript["slides"][number] & { board?: { note: string; tex: string }[]; figure?: string })[][];
+  scriptParts?: (Omit<DeckScript["slides"][number], "example"> & { example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string })[][];
   /** D-145: slides the editor has already returned, part by part. */
   editedParts?: unknown[][];
   /** Script plus the art director's visuals, before review. */

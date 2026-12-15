@@ -16,6 +16,7 @@ import { getYouTubeSettings } from "@/server/youtube/settings";
 import { MATH_DECK_FORMATS, isMathSubject, parseProblemNumbers } from "@/lib/math-deck";
 import { mathLessonProblemNumbers, mathProblemsSource, mathSummarySource } from "@/server/decks/math/source";
 import { youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
+import { loadDeckBackup, removeDeckBackup, saveDeckBackup, stoppedDeckPatch } from "@/server/decks/backup";
 
 const schedule = scheduleDeck;
 
@@ -102,6 +103,21 @@ export async function retryDeck(id: string) {
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
   revalidatePath("/parent/youtube");
+}
+
+/** D-195: stop a lesson that is being prepared. A remade lesson returns to its previous version. */
+export async function stopDeck(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  if (!deck || deck.state !== "processing") return;
+  const backup = deck.generated ? await loadDeckBackup(familyId, id) : undefined;
+  const patch = stoppedDeckPatch(deck, backup);
+  await updateDeck(familyId, id, deck, patch);
+  if (backup) await removeDeckBackup(familyId, id);
+  // A restored lesson whose slide files were already replaced is laid out again from its own text (free).
+  if (patch.state === "processing") await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+  revalidatePath("/parent/studio/presentations");
 }
 
 /** ADR-049: render (or re-render) the server MP4 in the background. */
@@ -243,6 +259,8 @@ export async function remakeDeckWithTeam(id: string, form?: FormData) {
   const revisionNotes = z.string().trim().max(3000, "Зауваження має містити до 3000 символів.").parse(form?.get("remarks") ?? "");
   const subject = deck.generated.math ? "" : (await forFamily(familyId).select("subjects", "name_uk").eq("id", deck.subjectId).maybeSingle<{ name_uk: string }>()).data?.name_uk ?? "";
   const math = deck.generated.math ?? (isMathSubject(subject) ? { format: "theory" as const } : undefined);
+  // D-195: the ready lesson is kept aside, so «Зупинити підготовку» can bring it back.
+  if (deck.state === "ready") await saveDeckBackup(familyId, id, deck).catch(error => console.warn(`deck ${id} backup skipped: ${(error as Error).message}`));
   const previousOutline = revisionNotes ? deck.generated.plan?.slides.map((slide, index) =>
     `${index + 1}. ${slide.heading.slice(0, 150)} — ${slide.takeaway.slice(0, 180)}`).join("\n").slice(0, 11000) : undefined;
   await updateDeck(familyId, id, deck, {
