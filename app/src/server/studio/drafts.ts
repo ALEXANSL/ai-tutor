@@ -25,6 +25,10 @@ export const draftValuesSchema = z.object({
   output: z.enum(["presentation", "practice"]).optional(),
   /** D-197: voice the selected PPTX as it is (no AI rewrite). */
   voiceAsIs: z.boolean().optional(),
+  /** D-200: kids' or adults' course, its language and an English version. */
+  audience: z.enum(["child", "adult"]).optional(),
+  language: z.enum(["uk", "en"]).optional(),
+  alsoEnglish: z.boolean().optional(),
 }).strict();
 export type StudioDraftValues = z.infer<typeof draftValuesSchema>;
 const payloadSchema = z.object({

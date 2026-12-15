@@ -196,3 +196,19 @@ describe("StudioCreate durable form drafts", () => {
     expect(f.launch).not.toHaveBeenCalled();
   });
 });
+
+describe("D-200 adult course form", () => {
+  it("hides child-only fields and saves an adult course with an English version", async () => {
+    await render({ courseMode: true, adult: true });
+    expect(field("Предмет або курс")).toBeNull();
+    expect(field("Вік дитини")).toBeNull();
+    expect(field("Формат матеріалу")).toBeNull();
+    const both = [...container.querySelectorAll<HTMLInputElement>('input[name="course-language"]')][2]!;
+    act(() => { both.click(); });
+    change("Назва", "Бізнес-аналіз з нуля");
+    await click("Зберегти чернетку");
+    const saved = f.save.mock.calls[0]![0].values;
+    expect(saved).toMatchObject({ audience: "adult", language: "uk", alsoEnglish: true, subjectId: null, mode: "course", narratedDeck: false });
+    expect(saved.output).toBeUndefined();
+  });
+});
