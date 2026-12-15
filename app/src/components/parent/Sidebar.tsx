@@ -7,6 +7,7 @@ import type { NavItem } from "@/core/registries/navigation";
 import { uk } from "@/i18n/uk";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { badgeCount } from "@/lib/notification-priority";
+import { SectionIcon } from "./SectionIcon";
 
 /**
  * Cabinet menu from the navigation registry (docs/04 §11.2, mockup 10).
@@ -76,7 +77,9 @@ export function Sidebar({
                   isActive(item) ? "bg-[color-mix(in_srgb,var(--p-primary)_12%,transparent)] text-p-primary" : "text-p-muted"
                 }`}
               >
-                <span aria-hidden="true">{item.icon}</span> {item.label}
+                {/* D-199: the same coloured section icons as the cards on the overview. */}
+                {item.color ? <SectionIcon section={item.key} color={item.color} fallback={item.icon} className="h-7 w-7" /> : <span aria-hidden="true">{item.icon}</span>}{" "}
+                {item.label}
                 <Pending />
                 {/* Audit finding 6: only what needs a decision, in a calm colour (red is for alarms). */}
                 {item.badge === "unread_notifications" && unread > 0 && (
