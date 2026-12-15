@@ -2,7 +2,8 @@ import "server-only";
 import pptxgen from "pptxgenjs";
 import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
-import { type LessonSlidePlan, type SlideDiagram } from "@/lib/lesson-slide-plan";
+import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
+import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { CHANNEL_HANDLE } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
@@ -424,6 +425,20 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       continue;
     }
 
+    if (s.example && s.example.kind !== "none" && s.example.source.trim()) {
+      // D-195 (Alex 2026-12-15): the real example itself — code in an editor with the page it makes
+      // in a browser beside it, or a sentence written large with its key parts marked.
+      band(deck, page, accent);
+      blob(deck, page, W - 2.0, -1.3, 3.2, accent, 84);
+      pill(deck, page, 0.6, 0.38, 1.0, accent);
+      fit(s.heading, 0.6, 0.5, W - 1.2, 0.85, "heading", { display: true });
+      if (s.takeaway) fit(s.takeaway, 0.6, 1.38, W - 1.2, 0.5, 18, { bold: true, color: "6B6862" });
+      drawExample(deck, page, fit, s.example, 0.6, 2.0, W - 1.2, H - 2.0 - 0.7);
+      counter(deck, page, fit, i + 1, total, false);
+      notes();
+      continue;
+    }
+
     if (s.visualType === "diagram" && s.diagram && s.diagram.items.length >= 2) {
       // Diagram: the title on the cream page, fact cards with round badges; D-153 (Alex 2026-12-03,
       // "a picture on every slide"): the topic's picture fills a column on the left, edge to edge.
@@ -559,4 +574,139 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     notes();
   }
   return deck;
+}
+
+// ---------- D-195: examples (code and sentences) drawn as real text ----------
+const MONO = "Roboto Mono";
+/** Colours of an editor's dark theme; never the alarm red. */
+const TONES: Record<CodeTone, string> = { plain: "E8E6F0", tag: "FF8F6B", attr: "FFC53D", string: "8FE3A0", comment: "8B8FA8", keyword: "C9A7FF", number: "7CC8FF", punct: "B8BCD0" };
+const FILE_NAMES: Record<string, string> = { html: "index.html", htm: "index.html", css: "style.css", javascript: "script.js", js: "script.js", python: "main.py", py: "main.py", pascal: "program.pas", scratch: "Scratch", text: "текст" };
+/** Monospace glyphs are 0.6 em wide (Roboto Mono). */
+const monoFit = (lines: string[], w: number, h: number, max: number, min = 10) => {
+  const cols = Math.max(8, ...lines.map(l => l.length));
+  return Math.max(min, Math.min(max, Math.floor(w * 72 / (cols * 0.6)), Math.floor(h * 72 / (Math.max(lines.length, 1) * 1.35))));
+};
+/** Leading spaces survive every renderer only as non-breaking spaces. */
+const keepIndent = (text: string) => text.replace(/^ +/u, m => " ".repeat(m.length));
+
+function windowDots(deck: pptxgen, page: Page, x: number, y: number) {
+  ["FF7A50", "FFC53D", "2EC4B6"].forEach((color, n) => page.addShape(deck.ShapeType.ellipse, { x: x + n * 0.24, y, w: 0.15, h: 0.15, fill: { color }, line: { transparency: 100 } }));
+}
+
+export function drawExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number) {
+  if (example.kind === "text") return drawTextExample(deck, page, fit, example, x, y, w, h);
+  const html = /^(html?)$/iu.test(example.language);
+  const preview = example.showResult && html && looksLikeHtml(example.source) ? htmlPreview(example.source) : undefined;
+  const output = example.showResult && !preview ? example.result.trim() : "";
+  const side = !!(preview?.blocks.length || preview?.title) || !!output;
+  const codeW = side ? Math.min(w * 0.62, 7.6) : w;
+  drawCode(deck, page, example, x, y, codeW, h);
+  if (side && preview) drawBrowser(deck, page, preview, FILE_NAMES[example.language] ?? "index.html", x + codeW + 0.3, y, w - codeW - 0.3, h);
+  else if (side) drawConsole(deck, page, output, x + codeW + 0.3, y, w - codeW - 0.3, h);
+}
+
+function drawCode(deck: pptxgen, page: Page, example: SlideExample, x: number, y: number, w: number, h: number) {
+  page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.18, fill: { color: "1E1B2E" }, line: { transparency: 100 },
+    shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.25 } });
+  windowDots(deck, page, x + 0.25, y + 0.17);
+  const file = FILE_NAMES[example.language] ?? example.language;
+  page.addText(file, { x: x + 1.05, y: y + 0.06, w: w - 1.3, h: 0.36, fontFace: MONO, fontSize: 12, color: "B8BCD0", margin: 0, valign: "middle" });
+  const lines = example.source.split("\n");
+  const numW = lines.length >= 10 ? 0.55 : 0.42;
+  const top = y + 0.55, areaW = w - 0.35 - numW, areaH = h - 0.7;
+  const size = monoFit(lines, areaW, areaH, 22);
+  const lineH = size * 1.35 / 72;
+  lines.forEach((line, n) => {
+    const ly = top + n * lineH;
+    if (example.highlight.some(mark => line.includes(mark))) {
+      page.addShape(deck.ShapeType.roundRect, { x: x + 0.1, y: ly, w: w - 0.2, h: lineH, rectRadius: 0.05, fill: { color: "FFC53D", transparency: 78 }, line: { transparency: 100 } });
+    }
+    page.addText(String(n + 1), { x: x + 0.12, y: ly, w: numW - 0.1, h: lineH, fontFace: MONO, fontSize: Math.max(9, size - 3), color: "6C7086", align: "right", margin: 0, valign: "middle" });
+    const runs = codeRuns(example.language, line);
+    if (!runs.length) return;
+    page.addText(runs.map((run, k) => ({ text: k === 0 ? keepIndent(run.text) : run.text, options: { color: TONES[run.tone] } })),
+      { x: x + 0.15 + numW, y: ly, w: areaW, h: lineH, fontFace: MONO, fontSize: size, margin: 0, valign: "middle", wrap: false });
+  });
+}
+
+const PREVIEW_SIZE: Record<HtmlPreview["blocks"][number]["kind"], number> = { h1: 26, h2: 21, h3: 18, p: 15, li: 15, img: 15, hr: 15 };
+function drawBrowser(deck: pptxgen, page: Page, preview: HtmlPreview, file: string, x: number, y: number, w: number, h: number) {
+  page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.18, fill: { color: T.white }, line: { color: "D5D9E2", width: 1 },
+    shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.18 } });
+  page.addShape(deck.ShapeType.roundRect, { x, y, w, h: 0.95, rectRadius: 0.18, fill: { color: "E9ECF2" }, line: { transparency: 100 } });
+  page.addShape(deck.ShapeType.rect, { x, y: y + 0.6, w, h: 0.35, fill: { color: "E9ECF2" }, line: { transparency: 100 } });
+  windowDots(deck, page, x + 0.22, y + 0.2);
+  // The tab shows <title>: the child sees where the title tag lives.
+  const tabW = Math.min(w - 1.1, 3.0);
+  page.addShape(deck.ShapeType.roundRect, { x: x + 0.95, y: y + 0.1, w: tabW, h: 0.38, rectRadius: 0.08, fill: { color: T.white }, line: { transparency: 100 } });
+  page.addText(preview.title || file, { x: x + 1.05, y: y + 0.1, w: tabW - 0.2, h: 0.38, fontFace: T.font, fontSize: 11, color: T.ink, margin: 0, valign: "middle", fit: "shrink", wrap: false });
+  page.addShape(deck.ShapeType.roundRect, { x: x + 0.2, y: y + 0.55, w: w - 0.4, h: 0.32, rectRadius: 0.16, fill: { color: T.white }, line: { transparency: 100 } });
+  page.addText(`file:///…/${file}`, { x: x + 0.35, y: y + 0.55, w: w - 0.7, h: 0.32, fontFace: T.font, fontSize: 10, color: "6B6862", margin: 0, valign: "middle", wrap: false });
+  // Without CSS a browser shows the page in its default serif font, as here.
+  const left = x + 0.3, width = w - 0.6, top = y + 1.1, room = h - 1.25;
+  const lines = (block: HtmlPreview["blocks"][number], size: number) => {
+    const chars = block.runs.reduce((n, r) => n + r.text.length, 0) + (block.marker ? 3 : 0);
+    const breaks = block.runs.filter(r => r.text === "\n").length;
+    return Math.max(1, Math.ceil(chars * 0.5 * size / 72 / (width - (block.kind === "li" ? 0.35 : 0)))) + breaks;
+  };
+  const height = (block: HtmlPreview["blocks"][number], scale: number) => {
+    const size = PREVIEW_SIZE[block.kind] * scale;
+    if (block.kind === "img") return 1.15 * scale + 0.1;
+    if (block.kind === "hr") return 0.2;
+    return lines(block, size) * size * 1.22 / 72 + (block.kind === "li" ? 0.04 : size * 0.55 / 72);
+  };
+  let scale = 1;
+  while (scale > 0.55 && preview.blocks.reduce((n, b) => n + height(b, scale), 0) > room) scale -= 0.05;
+  let cy = top;
+  for (const block of preview.blocks) {
+    const bh = height(block, scale);
+    if (cy + bh > top + room + 0.01) break;
+    const size = Math.round(PREVIEW_SIZE[block.kind] * scale * 2) / 2;
+    if (block.kind === "hr") { page.addShape(deck.ShapeType.line, { x: left, y: cy + 0.08, w: width, h: 0, line: { color: "B0B4BC", width: 1 } }); cy += bh; continue; }
+    if (block.kind === "img") {
+      const iw = Math.min(width, 1.9 * scale), ih = 1.15 * scale;
+      page.addShape(deck.ShapeType.rect, { x: left, y: cy, w: iw, h: ih, fill: { color: "CFE8FF" }, line: { color: "9CC9F5", width: 1 } });
+      page.addShape(deck.ShapeType.ellipse, { x: left + iw * 0.68, y: cy + ih * 0.14, w: ih * 0.22, h: ih * 0.22, fill: { color: "FFC53D" }, line: { transparency: 100 } });
+      page.addShape(deck.ShapeType.triangle, { x: left + iw * 0.08, y: cy + ih * 0.38, w: iw * 0.55, h: ih * 0.58, fill: { color: "22A66E" }, line: { transparency: 100 } });
+      page.addShape(deck.ShapeType.triangle, { x: left + iw * 0.42, y: cy + ih * 0.55, w: iw * 0.5, h: ih * 0.41, fill: { color: "1E7F78" }, line: { transparency: 100 } });
+      const alt = block.runs[0]?.text ?? "";
+      if (alt && iw + 0.15 < width) page.addText(alt, { x: left + iw + 0.15, y: cy, w: width - iw - 0.15, h: ih, fontFace: "Times New Roman", fontSize: Math.max(9, size - 2), italic: true, color: "6B6862", margin: 0, valign: "middle" });
+      cy += bh; continue;
+    }
+    const heading = block.kind === "h1" || block.kind === "h2" || block.kind === "h3";
+    const indent = block.kind === "li" ? 0.35 : 0;
+    if (block.marker) page.addText(block.marker, { x: left + 0.05, y: cy, w: 0.3, h: size * 1.22 / 72, fontFace: "Times New Roman", fontSize: size, color: "000000", margin: 0, valign: "top" });
+    page.addText(block.runs.map(run => run.text === "\n" ? { text: "", options: { breakLine: true } } : { text: run.text, options: {
+      bold: heading || !!run.bold, italic: !!run.italic, color: run.link ? "1A0DAB" : "000000", ...(run.link ? { underline: { style: "sng" as const } } : {}) } }),
+    { x: left + indent, y: cy, w: width - indent, h: bh, fontFace: "Times New Roman", fontSize: size, margin: 0, valign: "top", wrap: true });
+    cy += bh;
+  }
+}
+
+function drawConsole(deck: pptxgen, page: Page, output: string, x: number, y: number, w: number, h: number) {
+  page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.18, fill: { color: "101318" }, line: { transparency: 100 },
+    shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.25 } });
+  page.addText("Результат", { x: x + 0.3, y: y + 0.12, w: w - 0.6, h: 0.36, fontFace: T.font, bold: true, fontSize: 13, color: "B8BCD0", margin: 0, valign: "middle" });
+  const lines = output.split("\n").slice(0, 14);
+  const size = monoFit(lines, w - 0.6, h - 0.8, 20);
+  const lineH = size * 1.35 / 72;
+  lines.forEach((line, n) => {
+    if (line) page.addText(keepIndent(line), { x: x + 0.3, y: y + 0.6 + n * lineH, w: w - 0.6, h: lineH, fontFace: MONO, fontSize: size, color: "8FE3A0", margin: 0, valign: "middle", wrap: false });
+  });
+}
+
+function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number) {
+  page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.3, fill: { color: T.white }, line: { transparency: 100 },
+    shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.15 } });
+  const label = example.language && !/^(text|uk|ukrainian|українськ)/iu.test(example.language) ? example.language : "Приклад";
+  const lw = Math.min(4.5, 0.5 + measuredWidth(label, 16) / 72 / 0.93);
+  page.addShape(deck.ShapeType.roundRect, { x: x + 0.4, y: y + 0.3, w: lw, h: 0.44, rectRadius: 0.22, fill: { color: T.sun }, line: { transparency: 100 } });
+  fit(label.charAt(0).toUpperCase() + label.slice(1), x + 0.4, y + 0.3, lw, 0.44, 16, { bold: true, align: "center" });
+  const resultH = example.result ? Math.min(1.6, h * 0.32) : 0;
+  const boxW = w - 1.0, boxH = h - 1.0 - resultH - 0.2;
+  const measured = fitSlideText(example.source, boxW, boxH, 36, true) ?? { fontSize: 16 };
+  page.addText(highlightParts(example.source, example.highlight).map(part => ({ text: part.text, options: part.marked
+    ? { bold: true, color: "D9542B", underline: { style: "heavy" as const, color: "FF7A50" } } : { color: T.ink } })),
+  { x: x + 0.5, y: y + 0.85, w: boxW, h: boxH, fontFace: T.font, fontSize: measured.fontSize, bold: false, margin: 0, valign: "middle", wrap: true });
+  if (example.result) fit(example.result, x + 0.5, y + h - resultH - 0.3, boxW, resultH, 22, { color: "5E5A55", valign: "top" });
 }

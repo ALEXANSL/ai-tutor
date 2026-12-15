@@ -8,7 +8,7 @@ import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/serv
 import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
-import { outlineSchema, slideVisualsSchema, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { NO_EXAMPLE, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideExample } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
@@ -193,9 +193,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
       const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
-      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
+      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
-        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) } : {}) }));
+        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) } : { example: cleanExample(s.example) ?? NO_EXAMPLE }) }));
       if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
@@ -294,10 +294,11 @@ export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
 export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const withDefaults = slides.map(s => {
-    const slide = { diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : {}), ...(s as object) } as Record<string, unknown>;
+    const slide = { diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
     return math ? { ...slide, sketch: slide.sketch ?? { svg: "", labels: [] } } : slide;
   });
-  const parsed = math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
+  const parsed: { slides: (z.infer<typeof outlineSchema>["slides"][number] | z.infer<typeof mathOutlineSchema>["slides"][number] & { reading?: boolean })[] } =
+    math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
   // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
   const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
   parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
@@ -325,7 +326,10 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
     const visualType = s.visualType === "diagram" && !diagram.items.length ? (s.imagePrompt.trim() ? "illustration" as const : "none" as const) : s.visualType;
     const universalDiagram = { ...diagram, items: diagram.items.map(i => ({ title: universalText(i.title), note: universalText(i.note) })) };
-    return { ...s, visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
+    // D-195: a slide with a real example shows it (drawn by code, no paid picture).
+    const example = "example" in s ? cleanExample(s.example as SlideExample) : undefined;
+    if (example) return { ...s, example, visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], visual: { kind: "example" as const } };
+    return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
   }), outroSlide()] };
 }
 
@@ -345,4 +349,18 @@ export function cleanDiagram(diagram: { layout: "steps" | "compare" | "cards"; i
   const max = diagram.layout === "compare" ? 2 : diagram.layout === "steps" ? 5 : 4;
   const items = diagram.items.map(i => ({ title: i.title.trim().slice(0, 48), note: i.note.trim().slice(0, 110) })).filter(i => i.title).slice(0, max);
   return { layout: diagram.layout, items: items.length >= 2 ? items : [] };
+}
+
+/** D-195: code lines a tablet can read (up to 18 lines of up to 80 characters), a text example up
+ * to 300 characters; highlights must occur in the example. Undefined when the slide has none. */
+export function cleanExample(example: SlideExample | undefined): SlideExample | undefined {
+  if (!example || example.kind === "none") return undefined;
+  const code = example.kind === "code";
+  const source = code
+    ? example.source.replace(/\r\n?/gu, "\n").replace(/\t/gu, "  ").split("\n").map(l => l.replace(/\s+$/u, "").slice(0, 80)).join("\n").replace(/^\n+|\n+$/gu, "").split("\n").slice(0, 18).join("\n")
+    : example.source.trim().replace(/\s+/gu, " ").slice(0, 300);
+  if (!source.trim()) return undefined;
+  const highlight = [...new Set(example.highlight.map(h => code ? h.trim() : h.trim().replace(/\s+/gu, " ")).filter(h => h && source.includes(h)))].slice(0, 4);
+  const language = example.language.trim().toLowerCase().slice(0, 20) || (code ? "text" : "");
+  return { kind: example.kind, language, source, highlight, showResult: code && example.showResult, result: example.result.trim().slice(0, code ? 600 : 220) };
 }

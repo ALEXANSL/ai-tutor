@@ -41,4 +41,4 @@ export const mathScriptSchema = z.object({ slides: z.array(z.object({
   heading: z.string(), takeaway: z.string(), screen: z.string(), narration: z.string(), ...mathExtra,
 })) });
 /** The editor of a maths deck returns the slides with their boards. */
-export const mathOutlineSchema = z.object({ slides: z.array(outlineSchema.shape.slides.element.extend(mathExtra)) });
+export const mathOutlineSchema = z.object({ slides: z.array(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra)) });

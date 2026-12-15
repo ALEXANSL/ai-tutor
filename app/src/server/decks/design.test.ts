@@ -177,3 +177,14 @@ it("never stops a deck on its layout: an off-map label is left out and an overlo
   for (const [, x] of first.matchAll(/<a:off x="(-?\d+)"/g)) expect(Number(x)).toBeGreaterThanOrEqual(0);
   expect(strFromU8(parts["ppt/slides/slide2.xml"]!)).toContain("…");
 });
+
+it("D-195: draws a code example as real text with the page the browser shows beside it", async () => {
+  const slide: LessonSlidePlan["slides"][number] = { heading: "Скелет сторінки", takeaway: "head і body", caption: "", photoQuery: "", imagePrompt: "", narration: "Подивись на код.", visual: { kind: "example" },
+    example: { kind: "code", language: "html", showResult: true, result: "", highlight: ["<title>"], source: "<html>\n  <head><title>Мій сайт</title></head>\n  <body><h1>Привіт</h1></body>\n</html>" } };
+  const sentence: LessonSlidePlan["slides"][number] = { ...slide, heading: "Підмет", example: { kind: "text", language: "Приклад", showResult: false, result: "Хто? Шпаки.", highlight: ["шпаки"], source: "Прилетіли шпаки." } };
+  const parts = unzipSync(await buildLessonPptx("Інформатика", { slides: [slide, sentence] }, [undefined, undefined]));
+  const code = strFromU8(parts["ppt/slides/slide1.xml"]!), text = strFromU8(parts["ppt/slides/slide2.xml"]!);
+  expect(code).not.toContain("<p:pic>");
+  for (const part of ["Roboto Mono", "&lt;title&gt;", "Мій сайт", "Привіт", "index.html"]) expect(code).toContain(part);
+  for (const part of ["Прилетіли ", ">шпаки<", "Хто? Шпаки."]) expect(text).toContain(part);
+});
