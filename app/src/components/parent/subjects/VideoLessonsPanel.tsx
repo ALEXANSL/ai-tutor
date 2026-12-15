@@ -6,7 +6,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteVideoLessonAction } from "@/app/actions/video-lessons";
 import { withBusySignal } from "@/lib/busy-signal";
-import { getBrowserSupabaseStorageClient } from "@/lib/supabase-browser";
+import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
+import { UploadBar } from "@/components/parent/UploadBar";
 import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
 import { uk } from "@/i18n/uk";
 import type { VideoLessonRow } from "@/server/lessons/videoLessons";
@@ -37,6 +38,7 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const lock = useRef(false);
 
   async function upload(file: File) {
@@ -49,6 +51,8 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
     lock.current = true;
     setMessage("");
     setPhase("uploading");
+    setProgress({ loaded: 0, total: file.size });
+    const release = guardUnload();
     try {
       await withBusySignal(async () => {
         const mimeType = file.type || "video/mp4";
@@ -62,16 +66,14 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
           throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
         }
         const upload = (await init.json()) as { path: string; token: string };
-        const client = getBrowserSupabaseStorageClient();
-        if (!client) throw new Error(t.notConfigured);
         // Long Cache-Control on the stored object (S47 follow-up, Алекс:
         // "відео завантажується уривками"): the browser then caches the
         // bytes it already fetched for this signed URL instead of
         // re-requesting them, so re-watching the same video within one
         // open never re-downloads. The TTL-limited signed URL itself (not
         // this header) is still what keeps the object private.
-        const { error } = await client.storage.from("video_lessons").uploadToSignedUrl(upload.path, upload.token, file, { contentType: mimeType, cacheControl: "31536000" });
-        if (error) throw new Error(t.failed);
+        await uploadToSignedUrlWithProgress({ bucket: "video_lessons", path: upload.path, token: upload.token, file, cacheControl: "31536000", onProgress: setProgress })
+          .catch(e => { throw e instanceof UploadStalledError ? e : new Error(t.failed); });
 
         const complete = await fetch("/api/parent/video-lessons/upload/complete", {
           method: "POST",
@@ -91,6 +93,8 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
       setMessage(error instanceof Error ? error.message : t.failed);
       setPhase("idle");
     } finally {
+      release();
+      setProgress(null);
       lock.current = false;
       if (fileInput.current) fileInput.current.value = "";
     }
@@ -149,6 +153,7 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
           </button>
         </label>
       </div>
+      {progress && <UploadBar progress={progress} />}
       {message && (
         <p role={phase === "done" ? "status" : "alert"} className={`text-[13px] font-bold ${phase === "done" ? "text-p-success" : "text-p-danger"}`}>
           {message}

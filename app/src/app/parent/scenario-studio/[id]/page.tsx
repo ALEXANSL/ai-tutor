@@ -144,8 +144,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           {episode.videoUrl && <a href={episode.videoUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Дивитися ↗</a>}
         </form>
-        {PICTORY_UPLOADS_ENABLED && (upload(episode) === "ready" || upload(episode) === "failed") && <form action={approveEpisodeUploadAction.bind(null, id, index)} className="mt-2">
-          <PendingButton className={parentButton} pending="Викладаю…" hint={null}>▶ Викласти цю серію на YouTube</PendingButton>
+        {PICTORY_UPLOADS_ENABLED && (upload(episode) === "ready" || upload(episode) === "failed" || upload(episode) === "waiting") && <form action={approveEpisodeUploadAction.bind(null, id, index)} className="mt-2">
+          <PendingButton className={parentButton} pending="Викладаю…" hint={null}>{upload(episode) === "waiting" ? "▶ Викласти зараз" : "▶ Викласти цю серію на YouTube"}</PendingButton>
           <p className="mt-1 text-xs text-p-muted">{episode.file ? "Застосунок викладе завантажений файл на канал" : "Застосунок скачає файл за посиланням і викладе на канал"}, якщо тривалість схожа на готову серію (видимість — як у налаштуваннях YouTube-каналу). Лише цю серію.</p>
         </form>}
       </li>)}</ol>

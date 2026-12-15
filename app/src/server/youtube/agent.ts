@@ -8,7 +8,7 @@ import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
 import { tidyChannel, type TidyReport } from "./channel";
 import { planAuthorDigest } from "./digest";
-import { uploadSeriesVideos } from "./series-upload";
+import { seriesUploadRunning, uploadSeriesVideos } from "./series-upload";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
 
 /**
@@ -104,7 +104,7 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
     });
     await updateYouTubeSettings(familyId, { audit: { version: LESSON_AUDIT_VERSION, at: new Date().toISOString(), ...audit } });
     // D-171b: only episodes the parent approved one by one (e.g. after a quota stop); never with auto-publish off.
-    if (settings.auto !== false) await uploadSeriesVideos(familyId, { access, settings, budgetMs: 60_000, max: 2 }).catch(e => console.error(`series uploads failed: ${(e as Error).message}`));
+    if (settings.auto !== false && !await seriesUploadRunning(familyId)) await uploadSeriesVideos(familyId, { access, settings, budgetMs: 60_000, max: 2 }).catch(e => console.error(`series uploads failed: ${(e as Error).message}`));
     const report = await tidyChannel(access, familyId, (await getYouTubeSettings(familyId)) ?? settings, await currentGrade(familyId), Date.now() + TIDY_BUDGET_MS);
     upkeep = { at: new Date().toISOString(), report };
     // D-162: once new lessons are on the channel, a short «Від автора» video about them.

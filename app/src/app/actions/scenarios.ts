@@ -124,7 +124,7 @@ export async function approveEpisodeUploadAction(id: string, index: number) {
   const { familyId } = await requireParentAccess();
   uuid.parse(id);
   const i = z.number().int().min(0).max(50).parse(index);
-  if (await approveEpisodeUpload(familyId, id, i)) kickEpisodeUpload(familyId, id, i);
+  if (await approveEpisodeUpload(familyId, id, i)) kickEpisodeUpload(familyId);
   revalidatePath(page(id));
   redirect(`${page(id)}#e${i + 1}`);
 }

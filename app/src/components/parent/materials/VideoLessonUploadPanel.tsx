@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { listSubjectTopicsForVideoAction } from "@/app/actions/video-lessons";
 import { withBusySignal } from "@/lib/busy-signal";
-import { getBrowserSupabaseStorageClient } from "@/lib/supabase-browser";
+import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
+import { UploadBar } from "@/components/parent/UploadBar";
 import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
 import type { SubjectOption } from "@/server/books/queries";
 import type { TopicOption } from "@/server/subjects/queries";
@@ -33,6 +34,7 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
   const [phase, setPhase] = useState<"idle" | "uploading" | "done">("idle");
   const [message, setMessage] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const lock = useRef(false);
   const topicRequest = useRef(0);
   useEffect(() => () => { topicRequest.current++; }, []);
@@ -70,6 +72,8 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
     lock.current = true;
     setMessage("");
     setPhase("uploading");
+    setProgress({ loaded: 0, total: file.size });
+    const release = guardUnload();
     try {
       await withBusySignal(async () => {
         const mimeType = file.type || "video/mp4";
@@ -83,12 +87,10 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
           throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
         }
         const upload = (await init.json()) as { path: string; token: string };
-        const client = getBrowserSupabaseStorageClient();
-        if (!client) throw new Error(t.notConfigured);
         // Long Cache-Control on the stored object — see the same call in
         // `VideoLessonsPanel.tsx` for why.
-        const { error } = await client.storage.from("video_lessons").uploadToSignedUrl(upload.path, upload.token, file, { contentType: mimeType, cacheControl: "31536000" });
-        if (error) throw new Error(t.failed);
+        await uploadToSignedUrlWithProgress({ bucket: "video_lessons", path: upload.path, token: upload.token, file, cacheControl: "31536000", onProgress: setProgress })
+          .catch(e => { throw e instanceof UploadStalledError ? e : new Error(t.failed); });
 
         const complete = await fetch("/api/parent/video-lessons/upload/complete", {
           method: "POST",
@@ -105,6 +107,8 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
       setMessage(error instanceof Error ? error.message : t.failed);
       setPhase("idle");
     } finally {
+      release();
+      setProgress(null);
       lock.current = false;
       if (fileInput.current) fileInput.current.value = "";
     }
@@ -165,6 +169,7 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
         </button>
       </div>
 
+      {progress && <UploadBar progress={progress} />}
       {message && (
         <p role={phase === "done" ? "status" : "alert"} className={`text-sm font-bold ${phase === "done" ? "text-p-success" : "text-p-danger"}`}>
           {message}
