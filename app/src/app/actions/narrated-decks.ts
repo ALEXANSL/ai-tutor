@@ -2,20 +2,18 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
-import { confirmUpload } from "@/server/drive/upload";
-import { documentId } from "@/server/audiobooks/store";
 import { queueLessonDeck, scheduleDeck } from "@/server/decks/lesson-deck";
 import { forFamily } from "@/server/db/family-scope";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { DECK_TYPE, WORK_TYPE, getDeck, listDecks, updateDeck } from "@/server/decks/store";
+import { WORK_TYPE, getDeck, listDecks, updateDeck } from "@/server/decks/store";
 import { universalDeckPatch } from "@/lib/universal-lesson";
-import type { NarratedDeck } from "@/lib/narrated-deck";
 import { deleteAudioBytes } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { getYouTubeSettings } from "@/server/youtube/settings";
 import { MATH_DECK_FORMATS, isMathSubject, parseProblemNumbers } from "@/lib/math-deck";
 import { mathLessonProblemNumbers, mathProblemsSource, mathSummarySource } from "@/server/decks/math/source";
 import { youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
+import { startOwnDeck } from "@/server/decks/own-deck";
 import { loadDeckBackup, removeDeckBackup, saveDeckBackup, stoppedDeckPatch } from "@/server/decks/backup";
 
 const schedule = scheduleDeck;
@@ -64,29 +62,7 @@ export async function changeDeckPlacement(id: string, form: FormData) {
 
 export async function startDeck(driveId: string, subjectId: string, topicId: string | null = null) {
   const { familyId } = await requireParentAccess();
-  z.string().uuid().parse(subjectId);
-  const scope = forFamily(familyId);
-  const subject = await scope.select("subjects", "id").eq("id", subjectId).maybeSingle();
-  if (!subject.data) throw new Error("Предмет не знайдено.");
-  await validatePlacement(familyId, subjectId, topicId);
-  const file = await confirmUpload({ familyId, driveFileId: driveId });
-  if (file.format !== "pptx") throw new Error("Для показу слайдів потрібен файл PPTX.");
-  const id = documentId(JSON.stringify(["narrated-deck", familyId, subjectId, file.md5Checksum || file.id]));
-  const deck: NarratedDeck = { title: file.name.replace(/\.pptx$/i, ""), driveId, subjectId, topicId, revision: 0, error: "", slides: [], state: "processing", published: false };
-  const result = await scope.insert("jobs", { id, type: DECK_TYPE, status: "done", payload: deck });
-  if (result.error && result.error.code !== "23505") throw new Error("Не вдалося зберегти презентацію.");
-  if (!result.error) await schedule(familyId, id);
-  else {
-    const existing = await getDeck(familyId, id);
-    if (!existing) throw new Error("Не вдалося відкрити збережену презентацію.");
-    if ((existing.topicId ?? null) !== topicId) {
-      if (existing.state === "processing") throw new Error("Ця презентація вже готується. Після завершення можна змінити урок у розділі «Мої презентації».");
-      await updateDeck(familyId, id, existing, { topicId });
-      revalidatePath(`/subject/${subjectId}`);
-    }
-    if (existing.state === "processing") await schedule(familyId, id);
-  }
-  return id;
+  return startOwnDeck(familyId, { driveId, subjectId, topicId });
 }
 
 export async function retryDeck(id: string) {

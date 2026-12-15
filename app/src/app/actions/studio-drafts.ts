@@ -6,6 +6,7 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { draftValuesSchema, launchStudioFormDraft, listStudioFormDrafts, readStudioFormDraft,
   saveStudioFormDraft, StudioFormDraftConflictError } from "@/server/studio/drafts";
 import { kickStudio } from "@/server/studio/wake";
+import { ownDeckFromMaterial } from "@/server/decks/own-deck";
 
 const uuid = z.string().uuid();
 const revision = z.number().int().safe().nonnegative();
@@ -37,6 +38,15 @@ export async function launchStudioFormDraftAction(raw: unknown) {
   const { familyId } = await requireParentAccess();
   try {
     const input = launchInput.parse(raw);
+    // D-197: «озвуч мою презентацію без змін» — the parent's PPTX is voiced slide for slide, not rewritten.
+    const draft = await readStudioFormDraft(familyId, input.id);
+    if (draft && draft.revision === input.revision) {
+      const deckId = await ownDeckFromMaterial(familyId, draft.values);
+      if (deckId) {
+        revalidatePath("/parent/studio/presentations");
+        return { status: "ok" as const, id: deckId, deck: true as const };
+      }
+    }
     const id = await launchStudioFormDraft(familyId, input.id, input.revision);
     kickStudio(familyId, id);
     revalidatePath("/parent/studio");

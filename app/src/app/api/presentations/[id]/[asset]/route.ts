@@ -1,4 +1,5 @@
 import { PPTX_BUCKET } from "@/server/decks/pptx-storage";
+import { downloadName } from "@/lib/download-name";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { accessibleDeck } from "@/server/decks/access";
@@ -22,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!url) return new Response(null, { status: 503 });
   } else if (asset === "slides.pdf" || (asset === "lesson.pptx" && deck.generated?.pptxReady)) {
     const bucket = asset === "lesson.pptx" && deck.generated?.pptxBucket === PPTX_BUCKET ? PPTX_BUCKET : "course_assets";
-    const signed = await createServiceClient().storage.from(bucket).createSignedUrl(asset === "lesson.pptx" ? pptxPath(familyId, id) : pdfPath(familyId, id), 120, asset === "lesson.pptx" ? { download: deck.title + ".pptx" } : undefined);
+    const signed = await createServiceClient().storage.from(bucket).createSignedUrl(asset === "lesson.pptx" ? pptxPath(familyId, id) : pdfPath(familyId, id), 120, asset === "lesson.pptx" ? { download: downloadName(deck.title, "pptx") } : undefined);
     if (!signed.data) return new Response(null, { status: 503 });
     url = signed.data.signedUrl;
   } else {

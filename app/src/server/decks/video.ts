@@ -1,4 +1,5 @@
 import "server-only";
+import { downloadName } from "@/lib/download-name";
 import { execFile } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -164,7 +165,7 @@ export async function cleanDeckVideoParts(paths: string[]) {
 }
 
 export async function signedVideoUrl(family: string, id: string, title: string, download = true) {
-  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).createSignedUrl(videoPath(family, id), 3600, download ? { download: `${title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "videourok"}.mp4` } : undefined);
+  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).createSignedUrl(videoPath(family, id), 3600, download ? { download: downloadName(title, "mp4", "videourok") } : undefined);
   if (error || !data) throw new Error("Відео недоступне.");
   return data.signedUrl;
 }
