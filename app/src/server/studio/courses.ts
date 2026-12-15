@@ -9,8 +9,9 @@ interface Row {
   mode: string; lessonCount: string; state: StudioState; cursor: string | null; spentUsd: string;
   planLessons: { title: string }[] | null; publication: StudioProject["publication"];
   childAccess: StudioProject["childAccess"]; publicationRevision: string | boolean | null;
+  audience: string | null; language: string | null; versionOf: string | null; alsoEnglish: string | boolean | null; englishId: string | null;
 }
-const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectName:payload->>subjectName,mode:payload->request->>mode,lessonCount:payload->request->>lessonCount,state:payload->>state,cursor:payload->>cursor,spentUsd:payload->>spentUsd,planLessons:payload->plan->lessons,publication:payload->publication,childAccess:payload->>childAccess,publicationRevision:payload->>publicationRevision";
+const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectName:payload->>subjectName,mode:payload->request->>mode,lessonCount:payload->request->>lessonCount,state:payload->>state,cursor:payload->>cursor,spentUsd:payload->>spentUsd,planLessons:payload->plan->lessons,publication:payload->publication,childAccess:payload->>childAccess,publicationRevision:payload->>publicationRevision,audience:payload->request->>audience,language:payload->request->>language,versionOf:payload->request->>versionOf,alsoEnglish:payload->request->>alsoEnglish,englishId:payload->languageVersions->>en";
 
 /**
  * D-169 «Майстерня курсів»: Майстерня projects that are courses (more than one
@@ -23,7 +24,13 @@ export async function listStudioCourses(familyId: string): Promise<StudioCourse[
   return (data ?? []).filter(row => Number(row.lessonCount) > 1).map(row => {
     const state: StudioState = Object.hasOwn(studioStateLabels, row.state) ? row.state : "failed";
     const lessons = (row.planLessons ?? []).map(lesson => lesson.title);
+    const adult = row.audience === "adult", english = adult && row.language === "en";
     return {
+      audience: adult ? "adult" as const : "child" as const, language: english ? "en" as const : "uk" as const,
+      versionOf: row.versionOf, englishId: row.englishId,
+      // D-200: «Зробити англійську версію» once the Ukrainian adult plan is complete (or it starts by itself).
+      canMakeEnglish: adult && !english && !row.versionOf && !row.englishId && lessons.length > 0 && lessons.length === (Number(row.lessonCount) || 0),
+      englishPending: adult && !english && !row.englishId && (row.alsoEnglish === true || row.alsoEnglish === "true"),
       id: row.id, title: row.title || row.requestTitle, subjectName: row.subjectName, state, createdAt: row.created_at,
       spentUsd: Number(row.spentUsd) || 0, lessons,
       visible: studioPublicationVisible({ ...row, publicationRevision: row.publicationRevision === true || row.publicationRevision === "true" }),

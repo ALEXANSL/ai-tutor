@@ -16,7 +16,18 @@ export const studioRequestSchema = z.object({
   output: z.enum(["presentation", "practice"]).optional(),
   /** D-197: voice the selected PPTX as it is; the launch goes to the narrated-deck path, not the AI team. */
   voiceAsIs: z.boolean().optional(),
+  /** D-200: who the course is for. Missing = a child (all older requests). Adults never get child publication. */
+  audience: z.enum(["child", "adult"]).optional(),
+  /** D-200: the language of the whole adult course (screen, voice, quizzes). Missing = Ukrainian. */
+  language: z.enum(["uk", "en"]).optional(),
+  /** D-200: once the Ukrainian plan is ready, also prepare a separate English version of the course. */
+  alsoEnglish: z.boolean().optional(),
+  /** D-200: this project is the language version of another (Ukrainian) adult course. */
+  versionOf: z.string().uuid().optional(),
 }).strict().superRefine((value, ctx) => {
+  if (value.audience === "adult" && (value.mode !== "course" || value.subjectId || value.topicId || value.targetLanguage)) ctx.addIssue({ code: "custom", message: "Курс для дорослих не прив’язується до шкільного предмета чи уроку." });
+  if (value.audience !== "adult" && (value.language === "en" || value.alsoEnglish || value.versionOf)) ctx.addIssue({ code: "custom", message: "Англійська версія курсу — лише для курсів для дорослих." });
+  if (value.language === "en" && value.alsoEnglish) ctx.addIssue({ code: "custom", message: "Англійський курс уже є англійською версією." });
   if (["extension", "revision"].includes(value.mode) && (!value.subjectId || !value.topicId || value.lessonCount !== 1)) ctx.addIssue({ code: "custom", message: "Для розширення обери предмет і базовий урок; готуємо один розширений урок." });
   if ((value.pageFrom === null) !== (value.pageTo === null) || (value.pageFrom !== null && value.pageTo !== null && (value.pageTo < value.pageFrom))) ctx.addIssue({ code: "custom", message: "Укажи обидві межі діапазону; кінцева сторінка має бути не меншою за початкову." });
 });
@@ -93,6 +104,8 @@ export interface StudioProject {
   previewIndex?: number;
   /** Draft corrections over an existing publication; child content changes only on republish. */
   publicationRevision?: boolean;
+  /** D-200: separate language versions of this adult course (project ids), e.g. the English one. */
+  languageVersions?: { en?: string };
   revisionRequestId?: string;
   childAccess?: "enabled" | "disabled";
   /** Explicit parent-requested review: never auto-start author/design after its verdict. */
@@ -140,3 +153,8 @@ export function studioCanResumeIncompleteRepair(project: StudioProject) {
 export function studioCanAutoResumeReview(project: Pick<StudioProject, "state" | "activeCall" | "reviewAutomationStopped" | "reviewRepairAttempted" | "error">) {
   return project.state === "needs_changes" && !project.activeCall && (!project.reviewAutomationStopped || (!project.reviewRepairAttempted && !!project.error?.startsWith("STUDIO-NO-PROGRESS")));
 }
+
+/** D-200: an adult course (never published to the child; its channel is @AI-TUTOR-EDU). */
+export const isAdultStudio = (request: Pick<StudioRequest, "audience">) => request.audience === "adult";
+/** D-200: the whole course is in English (screen, voice and quizzes). */
+export const isEnglishStudio = (request: Pick<StudioRequest, "audience" | "language">) => request.audience === "adult" && request.language === "en";

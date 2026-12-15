@@ -36,7 +36,8 @@ function fixesText(review: QualityReview) {
 
 export async function runStudioQualityStep(familyId: string, id: string, project: StudioProject, quality: QualitySettings): Promise<{ requeue: true; delaySeconds?: number } | null> {
   const room = project.request.budgetUsd - project.spentUsd - project.heldUsd >= RESERVE_USD;
-  const audience = `${project.request.age} років`;
+  // D-200: adult courses are researched and reviewed for adult learners (and in English for the English version).
+  const audience = project.request.audience === "adult" ? `дорослі слухачі${project.request.language === "en" ? ", міжнародна англомовна аудиторія; курс англійською" : ""}` : `${project.request.age} років`;
   const kind = project.request.lessonCount > 1 ? "course" as const : "lesson" as const;
 
   // Switched off: no step at all (the project plans exactly as before).

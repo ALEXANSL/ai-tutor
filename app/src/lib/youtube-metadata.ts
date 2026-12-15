@@ -60,7 +60,7 @@ export function cleanWrittenTitle(title: string | undefined) {
 export function searchTitle(title: string, subject: string | null, grade?: number | null) {
   let base = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, ""));
   if (!subject) return base;
-  // "Моя перша вебсторінка HTML — інформатика, 6 клас" would end up with the subject twice.
+  // "Моя перша вебсторінка HTML — інформатика, N-й клас" would end up with the subject twice.
   const named = prettySubject(subject).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const doubled = new RegExp(`\\s*[—–\\-,:(]\\s*${named}\\s*,?\\s*(\\d+\\s*клас\\p{L}*)?\\s*\\)?\\s*$`, "iu");
   const trimmed = base.replace(doubled, "").trim();

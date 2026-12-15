@@ -4,7 +4,16 @@ import type { StudioState } from "./studio";
 export interface StudioCourse {
   id: string; title: string; subjectName: string | null; state: StudioState; createdAt: string;
   spentUsd: number; lessons: string[]; visible: boolean; ready: number; total: number;
+  /** D-200: kids' or adults' course; an adult course is Ukrainian or its separate English version. */
+  audience: CourseAudience; language: "uk" | "en"; versionOf: string | null; englishId: string | null;
+  canMakeEnglish: boolean; englishPending: boolean;
 }
+
+/** D-200: the two flows of the «Майстерня курсів». */
+export type CourseAudience = "child" | "adult";
+export const courseAudienceParam = (value: string | undefined): CourseAudience => value === "adults" ? "adult" : "child";
+/** D-200: adult courses go to the second channel (publishing there is the next step), never to the child. */
+export const ADULT_CHANNEL = { handle: "@AI-TUTOR-EDU", url: "https://www.youtube.com/channel/UC93eNHWg3JODEtn1Y25D6eA" } as const;
 
 /** Default number of lessons offered for a new course. */
 export const COURSE_DEFAULT_LESSONS = 8;

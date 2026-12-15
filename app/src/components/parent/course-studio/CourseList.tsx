@@ -1,21 +1,33 @@
 import Link from "next/link";
 import { studioActive, studioStateLabels } from "@/lib/studio";
-import type { StudioCourse } from "@/lib/course-studio";
+import type { CourseAudience, StudioCourse } from "@/lib/course-studio";
+import { makeEnglishVersionAction } from "@/app/actions/course-studio";
+import { PendingButton } from "@/components/parent/PendingButton";
 
-/** D-169: the courses of the «Майстерня курсів», each with its progress and the list of its lessons. */
-export function CourseList({ courses }: { courses: StudioCourse[] }) {
+const EMPTY = {
+  child: { title: "Тут з’являться курси для дітей", text: "Курс — це кілька уроків по порядку на одну тему: наприклад, «Динозаври: від яйця до вимирання» на 8 уроків. Назви тему, а Майстерня складе план і підготує всі уроки." },
+  adult: { title: "Тут з’являться курси для дорослих", text: "Наприклад, «Бізнес-аналіз з нуля» на 10 уроків або курс за твоєю книгою. Обери мову: українська, англійська чи обидві — англійська версія готується окремим курсом англійською." },
+};
+
+/** D-169/D-200: the courses of one flow of the «Майстерня курсів», each with its progress and lessons. */
+export function CourseList({ courses, audience = "child" }: { courses: StudioCourse[]; audience?: CourseAudience }) {
   if (!courses.length) return <section className="rounded-2xl border border-dashed border-p-line bg-p-surface p-7">
-    <h2 className="text-xl font-bold">Тут з’являться твої курси</h2>
-    <p className="mt-2 max-w-2xl text-sm text-p-muted">Курс — це кілька уроків по порядку на одну тему: наприклад, «Динозаври: від яйця до вимирання» на 8 уроків. Назви тему, а Майстерня складе план і підготує всі уроки.</p>
+    <h2 className="text-xl font-bold">{EMPTY[audience].title}</h2>
+    <p className="mt-2 max-w-2xl text-sm text-p-muted">{EMPTY[audience].text}</p>
   </section>;
+  const titles = new Map(courses.map(course => [course.id, course.title]));
   return <ul className="grid gap-4 md:grid-cols-2">{courses.map(course => {
     const percent = course.total ? Math.round(course.ready / course.total * 100) : 0;
+    const adult = course.audience === "adult";
+    const badge = course.visible && !adult ? "Дитина бачить" : studioStateLabels[course.state];
     return <li key={course.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-p-line bg-p-surface p-5">
       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-        <span className={`rounded-full px-2.5 py-0.5 text-white ${course.state === "failed" || course.state === "needs_changes" ? "bg-p-danger" : course.visible ? "bg-p-success" : "bg-p-primary"}`}>{course.visible ? "Дитина бачить" : studioStateLabels[course.state]}</span>
-        {course.subjectName && <span className="text-p-muted">{course.subjectName}</span>}
+        <span className={`rounded-full px-2.5 py-0.5 text-white ${course.state === "failed" || course.state === "needs_changes" ? "bg-p-danger" : course.visible && !adult ? "bg-p-success" : "bg-p-primary"}`}>{badge}</span>
+        {adult && <span className="rounded-full border border-p-line px-2.5 py-0.5">{course.language === "en" ? "🇬🇧 English" : "🇺🇦 Українська"}</span>}
+        {course.subjectName && !adult && <span className="text-p-muted">{course.subjectName}</span>}
       </div>
       <h3 className="break-words text-lg font-bold">{course.title}</h3>
+      {course.versionOf && <p className="-mt-2 text-xs text-p-muted">Англійська версія курсу{titles.has(course.versionOf) ? ` «${titles.get(course.versionOf)}»` : ""}</p>}
       <div>
         <div className="flex justify-between text-sm"><span>Готово уроків: <b>{course.ready} з {course.total}</b></span><span className="text-p-muted">${course.spentUsd.toFixed(2)}</span></div>
         <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-p-bg" role="progressbar" aria-label={`Готово ${course.ready} з ${course.total}`} aria-valuemin={0} aria-valuemax={course.total} aria-valuenow={course.ready}><div className="h-full rounded-full bg-p-primary" style={{ width: `${percent}%` }} /></div>
@@ -24,7 +36,15 @@ export function CourseList({ courses }: { courses: StudioCourse[] }) {
       {course.lessons.length > 0 && <details className="text-sm"><summary className="min-h-8 cursor-pointer font-bold">План курсу ({course.lessons.length})</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5">{course.lessons.map((lesson, index) => <li key={index} className={index < course.ready ? "" : "text-p-muted"}>{lesson}{index < course.ready ? " ✓" : ""}</li>)}</ol>
       </details>}
-      <Link href={`/parent/studio/${course.id}`} className="mt-auto inline-flex min-h-11 items-center self-start font-bold text-p-primary">Відкрити курс →</Link>
+      {course.englishId && <p className="text-sm">🇬🇧 Англійська версія: {titles.has(course.englishId) ? <a href={`#course-${course.englishId}`} className="font-bold text-p-primary">«{titles.get(course.englishId)}»</a> : "готується"}</p>}
+      {!course.englishId && course.englishPending && <p className="text-sm text-p-muted">🇬🇧 Англійська версія почнеться сама, щойно план цього курсу пройде перевірку.</p>}
+      <div className="mt-auto flex flex-wrap items-center gap-4">
+        <Link id={`course-${course.id}`} href={`/parent/studio/${course.id}?from=${encodeURIComponent(`/parent/course-studio?for=${adult ? "adults" : "kids"}`)}`} className="inline-flex min-h-11 items-center font-bold text-p-primary">Відкрити курс →</Link>
+        {course.canMakeEnglish && !course.englishPending && <form action={makeEnglishVersionAction}>
+          <input type="hidden" name="projectId" value={course.id} />
+          <PendingButton pending="Запускаю…" hint={null} className="inline-flex min-h-11 items-center rounded-xl border border-p-line px-4 text-sm font-bold text-p-primary">🇬🇧 Зробити англійську версію</PendingButton>
+        </form>}
+      </div>
     </li>;
   })}</ul>;
 }

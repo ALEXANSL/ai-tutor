@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("./store", () => ({ readStudioProject: vi.fn(), saveStudioProject: vi.fn(), createStudioProject: vi.fn(), STUDIO_STEP: "studio.step" }));
+import { studioRequestSchema, type StudioLesson } from "@/lib/studio";
+import { studioLessonFixture, studioPlanFixture, studioProjectFixture } from "./__fixtures__/project";
+import { canMakeEnglishVersion, englishVersionId, englishVersionRequest } from "./language-versions";
+import { studioAudienceRules } from "./prompts";
+import { validateStudioLesson } from "./workflow";
+
+const ukId = "11111111-1111-4111-8111-111111111111";
+const adult = (changes: Record<string, unknown> = {}) => studioProjectFixture({
+  plan: studioPlanFixture,
+  request: { ...studioProjectFixture().request, audience: "adult", language: "uk", subjectId: null, topicId: null, targetLanguage: null, lessonCount: studioPlanFixture.lessons.length, ...changes },
+});
+const englishText = "A requirement describes what the business needs, why it matters and how we will know it is done. ".repeat(8);
+const englishLesson: StudioLesson = {
+  title: "Writing clear requirements", objectives: ["Write a testable requirement"],
+  blocks: [
+    { title: "Why it matters", kind: "explanation", text: englishText, narration: "" },
+    { title: "A real case", kind: "example", text: englishText, narration: "" },
+    { title: "Your turn", kind: "practice", text: englishText, narration: "" },
+  ],
+  questions: [
+    { prompt: "Which requirement is testable?", options: ["The page loads in 2 seconds", "The page is fast", "Users like the page"], correctIndex: 0, explanation: "It can be measured." },
+    { prompt: "Who confirms a requirement?", options: ["The stakeholder", "Nobody", "Only the developer"], correctIndex: 0, explanation: "The stakeholder owns the need." },
+  ],
+  sourceIds: [], enrichmentNote: "Добавлено з загальних знань.", adultAssistance: "",
+};
+const asModel = (lesson: StudioLesson) => ({ ...lesson, blocks: lesson.blocks.map(block => ({ ...block, narration: null })) });
+
+describe("D-200 adult courses", () => {
+  it("keeps adult courses away from school subjects and English away from kids' courses", () => {
+    const base = studioProjectFixture().request;
+    expect(studioRequestSchema.safeParse({ ...base, audience: "adult", language: "en", subjectId: null, topicId: null }).success).toBe(true);
+    expect(studioRequestSchema.safeParse({ ...base, audience: "adult", subjectId: "22222222-2222-4222-8222-222222222222" }).success).toBe(false);
+    expect(studioRequestSchema.safeParse({ ...base, language: "en" }).success).toBe(false);
+    expect(studioRequestSchema.safeParse({ ...base, audience: "adult", language: "en", alsoEnglish: true, subjectId: null }).success).toBe(false);
+  });
+
+  it("gives adult rules to the AI team, and English rules only to the English version", () => {
+    expect(studioAudienceRules({})).toBe("");
+    const uk = studioAudienceRules({ audience: "adult", language: "uk" });
+    expect(uk).toContain("Ноулз"); expect(uk).not.toContain("АНГЛІЙСЬКОЮ");
+    expect(studioAudienceRules({ audience: "adult", language: "en" })).toContain("АНГЛІЙСЬКОЮ");
+  });
+
+  it("voices every block of an English course in English and rejects Ukrainian learner text", () => {
+    const project = adult({ language: "en" });
+    const lesson = validateStudioLesson(project, asModel(englishLesson), []);
+    expect(lesson.blocks.every(block => block.narrationLanguage === "en-GB" && block.narration.startsWith("A requirement"))).toBe(true);
+    expect(() => validateStudioLesson(project, studioLessonFixture, [])).toThrow("STUDIO-ENGLISH-CONTENT");
+  });
+
+  it("makes the English version a separate course that follows the Ukrainian plan", () => {
+    const project = adult({ alsoEnglish: true, sourceText: "Мої нотатки" });
+    expect(canMakeEnglishVersion(project)).toBe(true);
+    const request = englishVersionRequest(ukId, project);
+    expect(request).toMatchObject({ audience: "adult", language: "en", versionOf: ukId, lessonCount: project.request.lessonCount });
+    expect(request.alsoEnglish).toBeUndefined();
+    expect(request.sourceText).toContain(studioPlanFixture.lessons[0]!.title);
+    expect(request.sourceText).toContain("Мої нотатки");
+    expect(englishVersionId(ukId)).toBe(englishVersionId(ukId.toUpperCase()));
+    expect(canMakeEnglishVersion({ ...project, languageVersions: { en: englishVersionId(ukId) } })).toBe(false);
+    expect(canMakeEnglishVersion(adult({ language: "en" }))).toBe(false);
+    expect(canMakeEnglishVersion(studioProjectFixture({ plan: studioPlanFixture }))).toBe(false);
+  });
+});

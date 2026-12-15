@@ -52,19 +52,22 @@ export default async function StudioNewPage({ searchParams }: {
   const initialMaterial = choices.some(book => book.id === selectedMaterial) ? selectedMaterial : "";
   // D-169: «Створити курс» from the Майстерня курсів (a saved draft keeps its own lesson count).
   // A saved course draft reopens as a course too, so its lesson count stays in view (Alex 2026-12-08: edit before launch).
-  const courseMode = (query.course === "1" && !draft && !prefill && !topic) || (draft?.values.mode === "course" && draft.values.lessonCount > 1);
+  // D-200: «Для дорослих» in the Майстерня курсів (a saved adult draft reopens as one too).
+  const adult = (query.course === "adult" && !draft && !prefill && !topic) || draft?.values.audience === "adult";
+  const courseMode = adult || (query.course === "1" && !draft && !prefill && !topic) || (draft?.values.mode === "course" && draft.values.lessonCount > 1);
+  const courseHome = adult ? "/parent/course-studio?for=adults" : "/parent/course-studio";
   const storageKey = `studio-form:${createHash("sha256").update(familyId).digest("hex").slice(0, 32)}`;
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href={from ?? (courseMode ? "/parent/course-studio" : "/parent/studio")} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : courseMode ? "← Майстерня курсів" : "← Майстерня ШІ"}</Link>
-      <PageTitle>{draft ? "Продовжити чернетку" : prefill ? (schoolEntry!.source.kind === "homework" ? "Допомога з домашнім завданням" : "Урок до шкільної теми") : topic ? "Розширити урок" : courseMode ? "Новий курс" : "Новий урок або курс"}</PageTitle>
+      <Link href={from ?? (courseMode ? courseHome : "/parent/studio")} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : courseMode ? "← Майстерня курсів" : "← Майстерня ШІ"}</Link>
+      <PageTitle>{draft ? "Продовжити чернетку" : prefill ? (schoolEntry!.source.kind === "homework" ? "Допомога з домашнім завданням" : "Урок до шкільної теми") : topic ? "Розширити урок" : adult ? "Новий курс для дорослих" : courseMode ? "Новий курс для дітей" : "Новий урок або курс"}</PageTitle>
       {prefill && <p className="mb-4 text-sm text-p-muted">Поля заповнено зі щоденника. Додай фото сторінки підручника чи зошита в «Матеріали для уроку», якщо є, і запусти підготовку.</p>}
       {books === null && <p role="status" className="mb-4 text-sm text-p-muted">Бібліотека книг зараз недоступна. Можна працювати з ідеєю, власним текстом або базовим уроком.</p>}
       <StudioCreate storageKey={storageKey} initialDraft={draft} initialSaved={query.saved === "1"}
         uploadEnabled={uploadEnabled} initialMaterial={initialMaterial} subjects={subjects} books={choices}
         initialSubject={subject?.id} initialTopic={prefill ? undefined : topic?.id} initialTitle={prefill?.title ?? topic?.title}
         initialIdea={prefill?.idea} contextId={schoolEntry ? `school:${query.school}` : undefined}
-        initialGrade={year.data?.grade} courseMode={courseMode} returnTo={from} />
+        initialGrade={year.data?.grade} courseMode={courseMode} adult={adult} returnTo={from ?? (courseMode ? courseHome : null)} />
     </div>
   );
 }

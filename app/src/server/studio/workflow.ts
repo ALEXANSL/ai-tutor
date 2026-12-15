@@ -11,7 +11,7 @@ import { recordCall } from "@/server/ai/store";
 import { BackgroundResponsePending, AiNotConfiguredError, BudgetBlockedError, ProviderError } from "@/server/ai/types";
 import { studioNarrationText, studioModelLesson } from "@/lib/studio-narration";
 import { createHash, randomUUID } from "node:crypto";
-import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
+import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, isAdultStudio, isEnglishStudio, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
 import { enqueueJob, registerJobHandler, type JobRow } from "@/server/jobs/runner";
 import { forFamily } from "@/server/db/family-scope";
 import { studioBaseCandidates } from "./base-sources";
@@ -19,7 +19,8 @@ import { applyStudioResolution, applyStudioAssessment, studioResolveSchema, stud
 import { loadStudioSources } from "./sources";
 import { createStudioProject, readStudioProject, saveStudioProject, STUDIO_STEP } from "./store";
 import { callStudioModel, studioModelConfig, studioReservation, type StudioRole } from "./model";
-import { studioSystem } from "./prompts";
+import { studioAudienceRules, studioSystem } from "./prompts";
+import { canMakeEnglishVersion, startEnglishVersion } from "./language-versions";
 import { mergeStudioSourceNotes, reusePreparedLessonSources, applyStudioSourceTask, isStudioSourcePhase, prepareStudioLessonSources, studioLessonModelSources, studioPlanSources, studioSourceTask, validateStudioSourcePlan } from "./source-orchestration";
 import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
@@ -45,7 +46,8 @@ export async function startStudio(familyId: string, raw: StudioRequest, requestI
   const request = await placeStudioRequest(familyId, raw);
   const existing = await readStudioProject(familyId, requestId);
   if (existing) { if (!isDeepStrictEqual(existing.request, request)) throw new Error("Ця чернетка вже має інший запит. Створи нову з оновленими полями."); return requestId; }
-  const available = await studioBaseCandidates(familyId, request);
+  // D-200: an adult course never borrows children's school lessons as its base.
+  const available = isAdultStudio(request) ? { topics: [], subjectName: null, fallbackMaterialId: null } : await studioBaseCandidates(familyId, request);
   const source = available.topics.length ? { sources: [], sourceNotes: ["Шукаємо відповідні готові матеріали базового предмета перед зверненням до книги."], baseHref: null, baseTitle: null, subjectName: available.subjectName, sourceCorpus: undefined, sourceSelection: { candidates: available.topics, fallbackMaterialId: available.fallbackMaterialId, selectedIds: [], assessed: false } } : await loadStudioSources(familyId, { ...request, materialId: request.materialId ?? available.fallbackMaterialId });
   const project: StudioProject = { autonomous: true, ...(revisionRequestId ? { revisionRequestId } : {}), version: 1, revision: 0, request, ...source, createdAt: new Date().toISOString(), state: "planning", phase: "sourceSelection" in source ? "resolve" : source.sourceCorpus && source.sourceCorpus.analyzed < source.sourceCorpus.partCount ? "analyze" : "plan", plan: null, units: [], cursor: 0, token: randomUUID(), activeCall: false, spentUsd: 0, heldUsd: 0, feedback: "", error: null, models: [], publication: null };
   const id = await createStudioProject(familyId, project, requestId);
@@ -57,7 +59,7 @@ export async function startStudio(familyId: string, raw: StudioRequest, requestI
 }
 /** D-182: a single lesson about a school subject belongs to that subject, as if the parent had chosen it. */
 async function placeStudioRequest(familyId: string, request: StudioRequest): Promise<StudioRequest> {
-  if (request.subjectId || request.mode !== "course" || !isSingleLesson({ request })) return request;
+  if (request.subjectId || request.mode !== "course" || isAdultStudio(request) || !isSingleLesson({ request })) return request;
   // Best effort: when the subjects cannot be read, the lesson goes to «Цікаві уроки» as before.
   const data = await Promise.resolve().then(() => forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject").returns<{ id: string; name: string }[]>()).then(r => r.data, () => null);
   const subjectId = guessSchoolSubject([request.title, request.idea], data ?? []);
@@ -68,8 +70,19 @@ export function studioNeedsInAppTyping(value: string): boolean {
     || /(?:текстов\p{L}*\s+пол|пол\p{L}*\s+(?:для\s+)?відповід|(?:у|в)\s+(?:це\s+)?поле\b|у\s+застосунку\s+(?:напиши|запиши|впиши))/iu.test(value);
 }
 export function validateStudioLesson(project: StudioProject, raw: unknown, contextIds?: string[]) {
-  const generated = studioAuthorSchema.parse(raw);
+  const parsed = studioAuthorSchema.parse(raw);
+  // D-200: an English adult course is voiced in English: every block is en-GB and, like Ukrainian
+  // blocks, ordinary text is read as it is (no duplicated narration in the model's answer).
+  const english = isEnglishStudio(project.request);
+  const generated = english ? { ...parsed, blocks: parsed.blocks.map(block => ({ ...block, narrationLanguage: "en-GB" as const,
+    narration: block.kind === "code" || block.narration?.trim() ? block.narration : studioNarrationText({ ...block, narrationLanguage: null }) })) } : parsed;
   const lesson = studioLessonSchema.parse({ ...generated, blocks: generated.blocks.map(block => ({ ...block, narration: studioNarrationText(block) })) });
+  if (english) {
+    const cyrillic = (value: string) => (value.match(/[\p{Script=Cyrillic}]/gu) ?? []).length;
+    const latin = (value: string) => (value.match(/[\p{Script=Latin}]/gu) ?? []).length;
+    const learnerText = [lesson.title, ...lesson.objectives, ...lesson.blocks.flatMap(block => [block.title, block.text, block.narration]), ...lesson.questions.flatMap(question => [question.prompt, ...question.options, question.explanation])].join("\n");
+    if (cyrillic(learnerText) > latin(learnerText) * 0.02) throw new Error("STUDIO-ENGLISH-CONTENT");
+  }
   if (Buffer.byteLength(JSON.stringify(lesson)) > 250000) throw new Error("STUDIO-LESSON-SIZE");
   const ids = new Set(contextIds ?? project.units[project.cursor]?.sourceContext?.ids ?? project.lessonSources?.context?.ids ?? project.sources.map(source => source.id));
   if (lesson.sourceIds.some(id => !ids.has(id))) throw new Error("STUDIO-SOURCE-REF");
@@ -176,7 +189,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   const practice = project.request.output === "practice" && ["studio.author", "studio.review", "studio.repair"].includes(role);
   // D-175: Alex's rules for the planner, author, reviewer and repairer (prompts/owner_rules.md + his own).
   const rules = ["studio.plan", "studio.author", "studio.review", "studio.repair"].includes(role) ? `\n\n${await ownerRules(job.family_id, [project.request.lessonCount > 1 ? "course" : "lesson"], quality)}` : "";
-  const system = studioSystem(role) + rules + (practice ? "\nОкремий формат «Текстова практика й тести»: коротка довідка, розібрані приклади з логікою кожного кроку й тести з варіантами та поясненням. Основну теорію уроку не дублюй. Для цього формату стислість є вимогою, окремої ілюстрації чи схеми не вимагай; мінімальний обсяг повного уроку та вимога розгорнутого теоретичного викладу не діють. Для домашнього завдання зі щоденника розбери схожі приклади; для вправ із підручника пояснюй задані номери, якщо їх надано. Письмові завдання пропонуй лише за явним запитом тата." : "");
+  const system = studioSystem(role) + studioAudienceRules(project.request) + rules + (practice ? "\nОкремий формат «Текстова практика й тести»: коротка довідка, розібрані приклади з логікою кожного кроку й тести з варіантами та поясненням. Основну теорію уроку не дублюй. Для цього формату стислість є вимогою, окремої ілюстрації чи схеми не вимагай; мінімальний обсяг повного уроку та вимога розгорнутого теоретичного викладу не діють. Для домашнього завдання зі щоденника розбери схожі приклади; для вправ із підручника пояснюй задані номери, якщо їх надано. Письмові завдання пропонуй лише за явним запитом тата." : "");
   const planContext = project.plan ? { ...project.plan, lessons: project.phase === "plan" ? project.plan.lessons.slice(-STUDIO_PLAN_BATCH_SIZE) : project.plan.lessons.slice(Math.max(0, project.cursor - 2), project.cursor + 3) } : null;
   const candidate = !sourceTask && !["resolve", "assess"].includes(project.phase) && project.units[project.cursor] ? studioModelLesson(project.units[project.cursor]!.content) : null;
   const rejected = project.regeneration ? await readStudioPaidResult(job.family_id, id, project.regeneration.pending) : null;
@@ -339,6 +352,11 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     await saveStudioProject(job.family_id, id, project, { activeCall: false, state: "failed", failureDiagnostic: diagnostic, error: studioFailureMessage(diagnostic, true) }); return;
   }
   const next = await saveStudioProject(job.family_id, id, project, { ...changes, pendingModelCall: undefined, regeneration: undefined, failureDiagnostic: undefined, error: changes.error ?? null });
+  // D-200: «українська + англійська» — the English version starts once the Ukrainian plan is complete.
+  // It waits for authoring to begin, so the plan has passed the independent plan review first.
+  if (next.request.alsoEnglish && canMakeEnglishVersion(next) && ["author", "design", "review", "repair"].includes(next.phase)) {
+    await startEnglishVersion(job.family_id, id, next).catch(error => console.error("studio english version failed", id, error instanceof Error ? error.message : error));
+  }
   if (next.state === "ready" && project.state !== "ready" && !next.publication) await queueStudioDraftDecks(job.family_id, id, next);
   if (studioActive(next.state)) return { requeue: true as const };
 }
@@ -356,6 +374,7 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
     await validateStudioSourcePlan(familyId, project, plan);
     changes = { ...changes, plan, state: "generating", phase: "author", cursor: 0, units: [], lessonSources: undefined };
   } else if (command === "publish") {
+    if (isAdultStudio(project.request)) throw new Error("Курс для дорослих не публікується дитині. Він піде на канал дорослих курсів.");
     if (project.request.output === "presentation" || project.state !== "ready" || project.units.length !== project.plan?.lessons.length || project.units.some(unit => unit.review?.verdict !== "pass")) throw new Error("Спочатку потрібні готові уроки й позитивна рецензія.");
     changes = { ...changes, state: "publishing", phase: "publish" };
   } else if (command === "regenerate") {
