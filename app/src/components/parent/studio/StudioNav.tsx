@@ -2,13 +2,15 @@ import Link from "next/link";
 import { PageTitle } from "@/app/parent/ui";
 import { withReturnTo } from "@/lib/return-to";
 
-export type StudioTab = "overview" | "week" | "catalog" | "presentations" | "imports";
+export type StudioTab = "overview" | "week" | "ahead" | "catalog" | "presentations" | "imports";
 
 /** D-189: the tabs of the Майстерня ШІ, the same on every one of its screens. «Школа на завтра»
  * is gone: the week plan shows every day of the schedule, so the two screens duplicated each other. */
 export const STUDIO_TABS: { key: StudioTab; href: string; label: string }[] = [
   { key: "overview", href: "/parent/studio", label: "Огляд" },
   { key: "week", href: "/parent/studio?tab=week", label: "Розклад тижня" },
+  // D-194: the next textbook topics of one subject, prepared ahead of school.
+  { key: "ahead", href: "/parent/studio?tab=ahead", label: "Наперед за підручником" },
   { key: "catalog", href: "/parent/studio?tab=catalog", label: "Усі уроки" },
   { key: "presentations", href: "/parent/studio/presentations", label: "Відео й презентації" },
   { key: "imports", href: "/parent/studio?tab=course", label: "Свої файли" },

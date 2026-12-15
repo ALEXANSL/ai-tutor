@@ -1,6 +1,7 @@
 import { StudioWorkQueue } from "@/components/parent/studio/StudioWorkQueue";
 import { StudioImports } from "@/components/parent/studio/StudioImports";
 import Link from "next/link";
+import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { studioCatalog } from "@/server/studio/catalog";
@@ -23,6 +24,10 @@ import { StudioNav } from "@/components/parent/studio/StudioNav";
 import { StudioDashboardView } from "@/components/parent/studio/StudioDashboardView";
 import { readStudioDashboard } from "@/server/studio/dashboard";
 import { weekReturnTo, withReturnTo } from "@/lib/return-to";
+import { entrySubjectId, schoolSubjects } from "@/server/studio/week-prep";
+import { subjectAhead } from "@/server/studio/subject-ahead";
+import { subjectBaseMaterials } from "@/server/studio/prep-queue";
+import { SubjectAhead } from "@/components/parent/studio/SubjectAhead";
 export const maxDuration = 300;
 export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
   const { familyId } = await requireParentAccess(); const filters = await searchParams;
@@ -30,12 +35,38 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   if (filters.tab === "school") redirect(weekReturnTo(isCalendarDate(filters.date) ? weekMonday(filters.date) : null, isCalendarDate(filters.date) ? filters.date : null));
   const importTab = filters.tab === "course" || filters.tab === "video" || filters.tab === "book" || filters.tab === "materials" ? filters.tab : null;
   const imports = !!importTab;
-  const activeTab = imports ? "imports" : filters.tab === "week" ? "week" : filters.tab === "catalog" ? "catalog" : "overview";
+  const activeTab = imports ? "imports" : filters.tab === "week" ? "week" : filters.tab === "ahead" ? "ahead" : filters.tab === "catalog" ? "catalog" : "overview";
   if (imports) return <div className="mx-auto max-w-6xl"><StudioNav active="imports" from={`/parent/studio?tab=${filters.tab}`} /><StudioImports familyId={familyId} tab={importTab!} /></div>;
   if (activeTab === "overview") {
     const [dashboard, queues, autoPrep] = await Promise.all([readStudioDashboard(familyId), listPrepQueues(familyId, 1).catch(() => []), prepOverview(familyId).catch(() => null)]);
     return <div className="mx-auto max-w-6xl"><StudioNav active="overview" from="/parent/studio" /><StudioWorkQueue />
       <StudioDashboardView dashboard={dashboard} queue={queues[0] ?? null} budget={autoPrep ? { monthlyUsd: autoPrep.monthlyUsd, spent: autoPrep.spent, reserved: autoPrep.reserved } : null} />
+    </div>;
+  }
+  if (activeTab === "ahead") {
+    const { child } = await voiceActor(familyId);
+    const [subjects, autoPrep, records, books] = await Promise.all([schoolSubjects(familyId), prepOverview(familyId).catch(() => null), listSchoolEntries(familyId, child.id), subjectBaseMaterials(familyId)]);
+    const main = new Set((autoPrep?.subjects ?? []).filter(subject => subject.on).map(subject => subject.id));
+    // Alex 2026-12-15: the main subjects first; others only for an interesting or hard topic.
+    const ordered = [...subjects].sort((a, b) => Number(main.has(b.id)) - Number(main.has(a.id)) || a.name.localeCompare(b.name, "uk"));
+    const subject = ordered.find(item => item.id === filters.subject) ?? ordered[0] ?? null;
+    const plan = subject ? await subjectAhead(familyId, subject, records.entries, schoolToday(), view => entrySubjectId(view.entry, subjects)) : null;
+    const chip = "inline-flex min-h-11 items-center rounded-xl border px-3 text-sm font-bold";
+    const label = (work: NonNullable<NonNullable<typeof plan>["topics"][number]["work"]>) => work.state === "done" ? `Уже є ${work.kind === "deck" ? "презентація" : "урок"}` : work.state === "stuck" ? "Зупинилась" : "Готується";
+    return <div className="mx-auto max-w-6xl"><StudioNav active="ahead" from={`/parent/studio?tab=ahead${subject ? `&subject=${subject.id}` : ""}`} />
+      <h2 className="mb-1 text-2xl font-bold">Наперед за підручником</h2>
+      <p className="mb-3 max-w-3xl text-sm text-p-muted">Вибери предмет: видно, які теми вже підготовлені й до якої дійшла школа. Познач наступні теми (наприклад, 5–10) і запусти: кожна стане розширеним уроком з озвученою презентацією. Спочатку нічого не позначено, а підготовлені теми повторно не запускаються.</p>
+      <nav aria-label="Предмети" className="mb-4 flex flex-wrap gap-2">{ordered.map((item, index) => <Fragment key={item.id}>
+        {index > 0 && main.has(ordered[index - 1]!.id) && !main.has(item.id) && <span className="basis-full text-xs font-bold text-p-muted">Інші предмети — коли тема цікава або складна</span>}
+        <Link href={`/parent/studio?tab=ahead&subject=${item.id}`} aria-current={item.id === subject?.id ? "page" : undefined} className={`${chip} ${item.id === subject?.id ? "border-p-primary bg-p-primary text-white" : main.has(item.id) ? "border-p-primary" : "border-p-line"}`}>{item.name}</Link>
+      </Fragment>)}</nav>
+      {autoPrep && <AutoPrepPanel view={autoPrep} />}
+      {subject && plan ? <SubjectAhead key={subject.id} budget={autoPrep ? { left: autoPrep.left, estimateUsd: autoPrep.estimateUsd } : null} view={{
+        subject, book: books.get(subject.id) ?? null, next: plan.next, lastPrepared: plan.lastPrepared?.title ?? null,
+        lastSchool: plan.lastSchool?.school ? { title: plan.lastSchool.title, date: plan.lastSchool.school } : null,
+        topics: plan.topics.map((topic, index) => ({ id: topic.id, number: index + 1, title: topic.title, href: topic.href, school: topic.school,
+          work: topic.work ? { href: topic.work.href, label: label(topic.work), done: topic.work.state === "done", stuck: topic.work.state === "stuck" } : null })),
+      }} /> : <p className="text-sm text-p-muted">Шкільних предметів ще немає.</p>}
     </div>;
   }
   if (activeTab === "week") {
@@ -55,7 +86,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     return <div className="mx-auto max-w-6xl"><StudioNav active="week" from={weekReturnTo(week.monday)} />
       <nav aria-label="Тижні розкладу" className="mb-3 flex flex-wrap items-center gap-2">{week.previous && <Link href={`/parent/studio?tab=week&week=${week.previous}`} className={chip}>← Тиждень з {weekLabel(week.previous)}</Link>}<Link href="/parent/studio?tab=week" className={chip}>Найближчий тиждень</Link>{week.next && <Link href={`/parent/studio?tab=week&week=${week.next}`} className={chip}>Тиждень з {weekLabel(week.next)} →</Link>}</nav>
       <h2 className="mb-1 text-2xl font-bold">Тиждень з {weekLabel(week.monday)}</h2>
-      <p className="mb-3 max-w-3xl text-sm text-p-muted">Познач галочками потрібні уроки: окремо, цілим днем або цілим предметом. Уроки, де вчитель уже вказав тему, позначені одразу. Без кнопки «Підготувати» внизу нічого не створюється.</p>
+      <p className="mb-3 max-w-3xl text-sm text-p-muted">Познач галочками лише ті уроки, які треба підготувати: окремо, цілим днем, предметом або всі основні предмети одразу. Спочатку нічого не позначено, а вже підготовлені теми позначені й не вибираються повторно. Без кнопки «Підготувати» внизу нічого не створюється.</p>
       <p role={stale ? "status" : undefined} className={`mb-4 max-w-3xl text-sm ${stale ? "font-bold" : "text-p-muted"}`}>{synced ? `Розклад і ДЗ імпортовано ${new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kiev" }).format(synced)}.` : "Розклад ще не імпортовано."}{stale && " Учителі додають теми й ДЗ щодня, тож нових записів тут може не бути. "}{stale && <Link href="/parent/school" className="text-p-primary">Оновити імпорт у «Школі» →</Link>}</p>
       {autoPrep && <AutoPrepPanel view={autoPrep} />}
       <ElevenLabsQuota compact />

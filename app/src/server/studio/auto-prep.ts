@@ -24,9 +24,9 @@ export const AUTO_PREP_TOPIC_ESTIMATE_USD = 4;
 /** subjectIds: the subjects prepared automatically; null = the default set (AUTO_PREP_DEFAULT_SUBJECTS). */
 export interface AutoPrepSettings { version: 1; monthlyUsd: number; updatedAt: string; subjectIds?: string[] | null }
 
-/** Alex 2026-12-06: not every subject. By default the knowledge subjects that gain most from an
- * illustrated narrated lesson; foreign languages, arts, technologies, PE and health are left to the parent. */
-const DEFAULT_SUBJECT = /математ|алгебр|геометр|українська мова|література|історі|географ|природ|біолог|фізик|хімі/i;
+/** Alex 2026-12-15 (D-194): the main subjects, where we try to prepare every lesson, are maths, both literatures,
+ * Ukrainian, geography and history. Other subjects are prepared only for an interesting or hard topic. */
+const DEFAULT_SUBJECT = /математ|алгебр|геометр|українська мова|література|історі|географ/i;
 export function defaultAutoPrepSubject(name: string) { return DEFAULT_SUBJECT.test(name); }
 /** The subjects automatic preparation takes, from the parent's choice or the default set. */
 export function autoPrepSubjectIds(settings: Pick<AutoPrepSettings, "subjectIds"> | null, subjects: readonly { id: string; name: string }[]) {
