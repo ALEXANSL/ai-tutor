@@ -14,25 +14,27 @@ it("shows this month's spend against the limit and the subjects pre-ticked", () 
 
 const row = (key: string, extra: Partial<WeekPrepRow>): WeekPrepRow => ({ key, date: "2026-12-08", lessonId: key, homework: [], subject: "Історія", subjectKey: "history", started: null, topic: "Греція", time: "", existing: null, book: null, ...extra });
 
-it("pre-ticks the suggested lessons, marks prepared ones and shows the cost before the parent presses «Підготувати»", () => {
+it("D-194: ticks nothing on open, offers the main subjects as one button and marks prepared topics", () => {
   const html = renderToStaticMarkup(<WeekPrep days={[{ date: "2026-12-08", rows: [row("a", { suggested: true }), row("b", { prepared: true, topic: "Рим" })] }]} budget={{ left: 100, estimateUsd: 4 }} />);
-  expect(html).toContain("Підготувати (1)");
+  expect(html).not.toContain("Підготувати (");
+  expect(html).not.toContain("checked");
+  expect(html).toContain("Вибрати основні предмети (1)");
   expect(html).toContain("Уже готується або готово");
-  expect(html).toContain("Орієнтовно ≈ $4 за 1 урок");
+  expect(html).toContain("Уже підготовлено або готується: 1");
 });
 
 it("a ticked lesson stays a compact card: no wish form opens on the checkbox, details are behind the card", () => {
   const html = renderToStaticMarkup(<WeekPrep days={[{ date: "2026-12-08", rows: [row("a", { suggested: true }), row("b", {})] }]} budget={{ left: 100, estimateUsd: 4 }} />);
   expect(html).not.toContain("<dialog");
   expect(html).not.toContain("Побажання до цього уроку");
-  expect(html).toContain("Деталі й побажання");
+  expect(html).toContain("Деталі: Історія — Греція");
   expect(html).toContain("Додати в план: Історія — Греція");
 });
 
 it("D-189: picks a whole subject, only lessons with a teacher's topic, and links a started lesson back to its day", () => {
   const html = renderToStaticMarkup(<WeekPrep monday="2026-12-07" days={[{ date: "2026-12-11", rows: [
     row("a", {}), row("b", { topic: "", subject: "Математика", subjectKey: "math" }),
-    row("c", { prepared: true, started: { projectId: "11111111-1111-4111-8111-111111111111", label: "Готуємо уроки", done: false, stuck: false } }),
+    row("c", { prepared: true, started: { href: "/parent/studio/11111111-1111-4111-8111-111111111111", label: "Готуємо уроки", done: false, stuck: false } }),
   ] }]} budget={{ left: 100, estimateUsd: 4 }} />);
   expect(html).toContain("Вибрати цілий предмет");
   expect(html).toContain("Історія · 2");

@@ -14,15 +14,15 @@ export interface WeekPrepRow {
   subject: string; topic: string; time: string;
   /** D-189: groups the rows of one subject for «вибрати предмет». */
   subjectKey: string;
-  /** D-189: the lesson already started for this topic, with its state. */
-  started: { projectId: string; label: string; done: boolean; stuck: boolean } | null;
+  /** D-189/D-194: the lesson or presentation already made for this topic (any way), with its state. */
+  started: { href: string; label: string; done: boolean; stuck: boolean } | null;
   /** The lesson of this topic already in our base, if any (D-144). */
   existing: WeekTopicHint | null;
   /** The subject's book the Studio will use, e.g. підручник «…». */
   book: string | null;
   /** D-157a: this topic was already started (not suggested again). */
   prepared?: boolean;
-  /** D-157a: pre-ticked — a teacher topic in a subject the parent wants prepared. */
+  /** D-194: a teacher topic in one of the parent's main subjects (never pre-ticked, one button picks them). */
   suggested?: boolean;
 }
 const HOW: Record<WeekTopicHint["how"], string> = { linked: "прив’язано у «Школі»", matched: "за темою зі щоденника", homework: "за темою й параграфом ДЗ", predicted: "тему в щоденнику не вказано, наступний урок після останньої відомої теми" };
@@ -45,7 +45,8 @@ export function WeekPrep({ days, monday = null, defaultBudget = 3, budget: month
   }, [rows]);
   const [only, setOnly] = useState("");
   const back = (date: string) => weekReturnTo(monday, date);
-  const [picked, setPicked] = useState<string[]>(() => rows.filter(row => row.suggested).map(row => row.key).slice(0, SCHOOL_WEEK_QUEUE_MAX));
+  // D-194 (Alex 2026-12-15): nothing is ticked when the page opens; many subjects are not prepared at all.
+  const [picked, setPicked] = useState<string[]>([]);
   const [wishes, setWishes] = useState<Record<string, string>>({});
   const [practice, setPractice] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
@@ -76,6 +77,8 @@ export function WeekPrep({ days, monday = null, defaultBudget = 3, budget: month
   const allKeys = openKeys(rows);
   const allPicked = allKeys.length > 0 && allKeys.every(key => picked.includes(key));
   const topicKeys = openKeys(rows.filter(row => row.lessonId && row.topic.trim().length >= 3));
+  const mainKeys = openKeys(rows.filter(row => row.suggested));
+  const preparedCount = rows.filter(row => row.prepared).length;
   const shownDays = only ? days.map(day => ({ ...day, rows: day.rows.filter(row => row.subjectKey === only) })).filter(day => day.rows.length) : days;
 
   const launch = () => start(async () => {
@@ -98,11 +101,13 @@ export function WeekPrep({ days, monday = null, defaultBudget = 3, budget: month
   return <div className="space-y-6">
     <section aria-label="Швидкий вибір" className="space-y-3 rounded-2xl border border-p-line bg-p-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
+        {mainKeys.length > 0 && <button type="button" className={`${chip} ${mainKeys.every(key => picked.includes(key)) ? "border-p-primary" : ""}`} onClick={() => toggle(mainKeys, !mainKeys.every(key => picked.includes(key)))}>{mainKeys.every(key => picked.includes(key)) ? "Прибрати основні предмети" : `Вибрати основні предмети (${mainKeys.length})`}</button>}
         {topicKeys.length > 0 && <button type="button" className={chip} onClick={() => toggle(topicKeys, !topicKeys.every(key => picked.includes(key)))}>{topicKeys.every(key => picked.includes(key)) ? "Прибрати уроки з темою" : `Лише уроки з темою від учителя (${topicKeys.length})`}</button>}
         <button type="button" className={chip} onClick={() => toggle(allKeys, !allPicked)}>{allPicked ? "Прибрати весь тиждень" : "Вибрати весь тиждень"}</button>
         {picked.length > 0 && <button type="button" className={chip} onClick={() => { setPicked([]); setQueueId(null); setNote(""); }}>Зняти всі галочки</button>}
         {note && <span role="status" className="text-sm font-bold">{note}</span>}
       </div>
+      {preparedCount > 0 && <p className="text-sm text-p-muted">Уже підготовлено або готується: {preparedCount}. Такі уроки позначені й не вибираються кнопками, щоб не робити другий урок тієї самої теми.</p>}
       <div>
         <p className="mb-2 text-sm font-bold">Вибрати цілий предмет</p>
         <div className="flex flex-wrap gap-2">{subjects.map(subject => {
@@ -114,39 +119,44 @@ export function WeekPrep({ days, monday = null, defaultBudget = 3, budget: month
         <select value={only} onChange={event => setOnly(event.target.value)} className={`${parentInput} mt-1`}><option value="">Усі предмети</option>{subjects.map(subject => <option key={subject.key} value={subject.key}>{subject.name}</option>)}</select>
       </label>
     </section>
-    {shownDays.map(day => {
+    {/* D-194 (Alex 2026-12-15): the week as day blocks, like the school diary; compact rows with a checkbox. */}
+    <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">{shownDays.map(day => {
       const keys = openKeys(day.rows);
       const dayPicked = keys.length > 0 && keys.every(key => picked.includes(key));
-      return <section key={day.date} id={`day-${day.date}`} aria-label={dayLabel(day.date)} className="scroll-mt-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold first-letter:uppercase">{dayLabel(day.date)}</h2>
-          {keys.length > 0 && <button type="button" className={chip} onClick={() => toggle(keys, !dayPicked)}>{dayPicked ? "Прибрати день" : only ? "Вибрати цей предмет у цей день" : "Вибрати весь день"}</button>}
+      return <section key={day.date} id={`day-${day.date}`} aria-label={dayLabel(day.date)} className="scroll-mt-4 overflow-hidden rounded-2xl border border-p-line bg-p-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-p-line bg-p-bg px-3 py-2">
+          <h2 className="text-base font-bold first-letter:uppercase">{dayLabel(day.date)}</h2>
+          {keys.length > 0 && <button type="button" className="min-h-11 rounded-xl px-2 text-sm font-bold text-p-primary" onClick={() => toggle(keys, !dayPicked)}>{dayPicked ? "Прибрати день" : only ? "Вибрати в цей день" : "Вибрати день"}</button>}
         </div>
-        <ol className="space-y-3">{day.rows.map(row => {
+        <ol className="divide-y divide-p-line">{day.rows.map(row => {
           const on = picked.includes(row.key);
           const extras = [row.homework.length ? "+ розбір ДЗ" : "", row.existing ? fresh.includes(row.key) ? "новий урок" : "розширений урок" : "", practice.includes(row.key) ? "текстова практика" : "", wishes[row.key]?.trim() ? "є побажання" : ""].filter(Boolean);
-          return <li key={row.key} className={`flex min-w-0 flex-wrap items-stretch gap-1 rounded-2xl border bg-p-surface ${on ? "border-p-primary" : "border-p-line"}`}>
-            <label className="flex min-h-14 min-w-12 shrink-0 cursor-pointer items-start justify-center pl-3 pt-4">
+          const number = row.lessonId ? row.time.match(/^(\d+) урок/)?.[1] ?? "" : "ДЗ";
+          return <li key={row.key} className={`flex min-w-0 flex-wrap items-start gap-1 ${on ? "bg-[color-mix(in_srgb,var(--p-primary)_8%,transparent)]" : ""}`}>
+            <label className="flex min-h-12 min-w-12 shrink-0 cursor-pointer items-start justify-center pl-2 pt-3">
               <input type="checkbox" className="h-6 w-6" aria-label={`Додати в план: ${row.subject}${row.topic ? ` — ${row.topic}` : ""}`} checked={on} onChange={event => toggle([row.key], event.target.checked)} />
             </label>
-            <button type="button" onClick={() => setOpened(row.key)} aria-label={`Деталі: ${row.subject}${row.topic ? ` — ${row.topic}` : ""}`} className="min-w-0 flex-1 rounded-r-2xl py-3 pr-3 text-left">
-              {row.prepared && !row.started && <span className="mb-1 inline-block rounded-lg bg-p-bg px-2 py-0.5 text-xs font-bold">Уже готується або готово</span>}
-              <span className="block text-xs font-semibold text-p-muted">{row.lessonId ? row.time || "Урок" : "ДЗ без уроку в цей день"}</span>
-              <span className="block break-words text-lg font-bold">{row.subject}</span>
-              <span className={`block break-words text-sm ${row.topic || row.homework.some(item => item.topic) ? "" : "italic text-p-muted"}`}>{row.topic || (row.homework.find(item => item.topic)?.topic ?? "Тему в щоденнику ще не вказано")}</span>
-              {extras.length > 0 && <span className="mt-1 block text-xs text-p-muted">{extras.join(" · ")}</span>}
-              <span className="mt-1 block text-xs font-bold text-p-primary">Деталі й побажання ›</span>
+            <button type="button" onClick={() => setOpened(row.key)} aria-label={`Деталі: ${row.subject}${row.topic ? ` — ${row.topic}` : ""}`} className="flex min-w-0 flex-1 gap-2 py-2.5 pr-3 text-left">
+              <span className="w-6 shrink-0 pt-0.5 text-center text-sm font-bold text-p-muted">{number}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block break-words font-bold leading-snug">{row.subject}</span>
+                <span className={`block break-words text-sm leading-snug ${row.topic || row.homework.some(item => item.topic) ? "" : "italic text-p-muted"}`}>{row.topic || (row.homework.find(item => item.topic)?.topic ?? "Тему в щоденнику ще не вказано")}</span>
+                {row.prepared && !row.started && <span className="mt-1 inline-block rounded-lg bg-p-bg px-2 py-0.5 text-xs font-bold">Уже готується або готово</span>}
+                {extras.length > 0 && <span className="mt-1 block text-xs text-p-muted">{extras.join(" · ")}</span>}
+              </span>
+              <span aria-hidden="true" className="shrink-0 self-center text-lg text-p-muted">›</span>
             </button>
-            {row.started && <Link href={withReturnTo(`/parent/studio/${row.started.projectId}`, back(row.date))} className={`mx-3 mb-3 inline-flex min-h-11 basis-full items-center justify-center self-center rounded-xl px-3 text-sm font-bold sm:m-2 sm:basis-auto ${row.started.done ? "bg-p-primary text-white" : row.started.stuck ? "border border-p-danger text-p-danger" : "border border-p-primary text-p-primary"}`}>{row.started.done ? "✓ " : row.started.stuck ? "⚠ " : "⏳ "}{row.started.label} ›</Link>}
+            {row.started && <Link href={withReturnTo(row.started.href, back(row.date))} className={`mx-3 mb-2 ml-14 inline-flex min-h-11 basis-full items-center justify-center rounded-xl px-3 text-sm font-bold ${row.started.done ? "bg-p-primary text-white" : row.started.stuck ? "border border-p-danger text-p-danger" : "border border-p-primary text-p-primary"}`}>{row.started.done ? "✓ " : row.started.stuck ? "⚠ " : "⏳ "}{row.started.label} ›</Link>}
           </li>;
         })}</ol>
       </section>;
-    })}
+    })}</div>
 
     {openRow && <RowDialog row={openRow} onClose={() => setOpened(null)}>
       <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-p-line p-3 font-bold">
         <input type="checkbox" className="h-6 w-6" checked={picked.includes(openRow.key)} onChange={event => toggle([openRow.key], event.target.checked)} />У плані підготовки
       </label>
+      {openRow.prepared && <p role="note" className="rounded-xl border border-p-line p-3 text-sm"><span className="font-bold">Ця тема вже підготовлена або готується.</span> Галочку став лише тоді, коли справді потрібен ще один, інший урок.{openRow.started && <> <Link href={withReturnTo(openRow.started.href, back(openRow.date))} className="font-bold text-p-primary">Відкрити наявний ›</Link></>}</p>}
       {openRow.homework.length > 0 && <ul className="space-y-1 text-sm">{openRow.homework.map(item => <li key={item.id} className="whitespace-pre-wrap break-words"><span className="font-bold">ДЗ{item.topic ? ` · ${item.topic}` : ""}: </span>{item.text || "текст завдання не вказано"}{item.files > 0 && <span className="block text-xs text-p-muted">Файлів учителя: {item.files} (у застосунок не імпортуються, ШІ спиратиметься на тему й параграф)</span>}</li>)}</ul>}
       {openRow.lessonId && (openRow.existing
         ? <div className="space-y-2 text-sm">
