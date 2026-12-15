@@ -27,7 +27,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { registerJobHandler } from "@/server/jobs/runner";
 import { getDeck, pdfPath, pptxPath, updateDeck, WORK_TYPE } from "./store";
-import { speakerNotes } from "./notes";
+import { narrationFromNotes, speakerNotes } from "./notes";
 import { deckRetry } from "./retry";
 import { deckSlotsBusy, deckWaitSeconds } from "./slots";
 import { renderDeckPdf } from "./convert";
@@ -172,7 +172,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         : { state: "ready", retry: null, video: { state: "pending" }, generated: { ...generated, layoutOnly: undefined } });
       return { requeue: true as const };
     }
-    await updateDeck(family, id, deck, { retry: null, slides: notes.map((note, i) => ({ notes: note, narration: generated?.plan?.slides[i]?.narration ?? "", ready: false })) });
+    await updateDeck(family, id, deck, { retry: null, slides: notes.map((note, i) => ({ notes: note, narration: generated?.plan?.slides[i]?.narration ?? narrationFromNotes(note) ?? "", ready: false })) });
     return { requeue: true as const };
   }
   const index = deck.slides.findIndex(s => !s.ready);

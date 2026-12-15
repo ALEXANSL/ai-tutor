@@ -33,3 +33,12 @@ export function speakerNotes(bytes: Uint8Array): string[] {
   if (!notes.length) throw new Error("У PPTX не знайдено слайдів.");
   return notes;
 }
+
+/** A ready voice script in the speaker notes (D-201): a deck made outside the app (ChatGPT kit,
+ * docs/chatgpt-kit) writes «ОЗВУЧКА: …» into each slide's notes. That text is voiced word for word,
+ * with no AI call; without the marker (or when it is too long) the AI writes the narration as before. */
+export function narrationFromNotes(note: string): string | null {
+  const match = note.match(/^\s*(?:🎙️?\s*)?(?:ОЗВУЧКА|NARRATION)\s*[:：]\s*([\s\S]+)$/iu);
+  const text = match?.[1]?.trim() ?? "";
+  return text && text.length <= 4000 ? text : null;
+}
