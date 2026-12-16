@@ -22,6 +22,8 @@ const descriptions: Record<string,string> = {
  "STUDIO-AI-RESPONSE-STATE":"Сервіс повернув витрати, але не підтвердив завершення відповіді.",
  "STUDIO-AI-NO-OUTPUT":"Сервіс повернув відомі витрати, але не надав тексту результату.",
  "STUDIO-SOURCE-INTEGRITY":"Збережений текст або його метадані не пройшли перевірку цілісності.", "STUDIO-SOURCE-STORE":"Не вдалося підтвердити збереження опорних матеріалів.", "STUDIO-SOURCE-PART-SIZE":"Пакет вихідного тексту перевищив місткість збереження.", "STUDIO-SOURCE-NOTE-REF":"Нотатка не узгоджена з діапазоном збереженого джерела.", "STUDIO-SOURCE-NOTE-SIZE":"Обсяг опорної нотатки перевищив місткість збереження.",
+ "STUDIO-BUDGET":"Вичерпано місячний ліміт витрат на ШІ, тому нові платні виклики зупинено. Збільш ліміт у «Бюджет і моделі» або дочекайся нового місяця, потім натисни «Перезапустити».",
+ "STUDIO-CONFIG":"Модель або ключ ШІ для цього етапу не налаштовано. Перевір «Бюджет і моделі», потім натисни «Перезапустити».",
  "STUDIO-RESULT-CONTEXT":"Контекст етапу змінився; стару відповідь не застосовано до іншого матеріалу.",
  "STUDIO-PLAN-COUNT":"План містить іншу кількість уроків, ніж замовлено.", "STUDIO-PLAN-DUPLICATE":"У плані повторюються назви уроків.",
  "STUDIO-SOURCE-REF":"Результат посилається на джерело, якого не було в цьому запиті.", "STUDIO-SOURCE-PLAN":"План посилається на відсутні частини джерела.", "STUDIO-SOURCE-COVERAGE":"Не всі частини матеріалу призначено урокам або обґрунтовано виключено.",
@@ -36,6 +38,9 @@ export function studioFailureDiagnostic(error:unknown, phase:StudioProject["phas
   const code=error.code==="timeout"?"STUDIO-AI-TIMEOUT":error.code==="network"?"STUDIO-AI-NETWORK":error.code==="invalid_schema"?"STUDIO-AI-REQUEST-SCHEMA":[401,403].includes(error.status??0)?"STUDIO-AI-AUTH":error.status===429?"STUDIO-AI-RATE":error.status!==null&&error.status>=400?"STUDIO-AI-HTTP":"STUDIO-AI-RESPONSE";
   return{phase,code,paths:[],category:"processing",at:new Date().toISOString(),...(["openai","anthropic","gemini"].includes(error.provider)?{provider:error.provider}:{}),...(error.status!==null?{status:error.status}:{})};
  }
+ // Budget and configuration stops are not processing faults: name them so the parent knows what to do.
+ if(error instanceof Error&&error.name==="BudgetBlockedError")return{phase,code:"STUDIO-BUDGET",paths:[],category:"processing",at:new Date().toISOString()};
+ if(error instanceof Error&&error.name==="AiNotConfiguredError")return{phase,code:"STUDIO-CONFIG",paths:[],category:"processing",at:new Date().toISOString()};
  if(error instanceof StudioCapturedOutputError && descriptions[error.failure.code])return{phase,code:error.failure.code,paths:error.failure.paths,category:"content",at:new Date().toISOString()};
  if(error instanceof z.ZodError)return{phase,code:"STUDIO-SCHEMA",paths:error.issues.slice(0,8).map(issue=>issue.path.map(value=>typeof value==="number"?String(value):String(value).replace(/[^a-zA-Z0-9_]/g,"").slice(0,40)).join(".")||"result"),category:"content",at:new Date().toISOString()};
  const match=error instanceof Error?/^(STUDIO-[A-Z-]+)(?::|$)/.exec(error.message):null;
