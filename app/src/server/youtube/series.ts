@@ -42,6 +42,19 @@ export async function syncSeriesPlaylist(access: string, family: string, series:
   return playlistId;
 }
 
+/** Episodes whose link points at a stuck upload lose that link (their file, if any, can go up again). Returns how many. */
+export async function unlinkBrokenEpisodes(family: string, series: SeriesRef[], broken: ReadonlySet<string>) {
+  let n = 0;
+  for (const s of series) for (const [index, e] of s.episodes.entries()) {
+    const id = youtubeId(e.videoUrl);
+    if (!id || !broken.has(id)) continue;
+    await setEpisodeVideo(family, s.id, index, null);
+    e.videoUrl = undefined;
+    n++;
+  }
+  return n;
+}
+
 /** The parent's «Майстерня сценаріїв» series that may have videos on the channel. */
 export async function channelSeries(family: string): Promise<SeriesRef[]> {
   const { data } = await forFamily(family).select("jobs", "id,payload").eq("type", SCENARIO_SERIES).returns<{ id: string; payload: ScenarioSeries }[]>();

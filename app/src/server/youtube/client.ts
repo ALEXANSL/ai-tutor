@@ -219,7 +219,21 @@ export async function upsertPlaylistSection(access: string, title: string, playl
 export interface ChannelVideo {
   id: string;
   snippet: { title: string; publishedAt?: string; description?: string; tags?: string[]; categoryId?: string; defaultLanguage?: string; defaultAudioLanguage?: string };
-  status: { privacyStatus: YouTubePrivacy; publishAt?: string; embeddable?: boolean; license?: string; publicStatsViewable?: boolean; selfDeclaredMadeForKids?: boolean; madeForKids?: boolean };
+  status: { privacyStatus: YouTubePrivacy; publishAt?: string; embeddable?: boolean; license?: string; publicStatsViewable?: boolean; selfDeclaredMadeForKids?: boolean; madeForKids?: boolean;
+    /** "uploaded" while YouTube still processes it; "processed" when it plays; failed/rejected/deleted never will. */
+    uploadStatus?: "uploaded" | "processed" | "failed" | "rejected" | "deleted" };
+}
+
+/**
+ * Alex 2026-12-16 («Земля і Місяць… на ютюб висить вже добу — обробляється»): an upload cut off half way
+ * (the server ran out of memory on 2026-12-15) leaves a video that never finishes processing. Such a video
+ * is not an episode on the channel: it must not be linked, and an episode linked to it goes up again.
+ */
+export function brokenUpload(video: ChannelVideo, now = Date.now()) {
+  const status = video.status.uploadStatus;
+  if (status === "failed" || status === "rejected" || status === "deleted") return true;
+  const at = video.snippet.publishedAt ? Date.parse(video.snippet.publishedAt) : NaN;
+  return status === "uploaded" && Number.isFinite(at) && now - at > 6 * 60 * 60_000;
 }
 
 /** Every video uploaded to the channel (its "uploads" list), up to 500. */
