@@ -170,7 +170,9 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
       <button type="button" className={button} onClick={() => void explain()}>Пояснити</button>
       <button className={button} aria-label={full ? "Вийти з повного екрана" : undefined} onClick={() => void toggleFull()}>{full ? "✕ Вийти" : "Повний екран"}</button>{full && autoToggle}
     </nav>
-    <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-2xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" /></div>
+    <div className={(full ? "min-h-0 flex-1" : "h-[clamp(12rem,56dvh,40rem)]") + " relative overflow-hidden rounded-2xl bg-black"}><canvas key={`slide-${index}`} ref={canvas} aria-label={`Слайд ${index + 1}`} className="absolute inset-0 block h-full w-full object-contain" />
+      {/* Alex 2026-12-16: a slow network left a bare black box («чому чорний екран?»): say the slide is on its way. */}
+      {drawn !== index && !error && <div role="status" className="absolute inset-0 grid place-items-center text-white"><span className="flex flex-col items-center gap-3 font-bold"><Vohnyk mood="calm" sparks={false} className="h-14 w-14 motion-safe:animate-pulse" />Завантажую слайд…</span></div>}</div>
     <div role="group" aria-label={`Слайд ${index + 1} із ${scripts.length}`} className="flex shrink-0 flex-wrap items-center justify-center gap-1.5">
       {scripts.map((_, i) => <button key={i} type="button" data-slide={i} aria-label={`Перейти до слайда ${i + 1}`} aria-current={i === index ? "step" : undefined} onClick={() => go(i)} className="grid h-8 min-w-8 place-items-center">
         <span aria-hidden="true" className={"block h-3 rounded-full transition-all " + (i === index ? "w-8 bg-primary" : i < index ? "w-3 bg-secondary" : "w-3 bg-current/25")} />
