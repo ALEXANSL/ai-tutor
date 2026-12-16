@@ -9,12 +9,13 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import {
   addToPlaylist, createPlaylist, describePlaylist, markMadeForKids, tuneChannelSearch, myPlaylists, myUploads, playlistItems, playlistVideoIds, removeFromPlaylist, renamePlaylist, setChannelTrailer, setVideoPrivacy, updateVideoSnippet,
   upsertPlaylistSection, upsertSinglePlaylistSection, YOUTUBE_EDUCATION_CATEGORY, type ChannelVideo,
+  brokenUpload,
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
 import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
 import { lessonChapters } from "./chapters";
-import { channelSeries, findSeriesVideos, tidySeries } from "./series";
+import { channelSeries, findSeriesVideos, tidySeries, unlinkBrokenEpisodes } from "./series";
 import { distinctTitles } from "./titles";
 import { publicTextProblem } from "@/lib/youtube-public-text";
 
@@ -182,7 +183,10 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   // Lesson videos never become cartoon episodes by a look-alike title.
   const lessonIds = new Set(videos.filter(v => lessons.some(d => d.youtube?.videoId === v.id) || matchLesson(v.snippet.title, lessons)).map(v => v.id));
   // A private video is never an episode (2026-12-09: the wrong upload of episode 1 is private, the right one is public).
-  const seriesFound = findSeriesVideos(series, videos.filter(v => v.status.privacyStatus !== "private"), lessonIds);
+  // A stuck upload (never finishes processing) is not an episode: unlink it so the episode goes up again (2026-12-16).
+  const broken = new Set(videos.filter(v => brokenUpload(v)).map(v => v.id));
+  if (broken.size) await unlinkBrokenEpisodes(family, series, broken).catch(e => console.error(`unlink broken episodes failed: ${(e as Error).message}`));
+  const seriesFound = findSeriesVideos(series, videos.filter(v => v.status.privacyStatus !== "private" && !broken.has(v.id)), lessonIds);
   const seriesVideos = new Set(seriesFound.keys());
   report.videos = videos.length;
 
