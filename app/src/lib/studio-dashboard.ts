@@ -14,6 +14,8 @@ export interface DashboardProgress { steps: string[]; active: number; detail: st
 export interface DashboardItem {
   id: string; kind: "lesson" | "presentation"; title: string; subject: string; href: string; status: string; updatedAt: string;
   progress?: DashboardProgress;
+  /** D-204: a stopped item whose lesson already exists again (being prepared, ready or published). */
+  duplicate?: boolean;
 }
 export interface StudioDashboard {
   working: DashboardItem[]; ready: DashboardItem[]; attention: DashboardItem[];
@@ -47,6 +49,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
   const working: DashboardItem[] = [], ready: DashboardItem[] = [], attention: DashboardItem[] = [];
   let published = 0;
+  const liveTitles: DashboardItem[] = [];
   for (const row of projects) {
     const state = row.state as StudioState;
     const base = { id: row.id, kind: "lesson" as const, title: (row.title || row.requestTitle || "Урок без назви").trim(), subject: subjectOf(row.subjectId, row.subjectName),
@@ -55,7 +58,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     else if (ATTENTION.has(row.state)) attention.push(base);
     // A presentation-only project hands over to its presentation: the presentation row shows it from here.
     else if (row.state === "ready" && row.output !== "presentation") ready.push({ ...base, status: "Готово: переглянь і опублікуй" });
-    else if (row.state === "published") published += 1;
+    else if (row.state === "published") { published += 1; liveTitles.push(base); }
   }
   for (const row of decks) {
     const base = { id: row.id, kind: "presentation" as const, title: (row.title || "Презентація").trim(), subject: subjectOf(row.subjectId),
@@ -64,8 +67,12 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
     else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась" });
     else if (row.state === "ready" && !yes(row.published)) ready.push({ ...base, status: row.video === "pending" ? "Можна переглядати · відео MP4 ще збирається" : "Готово: переглянь і опублікуй", progress: row.video === "pending" ? progress : undefined });
-    else if (row.state === "ready") published += 1;
+    else if (row.state === "ready") { published += 1; liveTitles.push(base); }
   }
   const newest = (a: DashboardItem, b: DashboardItem) => b.updatedAt.localeCompare(a.updatedAt);
-  return { working: working.sort(newest), ready: ready.sort(newest), attention: attention.sort(newest), published };
+  // D-204: Alex makes a new lesson when one stops; the stopped copy is then only clutter.
+  const key = (subject: string, title: string) => `${subject}|${title.toLocaleLowerCase("uk").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+  const alive = new Set(liveTitles.concat(working, ready).map(item => key(item.subject, item.title)));
+  const marked = attention.map(item => alive.has(key(item.subject, item.title)) ? { ...item, duplicate: true } : item);
+  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), published };
 }
