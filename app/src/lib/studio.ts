@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { QualityReview, StoredResearch } from "./quality";
+import { COURSE_MEDIA_MAX, courseMediaSchema } from "./course-media";
 export const STUDIO_PLAN_BATCH_SIZE = 6;
 export const STUDIO_MAX_QUIZZES = 24;
 export const STUDIO_MAX_BLOCKS = 24;
@@ -24,7 +25,10 @@ export const studioRequestSchema = z.object({
   alsoEnglish: z.boolean().optional(),
   /** D-200: this project is the language version of another (Ukrainian) adult course. */
   versionOf: z.string().uuid().optional(),
+  /** D-203: the author's own screenshots for the course's presentations (each with what it shows). */
+  media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional(),
 }).strict().superRefine((value, ctx) => {
+  if (value.media?.length && value.output !== "presentation") ctx.addIssue({ code: "custom", message: "Свої скріншоти потрапляють лише в озвучені презентації." });
   if (value.audience === "adult" && (value.mode !== "course" || value.subjectId || value.topicId || value.targetLanguage)) ctx.addIssue({ code: "custom", message: "Курс для дорослих не прив’язується до шкільного предмета чи уроку." });
   if (value.audience !== "adult" && (value.language === "en" || value.alsoEnglish || value.versionOf)) ctx.addIssue({ code: "custom", message: "Англійська версія курсу — лише для курсів для дорослих." });
   if (value.language === "en" && value.alsoEnglish) ctx.addIssue({ code: "custom", message: "Англійський курс уже є англійською версією." });

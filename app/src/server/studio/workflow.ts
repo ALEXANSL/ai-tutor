@@ -21,6 +21,7 @@ import { createStudioProject, readStudioProject, saveStudioProject, STUDIO_STEP 
 import { callStudioModel, studioModelConfig, studioReservation, type StudioRole } from "./model";
 import { studioAudienceRules, studioSystem } from "./prompts";
 import { canMakeEnglishVersion, startEnglishVersion } from "./language-versions";
+import { courseMediaPrefix } from "@/lib/course-media";
 import { mergeStudioSourceNotes, reusePreparedLessonSources, applyStudioSourceTask, isStudioSourcePhase, prepareStudioLessonSources, studioLessonModelSources, studioPlanSources, studioSourceTask, validateStudioSourcePlan } from "./source-orchestration";
 import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
@@ -43,6 +44,8 @@ export async function scheduleStudio(familyId: string, id: string, token: string
   await enqueueJob(familyId, STUDIO_STEP, { projectId: id, token }, { dedupeKey: `studio:${id}:${token}`, maxAttempts: 1 });
 }
 export async function startStudio(familyId: string, raw: StudioRequest, requestId: string, revisionRequestId?: string): Promise<string> {
+  // D-203: a screenshot is only ever this family's own upload.
+  if (raw.media?.some(item => !item.path.startsWith(courseMediaPrefix(familyId)))) throw new Error("Скріншот не знайдено серед твоїх завантажень. Додай його ще раз.");
   const request = await placeStudioRequest(familyId, raw);
   const existing = await readStudioProject(familyId, requestId);
   if (existing) { if (!isDeepStrictEqual(existing.request, request)) throw new Error("Ця чернетка вже має інший запит. Створи нову з оновленими полями."); return requestId; }
@@ -174,6 +177,11 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   if (project.phase === "author" && project.request.output === "presentation") {
     const sources = await studioLessonModelSources(job.family_id, project);
     await queueStudioPresentation(job.family_id, id, project, sources);
+    // D-203: a course of presentations starts its English version too, once the Ukrainian plan is complete.
+    if (project.request.alsoEnglish && canMakeEnglishVersion(project)) {
+      await startEnglishVersion(job.family_id, id, project).catch(error => console.error("studio english version failed", id, error instanceof Error ? error.message : error));
+      project = await readStudioProject(job.family_id, id) ?? project;
+    }
     const cursor = project.cursor + 1;
     const finished = cursor >= project.plan!.lessons.length;
     await saveStudioProject(job.family_id, id, project, { cursor: finished ? project.cursor : cursor,

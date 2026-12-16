@@ -48,9 +48,10 @@ function foreignLesson(text: string) {
   return words.filter(w => /[A-Za-z]/.test(w)).length > Math.max(3, words.length * 0.15);
 }
 
-export function speechText(narration: string): string {
+/** D-203: `english` — an English course module: read as written, no Ukrainian spellings. */
+export function speechText(narration: string, english = false): string {
   let text = narration.trim().replace(/\s+/g, " ");
-  if (!foreignLesson(text)) {
+  if (!english && !foreignLesson(text)) {
     // "кіт.jpg", "пісня.mp3", ".mp4": the dot before a file extension is said aloud.
     text = text.replace(FILE, (_whole, name: string, ext: string) => `${name ? name + " " : ""}крапка ${SPOKEN[ext.toLowerCase()]}`);
     text = text.replace(/\b(wi-fi|e-mail)\b/gi, w => SPOKEN[w.toLowerCase()]!);

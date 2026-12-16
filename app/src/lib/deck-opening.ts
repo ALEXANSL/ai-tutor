@@ -23,23 +23,41 @@ function joined(items: string[]) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} і ${items[items.length - 1]}`;
 }
 
+/** D-203: who a course module speaks to (absent: a child's lesson in Ukrainian). */
+export interface DeckVoiceOptions { audience?: "adult"; language?: "en" }
+
 /** What the voice says on the title slide (about 8–12 seconds). */
-export function coverNarration(title: string, promise: string[] = []) {
+export function coverNarration(title: string, promise: string[] = [], course: DeckVoiceOptions = {}) {
+  if (course.language === "en") {
+    const list = promise.length < 2 ? promise.join("") : `${promise.slice(0, -1).join(", ")} and ${promise[promise.length - 1]}`;
+    return promise.length ? `“${title}”. In the next few minutes you will learn ${list}. Let’s begin.` : `“${title}”. Let’s begin.`;
+  }
+  if (course.audience === "adult") return promise.length ? `«${title}». За ці хвилини ви дізнаєтеся: ${joined(promise)}. Почнімо.` : `«${title}». Почнімо.`;
   if (!promise.length) return `Тема уроку — «${title}». Почнімо!`;
   return `«${title}». За ці хвилини ти дізнаєшся: ${joined(promise)}. Почнімо!`;
 }
 
 export const OUTRO_HEADING = "Що далі?";
 export const CHANNEL_HANDLE = "youtube.com/@AI-TUTOR-UA";
+/** D-203: adult course modules lead to the adult channel, never to the children's one. */
+export const ADULT_CHANNEL_HANDLE = "youtube.com/@AI-TUTOR-EDU";
+export const channelHandle = (course: DeckVoiceOptions = {}) => course.audience === "adult" ? ADULT_CHANNEL_HANDLE : CHANNEL_HANDLE;
 
-/** The last slide: an invitation to watch the subject's other lessons one after another. */
-export function outroSlide() {
+/** The last slide: an invitation to watch the subject's other lessons one after another
+ * (D-203: for a course module, the next module of the course). */
+export function outroSlide(course: DeckVoiceOptions = {}) {
+  const text = course.language === "en"
+    ? { heading: "What’s next?", takeaway: "The next modules of this course are in the playlist on the AI-TUTOR-EDU channel",
+      narration: "Want to go further? The next modules of this course are in one playlist on the AI-TUTOR-EDU channel. Watch them in order and put each checklist into practice. See you in the next module." }
+    : course.audience === "adult"
+      ? { heading: OUTRO_HEADING, takeaway: "Наступні модулі курсу — у плейлисті на каналі AI-TUTOR-EDU",
+        narration: "Наступні модулі цього курсу зібрані в одному плейлисті на каналі AI-TUTOR-EDU. Дивіться їх по черзі й одразу застосовуйте чек-листи на практиці. До зустрічі в наступному модулі." }
+      : { heading: OUTRO_HEADING, takeaway: "Більше уроків з цього предмета — у плейлисті на каналі AI-TUTOR",
+        narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі AI-TUTOR. Увімкни його й дивись уроки один за одним. До зустрічі!" };
   return {
-    outro: true as const, heading: OUTRO_HEADING,
-    takeaway: "Більше уроків з цього предмета — у плейлисті на каналі AI-TUTOR",
+    outro: true as const, ...text,
     caption: "", visualType: "none" as const, visual: { kind: "none" as const },
     places: [], photoQuery: "", imagePrompt: "", diagram: { layout: "cards" as const, items: [] },
-    narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі AI-TUTOR. Увімкни його й дивись уроки один за одним. До зустрічі!",
   };
 }
 

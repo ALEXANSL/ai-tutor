@@ -1,4 +1,5 @@
 "use server";
+import { isAdultDeck } from "@/lib/narrated-deck";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
@@ -148,6 +149,8 @@ async function setDeckPublished(familyId: string, id: string, published: boolean
   if (!deck || deck.state !== "ready" || !deck.slides.length || !deck.slides.every(s => s.ready && s.narration)) throw new Error("Публікація доступна після озвучення всіх слайдів.");
   // D-182: «Від автора» goes to the YouTube channel by itself; it is not a lesson for the child.
   if (published && deck.digest) throw new Error("Ролик «Від автора» — лише для YouTube, дитині його не публікуємо.");
+  // D-203: an adult course module is never shown to the child.
+  if (published && isAdultDeck(deck)) throw new Error("Модуль курсу для дорослих дитині не публікується.");
   if (published && deck.generated?.standaloneCourse) {
     const activated = await forFamily(familyId).update("subjects", { active: true }).eq("id", deck.subjectId).eq("kind", "course");
     if (activated.error) throw new Error("Не вдалося активувати курс для презентації.");
@@ -288,6 +291,7 @@ export async function uploadDeckToYouTube(id: string) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck) throw new Error("Презентацію не знайдено.");
+  if (isAdultDeck(deck)) throw new Error("Модуль курсу для дорослих піде на канал дорослих курсів, а не на дитячий канал.");
   if (!youtubeUploadWanted(deck, await getYouTubeSettings(familyId), true)) throw new Error("Викласти на YouTube можна, коли канал підключено й відео уроку готове.");
   // D-150: on a lesson the quality check held back, this button is the parent's "upload anyway".
   await updateDeck(familyId, id, deck, youtubePending(deck, deck.youtube?.state === "held"));

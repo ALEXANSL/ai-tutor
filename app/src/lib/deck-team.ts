@@ -61,9 +61,10 @@ export const deckReviewSchema = z.object({
 });
 export type DeckReview = z.infer<typeof deckReviewSchema>;
 
-/** A score of 3 or less on any criterion, or listed fixes, sends the deck to the editor once. */
-export function needsEditing(review: DeckReview) {
-  return review.verdict === "revise" || review.fixes.length > 0 || REVIEW_CRITERIA.some(key => review.scores[key] <= 3);
+/** A score of 3 or less on any criterion, or listed fixes, sends the deck to the editor once.
+ * D-203: a course module is stricter: anything below 5 goes to the editor too. */
+export function needsEditing(review: DeckReview, strict = false) {
+  return review.verdict === "revise" || review.fixes.length > 0 || REVIEW_CRITERIA.some(key => review.scores[key] <= (strict ? 4 : 3));
 }
 
 export interface DeckTeamState {
@@ -88,6 +89,8 @@ export interface DeckTeamState {
   fallback?: DeckTeamRole[];
   /** D-175: the second review round after the editor (on by default; settings «Глибока перевірка»). */
   recheck?: boolean;
+  /** D-203: a course module: stricter review (score 4 also goes to the editor) and always a second round. */
+  strict?: boolean;
   /** D-175: 2 while the editor works on the second round's fixes. */
   round?: number;
   /** D-175: every review round, for the short report on the deck page. */
@@ -118,7 +121,7 @@ export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | un
   if (!team.script) return "teacher";
   if (!team.draft) return "art";
   if (!team.review) return "review";
-  if (!team.edited && needsEditing(team.review)) return "editor";
+  if (!team.edited && needsEditing(team.review, team.strict)) return "editor";
   // D-175: after the editor, the reviewer looks once more (round 2) unless that was switched off.
   if (team.edited && team.recheck && (team.round ?? 1) < 2) return "review";
   return undefined;

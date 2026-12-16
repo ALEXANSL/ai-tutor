@@ -18,6 +18,7 @@ import { voiceLabel } from "@/lib/elevenlabs-voice";
 import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
 import { returnLabel, safeReturnTo } from "@/lib/return-to";
+import { isAdultDeck } from "@/lib/narrated-deck";
 export const maxDuration = 300;
 export default async function ParentDeckPage({ params, searchParams }: { params: Promise<{id: string}>; searchParams?: Promise<{ from?: string }> }) {
   const { familyId } = await requireParentAccess();
@@ -31,7 +32,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   catch { queueUnavailable = true; }
   const retryMinutes = deck.retry ? Math.max(0, Math.ceil((Date.parse(deck.retry.at) - Date.now()) / 60000)) : 0;
   const plan = deck.generated?.plan;
-  const illustrated = plan?.slides.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo" || slide.visual?.kind === "map" || slide.visual?.kind === "diagram" || slide.visual?.kind === "example").length ?? 0;
+  const illustrated = plan?.slides.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo" || slide.visual?.kind === "map" || slide.visual?.kind === "diagram" || slide.visual?.kind === "example" || slide.visual?.kind === "screen").length ?? 0;
   const redrawCost = plan ? deckImageEstimateUsd(plan.slides.length) : 0;
   const failures = deck.state === "ready" && plan && illustrated < plan.slides.length ? await loadIllustrationFailures(familyId, id) : [];
   const team = deck.generated?.team;
@@ -39,6 +40,8 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   const voices = deck.state === "ready" ? await listElevenLabsVoices() : [];
   const youtube = deck.state === "ready" ? await getYouTubeSettings(familyId).catch(() => null) : null;
   const yt = deck.youtube;
+  // D-203: an adult course module is never published to the child nor put on the children's channel.
+  const adult = isAdultDeck(deck);
   const lessonVoice = deck.voiceId ?? elevenLabsVoiceId(await defaultNarrationVoice(familyId).catch(() => undefined));
   return <main className="mx-auto max-w-5xl space-y-5"><Link href={from ?? "/parent/studio/presentations"} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : "← Відео й презентації"}</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
@@ -48,7 +51,8 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         : <form action={remakeDeckVideo.bind(null, id)}>
             <button className={parentButton}>{deck.video?.state === "pending" ? "Відновити збірку MP4" : "Зібрати MP4"}</button>
           </form>}
-      {deck.video?.state === "ready" && <div aria-label="YouTube" className="space-y-1">
+      {deck.video?.state === "ready" && adult && <p className="text-sm">Модуль курсу для дорослих: на дитячий канал не викладається. Викладання на канал дорослих курсів @AI-TUTOR-EDU — наступний етап.</p>}
+      {deck.video?.state === "ready" && !adult && <div aria-label="YouTube" className="space-y-1">
         {yt?.state === "pending" ? <p role="status">Урок викладається на YouTube у фоні. Сторінку можна закрити.{yt.error ? ` ${yt.error}` : ""}</p>
           : yt?.state === "ready" && yt.videoId && yt.videoAt === deck.video.at ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/watch?v=${yt.videoId}`} target="_blank" rel="noreferrer">дивитися урок</a>{yt.privacy === "unlisted" ? " (за посиланням)" : yt.privacy === "private" ? " (приватне)" : ""}</p>
           : yt?.state === "error" ? <p role="alert">{yt.error}</p>
@@ -69,7 +73,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
       </div>}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
-    {deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :
+    {adult ? <p>Модуль курсу для дорослих. Дитина його не бачить.</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :
       <form action={changeDeckPlacement.bind(null, id)} className="flex flex-wrap items-end gap-3"><label>Урок (необов’язково)<select className={parentInput} name="topicId" defaultValue={deck.topicId ?? ""}><option value="">Додатковий матеріал предмета</option>{options.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label><button className={parentButton}>Зберегти прив’язку</button></form>}
     {deck.state === "processing" && deck.retry && <p role="status">{deck.retry.reason} {retryMinutes ? `Автоматична спроба приблизно через ${retryMinutes} хв.` : "Повтор заплановано. Сторінку можна закрити, підготовка продовжується у фоновій черзі."}</p>}
     {deck.state === "processing" && deck.retry && <form action={retryDeck.bind(null, id)}><button className={parentButton}>Спробувати зараз</button></form>}
@@ -80,7 +84,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
       <button className={parentButton}>Зупинити підготовку</button>
     </form>}
     {deck.state === "error" && <><p role="alert">Підготовка зупинилась. {deck.error}</p><form action={retryDeck.bind(null, id)}><button className={parentButton}>Продовжити зі збереженого слайда</button></form></>}
-    {deck.state === "ready" && <><p>{deck.published ? (deck.topicId ? "Опубліковано як додатковий матеріал уроку." : "Опубліковано в додаткових матеріалах предмета.") : "Готово до попереднього перегляду."}</p><form action={publishDeck.bind(null, id, !deck.published)}><button className={parentButton}>{deck.published ? "Приховати від дитини" : "Опублікувати дитині"}</button></form><DeckPlayer id={id} scripts={deck.slides.map(s => s.narration)} preview />
+    {deck.state === "ready" && <><p>{deck.published ? (deck.topicId ? "Опубліковано як додатковий матеріал уроку." : "Опубліковано в додаткових матеріалах предмета.") : "Готово до попереднього перегляду."}</p>{!adult && <form action={publishDeck.bind(null, id, !deck.published)}><button className={parentButton}>{deck.published ? "Приховати від дитини" : "Опублікувати дитині"}</button></form>}<DeckPlayer id={id} scripts={deck.slides.map(s => s.narration)} preview />
       {deck.voice === "openai" && <p role="alert" className="font-bold">Цей урок озвучив запасний голос OpenAI: у ElevenLabs лишалось {Math.round((deck.voiceNote?.left ?? 0) / 1000)} тис. символів, а уроку потрібно {Math.round((deck.voiceNote?.needed ?? 0) / 1000)} тис. Після поповнення ElevenLabs натисніть «Переозвучити» нижче, і урок отримає голос ElevenLabs.</p>}
       <form action={revoiceDeck.bind(null, id)} className="space-y-1"><p className="text-sm">Переозвучити тим самим текстом голосом ElevenLabs (якщо символів не вистачить — запасним голосом OpenAI). Слайди й ілюстрації лишаться, відео збереться заново. Приблизно {Math.ceil(deck.slides.reduce((n, s) => n + s.narration.length, 0) / 1000)} тис. символів із місячного ліміту голосу.</p>
         <ElevenLabsQuota />

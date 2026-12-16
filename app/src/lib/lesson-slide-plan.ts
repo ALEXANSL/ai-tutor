@@ -62,7 +62,8 @@ export type Sketch = z.infer<typeof sketchSchema>;
 export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
 export const slideVisualSchema = z.object({
-  kind: z.enum(["ai", "photo", "map", "diagram", "example", "none"]),
+  /** D-203: "screen" — the course author's own screenshot, shown whole (never cropped or re-generated). */
+  kind: z.enum(["ai", "photo", "map", "diagram", "example", "screen", "none"]),
   path: z.string().optional(),
   /** kind "map": Ukrainian names placed by the slide layout, at 0–1 of the picture. */
   labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number() })).optional(),

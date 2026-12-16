@@ -29,7 +29,7 @@ export function CourseList({ courses, audience = "child" }: { courses: StudioCou
       <h3 className="break-words text-lg font-bold">{course.title}</h3>
       {course.versionOf && <p className="-mt-2 text-xs text-p-muted">Англійська версія курсу{titles.has(course.versionOf) ? ` «${titles.get(course.versionOf)}»` : ""}</p>}
       <div>
-        <div className="flex justify-between text-sm"><span>Готово уроків: <b>{course.ready} з {course.total}</b></span><span className="text-p-muted">${course.spentUsd.toFixed(2)}</span></div>
+        <div className="flex justify-between text-sm"><span>{course.modules ? "Презентацій-модулів у роботі" : "Готово уроків"}: <b>{course.ready} з {course.total}</b></span><span className="text-p-muted">${course.spentUsd.toFixed(2)}</span></div>
         <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-p-bg" role="progressbar" aria-label={`Готово ${course.ready} з ${course.total}`} aria-valuemin={0} aria-valuemax={course.total} aria-valuenow={course.ready}><div className="h-full rounded-full bg-p-primary" style={{ width: `${percent}%` }} /></div>
         {studioActive(course.state) && <p className="mt-1.5 text-xs text-p-muted">Майстерня працює сама — сторінку можна закрити.</p>}
       </div>

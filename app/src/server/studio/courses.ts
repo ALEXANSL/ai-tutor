@@ -9,9 +9,9 @@ interface Row {
   mode: string; lessonCount: string; state: StudioState; cursor: string | null; spentUsd: string;
   planLessons: { title: string }[] | null; publication: StudioProject["publication"];
   childAccess: StudioProject["childAccess"]; publicationRevision: string | boolean | null;
-  audience: string | null; language: string | null; versionOf: string | null; alsoEnglish: string | boolean | null; englishId: string | null;
+  audience: string | null; language: string | null; versionOf: string | null; alsoEnglish: string | boolean | null; englishId: string | null; output: string | null;
 }
-const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectName:payload->>subjectName,mode:payload->request->>mode,lessonCount:payload->request->>lessonCount,state:payload->>state,cursor:payload->>cursor,spentUsd:payload->>spentUsd,planLessons:payload->plan->lessons,publication:payload->publication,childAccess:payload->>childAccess,publicationRevision:payload->>publicationRevision,audience:payload->request->>audience,language:payload->request->>language,versionOf:payload->request->>versionOf,alsoEnglish:payload->request->>alsoEnglish,englishId:payload->languageVersions->>en";
+const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload->request->>title,subjectName:payload->>subjectName,mode:payload->request->>mode,lessonCount:payload->request->>lessonCount,state:payload->>state,cursor:payload->>cursor,spentUsd:payload->>spentUsd,planLessons:payload->plan->lessons,publication:payload->publication,childAccess:payload->>childAccess,publicationRevision:payload->>publicationRevision,audience:payload->request->>audience,language:payload->request->>language,versionOf:payload->request->>versionOf,alsoEnglish:payload->request->>alsoEnglish,englishId:payload->languageVersions->>en,output:payload->request->>output";
 
 /**
  * D-169 «Майстерня курсів»: Майстерня projects that are courses (more than one
@@ -27,7 +27,7 @@ export async function listStudioCourses(familyId: string): Promise<StudioCourse[
     const adult = row.audience === "adult", english = adult && row.language === "en";
     return {
       audience: adult ? "adult" as const : "child" as const, language: english ? "en" as const : "uk" as const,
-      versionOf: row.versionOf, englishId: row.englishId,
+      versionOf: row.versionOf, englishId: row.englishId, modules: row.output === "presentation",
       // D-200: «Зробити англійську версію» once the Ukrainian adult plan is complete (or it starts by itself).
       canMakeEnglish: adult && !english && !row.versionOf && !row.englishId && lessons.length > 0 && lessons.length === (Number(row.lessonCount) || 0),
       englishPending: adult && !english && !row.englishId && (row.alsoEnglish === true || row.alsoEnglish === "true"),

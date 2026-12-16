@@ -18,6 +18,7 @@ import { callVisionStructured } from "@/server/ai/router";
 import { audioHash } from "@/server/audiobooks/text";
 import { audioExists, saveAudioBytes } from "@/server/audiobooks/storage";
 import { requestNarration } from "@/server/lessons/narration";
+import { isEnglishDeck } from "@/lib/narrated-deck";
 import { elevenLabsCharactersLeft } from "@/server/ai/providers/elevenlabs";
 import { getServerSecret } from "@/server/env";
 import { defaultNarrationVoice } from "@/server/voice-settings";
@@ -114,7 +115,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       }
       const pending = plan.slides.flatMap((slide, index) => slide.visual ? [] : [index]).slice(0, DECK_IMAGES_PER_STEP);
       if (!generated.layoutOnly && pending.length) {
-        const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!)));
+        const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!, generated.course)));
         const slides = [...plan.slides];
         pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
@@ -143,7 +144,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         try { return (await forFamily(family).select("subjects", "name_uk").eq("id", deck.subjectId).maybeSingle<{ name_uk: string }>()).data?.name_uk; }
         catch { return undefined; }
       })();
-      const bytes = await buildLessonPptx(deck.title, generated.plan, pictures, { subject });
+      const course = generated.course;
+      const bytes = await buildLessonPptx(deck.title, generated.plan, pictures, { subject, ...(course ? { course: { ...course, module: true } } : {}) });
       const saved = await destination.upload(pptxPath(family, id), bytes, { contentType: PPTX_MIME, upsert: true });
       if (saved.error) throw storageFailure("Збереження PowerPoint", saved.error);
       await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET, layoutChecked: true }, retry: null });
@@ -215,7 +217,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       const options = { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId };
       // «Від автора» goes straight to the public channel: every take is heard back first.
       const checked = deck.digest ? await voiceCheckedNarration(family, ref, slide.narration, speechText(slide.narration), options) : null;
-      const audio = checked?.audio ?? await requestNarration(family, ref, speechText(slide.narration), undefined, options);
+      // D-203: the English version of a course is voiced in English.
+      const audio = checked?.audio ?? await requestNarration(family, ref, speechText(slide.narration, isEnglishDeck(deck)), isEnglishDeck(deck) ? "en-GB" : undefined, options);
       if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
       await saveAudioBytes(family, id, key, audio.audioBase64);
       if (checked?.check && !checked.check.ok) issues = checked.check.problems;

@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
-import { CHANNEL_HANDLE } from "@/lib/deck-opening";
+import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
 import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
@@ -153,7 +153,7 @@ function counter(deck: pptxgen, page: Page, fit: SlideText, n: number, total: nu
   page.addShape(deck.ShapeType.roundRect, { x: W - w - 0.3, y: H - 0.52, w, h: 0.32, rectRadius: 0.16, fill: { color: dark ? T.night : T.white, transparency: dark ? 35 : 10 }, line: { transparency: 100 } });
   fit(label, W - w - 0.3, H - 0.52, w, 0.32, 11, { bold: true, align: "center", color: dark ? T.white : T.ink });
 }
-async function mascot(page: Page, mood: MascotMood, x: number, y: number, size: number) {
+async function drawMascot(page: Page, mood: MascotMood, x: number, y: number, size: number) {
   page.addImage({ data: png(await mascotPng(mood)), x, y, w: size, h: size, altText: "Вогник" });
 }
 /** A slide that asks the child something: a check, a riddle or a «як думаєш?». */
@@ -256,7 +256,8 @@ const ROOM: Record<PictureLayout, [number, number, number, number]> = {
 /** Chooses the layout of a picture slide: maps keep the whole picture, questions get the quiz
  * look, the rest take turns. Long text moves to a layout with more room. */
 export function pictureLayout(slide: Slide, turn: number, previous?: PictureLayout): PictureLayout {
-  if (slide.visual?.kind === "map") return "map";
+  // D-203: the author's screenshot is shown whole, like a map, so no part of it is cut off.
+  if (slide.visual?.kind === "map" || slide.visual?.kind === "screen") return "map";
   if (isQuestion(slide) && previous !== "quiz") return "quiz";
   let layout = ROTATION[turn % ROTATION.length]!;
   if (layout === previous) layout = ROTATION[(turn + 1) % ROTATION.length]!;
@@ -272,7 +273,9 @@ export function pictureLayout(slide: Slide, turn: number, previous?: PictureLayo
  * a slide without one gets a bold colour layout instead of decorative pictures. D-155: the deck is
  * laid out twice; the first pass only measures what size each text role needs, the second draws
  * every slide with the deck's one type scale. */
-export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[] = [], options: { subject?: string } = {}) {
+/** D-203: `course` — a course module (adult: no Вогник, the adult channel; English: English labels). */
+export interface DeckLayoutOptions { subject?: string; course?: DeckVoiceOptions & { module?: boolean } }
+export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[] = [], options: DeckLayoutOptions = {}) {
   const need: Partial<Sizes> = {};
   await layoutDeck(title, plan, pictures, options, { sizes: { ...TYPE_SCALE }, need });
   const deck = await layoutDeck(title, plan, pictures, options, { sizes: deckSizes(need) });
@@ -298,7 +301,10 @@ function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: { name:
 }
 
 const BLANK = "image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[], options: { subject?: string }, pass: Pass) {
+async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffer | undefined)[], options: DeckLayoutOptions, pass: Pass) {
+  // D-203: adult course modules have a grown-up look: the children's mascot Вогник stays out.
+  const grownUp = options.course?.audience === "adult", english = options.course?.language === "en";
+  const mascot = (page: Page, mood: MascotMood, x: number, y: number, size: number) => grownUp ? Promise.resolve() : drawMascot(page, mood, x, y, size);
   // Measuring needs no pictures: skip the (slow) image work in the first pass.
   const picture = async (make: () => Promise<Buffer>) => pass.need ? BLANK : data(await make());
   const deck = new pptxgen();
@@ -308,7 +314,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
   const total = plan.slides.length, accent = subjectColor(options.subject ?? title);
   const panels = [accent, T.night, "5B4BD6", "1E7F78"];
   let turn = 0, previous: PictureLayout | undefined, plainTurn = 0;
-  const firstPicture = pictures.find((p, i) => p && plan.slides[i]?.visual?.kind !== "map");
+  const firstPicture = pictures.find((p, i) => p && plan.slides[i]?.visual?.kind !== "map" && plan.slides[i]?.visual?.kind !== "screen");
   for (const [i, s] of plan.slides.entries()) {
     const page = deck.addSlide();
     page.background = { color: T.cream };
@@ -320,7 +326,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     const visual = s.visual;
     // D-176: the closing «Що далі?» slide is not the lesson's last slide (the conclusion is).
     const last = i === total - (plan.slides[total - 1]?.outro ? 2 : 1) && total > 2;
-    const credit = visual?.kind === "photo" ? "Фото · " + (visual.credit ?? "") : visual?.credit ?? "";
+    const credit = visual?.kind === "photo" ? (english ? "Photo · " : "Фото · ") + (visual.credit ?? "") : visual?.credit ?? "";
     const creditLine = (dark: boolean, x = 0.45, w = 9.5) => {
       let line = credit.replace(/\s·\shttps?:\/\/\S+$/u, "").trim();
       // A long licence credit is shortened rather than ever failing the slide; the full one stays in the notes.
@@ -337,7 +343,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       if (firstPicture) page.addImage({ data: await picture(() => cover(firstPicture, W, H, "left")), x: 0, y: 0, w: W, h: H });
       else { page.background = { color: T.night }; blob(deck, page, 9.4, -1.2, 5, accent, 55); blob(deck, page, -1.4, 5.0, 3.6, T.lilac, 55); }
       band(deck, page, accent);
-      const chip = options.subject ? `${options.subject.slice(0, 30)}` : "Урок";
+      const chip = options.course?.module ? (english ? "Course module" : "Модуль курсу") : options.subject ? `${options.subject.slice(0, 30)}` : "Урок";
       const cw = Math.min(5.5, 0.6 + chip.length * 0.16);
       page.addShape(deck.ShapeType.roundRect, { x: 0.8, y: 0.85, w: cw, h: 0.56, rectRadius: 0.28, fill: { color: accent }, line: { transparency: 100 } });
       fit(chip, 0.8, 0.85, cw, 0.56, 18, { bold: true, color: textOn(accent), align: "center" });
@@ -349,7 +355,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         page.addShape(deck.ShapeType.ellipse, { x: 0.85, y: y + 0.13, w: 0.2, h: 0.2, fill: { color: accent }, line: { transparency: 100 } });
         fit(item.charAt(0).toUpperCase() + item.slice(1), 1.2, y, 8.2, 0.46, 22, { bold: true, color: T.white });
       });
-      if (promise.length) {
+      if (promise.length || grownUp) {
         await mascot(page, "wow", W - 2.6, H - 2.55, 2.1);
       } else {
         await mascot(page, "wow", 0.6, 4.85, 2.3);
@@ -368,10 +374,12 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       fit(s.heading, 0.8, 1.0, 8.6, 1.3, "title", { display: true, color: T.white, valign: "top" });
       fit(s.takeaway, 0.8, 2.55, 8.0, 1.5, 30, { bold: true, color: T.white, valign: "top" });
       page.addShape(deck.ShapeType.roundRect, { x: 0.8, y: 4.35, w: 5.6, h: 0.7, rectRadius: 0.35, fill: { color: accent }, line: { transparency: 100 } });
-      fit(`▶ ${CHANNEL_HANDLE}`, 0.8, 4.35, 5.6, 0.7, 22, { bold: true, color: textOn(accent), align: "center" });
-      await mascot(page, "wink", W - 3.0, H - 3.0, 2.5);
-      page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: W - 5.6, y: H - 2.6, w: 2.7, h: 0.85, fill: { color: T.white }, line: { transparency: 100 } });
-      fit("До зустрічі!", W - 5.5, H - 2.55, 2.5, 0.75, 24, { bold: true, align: "center" });
+      fit(`▶ ${channelHandle(options.course)}`, 0.8, 4.35, 5.6, 0.7, 22, { bold: true, color: textOn(accent), align: "center" });
+      if (!grownUp) {
+        await mascot(page, "wink", W - 3.0, H - 3.0, 2.5);
+        page.addShape(deck.ShapeType.wedgeRoundRectCallout, { x: W - 5.6, y: H - 2.6, w: 2.7, h: 0.85, fill: { color: T.white }, line: { transparency: 100 } });
+        fit("До зустрічі!", W - 5.5, H - 2.55, 2.5, 0.75, 24, { bold: true, align: "center" });
+      }
       page.addNotes(s.narration);
       continue;
     }
@@ -464,7 +472,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       page.background = { color };
       blob(deck, page, W - 3.0, -1.4, 4.4, T.white, 85);
       blob(deck, page, -1.2, H - 2.1, 3.0, T.white, 88);
-      const mood: MascotMood | undefined = last ? "joy" : isQuestion(s) ? "think" : undefined;
+      const mood: MascotMood | undefined = grownUp ? undefined : last ? "joy" : isQuestion(s) ? "think" : undefined;
       if (mood) await mascot(page, mood, W - 4.0, 2.2, 3.4);
       const tw = mood ? 8.2 : 11.6;
       pill(deck, page, 0.85, 1.0, 1.2, ink === T.white ? T.sun : T.night);
