@@ -29,6 +29,8 @@ it("replaces the current slide and narration for next, previous, jump and automa
     await act(async () => root.render(<DeckPlayer id="deck" scripts={["А", "Б", "В", "Г"]} />));
     const [previous, next] = container.querySelectorAll("nav button");
     checkSlide(1);
+    // The «loading» cover disappears once the slide is drawn (2026-12-16 black box).
+    expect(container.textContent).not.toContain("Завантажую слайд");
     await act(async () => (next as HTMLButtonElement).click());
     checkSlide(2);
     await act(async () => (previous as HTMLButtonElement).click());
@@ -134,5 +136,21 @@ it("keeps the volume the listener chose for the next slides and the next visit",
     localStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  }
+});
+
+it("shows a loading cover instead of a bare black box while the slide is on its way", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const engine = await import("@/components/child/pdfEngine");
+  vi.spyOn(engine, "loadPdfDocument").mockReturnValue(new Promise(() => {}) as never);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["А"]} />));
+    expect(container.textContent).toContain("Завантажую слайд…");
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });
