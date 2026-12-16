@@ -149,7 +149,8 @@ export async function renderDeckVideoStep(family: string, id: string, deck: Narr
       return transfer.value;
     });
     // D-176: the channel's brand intro (uploaded once in «Майстерня YouTube») opens every lesson.
-    const intro = deck.digest ? null : await brandIntro(family, ffmpeg, dir);
+    // D-203: it is the children's channel intro, so adult course modules go without it.
+    const intro = deck.digest || deck.generated?.course?.audience === "adult" ? null : await brandIntro(family, ffmpeg, dir);
     const bytes = await readFile(await concatenate(ffmpeg, dir, intro ? [intro.file, ...files] : files, true));
     const saved = await bucket.upload(videoPath(family, id), bytes, { contentType: "video/mp4", upsert: true });
     if (saved.error) throw new Error(`Не вдалося зберегти MP4. Розмір файла: ${Math.ceil(bytes.length / 1048576)} МБ.`);

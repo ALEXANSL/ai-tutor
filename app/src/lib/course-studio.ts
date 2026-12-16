@@ -7,6 +7,8 @@ export interface StudioCourse {
   /** D-200: kids' or adults' course; an adult course is Ukrainian or its separate English version. */
   audience: CourseAudience; language: "uk" | "en"; versionOf: string | null; englishId: string | null;
   canMakeEnglish: boolean; englishPending: boolean;
+  /** D-203: the course is made of narrated presentation modules (`ready` = modules handed to the presentation team). */
+  modules?: boolean;
 }
 
 /** D-200: the two flows of the «Майстерня курсів». */
@@ -17,8 +19,9 @@ export const ADULT_CHANNEL = { handle: "@AI-TUTOR-EDU", url: "https://www.youtub
 
 /** Default number of lessons offered for a new course. */
 export const COURSE_DEFAULT_LESSONS = 8;
-/** Whole-lesson estimate shown before launch (same as AUTO_PREP_TOPIC_ESTIMATE_USD: plan, lesson, pictures, voice). */
-export const COURSE_LESSON_ESTIMATE_USD = 4;
+/** Whole-module estimate shown before launch: plan, narrated presentation, pictures, voice. D-203: a course
+ * module has a stricter review (always a second round, an extra editor pass), so about $1 more than a lesson. */
+export const COURSE_LESSON_ESTIMATE_USD = 5;
 
 /** The Майстерня limit for a course (preparation only; presentations use the family AI budget): $2 a lesson, within the studio cap. */
 export function courseStudioBudget(lessons: number) {

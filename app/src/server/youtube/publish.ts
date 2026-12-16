@@ -1,4 +1,5 @@
 import "server-only";
+import { isAdultDeck } from "@/lib/narrated-deck";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
 import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
@@ -34,6 +35,8 @@ import { digestDescription, digestTitle, type DigestLesson } from "@/lib/youtube
 /** True when this deck should (re)appear on YouTube now. */
 export function youtubeUploadWanted(deck: NarratedDeck, settings: Pick<YouTubeSettings, "auto"> | null, manual = false) {
   if (!settings || (!settings.auto && !manual)) return false;
+  // D-203: adult course modules go to the adult channel (@AI-TUTOR-EDU, not connected yet), never to the children's one.
+  if (isAdultDeck(deck)) return false;
   if (deck.state !== "ready" || deck.video?.state !== "ready" || !deck.video.at) return false;
   if (deck.youtube?.state === "pending") return false;
   return manual || (deck.published && deck.youtube?.videoAt !== deck.video.at);
@@ -91,6 +94,8 @@ function failure(error: unknown, y: DeckYouTube): { youtube: DeckYouTube; delay?
 export async function publishDeckToYouTube(family: string, id: string, deck: NarratedDeck) {
   const y: DeckYouTube = deck.youtube ?? { state: "pending" };
   try {
+    // D-203: the last guard: an adult course module is never uploaded to the children's channel.
+    if (isAdultDeck(deck)) throw new YouTubeError("Adult course modules go to the adult channel", "not_configured");
     const settings = await getYouTubeSettings(family);
     if (!settings) throw new YouTubeError("YouTube is not connected", "not_configured");
     const refresh = openToken(settings.token);

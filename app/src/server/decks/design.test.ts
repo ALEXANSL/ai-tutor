@@ -188,3 +188,20 @@ it("D-195: draws a code example as real text with the page the browser shows bes
   for (const part of ["Roboto Mono", "&lt;title&gt;", "Мій сайт", "Привіт", "index.html"]) expect(code).toContain(part);
   for (const part of ["Прилетіли ", ">шпаки<", "Хто? Шпаки."]) expect(text).toContain(part);
 });
+
+it("D-203: an adult course module has no Вогник, a «Модуль курсу» chip, the adult channel and whole screenshots", async () => {
+  const jpeg = await sharp({ create: { width: 160, height: 90, channels: 3, background: "#5588AA" } }).jpeg().toBuffer();
+  const tall = await sharp({ create: { width: 90, height: 160, channels: 3, background: "#EEEEEE" } }).png().toBuffer();
+  const picture = (heading: string): LessonSlidePlan["slides"][number] => ({ heading, takeaway: "Коротка думка слайда.", caption: "", photoQuery: "", narration: "Голос.", visual: { kind: "ai", path: "a.jpg", credit: "Ілюстрація створена ШІ" } });
+  const { outroSlide } = await import("@/lib/deck-opening");
+  const { pictureLayout } = await import("./design");
+  const screen: LessonSlidePlan["slides"][number] = { ...picture("Фейковий магазин"), photoQuery: "own:own-1", visual: { kind: "screen", path: "course-media/x.png", credit: "Скріншот автора курсу" } };
+  expect(pictureLayout(screen, 0)).toBe("map");
+  const slides = [{ ...picture("Безпечні покупки"), cover: true as const }, picture("Що перевірити?"), screen, picture("Висновок"), outroSlide({ audience: "adult" })];
+  const parts = unzipSync(await buildLessonPptx("Безпечні покупки", { slides }, [jpeg, jpeg, tall, jpeg, undefined], { subject: "Безпечні покупки", course: { audience: "adult", module: true } }));
+  const xml = (n: number) => strFromU8(parts[`ppt/slides/slide${n}.xml`]!);
+  for (let n = 1; n <= 5; n++) expect(xml(n)).not.toContain('descr="Вогник"');
+  expect(xml(1)).toContain("Модуль курсу");
+  expect(xml(3)).toContain("Скріншот автора курсу");
+  expect(xml(5)).toContain("@AI-TUTOR-EDU"); expect(xml(5)).not.toContain("До зустрічі!");
+});

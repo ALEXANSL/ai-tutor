@@ -209,6 +209,16 @@ describe("D-200 adult course form", () => {
     await click("Зберегти чернетку");
     const saved = f.save.mock.calls[0]![0].values;
     expect(saved).toMatchObject({ audience: "adult", language: "uk", alsoEnglish: true, subjectId: null, mode: "course", narratedDeck: false });
-    expect(saved.output).toBeUndefined();
+    // D-203: adult courses are narrated presentation modules too.
+    expect(saved.output).toBe("presentation");
+    expect(saved.minutes).toBe(20);
+    expect(field("Що на скріншоті 1")).toBeNull();
+    expect(container.textContent).toContain("Додати скріншоти");
+  });
+
+  it("D-203: a kids course is always presentation modules and asks a caption for every screenshot", async () => {
+    await render({ courseMode: true });
+    expect(field("Формат матеріалу")).toBeNull();
+    expect(container.textContent).toContain("озвучена презентація-модуль");
   });
 });

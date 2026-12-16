@@ -18,7 +18,8 @@ import {
   deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
-import type { MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
+import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
+import { ownMediaKey } from "@/lib/course-media";
 import { IMAGE_RULES } from "./image-rules";
 import { subjectStyle } from "@/lib/subject-style";
 import { lessonSlideSource } from "./lesson-content";
@@ -92,6 +93,21 @@ export function deckTeamSystem(role: DeckTeamRole) {
   return `${charter}\n\n${own}${pictures}${ear}`;
 }
 
+/** D-203: the rules of prompts/deck_course.md for a course module (stricter, less filler; adult,
+ * English and the author's screenshots when set). They outrank the general charter where they differ. */
+export function courseTeamAddendum(role: DeckTeamRole, course: DeckCourse | undefined) {
+  if (!course || role === "analyst") return "";
+  const parts = [promptSection("deck_course.md", "course")];
+  if (course.audience === "adult") parts.push(promptSection("deck_course.md", "adult"));
+  if (course.language === "en") parts.push(promptSection("deck_course.md", "english"));
+  if (course.media?.length && role !== "research") parts.push(promptSection("deck_course.md", "own_media"));
+  if (role === "review" || role === "editor") parts.push(promptSection("deck_course.md", "review_course"));
+  return "\n\nПравила модуля курсу (мають перевагу над загальними правилами вище):\n" + parts.join("\n\n");
+}
+
+/** D-203: the author's screenshots as the team sees them (key + what they show). */
+export const ownMediaList = (course: DeckCourse | undefined) => (course?.media ?? []).map((item, index) => ({ key: ownMediaKey(index), caption: item.caption }));
+
 async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRoute> {
   return seededRoute(familyId, `deck.${role}`, DECK_TEAM_ROUTES[role]);
 }
@@ -140,7 +156,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const material = generated.source ?? await lessonSlideSource(family, generated.href);
   const math = generated.math;
   const figures = Object.entries(math?.figures ?? {}).map(([key, f]) => ({ key, alt: f.alt }));
-  const base = { title: deck.title, wishes: generated.wishes, ...(figures.length ? { figures } : {}) };
+  const course = generated.course;
+  const ownMedia = ownMediaList(course);
+  const base = { title: deck.title, wishes: generated.wishes, ...(figures.length ? { figures } : {}), ...(ownMedia.length ? { ownMedia } : {}) };
   const role: DeckTeamRole = nextTeamRole(team) ?? "editor";
   // D-175: Alex's rules (prompts/owner_rules.md + his own) go to every role that writes or judges.
   const settings: QualitySettings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
@@ -153,7 +171,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const call = <S extends z.ZodType>(prompt: object, schema: S, webSearches = 0) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
-      system: deckTeamSystem(role) + rules + (math ? mathTeamAddendum(role, math.format) : "") + subjectTeamAddendum(role, subject) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      system: deckTeamSystem(role) + rules + (math ? mathTeamAddendum(role, math.format) : "") + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, subject)) + courseTeamAddendum(role, course) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
       prompt: JSON.stringify({ ...prompt, ...revision }), schema,
     }, webSearches);
   };
@@ -164,7 +182,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
       const readings = extractReadings(material, answer.result.readings ?? []);
       // D-175: with research switched off the council follows at once (no extra step).
-      await save({ factSheet: answer.result, readings, recheck: settings.recheck, ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
+      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
       // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
       if (!settings.research) {
@@ -173,7 +191,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         const fs = team.factSheet!;
         const brief = await researchBrief(family, {
           kind: "lesson", title: deck.title, notes: generated.wishes ?? "", subject: subject ?? fs.subject,
-          audience: "учениця 11–12 років (урок також на YouTube для українських дітей за кордоном)",
+          audience: course?.audience === "adult" ? `дорослі слухачі курсу${course.language === "en" ? " (англомовна версія для міжнародної аудиторії)" : ""}; модуль до 20 хвилин, багато практики й реальних прикладів`
+            : "учениця 11–12 років (урок також на YouTube для українських дітей за кордоном)",
           material: { topic: fs.topic, goals: fs.textbookGoals, keyFacts: fs.keyFacts.map(f => f.fact).slice(0, 40), terms: fs.terms.map(t => t.term), people: fs.people.map(p => p.name), places: fs.places.map(p => p.name), dates: fs.dates, doubts: fs.doubts },
           ref: { table: "jobs", id },
         }).catch((error: Error) => { console.error("deck research failed", error.message); return { skipped: "error" } as const; });
@@ -204,7 +223,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       await save({ scriptParts: next, ...(placed ? { script: { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim: placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS) } : {}), models: { ...team.models, teacher: answer.model } });
     } else if (role === "art") {
       const slides = team.script!.slides;
-      const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides }, slideVisualsSchema);
+      const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides, ...(ownMedia.length ? { ownMedia } : {}) }, slideVisualsSchema);
       const { visuals } = answer.result;
       if (visuals.length !== slides.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
       const draft = slides.map((s, i) => ({ ...s, ...visuals[i]! }));
@@ -212,19 +231,19 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     } else if (role === "review") {
       // D-175: round 2 reviews the editor's slides; the reviewer may check facts on the web.
       const reviewed = (recheck ? team.editedParts!.flat() : team.draft!.slides) as MathDraftSlide[];
-      const answer = await call({ title: deck.title, wishes: generated.wishes, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, ...researchNote, slides: reviewed, ...verbatimNote(team),
+      const answer = await call({ title: deck.title, wishes: generated.wishes, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, ...researchNote, slides: reviewed, ...verbatimNote(team), ...(ownMedia.length ? { ownMedia } : {}),
         ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
       // D-159/D-180: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
       const wrong = math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format)] : [];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
-      const done = !needsEditing(review);
+      const done = !needsEditing(review, team.strict);
       const rounds = [...(team.rounds ?? []), { round: recheck ? 2 : 1, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
       const models = { ...team.models, review: answer.model };
       if (!recheck) {
-        await save({ review, rounds, models }, done ? finalPlan(deck.title, reviewed, team, math) : undefined);
+        await save({ review, rounds, models }, done ? finalPlan(deck.title, reviewed, team, math, course) : undefined);
       } else if (done) {
-        await save({ review, rounds, round: 2, models }, finalPlan(deck.title, reviewed, team, math));
+        await save({ review, rounds, round: 2, models }, finalPlan(deck.title, reviewed, team, math, course));
       } else {
         // The editor fixes the second round's remarks on its own slides; facts still weak are shown to Alex.
         const forAlex = review.scores.facts <= 2 ? review.fixes : [];
@@ -259,7 +278,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
           models: { ...team.models, ...(model ? { editor: model } : {}) } });
         return { requeue: true as const };
       }
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math) : undefined);
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math, course) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a
@@ -291,7 +310,7 @@ export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
   return (board ?? []).map(l => ({ note: l.note.trim().slice(0, 140), tex: l.tex.trim().replace(/^\$+|\$+$/gu, "").trim().slice(0, 220) })).filter(l => l.note || l.tex).slice(-6);
 }
 
-export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo): LessonSlidePlan {
+export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo, course?: DeckCourse): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const withDefaults = slides.map(s => {
     const slide = { diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
@@ -309,7 +328,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
   const cover: LessonSlidePlan["slides"][number] = {
     cover: true, heading: title, takeaway: "", caption: "", visualType: "none", visual: { kind: "none" },
     places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM, ...(promise.length ? { promise } : {}),
-    narration: coverNarration(title, promise),
+    narration: coverNarration(title, promise, course),
   };
   return { slides: [cover, ...parsed.slides.map(s => {
     if (math && "board" in s) {
@@ -330,7 +349,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const example = "example" in s ? cleanExample(s.example as SlideExample) : undefined;
     if (example) return { ...s, example, visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], visual: { kind: "example" as const } };
     return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
-  }), outroSlide()] };
+  }), outroSlide(course)] };
 }
 
 /** A stage direction for the artist ("На картинці має бути зображена…") is not lesson text: the

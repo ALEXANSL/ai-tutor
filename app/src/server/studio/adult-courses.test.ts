@@ -5,6 +5,7 @@ import { studioLessonFixture, studioPlanFixture, studioProjectFixture } from "./
 import { canMakeEnglishVersion, englishVersionId, englishVersionRequest } from "./language-versions";
 import { studioAudienceRules } from "./prompts";
 import { validateStudioLesson } from "./workflow";
+import { studioDeckCourse } from "./decks";
 
 const ukId = "11111111-1111-4111-8111-111111111111";
 const adult = (changes: Record<string, unknown> = {}) => studioProjectFixture({
@@ -62,5 +63,23 @@ describe("D-200 adult courses", () => {
     expect(canMakeEnglishVersion({ ...project, languageVersions: { en: englishVersionId(ukId) } })).toBe(false);
     expect(canMakeEnglishVersion(adult({ language: "en" }))).toBe(false);
     expect(canMakeEnglishVersion(studioProjectFixture({ plan: studioPlanFixture }))).toBe(false);
+  });
+});
+
+describe("D-203 course modules", () => {
+  const family = "22222222-2222-4222-8222-222222222222";
+  const shot = { path: `course-media/${family}/33333333-3333-4333-8333-333333333333.png`, caption: "Фейковий магазин: оплата лише на картку" };
+  it("accepts the author's screenshots only for presentations, with a caption and a safe path", () => {
+    const base = { ...adult().request, output: "presentation" as const };
+    expect(studioRequestSchema.safeParse({ ...base, media: [shot] }).success).toBe(true);
+    expect(studioRequestSchema.safeParse({ ...base, output: undefined, media: [shot] }).success).toBe(false);
+    expect(studioRequestSchema.safeParse({ ...base, media: [{ ...shot, caption: "" }] }).success).toBe(false);
+    expect(studioRequestSchema.safeParse({ ...base, media: [{ ...shot, path: "deck-images/../secret.png" }] }).success).toBe(false);
+  });
+  it("marks presentations of a course as course modules (adult, English, screenshots); single lessons stay lessons", () => {
+    expect(studioDeckCourse(adult({ output: "presentation", media: [shot] }))).toEqual({ audience: "adult", media: [shot] });
+    expect(studioDeckCourse(adult({ output: "presentation", language: "en" }))).toEqual({ audience: "adult", language: "en" });
+    expect(studioDeckCourse(studioProjectFixture({ request: { ...studioProjectFixture().request, lessonCount: 6, output: "presentation" } }))).toEqual({});
+    expect(studioDeckCourse(studioProjectFixture({ request: { ...studioProjectFixture().request, output: "presentation" } }))).toBeUndefined();
   });
 });

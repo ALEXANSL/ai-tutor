@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { STUDIO_MAX_BUDGET, studioRequestSchema } from "@/lib/studio";
+import { COURSE_MEDIA_MAX, courseMediaDraftSchema } from "@/lib/course-media";
 import { forFamily } from "@/server/db/family-scope";
 import { readStudioProject } from "./store";
 import { startStudio } from "./workflow";
@@ -29,6 +30,8 @@ export const draftValuesSchema = z.object({
   audience: z.enum(["child", "adult"]).optional(),
   language: z.enum(["uk", "en"]).optional(),
   alsoEnglish: z.boolean().optional(),
+  /** D-203: the author's own screenshots (a caption may still be empty in a draft). */
+  media: z.array(courseMediaDraftSchema).max(COURSE_MEDIA_MAX).optional(),
 }).strict();
 export type StudioDraftValues = z.infer<typeof draftValuesSchema>;
 const payloadSchema = z.object({

@@ -1,6 +1,7 @@
 import "server-only";
 import { studioCourseSubject } from "./course";
-import type { StudioSource, StudioProject } from "@/lib/studio";
+import { isAdultStudio, isEnglishStudio, type StudioSource, type StudioProject } from "@/lib/studio";
+import type { DeckCourse } from "@/lib/narrated-deck";
 import { queueLessonDeck, studioDeckId, studioDeckKey } from "@/server/decks/lesson-deck";
 import { getDeck } from "@/server/decks/store";
 
@@ -72,16 +73,33 @@ export async function queueStudioPresentation(family: string, projectId: string,
     ...sources.map(item => `${item.title}\n${item.text}`),
   ].filter(Boolean).join("\n\n").slice(0, 120000);
   const subjectId = project.request.subjectId ?? await studioCourseSubject(family, projectId, project);
+  const course = studioDeckCourse(project);
+  const adult = course?.audience === "adult";
   return queueLessonDeck(family, {
     key: studioDeckKey(family, projectId, project.cursor), subjectId,
     topicId: project.request.mode === "extension" ? project.request.topicId : null,
     title: lesson.title, href: project.baseHref ?? "", source, standaloneCourse: !project.request.subjectId,
+    ...(course ? { course } : {}),
     wishes: [
-      `Вік: ${project.request.age}. Клас: ${project.request.grade}. Орієнтовна тривалість: ${project.request.minutes} хвилин.`,
+      adult ? `Аудиторія: дорослі слухачі (курс для дорослих). Модуль курсу: ${project.cursor + 1} з ${project.plan!.lessons.length}. Тривалість модуля: до ${Math.min(project.request.minutes, 20)} хвилин.`
+        : `Вік: ${project.request.age}. Клас: ${project.request.grade}. Орієнтовна тривалість: ${project.request.minutes} хвилин.`,
+      course?.language === "en" ? "Мова модуля: англійська. Усе, що на екрані й у голосі, — англійською (англомовна аудиторія)." : "",
       project.request.targetLanguage ? `Мова, яку вивчаємо: ${project.request.targetLanguage}. Пояснюй українською, приклади подавай мовою оригіналу.` : "",
       "Титульний слайд додає застосунок. Починай сценарій зі змістовного вступу.",
-      "Перевірки знань подавай як запитання з варіантами; письмові вправи лише за явним побажанням тата.",
+      adult ? "Перевірки знань подавай як ситуаційні запитання з варіантами (що зробите в цій ситуації)." : "Перевірки знань подавай як запитання з варіантами; письмові вправи лише за явним побажанням тата.",
       studioDeckWishes(project).slice(0, 1500),
     ].filter(Boolean).join("\n"),
   });
+}
+
+/** D-203: a presentation of «Майстерня курсів» is a course module (adult, English, own screenshots). */
+export function studioDeckCourse(project: Pick<StudioProject, "request">): DeckCourse | undefined {
+  const request = project.request;
+  const adult = isAdultStudio(request);
+  if (!adult && !(request.mode === "course" && request.lessonCount > 1)) return undefined;
+  return {
+    ...(adult ? { audience: "adult" as const } : {}),
+    ...(isEnglishStudio(request) ? { language: "en" as const } : {}),
+    ...(request.media?.length ? { media: request.media } : {}),
+  };
 }

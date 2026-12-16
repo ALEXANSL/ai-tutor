@@ -1,4 +1,5 @@
 import "server-only";
+import { isAdultDeck } from "@/lib/narrated-deck";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
@@ -47,7 +48,8 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
   for (const row of rows) {
     const deck = await getDeck(familyId, row.id);
     const at = deck?.video?.state === "ready" ? deck.video.at : undefined;
-    if (!deck || deck.state !== "ready" || !at || !deck.slides.length) continue;
+    // D-203: adult course modules never go to the children's channel.
+    if (!deck || deck.state !== "ready" || !at || !deck.slides.length || isAdultDeck(deck)) continue;
     const y = deck.youtube;
     if (y?.state === "pending" || y?.videoAt === at) continue;
     // Alex 2026-12-05 watched the lessons he made on 2026-12-04 himself ("вони нормальної

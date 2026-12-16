@@ -1,6 +1,12 @@
 import type { LessonSlidePlan } from "./lesson-slide-plan";
 import type { DeckTeamState } from "./deck-team";
 import type { MathDeckFormat } from "./math-deck";
+import type { CourseMedia } from "./course-media";
+/** D-203: a module of a course from «Майстерня курсів»: stricter review and less filler; for adults
+ * and/or in English when set; with the author's own screenshots. Absent for an ordinary lesson. */
+export interface DeckCourse { audience?: "adult"; language?: "en"; media?: CourseMedia[] }
+export const isAdultDeck = (deck: Pick<NarratedDeck, "generated">) => deck.generated?.course?.audience === "adult";
+export const isEnglishDeck = (deck: Pick<NarratedDeck, "generated">) => deck.generated?.course?.language === "en";
 /** D-159: what kind of maths module a deck is. */
 export interface MathDeckInfo { format: MathDeckFormat; problems?: string[]; figures?: Record<string, { path: string; alt: string }> }
 export interface DeckSlide {
@@ -19,7 +25,9 @@ export interface NarratedDeck {
   wishes?: string;
   generated?: { href: string; wishes: string; source?: string; standaloneCourse?: boolean; revisionNotes?: string; previousOutline?: string; layoutOnly?: boolean; layoutChecked?: true; plan?: LessonSlidePlan; pptxBucket?: "lesson-presentations"; pptxReady?: boolean; team?: DeckTeamState;
     /** D-159: a maths module (theory, textbook problems or a summary); absent for an ordinary lesson. */
-    math?: MathDeckInfo };
+    math?: MathDeckInfo;
+    /** D-203: a course module (see DeckCourse). */
+    course?: DeckCourse };
   slides: DeckSlide[];
   state: "processing" | "ready" | "error";
   published: boolean;
