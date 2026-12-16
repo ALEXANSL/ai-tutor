@@ -8,3 +8,8 @@ it("reports stage and schema paths while withholding raw values, provider errors
  const unknown=studioFailureMessage(studioFailureDiagnostic(new Error("api_key=PRIVATE_TOKEN content=private book"),"analyze"),true);expect(unknown).not.toMatch(/PRIVATE_TOKEN|private book|api_key/);
  const pending={id:"private-receipt",phase:"analyze" as const,cursor:0,inputHash:"private-hash",reservedUsd:0.1,billed:true};const parent=studioParentView(studioProjectFixture({state:"failed",pendingModelCall:pending,unresolvedModelCalls:[pending],regeneration:{pending,diagnostic},failureDiagnostic:diagnostic}));expect(parent.savedModelResult).toBe(true);expect(parent.canRegenerate).toBe(true);expect(JSON.stringify(parent)).not.toMatch(/private-receipt|private-hash/);
 });
+it("names a monthly budget stop and a missing model setup instead of a generic processing error",async()=>{
+ const{BudgetBlockedError,AiNotConfiguredError}=await import("@/server/ai/types");
+ const budget=studioFailureDiagnostic(new BudgetBlockedError("deferred","studio.plan_full"),"plan");expect(budget).toMatchObject({code:"STUDIO-BUDGET",category:"processing",phase:"plan"});expect(studioFailureMessage(budget,false)).toContain("місячний ліміт");
+ expect(studioFailureDiagnostic(new AiNotConfiguredError("studio_route"),"plan").code).toBe("STUDIO-CONFIG");
+});

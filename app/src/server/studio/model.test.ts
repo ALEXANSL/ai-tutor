@@ -58,3 +58,9 @@ it.each([
     expect((await studioModelConfig("family", role, true)).route.primary_provider).toBe("openai");
   } finally { vi.unstubAllEnvs(); }
 });
+it("gives the standard plan route room for medium reasoning plus the JSON plan", async () => {
+  f.route.mockResolvedValue({ data: { primary_provider: "openai", primary_model: "gpt-5.4", params: { max_tokens: 6000, effort: "medium", timeout_ms: 120000, budget_policy: "defer" } } });
+  expect((await studioModelConfig("family", "studio.plan")).route.params.max_tokens).toBe(12000);
+  f.route.mockResolvedValue({ data: { primary_provider: "openai", primary_model: "gpt-5.4", params: { max_tokens: 9000, effort: "high", timeout_ms: 100000, budget_policy: "defer" } } });
+  expect((await studioModelConfig("family", "studio.plan")).route.params.max_tokens).toBe(9000);
+});
