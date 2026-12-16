@@ -1,3 +1,4 @@
+import { Analytics } from "@vercel/analytics/next";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { SubjectIcon } from "@/components/brand/SubjectIcon";
@@ -20,6 +21,9 @@ export function Landing() {
   const t = uk.landing;
   return (
     <div className="min-h-screen bg-bg text-text">
+      {/* D-202: cookieless visit counter (Vercel Web Analytics), only on the public landing page;
+          the family app itself is never tracked. */}
+      <Analytics />
       <header className="sticky top-0 z-10 border-b border-line/70 bg-bg/90 backdrop-blur">
         <div className="flex items-center justify-between gap-4 px-4 py-3 sm:px-8">
           <Link href="/" aria-label="AI-TUTOR">
