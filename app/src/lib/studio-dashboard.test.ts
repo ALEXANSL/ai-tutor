@@ -21,3 +21,12 @@ it("sorts the Studio into being prepared, ready for the parent and needing atten
   expect(view.working[0]!.subject).toBe("Математика");
   expect(view.ready.find(item => item.id === "y")?.href).toBe("/parent/studio/presentations/y");
 });
+
+it("marks a stopped lesson whose topic was made again as a duplicate (D-204)", () => {
+  const view = studioDashboard([
+    project("old", { state: "failed", title: "Дроби: додавання" }), project("new", { state: "ready", title: "Дроби — додавання" }), project("lone", { state: "paused", title: "Вулкани" }),
+  ], [deck("d1", { state: "error", title: "Греція" }), deck("d2", { state: "ready", published: "true", title: "Греція" })], new Map([["m", "Математика"]]));
+  expect(view.attention.find(item => item.id === "old")?.duplicate).toBe(true);
+  expect(view.attention.find(item => item.id === "d1")?.duplicate).toBe(true);
+  expect(view.attention.find(item => item.id === "lone")?.duplicate).toBeUndefined();
+});
