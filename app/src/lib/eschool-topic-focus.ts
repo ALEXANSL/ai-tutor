@@ -15,10 +15,10 @@ function words(value: string): Set<string> {
     return root.length >= 4 ? root : word;
   }));
 }
-function quotedWorks(value: string): string[] {
+export function quotedWorks(value: string): string[] {
   return [...new Set([...value.matchAll(/[«“„"]([^»”“"\n]{2,180})[»”“"]/gu)].map(match => titleKey(match[1]!)).filter(work => work.length >= 5))];
 }
-function sameWork(a: string, b: string): boolean {
+export function sameWork(a: string, b: string): boolean {
   const key = (value: string) => value.split(" ").filter(word => !["у", "в", "з", "із", "і", "й", "та"].includes(word)).join(" ");
   const left = key(a), right = key(b);
   return left === right || (Math.min(left.split(" ").length, right.split(" ").length) >= 2 && (containsPhrase(left, right) || containsPhrase(right, left)));
