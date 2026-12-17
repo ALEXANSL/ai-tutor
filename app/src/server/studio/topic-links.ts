@@ -6,7 +6,7 @@ import { STUDIO_PROJECT } from "./store";
 import { autoTopicIds, needsAutoLink, TOPIC_LINKS_VERSION, type TopicLink, type TopicLinks } from "@/lib/topic-links";
 import type { AheadBaseTopic, PreparedWork } from "@/lib/subject-ahead";
 
-/** D-211: which textbook topics each lesson and presentation covers, one small row per family (like the YouTube settings). */
+/** D-212: which textbook topics each lesson and presentation covers, one small row per family (like the YouTube settings). */
 export const TOPIC_LINKS_TYPE = "studio.topic_links";
 /** Works whose slides are read per page open: the first open after many new lessons only catches up gradually. */
 const AUTO_PER_RUN = 10;

@@ -20,7 +20,7 @@ const SUBJECT_COLORS: [RegExp, string][] = [
 export const thumbColor = (subject: string | null) => SUBJECT_COLORS.find(([re]) => re.test(subject ?? ""))?.[1] ?? "#FF7A50";
 
 let fontsReady = false;
-function fonts() {
+export function fonts() {
   if (fontsReady) return;
   const dir = join(process.cwd(), "assets/fonts");
   GlobalFonts.registerFromPath(join(dir, "Unbounded-Bold.ttf"), "Unbounded");
@@ -64,7 +64,7 @@ export function fitTitle(ctx: Pick<SKRSContext2D, "font" | "measureText">, text:
   return { size, lines, lineHeight };
 }
 
-function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
@@ -93,7 +93,7 @@ export function coverText(title: string) {
 }
 
 /** Thick dark outline under white letters: readable on any picture, even at phone size. */
-function outlined(ctx: SKRSContext2D, text: string, x: number, y: number, fill: string, size: number) {
+export function outlined(ctx: SKRSContext2D, text: string, x: number, y: number, fill: string, size: number) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(20,18,30,0.92)";
   ctx.lineWidth = Math.max(8, Math.round(size * 0.16));

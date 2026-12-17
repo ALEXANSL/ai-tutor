@@ -3,7 +3,7 @@ import { quotedWorks, sameWork } from "./eschool-topic-focus";
 import { titleTopicMatches, type AheadBaseTopic } from "./subject-ahead";
 
 /**
- * D-211 (Alex 2026-12-17): a ready lesson must count for its textbook topic even when its own title
+ * D-212 (Alex 2026-12-17): a ready lesson must count for its textbook topic even when its own title
  * does not say so. Lessons made from a homework or a diary line carry generic titles
  * («Добро, милосердя… як самому виконати завдання про різдвяну казку») while the slides are about
  * «Вертеп Маленького Хлопчика», so «Наперед за підручником» offered the topic again and a second,

@@ -2,6 +2,7 @@ import type { LessonSlidePlan } from "./lesson-slide-plan";
 import type { DeckTeamState } from "./deck-team";
 import type { MathDeckFormat } from "./math-deck";
 import type { CourseMedia } from "./course-media";
+import type { DeckShort } from "./youtube-short";
 /** D-203: a module of a course from «Майстерня курсів»: stricter review and less filler; for adults
  * and/or in English when set; with the author's own screenshots. Absent for an ordinary lesson. */
 export interface DeckCourse { audience?: "adult"; language?: "en"; media?: CourseMedia[] }
@@ -52,6 +53,8 @@ export interface NarratedDeck {
   youtube?: DeckYouTube | null;
   /** D-162: a «Від автора» video about new lessons on the channel, not a lesson (never shown to the child). */
   digest?: { lessons: string[]; videos: string[]; title: string; intro: string; briefs: string[] };
+  /** D-211: a vertical YouTube Short cut from this lesson, waiting for the parent's look before upload. */
+  short?: DeckShort | null;
 }
 export interface DeckYouTube {
   /** "held": the quality check (D-150) found problems it could not fix itself; not uploaded. */

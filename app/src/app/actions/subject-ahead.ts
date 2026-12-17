@@ -81,7 +81,7 @@ export async function queueSubjectAheadAction(raw: unknown): Promise<{ status: "
 
 const linkSchema = z.object({ subjectId: z.string().uuid(), topicId: z.string().uuid(), workId: z.string().uuid(), on: z.boolean() }).strict();
 
-/** D-211 (Alex 2026-12-17): the parent ties a ready lesson to a textbook topic (or unties it), so the plan
+/** D-212 (Alex 2026-12-17): the parent ties a ready lesson to a textbook topic (or unties it), so the plan
  * stops offering an already covered topic and a duplicate lesson is never paid for. */
 export async function linkTopicWorkAction(raw: unknown): Promise<{ status: "ok" } | { status: "error"; message: string }> {
   const { familyId } = await requireParentAccess();

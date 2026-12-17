@@ -17,7 +17,7 @@ export interface AheadView {
   subject: { id: string; name: string }; book: string | null; topics: AheadTopicView[];
   /** Index of the first topic after the last prepared or last school topic. */
   next: number; lastPrepared: string | null; lastSchool: { title: string; date: string } | null;
-  /** D-211: ready lessons and presentations of the subject, to tie one to a topic by hand. */
+  /** D-212: ready lessons and presentations of the subject, to tie one to a topic by hand. */
   works?: { id: string; title: string }[];
 }
 
@@ -138,7 +138,7 @@ export function SubjectAhead({ view, defaultBudget = 3, budget: month = null }: 
   </div>;
 }
 
-/** D-211: «не той урок» — the lesson stops counting for this topic, which is offered again. */
+/** D-212: «не той урок» — the lesson stops counting for this topic, which is offered again. */
 function UnlinkButton({ subjectId, topicId, workId }: { subjectId: string; topicId: string; workId: string }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -151,7 +151,7 @@ function UnlinkButton({ subjectId, topicId, workId }: { subjectId: string; topic
   </span>;
 }
 
-/** D-211 (Alex 2026-12-17): a ready lesson the plan did not recognise is tied to its topic in two clicks. */
+/** D-212 (Alex 2026-12-17): a ready lesson the plan did not recognise is tied to its topic in two clicks. */
 function LinkLessonPanel({ subjectId, topics, works }: { subjectId: string; topics: AheadTopicView[]; works: { id: string; title: string }[] }) {
   const [topicId, setTopicId] = useState("");
   const [workId, setWorkId] = useState("");

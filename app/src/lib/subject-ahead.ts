@@ -15,7 +15,7 @@ export type PreparedState = "done" | "preparing" | "stuck";
 /** A lesson project or a presentation of the subject, with the base topics it names. */
 export interface PreparedWork {
   kind: "lesson" | "deck"; id: string; title: string; state: PreparedState; href: string; topicIds: string[];
-  /** D-211: the topics were checked (audit) or chosen by the parent: never guess others from the title. */
+  /** D-212: the topics were checked (audit) or chosen by the parent: never guess others from the title. */
   pinned?: boolean;
 }
 export interface AheadBaseTopic { id: string; title: string; pageFrom: number | null; pageTo: number | null; href: string | null }

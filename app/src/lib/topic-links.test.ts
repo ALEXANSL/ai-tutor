@@ -10,7 +10,7 @@ const lit = [
   topic("t-oslyk", "Олександр Гаврош. «Різдвяна історія ослика Хвостика»: пригода й співчуття"),
 ];
 
-describe("D-211 autoTopicIds", () => {
+describe("D-212 autoTopicIds", () => {
   it("finds the work the slides keep naming when the title is a generic homework title", () => {
     const evidence = {
       titles: ["Добро, милосердя і головна думка твору: як самому виконати завдання про різдвяну казку"],
@@ -29,7 +29,7 @@ describe("D-211 autoTopicIds", () => {
   });
 });
 
-describe("D-211 stored links", () => {
+describe("D-212 stored links", () => {
   const at = "2026-12-17T00:00:00.000Z";
   it("adds automatic links to the lesson's own, while audit and parent links replace them", () => {
     expect(linkedTopicIds(["a"], { ids: ["b"], by: "auto", v: TOPIC_LINKS_VERSION, at })).toEqual({ ids: ["a", "b"], pinned: false });

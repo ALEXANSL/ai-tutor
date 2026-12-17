@@ -15,7 +15,7 @@ const projectState = (state: string): PreparedState => ["ready", "published"].in
 const deckState = (state: string | null): PreparedState => state === "ready" ? "done" : state === "error" ? "stuck" : "preparing";
 
 /** D-194: every lesson project and presentation of these subjects, read from small columns only (D-191).
- * D-211: with the topics each work was tied to by the audit, the parent or the automatic check. */
+ * D-212: with the topics each work was tied to by the audit, the parent or the automatic check. */
 export async function preparedWorks(familyId: string, subjects: readonly { id: string; name: string }[], links?: TopicLinks): Promise<Map<string, PreparedWork[]>> {
   const result = new Map<string, PreparedWork[]>(subjects.map(subject => [subject.id, []]));
   if (!subjects.length) return result;
@@ -71,7 +71,7 @@ export async function subjectPlanTopics(familyId: string, subjectId: string): Pr
 export async function subjectAhead(familyId: string, subject: { id: string; name: string }, entries: readonly SchoolEntryView[], today: string, subjectOf: (view: SchoolEntryView) => string | null) {
   const [topics, links] = await Promise.all([subjectPlanTopics(familyId, subject.id), readTopicLinks(familyId).catch(() => ({ works: {} }) as TopicLinks)]);
   let works = (await preparedWorks(familyId, [subject], links)).get(subject.id) ?? [];
-  // D-211: finished lessons never looked at are read once (slides, plan) to find the topics they really cover.
+  // D-212: finished lessons never looked at are read once (slides, plan) to find the topics they really cover.
   const added = await autoLinkWorks(familyId, works, topics, links).catch(error => { console.error(`topic links: ${(error as Error).message}`); return {}; });
   if (Object.keys(added).length) works = (await preparedWorks(familyId, [subject], { works: { ...links.works, ...added } })).get(subject.id) ?? [];
   const byTopic = worksByTopic(works, topics);

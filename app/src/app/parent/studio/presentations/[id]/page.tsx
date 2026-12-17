@@ -5,6 +5,7 @@ import { getDeck } from "@/server/decks/store";
 import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
+import { DeckShortPanel } from "@/components/decks/DeckShortPanel";
 import { deckLessonOptions } from "@/server/decks/placement";
 import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, stopDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { getYouTubeSettings } from "@/server/youtube/settings";
@@ -71,6 +72,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.state === "held" ? "Викласти на YouTube все одно" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
         {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
       </div>}
+      {deck.video?.state === "ready" && !adult && !deck.digest && <DeckShortPanel id={id} short={deck.short} youtubeConnected={!!youtube} />}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
     {adult ? <p>Модуль курсу для дорослих. Дитина його не бачить.</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :

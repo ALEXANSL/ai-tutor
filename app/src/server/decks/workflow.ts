@@ -36,6 +36,7 @@ import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./vi
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { publishDeckToYouTube, youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
 import { getYouTubeSettings } from "@/server/youtube/settings";
+import { shortStep, shortWork } from "@/server/youtube/short";
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
   const video = deck.video!;
@@ -73,10 +74,18 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   if (deck?.state === "ready" && deck.video?.state === "pending") {
     // Only the dedicated queue function bundles the native video tools.
     if (targeted && exhausted && deck.video.runId) throw new Error("Сервер не завершив складання останньої частини MP4. Можна продовжити зі збережених частин.");
-    return targeted ? prepareVideo(family, id, deck) : { requeue: true as const, delaySeconds: 10 };
+    if (!targeted) return { requeue: true as const, delaySeconds: 10 };
+    const result = await prepareVideo(family, id, deck);
+    return result ?? (shortWork(await getDeck(family, id)) ? { requeue: true as const } : undefined);
   }
   // ADR-054: the YouTube upload needs no native tools, any queue worker runs it.
-  if (deck?.state === "ready" && deck.youtube?.state === "pending") return publishDeckToYouTube(family, id, deck);
+  if (deck?.state === "ready" && deck.youtube?.state === "pending") {
+    const result = await publishDeckToYouTube(family, id, deck);
+    // D-211: a Short asked for while the lesson was uploading continues in the same job.
+    return result ?? (shortWork(await getDeck(family, id)) ? { requeue: true as const } : undefined);
+  }
+  // D-211: the Short of this lesson (planning, vertical MP4, upload after the parent's look).
+  if (deck && shortWork(deck)) return shortStep(family, id, deck, targeted);
   if (!deck || deck.state !== "processing") return;
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);
