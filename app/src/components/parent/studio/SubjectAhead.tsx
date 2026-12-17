@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { queueSubjectAheadAction, type SubjectAheadResult } from "@/app/actions/subject-ahead";
+import { linkTopicWorkAction, queueSubjectAheadAction, type SubjectAheadResult } from "@/app/actions/subject-ahead";
 import { isCheckTopic, SUBJECT_AHEAD_MAX } from "@/lib/subject-ahead";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { withReturnTo } from "@/lib/return-to";
@@ -9,7 +9,7 @@ import { withReturnTo } from "@/lib/return-to";
 /** One textbook topic of the plan, serialised by the page. */
 export interface AheadTopicView {
   id: string; number: number; title: string; href: string | null;
-  work: { href: string; label: string; done: boolean; stuck: boolean } | null;
+  work: { id?: string; href: string; label: string; done: boolean; stuck: boolean } | null;
   /** The last school date of this topic from the diary. */
   school: string | null;
 }
@@ -17,6 +17,8 @@ export interface AheadView {
   subject: { id: string; name: string }; book: string | null; topics: AheadTopicView[];
   /** Index of the first topic after the last prepared or last school topic. */
   next: number; lastPrepared: string | null; lastSchool: { title: string; date: string } | null;
+  /** D-212: ready lessons and presentations of the subject, to tie one to a topic by hand. */
+  works?: { id: string; title: string }[];
 }
 
 const chip = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
@@ -73,6 +75,7 @@ export function SubjectAhead({ view, defaultBudget = 3, budget: month = null }: 
         </span>
       </label>
       {topic.work && <Link href={withReturnTo(topic.work.href, from)} className="mx-3 mb-2 ml-[4.75rem] inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{topic.work.label} ›</Link>}
+      {topic.work?.done && topic.work.id && <UnlinkButton subjectId={view.subject.id} topicId={topic.id} workId={topic.work.id} />}
     </li>;
   };
 
@@ -104,8 +107,9 @@ export function SubjectAhead({ view, defaultBudget = 3, budget: month = null }: 
     </details>}
     {done.length > 0 && <details className="rounded-2xl border border-p-line bg-p-surface">
       <summary className="min-h-11 cursor-pointer p-3 font-bold">Уже підготовлено ({done.length})</summary>
-      <ol className="divide-y divide-p-line border-t border-p-line">{done.map(topic => <li key={topic.id} className="flex flex-wrap items-center gap-2 px-3 py-2"><span className="w-7 text-right text-sm font-bold text-p-muted">{topic.number}.</span><span className="min-w-0 flex-1 break-words">{topic.title}</span>{topic.work && <Link href={withReturnTo(topic.work.href, from)} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{topic.work.done ? "✓ " : "⏳ "}{topic.work.label} ›</Link>}</li>)}</ol>
+      <ol className="divide-y divide-p-line border-t border-p-line">{done.map(topic => <li key={topic.id} className="flex flex-wrap items-center gap-2 px-3 py-2"><span className="w-7 text-right text-sm font-bold text-p-muted">{topic.number}.</span><span className="min-w-0 flex-1 break-words">{topic.title}</span>{topic.work && <Link href={withReturnTo(topic.work.href, from)} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{topic.work.done ? "✓ " : "⏳ "}{topic.work.label} ›</Link>}{topic.work?.done && topic.work.id && <UnlinkButton subjectId={view.subject.id} topicId={topic.id} workId={topic.work.id} />}</li>)}</ol>
     </details>}
+    {(view.works?.length ?? 0) > 0 && <LinkLessonPanel subjectId={view.subject.id} topics={view.topics.filter(open)} works={view.works!} />}
 
     {(chosen.length > 0 || results.length > 0) && <section aria-label="Підготовка" className="sticky bottom-3 z-10 space-y-3 rounded-2xl border border-p-line bg-p-surface p-4 shadow-lg">
       {results.length > 0 && <div role="status" className="space-y-1 text-sm">
@@ -132,4 +136,53 @@ export function SubjectAhead({ view, defaultBudget = 3, budget: month = null }: 
       </>}
     </section>}
   </div>;
+}
+
+/** D-212: «не той урок» — the lesson stops counting for this topic, which is offered again. */
+function UnlinkButton({ subjectId, topicId, workId }: { subjectId: string; topicId: string; workId: string }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  return <span className="inline-flex items-center gap-2">
+    <button type="button" disabled={pending} className="inline-flex min-h-11 items-center px-2 text-sm text-p-muted underline"
+      onClick={() => start(async () => { const result = await linkTopicWorkAction({ subjectId, topicId, workId, on: false }); setError(result.status === "error" ? result.message : ""); })}>
+      {pending ? "Відв’язую…" : "Не той урок — відв’язати"}
+    </button>
+    {error && <span role="alert" className="text-sm font-bold">{error}</span>}
+  </span>;
+}
+
+/** D-212 (Alex 2026-12-17): a ready lesson the plan did not recognise is tied to its topic in two clicks. */
+function LinkLessonPanel({ subjectId, topics, works }: { subjectId: string; topics: AheadTopicView[]; works: { id: string; title: string }[] }) {
+  const [topicId, setTopicId] = useState("");
+  const [workId, setWorkId] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, start] = useTransition();
+  if (!topics.length) return null;
+  const link = () => start(async () => {
+    const result = await linkTopicWorkAction({ subjectId, topicId, workId, on: true });
+    if (result.status === "error") { setMessage(result.message); return; }
+    setMessage("Готово: тема тепер має урок."); setTopicId(""); setWorkId("");
+  });
+  return <details className="rounded-2xl border border-p-line bg-p-surface">
+    <summary className="min-h-11 cursor-pointer p-3 font-bold">Урок уже є, а тема тут без уроку? Прив’язати</summary>
+    <div className="space-y-3 border-t border-p-line p-3">
+      <p className="text-sm text-p-muted">Вибери тему і готовий урок чи презентацію про неї. Тема перестане пропонуватись до підготовки, тож дубля не буде.</p>
+      <label className="block text-sm font-bold">Тема
+        <select value={topicId} onChange={event => { setTopicId(event.target.value); setMessage(""); }} className={`${parentInput} mt-1`}>
+          <option value="">— вибери тему —</option>
+          {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.number}. {topic.title}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm font-bold">Готовий урок
+        <select value={workId} onChange={event => { setWorkId(event.target.value); setMessage(""); }} className={`${parentInput} mt-1`}>
+          <option value="">— вибери урок —</option>
+          {works.map(work => <option key={work.id} value={work.id}>{work.title}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={parentButton} disabled={pending || !topicId || !workId} onClick={link}>{pending ? "Зберігаю…" : "Прив’язати"}</button>
+        {message && <span role="status" className="text-sm font-bold">{message}</span>}
+      </div>
+    </div>
+  </details>;
 }

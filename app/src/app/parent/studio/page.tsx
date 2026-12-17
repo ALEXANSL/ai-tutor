@@ -65,7 +65,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         subject, book: books.get(subject.id) ?? null, next: plan.next, lastPrepared: plan.lastPrepared?.title ?? null,
         lastSchool: plan.lastSchool?.school ? { title: plan.lastSchool.title, date: plan.lastSchool.school } : null,
         topics: plan.topics.map((topic, index) => ({ id: topic.id, number: index + 1, title: topic.title, href: topic.href, school: topic.school,
-          work: topic.work ? { href: topic.work.href, label: label(topic.work), done: topic.work.state === "done", stuck: topic.work.state === "stuck" } : null })),
+          work: topic.work ? { id: topic.work.id, href: topic.work.href, label: label(topic.work), done: topic.work.state === "done", stuck: topic.work.state === "stuck" } : null })),
+        works: plan.works.filter(work => work.state === "done").map(work => ({ id: work.id, title: `${work.kind === "deck" ? "Презентація" : "Урок"}: ${work.title}`.slice(0, 160) })),
       }} /> : <p className="text-sm text-p-muted">Шкільних предметів ще немає.</p>}
     </div>;
   }

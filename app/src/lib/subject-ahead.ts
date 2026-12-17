@@ -13,7 +13,11 @@ export const SUBJECT_AHEAD_MAX = 20;
 
 export type PreparedState = "done" | "preparing" | "stuck";
 /** A lesson project or a presentation of the subject, with the base topics it names. */
-export interface PreparedWork { kind: "lesson" | "deck"; id: string; title: string; state: PreparedState; href: string; topicIds: string[] }
+export interface PreparedWork {
+  kind: "lesson" | "deck"; id: string; title: string; state: PreparedState; href: string; topicIds: string[];
+  /** D-212: the topics were checked (audit) or chosen by the parent: never guess others from the title. */
+  pinned?: boolean;
+}
 export interface AheadBaseTopic { id: string; title: string; pageFrom: number | null; pageTo: number | null; href: string | null }
 
 const STATE_ORDER: Record<PreparedState, number> = { done: 0, preparing: 1, stuck: 2 };
@@ -59,7 +63,7 @@ export function worksByTopic(works: readonly PreparedWork[], topics: readonly Ah
   const result = new Map<string, PreparedWork[]>();
   for (const work of works) {
     const linked = work.topicIds.filter(id => known.has(id));
-    const ids = linked.length ? linked : titleTopicMatches(work.title, topics);
+    const ids = linked.length || work.pinned ? linked : titleTopicMatches(work.title, topics);
     for (const id of ids) result.set(id, [...(result.get(id) ?? []), work]);
   }
   return new Map([...result].map(([id, list]) => [id, bestWork(list)!] as const));
