@@ -76,7 +76,8 @@ function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
  * five words, cut at a comma where it can be; the full title stays in the video's title under the cover.
  */
 export function coverText(title: string) {
-  let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s+/g, " ").trim();
+  // D-208: «Твір (Автор): …» — the cover names the work, never the author (statistics 17.12).
+  let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s*\([^)]*\)/gu, "").replace(/\s+/g, " ").trim();
   const head = t.split(/:\s+/u)[0]!.trim();
   if (head.split(" ").length >= 2) t = head;
   if (t.split(" ").length <= 5) return t;
@@ -119,6 +120,8 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
     const w = THUMB_W - left, h = THUMB_H;
     const scale = Math.max(w / img.width, h / img.height);
     ctx.save();
+    // D-208: a wide picture used to spill left of its area and show as a stripe in the colour panel.
+    ctx.beginPath(); ctx.rect(left, 0, w, h); ctx.clip();
     ctx.filter = "saturate(1.3) brightness(1.08) contrast(1.05)";
     ctx.drawImage(img, left + (w - img.width * scale) / 2, (h - img.height * scale) / 2, img.width * scale, img.height * scale);
     ctx.restore();
