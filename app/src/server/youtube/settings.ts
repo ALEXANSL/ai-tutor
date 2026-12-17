@@ -57,6 +57,12 @@ export interface YouTubeSettings {
   startHere?: { playlistId: string; videos: string[] };
   /** D-211: Shorts cut from lessons (the keeper never treats them as lesson copies or retitles them). */
   shorts?: string[];
+  /** D-214: when the team's own Shorts were uploaded (weekly limit). */
+  shortUploads?: string[];
+  /** D-214: the team makes Shorts with lessons by itself (default on). */
+  autoShorts?: boolean;
+  /** D-214: version of the one-off pick of the first Shorts from lessons already on the channel. */
+  shortsBackfill?: number;
 }
 
 function rowId(familyId: string) {

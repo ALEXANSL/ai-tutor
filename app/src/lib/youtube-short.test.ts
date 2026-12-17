@@ -62,3 +62,25 @@ describe("YouTube Short from a lesson (D-211)", () => {
     expect(shortBusy({ state: "ready", slides: [1], hook: "", title: "", at: "", youtube: { state: "ready", videoId: "x" } })).toBe(false);
   });
 });
+
+describe("Shorts made by the team itself (D-214)", () => {
+  it("counts only this week's Shorts toward the limit", async () => {
+    const { shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP } = await import("./youtube-short");
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    const list = withShortUpload(["2026-12-01T10:00:00Z", "2026-12-15T10:00:00Z"], now);
+    expect(shortsThisWeek(list, now)).toBe(2);
+    expect(SHORT_WEEKLY_CAP).toBeGreaterThan(0);
+  });
+
+  it("picks the best-rated lessons for the first Shorts, at most two per subject", async () => {
+    const { backfillLessons } = await import("./youtube-short");
+    const lessons = [
+      { id: "a", subjectId: "hist", score: 24, at: "2026-12-10" },
+      { id: "b", subjectId: "hist", score: 23, at: "2026-12-11" },
+      { id: "c", subjectId: "hist", score: 23, at: "2026-12-12" },
+      { id: "d", subjectId: "geo", score: 20, at: "2026-12-12" },
+    ];
+    expect(backfillLessons(lessons, 3).map(l => l.id)).toEqual(["a", "c", "d"]);
+    expect(backfillLessons(lessons, 10).map(l => l.id)).toEqual(["a", "c", "d"]);
+  });
+});
