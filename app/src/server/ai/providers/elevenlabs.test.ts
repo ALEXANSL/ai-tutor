@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ELEVENLABS_VOICE_ID, elevenLabsCharactersLeft, listElevenLabsVoices, elevenLabsVoiceId, elevenlabsTts, isElevenLabsVoiceId } from "./elevenlabs";
 import { AiNotConfiguredError, ProviderError } from "../types";
+import { voiceLabel } from "@/lib/elevenlabs-voice";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -65,9 +66,11 @@ describe("voices to choose from (D-148)", () => {
       { voice_id: "JBFqnCBsd6RMkjVDRZzb", name: "George", labels: { gender: "male", language: "en" }, preview_url: "https://x/g.mp3" },
       { voice_id: "2o2uQnlGaNuV3ObRpxXt", name: "Anna Stepanenko", labels: { gender: "female", language: "uk" }, preview_url: "https://x/a.mp3" },
       { voice_id: "bad", name: "Broken" },
+      { voice_id: "NHs8fJt7hX9NveIIwQwG", name: "UA Man", category: "cloned", labels: { gender: "male", language: "uk" }, preview_url: "https://x/c.mp3" },
     ];
     const list = await listElevenLabsVoices(vi.fn(async () => Response.json({ voices })) as unknown as typeof fetch);
-    expect(list.map(v => [v.name, v.gender, v.language])).toEqual([["Anna Stepanenko", "female", "uk"], ["George", "male", "en"]]);
+    expect(list.map(v => [v.name, v.gender, v.language, v.own])).toEqual([["UA Man", "male", "uk", true], ["Anna Stepanenko", "female", "uk", false], ["George", "male", "en", false]]);
+    expect(voiceLabel(list[0]!)).toBe("UA Man · власний голос, чоловічий, українська");
     await expect(listElevenLabsVoices(vi.fn(async () => new Response("", { status: 401 })) as unknown as typeof fetch)).resolves.toEqual([]);
   });
 });
