@@ -30,7 +30,7 @@ it("marks a stopped lesson whose topic was made again as a duplicate (D-204)", (
   expect(view.attention.find(item => item.id === "d1")?.duplicate).toBe(true);
   expect(view.attention.find(item => item.id === "lone")?.duplicate).toBeUndefined();
 });
-it("D-209: a stopped card says why and whether the supervisor continues by itself", async () => {
+it("D-210: a stopped card says why and whether the supervisor continues by itself", async () => {
   const { stopNote } = await import("./studio-dashboard");
   expect(stopNote({ code: "STUDIO-AI-FUNDS", error: "STUDIO-AI-FUNDS · етап plan: закінчились кошти в OpenAI (ChatGPT). Готові частини збережено." })).toBe("Закінчились кошти в OpenAI (ChatGPT). Готові частини збережено.");
   expect(stopNote({ code: "STUDIO-SOURCE-NO-PROGRESS", recoveries: "1" })).toContain("перезапустить підготовку автоматично");

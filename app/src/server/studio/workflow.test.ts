@@ -485,7 +485,7 @@ it("hands planned lessons to the presentation queue without authoring text lesso
   await expect(resumeStudio("family", id, project.revision, "publish")).rejects.toThrow();
 });
 
-// D-209: three AIs work as one team; a lesson stops only when none of them can do the step.
+// D-210: three AIs work as one team; a lesson stops only when none of them can do the step.
 it("hands a timed-out step to the next AI at once and returns to the main AI after success", async () => {
   const { ProviderError } = await import("@/server/ai/types");
   project = studioProjectFixture({ autonomous: true });

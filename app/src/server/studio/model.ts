@@ -12,7 +12,7 @@ export type StudioRole = "studio.resolve" | "studio.assess" | "studio.source" | 
 const OUTPUT: Record<StudioRole, number> = { "studio.resolve": 6000, "studio.assess": 4000, "studio.source": 8000, "studio.plan": 6000, "studio.author": 16000, "studio.design": 5000, "studio.review": 8000, "studio.repair": 6000 };
 const OLD_OUTPUT: Record<StudioRole, number> = { "studio.resolve": 6000, "studio.assess": 4000, "studio.source": 8000, "studio.plan": 4500, "studio.author": 12000, "studio.design": 5000, "studio.review": 6000, "studio.repair": 6000 };
 export function studioRouteRole(role: StudioRole) { return ["studio.plan", "studio.author", "studio.review"].includes(role) ? `${role}_full` : role; }
-/** D-209 (Alex 2026-12-17): three top AIs work as one team. When one times out, is down or has no money,
+/** D-210 (Alex 2026-12-17): three top AIs work as one team. When one times out, is down or has no money,
  * the same step goes to the next one instead of stopping the lesson. */
 export const STUDIO_PROVIDER_CHAIN = [
   { provider: "openai", model: "gpt-5.4", rates: { input_usd_per_mtok: 2.5, output_usd_per_mtok: 15 } },
@@ -33,7 +33,7 @@ export async function studioModelConfig(familyId: string, role: StudioRole, useD
   const next = studioAlternative(avoid);
   if (!next) throw new StudioNoProviderError([...avoid]);
   const db = createServiceClient();
-  const price = await db.from("model_prices").upsert({ provider: next.provider, model: next.model, ...next.rates, notes: "D-209 Майстерня: запасний виконавець." }, { onConflict: "provider,model", ignoreDuplicates: true });
+  const price = await db.from("model_prices").upsert({ provider: next.provider, model: next.model, ...next.rates, notes: "D-210 Майстерня: запасний виконавець." }, { onConflict: "provider,model", ignoreDuplicates: true });
   if (price.error) throw new AiNotConfiguredError("studio_price");
   const rates = await loadPrice(next.provider, next.model);
   if (!rates || !(rates.input_usd_per_mtok > 0) || !(rates.output_usd_per_mtok > 0)) throw new AiNotConfiguredError("studio_price_missing");

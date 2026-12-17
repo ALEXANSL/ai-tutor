@@ -4,7 +4,7 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { superviseStudio } from "@/server/studio/supervisor";
 
 /**
- * D-209: the Майстерня supervisor, called every five minutes by Supabase pg_cron (Vercel Hobby allows
+ * D-210: the Майстерня supervisor, called every five minutes by Supabase pg_cron (Vercel Hobby allows
  * only daily crons). The token lives only in the database (app_private.studio_supervisor); the route
  * asks the database whether it matches, so no secret has to be copied anywhere.
  */

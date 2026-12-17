@@ -17,7 +17,7 @@ export interface DashboardItem {
   progress?: DashboardProgress;
   /** D-204: a stopped item whose lesson already exists again (being prepared, ready or published). */
   duplicate?: boolean;
-  /** D-209: why it stopped and whether the supervisor will continue it by itself. */
+  /** D-210: why it stopped and whether the supervisor will continue it by itself. */
   note?: string;
 }
 export interface StudioDashboard {
@@ -48,7 +48,7 @@ function projectProgress(row: DashboardProjectRow): DashboardProgress {
 }
 
 const short = (text: string) => text.length > 260 ? `${text.slice(0, 257).trimEnd()}…` : text;
-/** D-209: the card says what stopped it and what happens next, in the parent's words. */
+/** D-210: the card says what stopped it and what happens next, in the parent's words. */
 export function stopNote(row: Pick<DashboardProjectRow, "error" | "code" | "recoveries">): string {
   const code = row.code ?? "";
   if (code === "STUDIO-AI-FUNDS") return short((row.error ?? "").replace(/^STUDIO-AI-FUNDS · етап \S+: /u, "").replace(/^з/u, "З"));

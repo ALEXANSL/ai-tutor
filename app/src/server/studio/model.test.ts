@@ -64,7 +64,7 @@ it("gives the standard plan route room for medium reasoning plus the JSON plan",
   f.route.mockResolvedValue({ data: { primary_provider: "openai", primary_model: "gpt-5.4", params: { max_tokens: 9000, effort: "high", timeout_ms: 100000, budget_policy: "defer" } } });
   expect((await studioModelConfig("family", "studio.plan")).route.params).toMatchObject({ max_tokens: 9000, timeout_ms: 100000 });
 });
-it("D-209: gives a step to the next connected AI and reports when none is left", async () => {
+it("D-210: gives a step to the next connected AI and reports when none is left", async () => {
   vi.stubEnv("ANTHROPIC_API_KEY", "test"); vi.stubEnv("OPENAI_API_KEY", "test");
   vi.stubEnv("GEMINI_API_KEY", ""); vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", ""); vi.stubEnv("GOOGLE_API_KEY", "");
   try {

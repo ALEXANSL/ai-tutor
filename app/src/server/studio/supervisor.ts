@@ -9,7 +9,7 @@ import { readStudioProject, saveStudioProject, STUDIO_PROJECT, STUDIO_STEP } fro
 import { requestStudioContinuation } from "./wake";
 
 /**
- * D-209 (Alex 2026-12-17): «агенти мають приймати рішення, а не зупинятись». A supervisor runs every
+ * D-210 (Alex 2026-12-17): «агенти мають приймати рішення, а не зупинятись». A supervisor runs every
  * five minutes (Supabase pg_cron → /api/studio/supervise) and does what the parent did by hand:
  * restarts stopped lessons and presentations, wakes steps that nobody picked up, and retries
  * «no money» stops every hour, so work continues by itself once a balance is topped up.

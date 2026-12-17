@@ -1,4 +1,4 @@
--- D-209 (Alex 2026-12-17): the Майстерня must not stop on every unusual situation.
+-- D-210 (Alex 2026-12-17): the Майстерня must not stop on every unusual situation.
 -- A supervisor route (/api/studio/supervise) restarts stopped lessons and presentations and wakes
 -- forgotten steps. Vercel Hobby only allows daily crons, so pg_cron calls it every five minutes.
 -- The token never leaves the database: pg_cron sends it, the route asks this database to compare.

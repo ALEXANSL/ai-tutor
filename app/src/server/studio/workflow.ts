@@ -104,7 +104,7 @@ export function validateStudioLesson(project: StudioProject, raw: unknown, conte
   }
   return lesson;
 }
-/** D-209: providers this step must skip: those that failed for the role and those without money. */
+/** D-210: providers this step must skip: those that failed for the role and those without money. */
 export function studioAvoided(project: Pick<StudioProject, "providerAvoid" | "fundsOut">, role: StudioRole) {
   return [...new Set([...(project.providerAvoid?.[role] ?? []), ...(project.fundsOut ?? [])])];
 }
@@ -241,7 +241,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
         await saveStudioProject(job.family_id, id, current, { pendingModelCall: { ...pending, background: { id: error.responseId, started: Date.now(), model: config.route.primary_model, role: config.route.role, rates: config.rates } } });
         return { requeue: true as const, delaySeconds: 15 };
       }
-      // D-209: no money, or no answer in time → the same step goes to the next of the three AIs at once.
+      // D-210: no money, or no answer in time → the same step goes to the next of the three AIs at once.
       const funds = error instanceof ProviderError && (error.code === "quota" || error.status === 402);
       const current = project;
       const switchProvider = async () => {
@@ -284,7 +284,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
         });
         return { requeue: true as const, delaySeconds: 30 };
       }
-      // D-209: an outage that survived one retry, a repeated rate limit or a rejected key → next AI.
+      // D-210: an outage that survived one retry, a repeated rate limit or a rejected key → next AI.
       if (project.autonomous && error instanceof ProviderError && (error.status === null || error.status >= 500 || [401, 403, 404, 429].includes(error.status))) return switchProvider();
       if (error instanceof AiNotConfiguredError || error instanceof BudgetBlockedError || (error instanceof ProviderError && error.status !== null && error.status >= 400 && error.status < 500 && ![408, 409].includes(error.status))) await saveStudioProject(job.family_id, id, project, { activeCall: false, pendingModelCall: undefined, heldUsd: Math.max(0, project.heldUsd - reserved) });
       throw error;
@@ -382,7 +382,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
       });
       return { requeue: true as const };
     }
-    // D-209: three attempts by one AI did not give a usable answer → the next AI tries, with the same diagnostic.
+    // D-210: three attempts by one AI did not give a usable answer → the next AI tries, with the same diagnostic.
     const author = result.model.provider, tried = [...new Set([...(project.providerAvoid?.[role] ?? []), author])];
     if (project.autonomous && diagnostic.category === "content" && project.pendingModelCall?.billed && !project.reviewOnly && studioAlternative([...tried, ...(project.fundsOut ?? [])])) {
       await saveStudioProject(job.family_id, id, project, {
@@ -394,7 +394,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     await saveStudioProject(job.family_id, id, project, { activeCall: false, state: "failed", failureDiagnostic: diagnostic, error: studioFailureMessage(diagnostic, true) }); return;
   }
   const next = await saveStudioProject(job.family_id, id, project, { ...changes, pendingModelCall: undefined, regeneration: undefined, failureDiagnostic: undefined, error: changes.error ?? null,
-    // D-209: the main AI gets the next step again; a provider without money stays skipped.
+    // D-210: the main AI gets the next step again; a provider without money stays skipped.
     ...(project.providerAvoid?.[role] ? { providerAvoid: { ...project.providerAvoid, [role]: undefined } } : {}) });
   // D-200: «українська + англійська» — the English version starts once the Ukrainian plan is complete.
   // It waits for authoring to begin, so the plan has passed the independent plan review first.
@@ -494,7 +494,7 @@ export async function failStudioStep(job: JobRow, error: unknown) {
   const id = String(job.payload.projectId ?? ""); const project = await readStudioProject(job.family_id, id);
   if (!project || project.token !== job.payload.token || !studioActive(project.state)) return;
   if (error instanceof StudioNoProviderError) {
-    // D-209: every AI was tried. Name the ones without money: the parent tops up, the supervisor continues.
+    // D-210: every AI was tried. Name the ones without money: the parent tops up, the supervisor continues.
     const funds = project.fundsOut ?? [];
     const diagnostic = { phase: project.phase, code: funds.length ? "STUDIO-AI-FUNDS" : "STUDIO-AI-ALL-PROVIDERS", paths: [], category: "processing" as const, at: new Date().toISOString(), ...(funds[0] ? { provider: funds[0] } : {}) };
     const names = (list: string[]) => list.map(item => STUDIO_PROVIDER_NAMES[item] ?? item).join(", ");
