@@ -27,6 +27,8 @@ export async function seededRoute(familyId: string, role: string, plan: { primar
   if (error || !data) throw new AiNotConfiguredError("deck_team_route_read");
   // Rows seeded before D-145 hold smaller output limits; a longer deck needs at least the plan's.
   const maxTokens = Math.max(Number(data.params?.max_tokens) || 0, plan.maxTokens);
-  return { ...data, params: { ...data.params, max_tokens: maxTokens } };
+  // D-212: likewise, an old row's shorter time limit never undercuts the plan's.
+  const timeout = Math.max(Number(data.params?.timeout_ms) || 0, timeoutMs);
+  return { ...data, params: { ...data.params, max_tokens: maxTokens, timeout_ms: timeout } };
 }
 

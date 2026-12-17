@@ -14,6 +14,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
 import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES } from "./team";
 import { ProviderError } from "@/server/ai/types";
+import { seededRoute } from "@/server/ai/seeded-route";
 
 let deck: NarratedDeck;
 const step = () => runDeckTeamStep("family", "deck", deck, deck.generated!);
@@ -158,8 +159,9 @@ describe("lesson team (ADR-052)", () => {
       return { result, model: { provider: r.primary_provider, model: r.primary_model } };
     });
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 12, problem: "Сухо", fix: "Додай приклад" }] });
-    for (let i = 0; i < 10; i++) await step();
-    expect(teacherCalls).toEqual([{ from: 1, to: 10, previous: 0 }, { from: 11, to: 20, previous: 10 }]);
+    for (let i = 0; i < 12; i++) await step();
+    // D-212: parts of 8 slides, so one call never runs into the time or output limit.
+    expect(teacherCalls).toEqual([{ from: 1, to: 8, previous: 0 }, { from: 9, to: 16, previous: 8 }, { from: 17, to: 20, previous: 16 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
     const slides = deck.generated?.plan?.slides.slice(1, -1) ?? [];
     expect(slides).toHaveLength(20);
@@ -177,6 +179,14 @@ describe("lesson team (ADR-052)", () => {
     answers["deck.review"] = review();
     await step();
     expect((await f.call.mock.calls[0]![3].loadRoute()).params.max_tokens).toBe(DECK_TEAM_ROUTES.analyst.maxTokens);
+  });
+
+  it("gives the long writers room to think and finish: 32000 tokens, 250 s (D-212)", async () => {
+    const original = f.route.getMockImplementation()!;
+    f.route.mockImplementation(async () => { const r = await original(); return { ...r, data: { ...r.data, params: { max_tokens: 14000, timeout_ms: 170000 } } }; });
+    const route = await seededRoute("family", "deck.teacher", DECK_TEAM_ROUTES.teacher, DECK_TEAM_ROUTES.teacher.timeoutMs);
+    expect(route.params.max_tokens).toBe(32000);
+    expect(route.params.timeout_ms).toBe(250_000);
   });
 
   it("keeps a code-drawn diagram only with 2+ parts and turns an empty one into a picture (D-147)", async () => {
