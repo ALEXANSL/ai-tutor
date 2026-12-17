@@ -4,8 +4,9 @@ import { shortBusy, shortStale, type DeckShort } from "@/lib/youtube-short";
 import { RefreshWhileBusy } from "./RefreshWhileBusy";
 
 /**
- * D-211 (Alex 2026-12-17 «зроби, але з попереднім переглядом»): the lesson's YouTube Short on the
- * lesson page. Made on a button, watched here, uploaded only after «Опублікувати на YouTube».
+ * D-211/D-214: the lesson's YouTube Short. Alex 2026-12-17 («який сенс в ручному управлінні?»):
+ * once the lesson is on the channel the team decides itself whether a moment deserves a Short, makes it
+ * and uploads it. This panel shows what happened and offers the few things left to the parent.
  */
 export function DeckShortPanel({ id, short, youtubeConnected }: { id: string; short: DeckShort | null | undefined; youtubeConnected: boolean }) {
   const busy = shortBusy(short);
@@ -15,10 +16,14 @@ export function DeckShortPanel({ id, short, youtubeConnected }: { id: string; sh
     <h2 className="text-lg font-bold">Шортс для YouTube</h2>
     {busy && <RefreshWhileBusy />}
     {!short && <>
-      <p className="text-sm">Вертикальний ролик до хвилини з найцікавішого моменту уроку: картинки й голос з цього уроку, зверху інтригуючий напис, у кінці «Повний урок — на каналі». ШІ лише вибирає момент (близько $0.01). На YouTube нічого не піде, доки ти не переглянеш шортс і не натиснеш «Опублікувати».</p>
-      <form action={makeDeckShort.bind(null, id, false)}><button className={parentButton}>Зробити шортс</button></form>
+      <p className="text-sm">Коли урок з’явиться на каналі, команда ШІ сама вирішить, чи є в ньому момент для шортса, зробить його з картинок і голосу уроку й викладе слідом (не більше кількох на тиждень).</p>
+      <form action={makeDeckShort.bind(null, id, false)}><button className="underline text-sm">Зробити шортс зараз</button></form>
     </>}
-    {(short?.state === "planning" || short?.state === "rendering") && <p role="status">{short.state === "planning" ? "ШІ вибирає найцікавіший момент уроку…" : "Шортс збирається у вертикальне відео…"} Зазвичай це 1–3 хвилини, сторінка оновиться сама.</p>}
+    {short?.state === "skipped" && <>
+      <p className="text-sm">Шортса з цього уроку не буде: {short.reason || "команда не знайшла моменту, вартого окремого ролика."}</p>
+      <form action={makeDeckShort.bind(null, id, false)}><button className="underline text-sm">Зробити шортс все одно</button></form>
+    </>}
+    {(short?.state === "planning" || short?.state === "rendering") && <p role="status">{short.state === "planning" ? "Команда вибирає найцікавіший момент уроку…" : "Шортс збирається у вертикальне відео…"} Після цього він сам піде на YouTube.</p>}
     {stale && <form action={makeDeckShort.bind(null, id, false)}><button className={parentButton}>Спробувати ще раз</button></form>}
     {short?.state === "error" && <>
       <p role="alert">{short.error || "Шортс не вдалося зробити."}</p>
@@ -35,14 +40,13 @@ export function DeckShortPanel({ id, short, youtubeConnected }: { id: string; sh
         : yt?.state === "ready" && yt.videoId ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/shorts/${yt.videoId}`} target="_blank" rel="noreferrer">дивитися шортс</a></p>
         : <>
           {yt?.state === "error" && <p role="alert">{yt.error}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            {youtubeConnected ? <form action={publishDeckShort.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : "Опублікувати на YouTube"}</button></form>
-              : <p className="text-sm">Щоб викласти, підключіть YouTube-канал у Налаштуваннях.</p>}
-            <form action={makeDeckShort.bind(null, id, true)}><button className={parentButton}>Інший фрагмент</button></form>
-            <form action={dropDeckShort.bind(null, id)}><button className="underline">Прибрати шортс</button></form>
-          </div>
+          {youtubeConnected ? <form action={publishDeckShort.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : "Викласти на YouTube"}</button></form>
+            : <p className="text-sm">Щоб шортс пішов на канал, підключіть YouTube у Налаштуваннях.</p>}
         </>}
-      {yt?.state === "ready" && <form action={makeDeckShort.bind(null, id, true)}><button className="underline text-sm">Зробити ще один шортс з іншого моменту</button></form>}
+      {yt?.state !== "pending" && <div className="flex flex-wrap gap-3 text-sm">
+        <form action={makeDeckShort.bind(null, id, true)}><button className="underline">{yt?.state === "ready" ? "Ще один шортс з іншого моменту" : "Інший фрагмент"}</button></form>
+        {yt?.state !== "ready" && <form action={dropDeckShort.bind(null, id)}><button className="underline">Прибрати шортс</button></form>}
+      </div>}
     </div>}
   </section>;
 }

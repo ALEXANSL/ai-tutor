@@ -1,4 +1,5 @@
 import "server-only";
+import { backfillShorts } from "@/server/youtube/short-backfill";
 import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
@@ -66,7 +67,9 @@ export async function superviseStudio(now = Date.now()) {
   }
   report.decks = await superviseDecks(now).catch(() => 0);
   await recoverDeckQueue().catch(() => console.warn("Presentation queue sweep deferred"));
-  return report;
+  // D-214: the first Shorts from lessons already on the channel (once per family).
+  const shorts = await backfillShorts().catch(e => { console.warn("shorts backfill deferred", e instanceof Error ? e.message : e); return 0; });
+  return { ...report, ...(shorts ? { shorts } : {}) };
 }
 async function restartLesson(row: Row, now: number) {
   const decision = lessonDecision({ state: row.state, phase: row.phase, cursor: Number(row.cursor) || 0, updatedAt: row.updated_at, code: row.code ?? undefined, recovery: row.recovery ?? undefined }, now);

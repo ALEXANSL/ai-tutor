@@ -8,14 +8,15 @@ import { z } from "zod";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { shortPath } from "./short-store";
 import {
-  cleanHook, fallbackPick, shortCandidates, shortDescription, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
+  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
   SHORT_HARD_LIMIT_SECONDS, SHORT_W, type DeckShort, type DeckShortYouTube,
 } from "@/lib/youtube-short";
 import { prettySubject, videoTags } from "@/lib/youtube-metadata";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { deckPromptSection, seededRoute } from "@/server/decks/team";
 import { ownerRules } from "@/server/quality/rules";
-import { forFamily } from "@/server/db/family-scope";
+import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
+import { dailyUploads, uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-pacing";
 import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
@@ -42,7 +43,7 @@ const ROUTE = {
   fallback: { provider: "anthropic" as const, model: "claude-opus-5-5" },
   maxTokens: 1500,
 };
-const pickSchema = z.object({ slides: z.array(z.number().int()), hook: z.string() });
+const pickSchema = z.object({ worthy: z.boolean(), reason: z.string(), slides: z.array(z.number().int()), hook: z.string() });
 
 /** Saves onto the same Short only: after «Інший фрагмент» or «Прибрати» an older step changes nothing. */
 async function saveShort(family: string, id: string, patch: Partial<DeckShort>, at: string) {
@@ -63,6 +64,15 @@ function slideHeadings(deck: NarratedDeck) {
 
 async function planShort(family: string, id: string, deck: NarratedDeck) {
   const short = deck.short!;
+  // D-214: a Short the team makes by itself counts toward the week's limit (the first ones picked from the channel do not).
+  if (short.auto && !short.backfill) {
+    const settings = await getYouTubeSettings(family);
+    const done = shortsThisWeek(settings?.shortUploads);
+    if (done >= SHORT_WEEKLY_CAP) {
+      await saveShort(family, id, { state: "skipped", reason: `Цього тижня на каналі вже ${done} шортси (не більше ${SHORT_WEEKLY_CAP} на тиждень).` }, short.at);
+      return;
+    }
+  }
   const candidates = shortCandidates(slideHeadings(deck));
   const { name: subject } = await subjectName(family, deck.subjectId);
   let slides: number[] | null = null;
@@ -73,19 +83,28 @@ async function planShort(family: string, id: string, deck: NarratedDeck) {
       system: `${deckPromptSection("youtube_short")}\n\n${await ownerRules(family, ["youtube"])}`,
       prompt: JSON.stringify({
         title: deck.title, subject, tried: short.tried ?? [],
+        // D-214: the team decides itself whether this lesson deserves a Short; the parent's button always gets one.
+        mode: short.auto ? "team" : "parent",
         candidates: candidates.map(c => ({ index: c.index, heading: c.heading, narration: c.narration.slice(0, 1100), seconds: c.seconds })),
       }).slice(0, 60000),
       schema: pickSchema,
     }, { familyId: family, ref: { table: "jobs", id } }, { ...defaultRouterDeps, loadRoute: async () => route });
     const pick = pickSchema.parse(answer.result);
+    if (short.auto && !pick.worthy) {
+      await saveShort(family, id, { state: "skipped", reason: (pick.reason.trim() || "Команда не знайшла в уроці моменту, вартого окремого шортса.").slice(0, 300) }, short.at);
+      return;
+    }
     slides = validPick(pick.slides, candidates, short.tried);
     hook = pick.hook;
   } catch (error) {
     console.error(`short planner failed: ${(error as Error).message}`);
+    // The team's own Short needs the team's judgement: without an answer it waits for «Спробувати ще раз».
+    if (short.auto) throw new Error("ШІ не відповів, коли вибирав момент для шортса.");
   }
   slides ??= fallbackPick(candidates, short.tried);
   if (!slides) {
-    await saveShort(family, id, { state: "error", error: "У цьому уроці не знайшлося нового фрагмента на 15–70 секунд для шортса." }, short.at);
+    await saveShort(family, id, short.auto ? { state: "skipped", reason: "У цьому уроці немає самостійного фрагмента на 15–70 секунд." }
+      : { state: "error", error: "У цьому уроці не знайшлося нового фрагмента на 15–70 секунд для шортса." }, short.at);
     return;
   }
   const first = candidates.find(c => c.index === slides![0])!;
@@ -251,6 +270,13 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     if (!settings) throw new YouTubeError("YouTube is not connected", "not_configured");
     const refresh = openToken(settings.token);
     if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
+    // D-214: a Short spends the same daily YouTube upload units as a lesson, so it waits in the same queue.
+    const cap = dailyUploads(settings.dailyUploads);
+    const wait = uploadWaitMs(settings.uploads, Date.now(), cap);
+    if (wait > 0) {
+      await saveShort(family, id, { youtube: { ...y, state: "pending", error: waitNote(wait, await getFamilyTimezone(forFamily(family)), Date.now(), cap).replace("нових уроків", "нових відео") } }, short.at);
+      return { requeue: true as const, delaySeconds: Math.ceil(wait / 1000) };
+    }
     const access = await youtubeAccessToken(refresh);
     const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(shortPath(family, id));
     if (file.error || !file.data) throw new Error("Не вдалося прочитати шортс.");
@@ -265,7 +291,11 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
       privacy: settings.privacy,
     });
     const fresh = await getYouTubeSettings(family);
-    await updateYouTubeSettings(family, { shorts: [...(fresh?.shorts ?? []), uploaded.videoId].slice(-500) });
+    await updateYouTubeSettings(family, {
+      shorts: [...(fresh?.shorts ?? []), uploaded.videoId].slice(-500),
+      uploads: withUpload(fresh?.uploads),
+      ...(short.backfill ? {} : { shortUploads: withShortUpload(fresh?.shortUploads) }),
+    });
     await saveShort(family, id, { youtube: { state: "ready", videoId: uploaded.videoId, at: new Date().toISOString() } }, short.at);
   } catch (error) {
     console.error(`short upload failed: ${(error as Error).message}`);
@@ -299,8 +329,10 @@ export async function shortStep(family: string, id: string, deck: NarratedDeck, 
       // Only the dedicated queue function bundles ffmpeg and canvas.
       if (!targeted) return { requeue: true as const, delaySeconds: 10 };
       const result = await renderShort(family, id, deck);
-      await saveShort(family, id, { state: "ready", bytes: result.bytes, seconds: result.seconds, at: new Date().toISOString(), error: undefined }, short.at);
-      return;
+      // D-214 (Alex: «шортси будуть викладатись разом із уроком»): a ready Short goes to the channel at once.
+      const upload = await getYouTubeSettings(family).then(s => !!s, () => false);
+      await saveShort(family, id, { state: "ready", bytes: result.bytes, seconds: result.seconds, error: undefined, ...(upload ? { youtube: { state: "pending", failures: 0 } } : {}) }, short.at);
+      return upload ? { requeue: true as const, resetAttempts: true } : undefined;
     }
     if (short.state === "ready" && short.youtube?.state === "pending") return await publishShort(family, id, deck);
   } catch (error) {

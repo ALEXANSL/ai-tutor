@@ -18,6 +18,7 @@ import { dailyUploads, uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
 import { authorPlaylist, rememberAuthorVideo } from "./digest";
 import { applyCover } from "./covers";
+import { shortPossible, shortRequest } from "./short-store";
 import { digestDescription, digestTitle, type DigestLesson } from "@/lib/youtube-digest";
 
 /**
@@ -221,6 +222,15 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
       if (y.previous.playlistItemId) await removeFromPlaylist(access, y.previous.playlistItemId).catch(() => undefined);
     }
     await save(family, id, { ...y, state: "ready", playlistId, playlistItemId, previous: undefined, error: undefined, failures: 0, at: new Date().toISOString() });
+    // D-214 (Alex 2026-12-17): with the lesson on the channel, the team decides whether a moment of it
+    // deserves a Short; if so the Short is made and uploaded by itself, linking to this video.
+    if (settings.autoShorts !== false && !deck.short) {
+      const fresh = await getDeck(family, id);
+      if (fresh && !fresh.short && shortPossible(fresh)) {
+        await updateDeck(family, id, fresh, { short: { ...shortRequest(fresh, false).short, auto: true } });
+        return { requeue: true as const };
+      }
+    }
   } catch (error) {
     console.error(`youtube publish failed: ${(error as Error).message}`);
     const next = failure(error, y);

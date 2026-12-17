@@ -25,8 +25,15 @@ export const SHORT_MAX_SLIDES = 3;
 
 export interface DeckShortYouTube { state: "pending" | "ready" | "error"; videoId?: string; error?: string; failures?: number; at?: string }
 export interface DeckShort {
-  /** planning: the AI picks the moment; rendering: the MP4 is being made; ready: waits for the parent's look. */
-  state: "planning" | "rendering" | "ready" | "error";
+  /** planning: the AI picks the moment; rendering: the MP4 is being made; ready: made (uploaded at once when `auto`);
+   * skipped: D-214, the team found no moment worth a Short (or the week's Shorts are already out). */
+  state: "planning" | "rendering" | "ready" | "error" | "skipped";
+  /** D-214 (Alex 2026-12-17 «який сенс в ручному управлінні?»): made with the lesson and uploaded by itself. */
+  auto?: boolean;
+  /** D-214: one of the first Shorts picked from lessons already on the channel (not counted in the week's limit). */
+  backfill?: boolean;
+  /** Why the team made no Short (state "skipped"). */
+  reason?: string;
   /** Indexes of the lesson's slides (consecutive). */
   slides: number[];
   /** The words on top of the video (and the base of its title). */
@@ -117,6 +124,34 @@ export function shortDescription(input: { hook: string; lessonTitle: string; sub
 /** True while the app is working on the Short (nothing for the parent to press). */
 export function shortBusy(short: DeckShort | null | undefined) {
   return short?.state === "planning" || short?.state === "rendering" || short?.youtube?.state === "pending";
+}
+
+/** D-214: at most this many automatic Shorts a week (YouTube punishes mass-produced repetitive uploads). */
+export const SHORT_WEEKLY_CAP = 4;
+const WEEK_MS = 7 * 24 * 3600_000;
+/** Upload times kept for the weekly limit (last 50). */
+export function withShortUpload(list: string[] | undefined, now = Date.now()) {
+  return [...(list ?? []), new Date(now).toISOString()].slice(-50);
+}
+export function shortsThisWeek(list: string[] | undefined, now = Date.now()) {
+  return (list ?? []).filter(at => now - Date.parse(at) < WEEK_MS).length;
+}
+
+/**
+ * D-214: lessons already on the channel that get the first Shorts: the reviewer's best-rated
+ * ones, at most two per subject, newest first among equals.
+ */
+export function backfillLessons<T extends { id: string; subjectId: string; score: number; at: string }>(lessons: T[], count: number): T[] {
+  const sorted = [...lessons].sort((a, b) => b.score - a.score || b.at.localeCompare(a.at));
+  const per = new Map<string, number>();
+  const out: T[] = [];
+  for (const l of sorted) {
+    if (out.length >= count) break;
+    if ((per.get(l.subjectId) ?? 0) >= 2) continue;
+    per.set(l.subjectId, (per.get(l.subjectId) ?? 0) + 1);
+    out.push(l);
+  }
+  return out;
 }
 
 /** A Short stuck in work for this long gets a «Спробувати ще раз» button. */
