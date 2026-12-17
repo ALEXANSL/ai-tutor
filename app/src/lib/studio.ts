@@ -86,6 +86,12 @@ export interface StudioProject {
   planReview?: { round: number; verdict: QualityReview["verdict"]; scores: QualityReview["scores"]; report: string; issues: number; forAlex: QualityReview["issues"]; model: string }[];
   planFixes?: string;
   unavailableSpecialists?: string[];
+  /** D-209: providers that failed for a role (timeout, outage, no funds): the next call of that role uses another of the three. */
+  providerAvoid?: Partial<Record<string, string[]>>;
+  /** D-209: providers that answered «no money» (quota / 402) while this project was being prepared. */
+  fundsOut?: string[];
+  /** D-209: automatic restarts made by the supervisor for the stopped step `key` (phase:cursor). */
+  autoRecovery?: { key: string; count: number; at: string };
   lastTransportRetryHash?: string;
   lastRateLimitRetryHash?: string;
   pendingModelCall?: StudioPendingModelCall;

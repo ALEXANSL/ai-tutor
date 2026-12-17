@@ -18,6 +18,8 @@ export interface DeckSlide {
 }
 export interface NarratedDeck {
   title: string;
+  /** D-209: automatic restarts of a stopped presentation by the supervisor. */
+  autoRecovery?: { count: number; at: string };
   subjectId: string;
   topicId?: string | null;
   driveId: string;
