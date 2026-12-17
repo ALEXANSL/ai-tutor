@@ -47,6 +47,14 @@ it("groups reduction by bytes and stops non-shrinking summaries instead of spend
  const task=await studioSourceTask("family",project);expect(task.count).toBeLessThan(4);expect(Buffer.byteLength(JSON.stringify(task.sources))).toBeLessThan(106000);
  await expect(applyStudioSourceTask("f",project,{...task,sources:[source("small")],verifiedQuotes:[]},{...noteResult,summary:"Більший результат ".repeat(100)})).rejects.toThrow("NO-PROGRESS");
 });
+it("never leaves one note alone and carries a lone leftover forward instead of stopping (13 notes in fours)",async()=>{
+ const ids=Array.from({length:13},(_,i)=>`n-${i}`);project.phase="outline";project.sourceCorpus!.catalog=ids;project.sourceCorpus!.reduceCursor=8;
+ ids.forEach((id,index)=>f.notes.set(id,{fromPart:index,toPart:index,source:{...source(id,"Конспект. ".repeat(200)),kind:"summary"}}));
+ expect((await studioSourceTask("family",project)).count).toBe(5);
+ project.sourceCorpus!.reduceCursor=12;const task=await studioSourceTask("family",project);expect(task.count).toBe(1);
+ const next=await applyStudioSourceTask("family",project,task,{...noteResult,summary:"Довше зведення. ".repeat(400)});
+ expect(next.sourceCorpus!.reduceCursor).toBe(0);expect(next.sourceCorpus!.catalog).toEqual(["n-12"]);
+});
 it("preserves a paid completed overview if optional shared-cache persistence fails",async()=>{
  project.sourceCorpus!.partCount=1;f.cache.mockRejectedValueOnce(new Error("cache unavailable"));const changes=await applyStudioSourceTask("family",project,await studioSourceTask("family",project),noteResult);
  expect(changes.phase).toBe("plan");expect(changes.sourceCorpus?.analyzed).toBe(1);expect(changes.sourceCorpus?.notes).toHaveLength(1);expect(changes.sourceNotes?.join(" ")).toContain("повторний платний аналіз тут не запускається");
