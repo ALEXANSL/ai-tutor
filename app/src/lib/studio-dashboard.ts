@@ -6,9 +6,10 @@ import type { DeckProgressView } from "./deck-progress";
 export interface DashboardProjectRow {
   id: string; updated_at: string; title: string | null; requestTitle: string | null; subjectId: string | null; subjectName: string | null;
   state: string; phase: string | null; cursor: string | number | null; lessonCount: string | number | null; output: string | null; publication: string | null;
+  error?: string | null; code?: string | null; recoveries?: string | number | null;
 }
 export interface DashboardDeckRow {
-  id: string; updated_at: string; title: string | null; subjectId: string | null; state: string; published: string | boolean | null; video: string | null;
+  id: string; updated_at: string; title: string | null; subjectId: string | null; state: string; published: string | boolean | null; video: string | null; error?: string | null;
 }
 export interface DashboardProgress { steps: string[]; active: number; detail: string; count?: { done: number; total: number; label: string } }
 export interface DashboardItem {
@@ -16,6 +17,8 @@ export interface DashboardItem {
   progress?: DashboardProgress;
   /** D-204: a stopped item whose lesson already exists again (being prepared, ready or published). */
   duplicate?: boolean;
+  /** D-210: why it stopped and whether the supervisor will continue it by itself. */
+  note?: string;
 }
 export interface StudioDashboard {
   working: DashboardItem[]; ready: DashboardItem[]; attention: DashboardItem[];
@@ -44,6 +47,20 @@ function projectProgress(row: DashboardProjectRow): DashboardProgress {
   return { steps, active, detail, count: lessons > 1 ? { done: lesson - 1, total: lessons, label: "Уроків курсу готово" } : undefined };
 }
 
+const short = (text: string) => text.length > 260 ? `${text.slice(0, 257).trimEnd()}…` : text;
+/** D-210: the card says what stopped it and what happens next, in the parent's words. */
+export function stopNote(row: Pick<DashboardProjectRow, "error" | "code" | "recoveries">): string {
+  const code = row.code ?? "";
+  if (code === "STUDIO-AI-FUNDS") return short((row.error ?? "").replace(/^STUDIO-AI-FUNDS · етап \S+: /u, "").replace(/^з/u, "З"));
+  if (code === "STUDIO-BUDGET") return "Вичерпано місячний ліміт застосунку на ШІ. Збільш його в «Бюджет і моделі» — підготовка продовжиться сама протягом години.";
+  if (["STUDIO-CONFIG", "STUDIO-AI-AUTH"].includes(code)) return "Сервіс ШІ відхилив ключ або модель не налаштована. Перевір «Бюджет і моделі»; наглядач повторює щогодини.";
+  if (["STUDIO-CAP", "STUDIO-CONTEXT", "STUDIO-AI-REQUEST-SCHEMA"].includes(code)) return "Тут потрібне твоє рішення: відкрий картку, щоб побачити причину.";
+  const done = num(row.recoveries ?? null);
+  return done >= 4 ? "Наглядач уже 4 рази перезапускав цей крок без успіху. Відкрий картку або натисни «Перезапустити»." : "Наглядач перезапустить підготовку автоматично за кілька хвилин.";
+}
+function deckNote(error: string | null | undefined): string {
+  return /кошт|баланс|поповн|quota|ліміт/iu.test(error ?? "") ? short(error!) : "Наглядач перезапустить презентацію автоматично (до 3 разів).";
+}
 export function studioDashboard(projects: readonly DashboardProjectRow[], decks: readonly DashboardDeckRow[], subjects: ReadonlyMap<string, string>,
   deckProgress: ReadonlyMap<string, DeckProgressView> = new Map()): StudioDashboard {
   const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
@@ -55,7 +72,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     const base = { id: row.id, kind: "lesson" as const, title: (row.title || row.requestTitle || "Урок без назви").trim(), subject: subjectOf(row.subjectId, row.subjectName),
       href: `/parent/studio/${row.id}`, status: studioStateLabels[state] ?? "Невідомий стан", updatedAt: row.updated_at };
     if (ACTIVE.has(row.state)) working.push({ ...base, progress: projectProgress(row) });
-    else if (ATTENTION.has(row.state)) attention.push(base);
+    else if (ATTENTION.has(row.state)) attention.push(row.state === "failed" ? { ...base, note: stopNote(row) } : base);
     // A presentation-only project hands over to its presentation: the presentation row shows it from here.
     else if (row.state === "ready" && row.output !== "presentation") ready.push({ ...base, status: "Готово: переглянь і опублікуй" });
     else if (row.state === "published") { published += 1; liveTitles.push(base); }
@@ -65,7 +82,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
       href: `/parent/studio/presentations/${row.id}`, status: "", updatedAt: row.updated_at };
     const progress = deckProgress.get(row.id);
     if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
-    else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась" });
+    else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась", note: deckNote(row.error) });
     else if (row.state === "ready" && !yes(row.published)) ready.push({ ...base, status: row.video === "pending" ? "Можна переглядати · відео MP4 ще збирається" : "Готово: переглянь і опублікуй", progress: row.video === "pending" ? progress : undefined });
     else if (row.state === "ready") { published += 1; liveTitles.push(base); }
   }
