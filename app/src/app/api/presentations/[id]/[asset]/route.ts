@@ -8,6 +8,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { signedVideoUrl } from "@/server/decks/video";
+import { signedShortUrl } from "@/server/youtube/short-store";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string; asset: string }> }) {
   const { id, asset } = await params;
@@ -20,6 +21,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (asset === "lesson.mp4") {
     if (deck.video?.state !== "ready") return new Response(null, { status: 404 });
     url = await signedVideoUrl(familyId, id, deck.title, query.get("play") !== "1").catch(() => "");
+    if (!url) return new Response(null, { status: 503 });
+  } else if (asset === "short.mp4") {
+    // D-211: the Short is watched by the parent before it goes to YouTube (never by the child).
+    if (query.get("preview") !== "1" || deck.short?.state !== "ready") return new Response(null, { status: 404 });
+    url = await signedShortUrl(familyId, id).catch(() => "");
     if (!url) return new Response(null, { status: 503 });
   } else if (asset === "slides.pdf" || (asset === "lesson.pptx" && deck.generated?.pptxReady)) {
     const bucket = asset === "lesson.pptx" && deck.generated?.pptxBucket === PPTX_BUCKET ? PPTX_BUCKET : "course_assets";

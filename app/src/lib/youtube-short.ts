@@ -1,0 +1,128 @@
+/**
+ * D-211 (Alex 2026-12-17 «зроби шортси, але з попереднім переглядом»): a vertical YouTube Short
+ * cut from a finished narrated lesson. One to three consecutive slides with their own pictures and
+ * the lesson's own recorded voice (no new voice, no generated video), a short hook on top and a
+ * "full lesson on the channel" card at the end. The parent watches it in the app first and only
+ * then presses «Опублікувати на YouTube». Pure functions (no I/O).
+ */
+import { publicTextProblem } from "./youtube-public-text";
+import { FAMILY_STORY, FEEDBACK_LINE, SUBSCRIBE_LINE, prettySubject, videoTitle } from "./youtube-metadata";
+
+export const SHORT_W = 1080;
+export const SHORT_H = 1920;
+export const SHORT_FPS = 15;
+/** Seconds of the closing card (picture only, no voice). */
+export const SHORT_END_SECONDS = 2.5;
+/** What the Short aims at, in seconds of voice (the end card is added). */
+export const SHORT_MIN_SECONDS = 15;
+export const SHORT_TARGET_SECONDS = 45;
+export const SHORT_MAX_SECONDS = 70;
+/** YouTube counts a vertical video as a Short up to three minutes. */
+export const SHORT_HARD_LIMIT_SECONDS = 175;
+/** Roughly how many characters of Ukrainian narration the voice reads in a second. */
+export const CHARS_PER_SECOND = 14;
+export const SHORT_MAX_SLIDES = 3;
+
+export interface DeckShortYouTube { state: "pending" | "ready" | "error"; videoId?: string; error?: string; failures?: number; at?: string }
+export interface DeckShort {
+  /** planning: the AI picks the moment; rendering: the MP4 is being made; ready: waits for the parent's look. */
+  state: "planning" | "rendering" | "ready" | "error";
+  /** Indexes of the lesson's slides (consecutive). */
+  slides: number[];
+  /** The words on top of the video (and the base of its title). */
+  hook: string;
+  title: string;
+  /** Moments already tried (slide index lists), so «Інший фрагмент» picks something new. */
+  tried?: number[][];
+  error?: string;
+  /** When this version was asked for / finished. */
+  at: string;
+  bytes?: number;
+  seconds?: number;
+  youtube?: DeckShortYouTube | null;
+}
+
+export interface ShortCandidate { index: number; heading: string; narration: string; seconds: number }
+
+const say = (text: string) => text.replace(/[<>*_#`]/g, "").replace(/\s+/g, " ").trim();
+
+/** Slides a Short may use: not the title slide, not the closing summary, with voice and length that fit. */
+export function shortCandidates(slides: { narration: string; heading?: string; cover?: boolean }[]): ShortCandidate[] {
+  const last = slides.length - 1;
+  return slides.flatMap((s, index) => {
+    const narration = say(s.narration);
+    if (!narration || s.cover || (index === 0 && slides.length > 3) || (index === last && slides.length > 3)) return [];
+    const seconds = Math.round(narration.length / CHARS_PER_SECOND);
+    return seconds > SHORT_MAX_SECONDS ? [] : [{ index, heading: say(s.heading ?? ""), narration, seconds }];
+  });
+}
+
+const key = (slides: number[]) => slides.join(",");
+
+/** The AI's pick checked: 1–3 consecutive candidates, total voice within the limits, not tried before. */
+export function validPick(pick: number[], candidates: ShortCandidate[], tried: number[][] = []): number[] | null {
+  const slides = [...new Set(pick)].sort((a, b) => a - b);
+  if (!slides.length || slides.length > SHORT_MAX_SLIDES) return null;
+  if (slides.some((n, i) => i > 0 && n !== slides[i - 1]! + 1)) return null;
+  const chosen = slides.map(n => candidates.find(c => c.index === n));
+  if (chosen.some(c => !c)) return null;
+  const seconds = chosen.reduce((sum, c) => sum + c!.seconds, 0);
+  if (seconds < SHORT_MIN_SECONDS || seconds > SHORT_MAX_SECONDS) return null;
+  if (tried.some(t => key(t) === key(slides))) return null;
+  return slides;
+}
+
+/** When the AI fails: the run of consecutive slides nearest to the target length, from the middle of the lesson, not tried before. */
+export function fallbackPick(candidates: ShortCandidate[], tried: number[][] = []): number[] | null {
+  let best: { slides: number[]; score: number } | null = null;
+  const middle = candidates.length ? candidates[Math.floor(candidates.length / 2)]!.index : 0;
+  for (let i = 0; i < candidates.length; i++) {
+    for (let n = 1; n <= SHORT_MAX_SLIDES && i + n <= candidates.length; n++) {
+      const slides = candidates.slice(i, i + n).map(c => c.index);
+      if (!validPick(slides, candidates, tried)) continue;
+      const seconds = candidates.slice(i, i + n).reduce((s, c) => s + c.seconds, 0);
+      const score = Math.abs(seconds - SHORT_TARGET_SECONDS) + Math.abs(slides[0]! - middle) * 2;
+      if (!best || score < best.score) best = { slides, score };
+    }
+  }
+  return best?.slides ?? null;
+}
+
+/** The hook on screen: one short line, no school labels, no markup. */
+export function cleanHook(hook: string, fallback: string) {
+  const h = videoTitle(say(hook).replace(/["«»]/g, "")).replace(/[.!]+$/u, "");
+  return h && h.length >= 6 && h.length <= 70 && !publicTextProblem(h, "title") ? h : videoTitle(fallback).slice(0, 70);
+}
+
+/** The Short's YouTube title: the hook, then «#shorts» so search and the feed recognise it. */
+export function shortTitle(hook: string) {
+  const base = videoTitle(hook).replace(/#\S+/g, "").trim().slice(0, 88).trimEnd();
+  return `${base} #shorts`;
+}
+
+/** Description: what the Short is about, a link to the full lesson, the family story and the usual footer. */
+export function shortDescription(input: { hook: string; lessonTitle: string; subject: string | null; grade: number | null; lessonVideoId?: string | null; channelUrl?: string | null }) {
+  const subject = input.subject ? `${prettySubject(input.subject)}${input.grade ? `, ${input.grade} клас` : ""}` : "";
+  const full = input.lessonVideoId ? `Повний урок «${videoTitle(input.lessonTitle)}»: https://youtu.be/${input.lessonVideoId}`
+    : input.channelUrl ? `Повний урок «${videoTitle(input.lessonTitle)}» — на каналі: ${input.channelUrl}` : `Повний урок «${videoTitle(input.lessonTitle)}» — на нашому каналі.`;
+  return [
+    `${videoTitle(say(input.hook))}.${subject ? ` ${subject}.` : ""}`,
+    full,
+    FAMILY_STORY,
+    `${SUBSCRIBE_LINE}\n${FEEDBACK_LINE}`,
+    "#shorts",
+  ].join("\n\n").slice(0, 4800);
+}
+
+/** True while the app is working on the Short (nothing for the parent to press). */
+export function shortBusy(short: DeckShort | null | undefined) {
+  return short?.state === "planning" || short?.state === "rendering" || short?.youtube?.state === "pending";
+}
+
+/** A Short stuck in work for this long gets a «Спробувати ще раз» button. */
+export const SHORT_STALE_MS = 15 * 60_000;
+
+/** Work on the Short has gone on too long (a lost queue step): the parent may start it again. */
+export function shortStale(short: DeckShort | null | undefined, now = Date.now()) {
+  return shortBusy(short) && short?.youtube?.state !== "pending" && now - Date.parse(short?.at ?? "") > SHORT_STALE_MS;
+}

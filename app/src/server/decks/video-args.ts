@@ -67,3 +67,20 @@ export function introArgs(input: string, output: string, hasAudio: boolean): str
     "-t", String(INTRO_MAX_SECONDS), "-shortest", output,
   ];
 }
+
+/**
+ * D-211: one part of a vertical Short: a ready 1080×1920 frame (drawn by code) shown for exactly
+ * `seconds`, with the slide's cleaned narration or, for the closing card, silence.
+ */
+export function shortSegmentArgs(image: string, audio: string | null, output: string, seconds: number, fps: number): string[] {
+  return [
+    "-hide_banner", "-loglevel", "error", "-y",
+    "-loop", "1", "-framerate", String(fps), "-i", image,
+    ...(audio ? ["-i", audio] : ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
+    "-map", "0:v", "-map", "1:a",
+    "-vf", "format=yuv420p",
+    "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-r", String(fps),
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+    "-t", seconds.toFixed(2), output,
+  ];
+}
