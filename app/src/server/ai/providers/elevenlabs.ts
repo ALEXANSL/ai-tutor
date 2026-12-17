@@ -71,20 +71,23 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
 export const ELEVENLABS_LESSON_CHARS = 19_000;
 export const ELEVENLABS_LOW_CHARS = 2 * ELEVENLABS_LESSON_CHARS;
 
-/** D-148: voices in the account's "My Voices" (premade and added library voices), Ukrainian first. */
+/**
+ * D-148: voices in the account's "My Voices" (premade, added library voices and the parent's own
+ * clones), read live from ElevenLabs — nothing is hard-coded. Own voices first, then Ukrainian.
+ */
 export async function listElevenLabsVoices(fetchImpl: typeof fetch = fetch): Promise<ElevenLabsVoice[]> {
   const key = getServerSecret("ELEVENLABS_API_KEY");
   if (!key) return [];
   try {
     const res = await fetchImpl("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
-    const body = await res.json() as { voices?: { voice_id?: unknown; name?: unknown; labels?: Record<string, unknown>; description?: unknown; preview_url?: unknown; verified_languages?: { language?: unknown }[] }[] };
+    const body = await res.json() as { voices?: { voice_id?: unknown; name?: unknown; category?: unknown; labels?: Record<string, unknown>; description?: unknown; preview_url?: unknown; verified_languages?: { language?: unknown }[] }[] };
     const voices = (body.voices ?? []).flatMap(v => {
       if (!isElevenLabsVoiceId(String(v.voice_id))) return [];
       const language = String(v.labels?.language ?? v.verified_languages?.[0]?.language ?? "");
-      return [{ id: String(v.voice_id), name: String(v.name ?? "").slice(0, 80), gender: String(v.labels?.gender ?? ""), language, description: String(v.description ?? v.labels?.descriptive ?? "").slice(0, 160), previewUrl: typeof v.preview_url === "string" && v.preview_url.startsWith("https://") ? v.preview_url : "" }];
+      return [{ id: String(v.voice_id), name: String(v.name ?? "").slice(0, 80), gender: String(v.labels?.gender ?? ""), language, description: String(v.description ?? v.labels?.descriptive ?? "").slice(0, 160), previewUrl: typeof v.preview_url === "string" && v.preview_url.startsWith("https://") ? v.preview_url : "", own: v.category === "cloned" || v.category === "generated" }];
     });
-    return voices.sort((a, b) => Number(b.language === "uk") - Number(a.language === "uk") || a.name.localeCompare(b.name));
+    return voices.sort((a, b) => Number(b.own) - Number(a.own) || Number(b.language === "uk") - Number(a.language === "uk") || a.name.localeCompare(b.name));
   } catch {
     return [];
   }
