@@ -10,9 +10,18 @@ export const COVER_VERSION = 2; // 2: brighter v2 cover (Alex 2026-12-08, CTR 0.
 /** Alex 2026-12-06: covers on the videos already on the channel too (set by his answer). */
 export const COVERS_ON_EXISTING = true; // Alex 2026-12-08: «обкладинки так»
 
-/** The lesson's first real picture (photo, illustration or map), for the right half of the cover. */
+/** D-208: bump to draw the covers of literature videos once more (work name, a scene of the work). */
+export const LITERATURE_COVER_VERSION = 1;
+export const isLiterature = (subject: string | null | undefined) => /літератур/iu.test(subject ?? "");
+
+/** The lesson's first real picture (photo, illustration or map), for the right half of the cover.
+ * D-208: in a literature lesson a scene of the work (the picture of its first reading slide) comes
+ * first — a cover with the author's portrait or name was clicked 0.6–0.7 % of the time. */
 export async function lessonPicture(deck: NarratedDeck | undefined) {
-  const visual = deck?.generated?.plan?.slides.map(s => s.visual).find(v => v?.path && v.kind !== "none" && v.kind !== "diagram");
+  const slides = deck?.generated?.plan?.slides ?? [];
+  const real = (v: (typeof slides)[number]["visual"]) => !!v?.path && v.kind !== "none" && v.kind !== "diagram" && v.kind !== "map";
+  const scene = slides.find(s => s.reading && real(s.visual))?.visual;
+  const visual = scene ?? slides.map(s => s.visual).find(v => v?.path && v.kind !== "none" && v.kind !== "diagram");
   return visual?.path ? loadDeckImage(visual.path).catch(() => undefined) : undefined;
 }
 

@@ -51,6 +51,8 @@ export interface YouTubeSettings {
   dailyUploads?: number;
   /** D-192: literature videos already retitled "work first, then author". */
   workFirst?: string[];
+  /** D-208: literature videos whose cover was drawn again (LITERATURE_COVER_VERSION). */
+  literatureCovers?: { version: number; done: string[] };
   /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
   startHere?: { playlistId: string; videos: string[] };
 }
