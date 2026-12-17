@@ -57,7 +57,9 @@ export async function studioSourceTask(familyId: string, project: StudioProject)
   const work = scope === "book" ? corpus : project.lessonSources!;
   const reducing = project.phase === "outline" || project.phase === "lesson_outline";
   if (reducing) {
-    const pending = work.catalog.slice(work.reduceCursor, work.reduceCursor + REDUCE_GROUP);
+    // Never leave a single note for a group of its own: re-summarising one summary does not shrink it.
+    const group = work.catalog.length - work.reduceCursor === REDUCE_GROUP + 1 ? REDUCE_GROUP + 1 : REDUCE_GROUP;
+    const pending = work.catalog.slice(work.reduceCursor, work.reduceCursor + group);
     const candidates = await readStudioSourceNotes(familyId, corpus.id, pending);
     const notes: SourceNote[] = []; const refs: string[] = [];
     for (let i = 0; i < candidates.length; i++) {
@@ -88,10 +90,13 @@ export async function applyStudioSourceTask(familyId: string, project: StudioPro
   result.quotes = verified;
   const scopeId = task.scope === "book" ? "book" : `lesson-${project.cursor + 1}`;
   const note: SourceNote = { quotes: result.quotes, fromPart: task.fromPart, toPart: task.toPart, source: { id: `${scopeId}-parts-${task.fromPart + 1}-${task.toPart + 1}${task.slice === undefined ? "" : `-s${task.slice + 1}`}`, title: result.title, page: null, kind: "summary", audience: "learner", ...(evidenceWarnings.length ? { evidenceWarnings } : {}), text: `Опорний конспект ШІ, не оригінал книги. Технічні частини: ${task.fromPart + 1}–${task.toPart + 1}.\n${result.summary}\nТеми:\n${result.topics.join("\n")}\nМежі й нерозпізнане:\n${[...result.limitations, ...evidenceWarnings].join("\n")}\nПеревірені дослівні уривки:\n${result.quotes.map(quote => `[${quote.sourceId}]\n${quote.text}`).join("\n\n")}` } };
-  if (task.reducing && bytes(note.source) >= bytes(task.sources)) throw new Error("STUDIO-SOURCE-NO-PROGRESS: зведення не зменшило обсяг матеріалу; зайві платні повтори зупинено.");
-  const ref = await writeStudioSourceNote(familyId, corpus.id, note);
   const book = task.scope === "book";
   const work = book ? { ...corpus } : { ...project.lessonSources! };
+  // A lone leftover note (e.g. 13 notes in groups of 4) cannot get shorter by summarising it again.
+  // Carry it forward unchanged; the other groups already shrank the catalog.
+  const carried = task.reducing && task.count === 1 && bytes(note.source) >= bytes(task.sources) ? work.catalog[work.reduceCursor] : undefined;
+  if (task.reducing && !carried && bytes(note.source) >= bytes(task.sources)) throw new Error("STUDIO-SOURCE-NO-PROGRESS: зведення не зменшило обсяг матеріалу; зайві платні повтори зупинено.");
+  const ref = carried ?? await writeStudioSourceNote(familyId, corpus.id, note);
   let completed: boolean;
   if (task.reducing) {
     work.reduceCursor += task.count; work.reduced = [...work.reduced, ref]; completed = work.reduceCursor >= work.catalog.length;
