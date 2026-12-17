@@ -179,7 +179,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   }
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
   const uploads = await myUploads(access);
-  const videos = uploads.filter(v => !authorVideos.has(v.id));
+  // D-211: a Short cut from a lesson is not a second copy of that lesson (never hidden or retitled).
+  const shortVideos = new Set(settings.shorts ?? []);
+  const videos = uploads.filter(v => !authorVideos.has(v.id) && !shortVideos.has(v.id));
   // Lesson videos never become cartoon episodes by a look-alike title.
   const lessonIds = new Set(videos.filter(v => lessons.some(d => d.youtube?.videoId === v.id) || matchLesson(v.snippet.title, lessons)).map(v => v.id));
   // A private video is never an episode (2026-12-09: the wrong upload of episode 1 is private, the right one is public).

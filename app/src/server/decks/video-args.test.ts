@@ -51,3 +51,27 @@ it("D-176: re-encodes the brand intro like the slides and glues it in front with
   expect(end("0:v")).toBeCloseTo(14, 0);
   expect(Math.abs(end("0:v") - end("0:a"))).toBeLessThan(0.2);
 }, 60_000);
+
+it("D-211: Short parts (voiced slide and silent end card) join into one vertical video of the right length", async () => {
+  const { shortSegmentArgs } = await import("./video-args");
+  expect(shortSegmentArgs("/t/f.png", null, "/t/e.mp4", 2.5, 15).join(" ")).toContain("anullsrc");
+  const { existsSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const ffmpeg = (await import("ffmpeg-static")).default as unknown as string | null;
+  if (!ffmpeg || !existsSync(ffmpeg)) return;
+  const dir = mkdtempSync(`${tmpdir()}/short-`), f = (n: string) => `${dir}/${n}`;
+  const run = (args: string[]) => spawnSync(ffmpeg, args, { encoding: "utf8" });
+  run(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:s=1080x1920:d=1", "-frames:v", "1", f("frame.png")]);
+  run(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", f("voice.mp3")]);
+  run(["-loglevel", "error", "-y", ...cleanAudioArgs(f("voice.mp3"), f("voice.wav")).slice(3)]);
+  expect(run(shortSegmentArgs(f("frame.png"), f("voice.wav"), f("p0.mp4"), 3.35, 15)).status).toBe(0);
+  expect(run(shortSegmentArgs(f("frame.png"), null, f("p1.mp4"), 2.5, 15)).status).toBe(0);
+  writeFileSync(f("list.txt"), concatList([f("p0.mp4"), f("p1.mp4")]));
+  expect(run(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", f("list.txt"), "-c", "copy", f("out.mp4")]).status).toBe(0);
+  const probe = run(["-hide_banner", "-i", f("out.mp4")]).stderr;
+  expect(parseDuration(probe)).toBeGreaterThan(5.6);
+  expect(parseDuration(probe)).toBeLessThan(6.2);
+  expect(probe).toMatch(/1080x1920/);
+  expect(probe).toMatch(/Audio: aac/);
+});

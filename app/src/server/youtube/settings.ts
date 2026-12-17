@@ -55,6 +55,8 @@ export interface YouTubeSettings {
   literatureCovers?: { version: number; done: string[] };
   /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
   startHere?: { playlistId: string; videos: string[] };
+  /** D-211: Shorts cut from lessons (the keeper never treats them as lesson copies or retitles them). */
+  shorts?: string[];
 }
 
 function rowId(familyId: string) {
