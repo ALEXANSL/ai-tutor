@@ -37,19 +37,22 @@ const GEMINI: Model = { provider: "gemini", model: "gemini-3.1-flash-lite" };
 
 /** ADR-052: who plays each role, the reserve model, and the output allowance. Seeded once per
  * family into `model_routes` (role `deck.<name>`); an edited row there wins. */
-export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: Model; maxTokens: number }> = {
+/** D-212: the long writers (council, teacher, editor) think before they answer, and thinking counts
+ * towards the output allowance: 16000 cut Claude's JSON in half, and GPT needed 150–170 s for a
+ * 10-slide part, right at the old 170 s limit. They get room to finish inside the worker's 300 s. */
+export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: Model; maxTokens: number; timeoutMs?: number }> = {
   analyst: { primary: GEMINI, fallback: GPT, maxTokens: 12000 },
   // D-175: runs through `quality.research` (server/quality/research.ts); this entry only completes the table.
   research: { primary: GPT, fallback: OPUS, maxTokens: 14000 },
-  council: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
-  teacher: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
+  council: { primary: OPUS, fallback: GPT, maxTokens: 24000, timeoutMs: 250_000 },
+  teacher: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
   art: { primary: GPT, fallback: OPUS, maxTokens: 16000 },
   review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
-  editor: { primary: OPUS, fallback: GPT, maxTokens: 16000 },
+  editor: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
 };
 /** D-145/D-147: a full lesson is 15–20 minutes of short linked micro-slides. The teacher and the
  * editor write it in parts of this many slides, so one call stays well inside the worker's time limit. */
-export const DECK_PART_SLIDES = 10;
+export const DECK_PART_SLIDES = 8;
 /** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them. */
 export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
@@ -109,7 +112,8 @@ export function courseTeamAddendum(role: DeckTeamRole, course: DeckCourse | unde
 export const ownMediaList = (course: DeckCourse | undefined) => (course?.media ?? []).map((item, index) => ({ key: ownMediaKey(index), caption: item.caption }));
 
 async function teamRoute(familyId: string, role: DeckTeamRole): Promise<ModelRoute> {
-  return seededRoute(familyId, `deck.${role}`, DECK_TEAM_ROUTES[role]);
+  const plan = DECK_TEAM_ROUTES[role];
+  return seededRoute(familyId, `deck.${role}`, plan, plan.timeoutMs);
 }
 
 /** The workshop's Gemini adapter answers with an envelope; a failed answer is a provider error here. */
