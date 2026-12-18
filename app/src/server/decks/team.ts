@@ -1,5 +1,6 @@
 import "server-only";
 import { universalNarration, universalText, universalTitle } from "@/lib/universal-lesson";
+import { wholeSentences } from "@/lib/dialogue-turns";
 import { coverNarration, lessonPromise, outroSlide } from "@/lib/deck-opening";
 import { promptSection } from "@/server/prompt-sections";
 import { seededRoute, type Model } from "@/server/ai/seeded-route";
@@ -376,13 +377,14 @@ export function cleanDiagram(diagram: { layout: "steps" | "compare" | "cards"; i
 }
 
 /** D-195: code lines a tablet can read (up to 18 lines of up to 80 characters), a text example up
- * to 300 characters; highlights must occur in the example. Undefined when the slide has none. */
+ * to 420 characters cut at a whole sentence; highlights must occur in the example. Undefined when the slide has none. */
 export function cleanExample(example: SlideExample | undefined): SlideExample | undefined {
   if (!example || example.kind === "none") return undefined;
   const code = example.kind === "code";
   const source = code
     ? example.source.replace(/\r\n?/gu, "\n").replace(/\t/gu, "  ").split("\n").map(l => l.replace(/\s+$/u, "").slice(0, 80)).join("\n").replace(/^\n+|\n+$/gu, "").split("\n").slice(0, 18).join("\n")
-    : example.source.trim().replace(/\s+/gu, " ").slice(0, 300);
+    // Alex 2026-12-18: never cut mid-word («Далі — розкл»); dialogues need a little more room.
+    : wholeSentences(example.source, 420);
   if (!source.trim()) return undefined;
   const highlight = [...new Set(example.highlight.map(h => code ? h.trim() : h.trim().replace(/\s+/gu, " ")).filter(h => h && source.includes(h)))].slice(0, 4);
   const language = example.language.trim().toLowerCase().slice(0, 20) || (code ? "text" : "");
