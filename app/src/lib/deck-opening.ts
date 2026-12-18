@@ -43,17 +43,18 @@ export const CHANNEL_HANDLE = "youtube.com/@AI-TUTOR-UA";
 export const ADULT_CHANNEL_HANDLE = "youtube.com/@AI-TUTOR-EDU";
 export const channelHandle = (course: DeckVoiceOptions = {}) => course.audience === "adult" ? ADULT_CHANNEL_HANDLE : CHANNEL_HANDLE;
 
+/** D-224 (Alex 2026-12-18): the voice says the channel name as words («Ей-Ай Тьютор Еду»), never letter by letter; the screen keeps AI-TUTOR-EDU. */
 /** The last slide: an invitation to watch the subject's other lessons one after another
  * (D-203: for a course module, the next module of the course). */
 export function outroSlide(course: DeckVoiceOptions = {}) {
   const text = course.language === "en"
     ? { heading: "What’s next?", takeaway: "The next modules of this course are in the playlist on the AI-TUTOR-EDU channel",
-      narration: "Want to go further? The next modules of this course are in one playlist on the AI-TUTOR-EDU channel. Watch them in order and put each checklist into practice. See you in the next module." }
+      narration: "Want to go further? The next modules of this course are in one playlist on the A I Tutor Edu channel. Watch them in order and put each checklist into practice. See you in the next module." }
     : course.audience === "adult"
       ? { heading: OUTRO_HEADING, takeaway: "Наступні модулі курсу — у плейлисті на каналі AI-TUTOR-EDU",
-        narration: "Наступні модулі цього курсу зібрані в одному плейлисті на каналі AI-TUTOR-EDU. Дивіться їх по черзі й одразу застосовуйте чек-листи на практиці. До зустрічі в наступному модулі." }
+        narration: "Наступні модулі цього курсу зібрані в одному плейлисті на каналі Ей-Ай Тьютор Еду. Дивіться їх по черзі й одразу застосовуйте чек-листи на практиці. До зустрічі в наступному модулі." }
       : { heading: OUTRO_HEADING, takeaway: "Більше уроків з цього предмета — у плейлисті на каналі AI-TUTOR",
-        narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі AI-TUTOR. Увімкни його й дивись уроки один за одним. До зустрічі!" };
+        narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі Ей-Ай Тьютор. Увімкни його й дивись уроки один за одним. До зустрічі!" };
   return {
     outro: true as const, ...text,
     caption: "", visualType: "none" as const, visual: { kind: "none" as const },
