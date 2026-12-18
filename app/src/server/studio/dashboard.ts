@@ -2,7 +2,8 @@ import "server-only";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck } from "@/server/decks/store";
 import { deckProgressView } from "@/lib/deck-progress";
-import { studioDashboard, type DashboardDeckRow, type DashboardProjectRow, type StudioDashboard } from "@/lib/studio-dashboard";
+import { studioDeckId } from "@/server/decks/lesson-deck";
+import { studioDashboard, type DeckCourseLink, type DashboardDeckRow, type DashboardProjectRow, type StudioDashboard } from "@/lib/studio-dashboard";
 import { STUDIO_PROJECT } from "./store";
 
 const READ = 300;
@@ -30,5 +31,13 @@ export async function readStudioDashboard(familyId: string): Promise<StudioDashb
     const deck = await getDeck(familyId, row.id).catch(() => undefined);
     return deck ? [row.id, deckProgressView(deck)] as const : null;
   }))).filter(item => item !== null));
-  return studioDashboard(projects.data ?? [], deckRows, new Map((subjects.data ?? []).map(item => [item.id, item.name])), progress);
+  // D-225: module decks of a course carry no link back to it; their ids are derived from the course id.
+  const deckCourses = new Map<string, DeckCourseLink>();
+  for (const row of projects.data ?? []) {
+    const modules = Number(row.lessonCount) || 0;
+    if (row.output !== "presentation" || modules < 2) continue;
+    const title = (row.title || row.requestTitle || "Курс").trim();
+    for (let index = 0; index < modules; index += 1) deckCourses.set(studioDeckId(familyId, row.id, index), { projectId: row.id, title });
+  }
+  return studioDashboard(projects.data ?? [], deckRows, new Map((subjects.data ?? []).map(item => [item.id, item.name])), progress, deckCourses);
 }
