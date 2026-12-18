@@ -312,3 +312,15 @@ describe("D-195 examples", () => {
     expect(finalPlan("HTML", [old]).slides).toHaveLength(3);
   });
 });
+
+describe("D-222: adult course charter", () => {
+  it("replaces the school charter for adult course modules", () => {
+    for (const role of ["analyst", "council", "teacher", "art", "review", "editor"] as const) {
+      const system = deckTeamSystem(role, { audience: "adult" });
+      expect(system).not.toContain("учениці 6 класу");
+      expect(system).not.toContain("Уривки твору, які є в матеріалі уроку");
+      expect(system).toContain("андрагогіка");
+    }
+    expect(deckTeamSystem("teacher")).toContain("11–12 років");
+  });
+});
