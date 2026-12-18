@@ -711,9 +711,10 @@ function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: Sli
   const lw = Math.min(4.5, 0.5 + measuredWidth(label, 16) / 72 / 0.93);
   page.addShape(deck.ShapeType.roundRect, { x: x + 0.4, y: y + 0.3, w: lw, h: 0.44, rectRadius: 0.22, fill: { color: T.sun }, line: { transparency: 100 } });
   fit(label.charAt(0).toUpperCase() + label.slice(1), x + 0.4, y + 0.3, lw, 0.44, 16, { bold: true, align: "center" });
-  const resultH = example.result ? Math.min(1.6, h * 0.32) : 0;
-  const boxW = w - 1.0, boxH = h - 1.0 - resultH - 0.2;
   const choices = splitChoices(example.source);
+  // Alex 2026-12-18: with a big result block the option cards shrank to thin strips with dot-sized letters.
+  const resultH = example.result ? Math.min(choices ? 0.9 : 1.6, h * (choices ? 0.18 : 0.32)) : 0;
+  const boxW = w - 1.0, boxH = h - 1.0 - resultH - (choices && resultH ? 0.4 : 0.2);
   if (choices) drawChoices(deck, page, fit, choices, example.highlight, x + 0.5, y + 0.9, boxW, boxH);
   else drawPlainText(page, example, x + 0.5, y + 0.85, boxW, boxH);
   if (example.result) fit(example.result, x + 0.5, y + h - resultH - 0.3, boxW, resultH, 22, { color: "5E5A55", valign: "top" });
@@ -728,18 +729,19 @@ function drawPlainText(page: Page, example: SlideExample, x: number, y: number, 
 
 /** D-223: the question on top, then every answer option on its own card with a letter badge. */
 function drawChoices(deck: pptxgen, page: Page, fit: SlideText, choices: Choices, highlight: string[], x: number, y: number, w: number, h: number) {
-  const gap = 0.14, stemH = choices.stem ? Math.min(h * 0.34, 1.5) : 0;
+  const gap = 0.1, stemH = choices.stem ? Math.min(h * 0.26, 1.2) : 0;
   if (choices.stem) fit(choices.stem, x, y, w, stemH, 26, { color: T.ink, valign: "middle" });
-  const top = y + (stemH ? stemH + 0.2 : 0), rows = choices.options.length;
+  const top = y + (stemH ? stemH + 0.15 : 0), rows = choices.options.length;
   const rowH = Math.min(1.25, (y + h - top - gap * (rows - 1)) / rows);
-  const badge = Math.min(0.62, rowH - 0.2), textW = w - badge - 0.6;
+  const badge = Math.max(0.3, Math.min(0.62, rowH - 0.12)), textW = w - badge - 0.6;
   const size = Math.min(...choices.options.map(option => fitSlideText(option.text, textW, rowH - 0.16, 24)?.fontSize ?? 14));
   choices.options.forEach((option, n) => {
     const oy = top + n * (rowH + gap);
-    const marked = highlight.some(mark => mark.trim() && option.text.includes(mark.trim()));
+    // The highlight may quote the option with its letter: «Б) Відкрию посилання…».
+    const marked = highlight.map(mark => mark.trim().replace(/^[А-ЕA-F1-6]\)\s*/u, "")).some(mark => mark && option.text.includes(mark));
     page.addShape(deck.ShapeType.roundRect, { x, y: oy, w, h: rowH, rectRadius: 0.16, fill: { color: marked ? "FFF1EA" : "F7F4EF" }, line: { color: marked ? "FF7A50" : "E7E1D8", width: 1.25 } });
     page.addShape(deck.ShapeType.ellipse, { x: x + 0.22, y: oy + (rowH - badge) / 2, w: badge, h: badge, fill: { color: marked ? "FF7A50" : T.sun }, line: { transparency: 100 } });
-    page.addText(option.letter, { x: x + 0.22, y: oy + (rowH - badge) / 2, w: badge, h: badge, fontFace: T.font, fontSize: Math.round(badge * 30), bold: true, color: T.ink, align: "center", valign: "middle", margin: 0 });
+    page.addText(option.letter, { x: x + 0.22, y: oy + (rowH - badge) / 2, w: badge, h: badge, fontFace: T.font, fontSize: Math.max(11, Math.round(badge * 30)), bold: true, color: T.ink, align: "center", valign: "middle", margin: 0 });
     page.addText(option.text, { x: x + badge + 0.42, y: oy, w: textW, h: rowH, fontFace: T.font, fontSize: size, bold: marked, color: T.ink, margin: 0, valign: "middle", wrap: true });
   });
 }
