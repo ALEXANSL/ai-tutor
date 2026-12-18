@@ -5,7 +5,13 @@ import type { CourseMedia } from "./course-media";
 import type { DeckShort } from "./youtube-short";
 /** D-203: a module of a course from «Майстерня курсів»: stricter review and less filler; for adults
  * and/or in English when set; with the author's own screenshots. Absent for an ordinary lesson. */
-export interface DeckCourse { audience?: "adult"; language?: "en"; media?: CourseMedia[] }
+export interface DeckCourse { audience?: "adult"; language?: "en"; media?: CourseMedia[]; /** D-226: 1-based module number of an adult course. */ module?: number }
+/** D-226 (Alex 2026-12-18): YouTube sorts by upload time, so an adult course module says which one it is:
+ * «Модуль 3. Переклад і листи» (EN: "Module 3. …"). Children's lessons stay unnumbered (D-173). */
+export function courseModuleTitle(title: string, module: number, language?: "en") {
+  const bare = title.replace(/^\s*(?:модуль|module)\s*\d+\s*[.:,\-–—)]*\s*/iu, "").trim();
+  return `${language === "en" ? "Module" : "Модуль"} ${module}. ${bare}`;
+}
 export const isAdultDeck = (deck: Pick<NarratedDeck, "generated">) => deck.generated?.course?.audience === "adult";
 export const isEnglishDeck = (deck: Pick<NarratedDeck, "generated">) => deck.generated?.course?.language === "en";
 /** D-159: what kind of maths module a deck is. */

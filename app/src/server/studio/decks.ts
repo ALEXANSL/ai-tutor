@@ -1,7 +1,7 @@
 import "server-only";
 import { studioCourseSubject } from "./course";
 import { isAdultStudio, isEnglishStudio, type StudioSource, type StudioProject } from "@/lib/studio";
-import type { DeckCourse } from "@/lib/narrated-deck";
+import { courseModuleTitle, type DeckCourse } from "@/lib/narrated-deck";
 import { moduleMedia } from "@/lib/course-media";
 import { queueLessonDeck, studioDeckId, studioDeckKey } from "@/server/decks/lesson-deck";
 import { getDeck } from "@/server/decks/store";
@@ -79,7 +79,7 @@ export async function queueStudioPresentation(family: string, projectId: string,
   return queueLessonDeck(family, {
     key: studioDeckKey(family, projectId, project.cursor), subjectId,
     topicId: project.request.mode === "extension" ? project.request.topicId : null,
-    title: lesson.title, href: project.baseHref ?? "", source, standaloneCourse: !project.request.subjectId,
+    title: course?.module ? courseModuleTitle(lesson.title, course.module, course.language) : lesson.title, href: project.baseHref ?? "", source, standaloneCourse: !project.request.subjectId,
     ...(course ? { course } : {}), ...(project.request.voiceId ? { voiceId: project.request.voiceId } : {}),
     wishes: [
       adult ? `Аудиторія: дорослі слухачі (курс для дорослих). Модуль курсу: ${project.cursor + 1} з ${project.plan!.lessons.length}. Тривалість модуля: до ${Math.min(project.request.minutes, 20)} хвилин.`
@@ -104,5 +104,6 @@ export function studioDeckCourse(project: Pick<StudioProject, "request">, module
     ...(adult ? { audience: "adult" as const } : {}),
     ...(isEnglishStudio(request) ? { language: "en" as const } : {}),
     ...(media?.length ? { media } : {}),
+    ...(adult && moduleIndex !== undefined ? { module: moduleIndex + 1 } : {}),
   };
 }
