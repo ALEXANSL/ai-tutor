@@ -1,0 +1,33 @@
+# Pair work Claude ↔ Codex on GitHub (2026-12-18). A PR comment with "@claude" from Alex or from Codex
+# wakes Claude Code on Alex's Claude subscription (no API billing). Needs the repo secret
+# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Rules: docs/pair-work.md.
+name: Claude pair work
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+jobs:
+  claude:
+    if: >-
+      contains(github.event.comment.body || github.event.review.body, '@claude') &&
+      contains(fromJSON('["ALEXANSL","chatgpt-codex-connector[bot]"]'), github.event.sender.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: "chatgpt-codex-connector[bot]"
+          claude_args: "--max-turns 40"
