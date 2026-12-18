@@ -10,7 +10,7 @@ import { z } from "zod";
  * schema and Claude structured output both accept them).
  */
 
-export const QUALITY_KINDS = ["lesson", "course", "scenario", "youtube"] as const;
+export const QUALITY_KINDS = ["lesson", "course", "scenario", "youtube", "adult_course"] as const;
 export type QualityKind = (typeof QUALITY_KINDS)[number];
 
 /** Which sections of prompts/owner_rules.md each kind of work reads (after `common`). */
@@ -19,6 +19,8 @@ export const RULE_SECTIONS: Record<QualityKind, string[]> = {
   course: ["courses", "lessons", "visuals"],
   scenario: ["scenarios", "visuals"],
   youtube: ["youtube", "lessons"],
+  // D-222: an adult course module never reads the school-lesson rules (textbook, literature passages).
+  adult_course: ["courses", "visuals"],
 };
 
 /** The analysis of a request before the work starts. Field names match the scenario series brief

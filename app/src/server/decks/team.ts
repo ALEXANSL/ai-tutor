@@ -89,8 +89,9 @@ export function subjectTeamAddendum(role: DeckTeamRole, subject: string | null |
 }
 
 /** The charter plus the role's section of prompts/deck_team.md. */
-export function deckTeamSystem(role: DeckTeamRole) {
-  const charter = deckPromptSection("charter"), own = deckPromptSection(role);
+export function deckTeamSystem(role: DeckTeamRole, course?: DeckCourse) {
+  // D-222: an adult course module gets its own charter; the school charter (pupil, NUSh, readings) never reaches it.
+  const charter = course?.audience === "adult" ? promptSection("deck_course.md", "charter_adult") : deckPromptSection("charter"), own = deckPromptSection(role);
   const pictures = role === "teacher" || role === "art" || role === "review" || role === "editor" ? `\n\nПравила зображень:\n${IMAGE_RULES}` : "";
   const ear = role === "teacher" || role === "editor" ? `\n\n${deckPromptSection("speech")}` : "";
   return `${charter}\n\n${own}${pictures}${ear}`;
@@ -166,7 +167,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const role: DeckTeamRole = nextTeamRole(team) ?? "editor";
   // D-175: Alex's rules (prompts/owner_rules.md + his own) go to every role that writes or judges.
   const settings: QualitySettings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
-  const rules = role === "analyst" || role === "research" ? "" : `\n\n${await ownerRules(family, ["lesson"], settings)}`;
+  const rules = role === "analyst" || role === "research" ? "" : `\n\n${await ownerRules(family, [course?.audience === "adult" ? "adult_course" : "lesson"], settings)}`;
   const research = team.research && !("skipped" in team.research) ? team.research : null;
   const researchNote = research ? { research: briefForAuthor(research) } : {};
   const recheck = role === "review" && !!team.review && !!team.edited;
@@ -175,7 +176,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const call = <S extends z.ZodType>(prompt: object, schema: S, webSearches = 0) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
-      system: deckTeamSystem(role) + rules + (math ? mathTeamAddendum(role, math.format) : "") + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, subject)) + courseTeamAddendum(role, course) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
+      system: deckTeamSystem(role, course) + rules + (math ? mathTeamAddendum(role, math.format) : "") + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, subject)) + courseTeamAddendum(role, course) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
       prompt: JSON.stringify({ ...prompt, ...revision }), schema,
     }, webSearches);
   };
