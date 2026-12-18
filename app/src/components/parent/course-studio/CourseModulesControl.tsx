@@ -5,6 +5,7 @@ import { continueCourseModulesAction, courseModulesAction, stopCourseModulesActi
 import type { CourseModules } from "@/server/studio/course-decks";
 import { parentButton } from "@/app/parent/ui";
 import { CourseMediaUpload, type CourseMediaItem } from "./CourseMediaUpload";
+import { CourseVoicePicker } from "./CourseVoicePicker";
 
 /**
  * D-217 (Alex 2026-12-18): the presentation modules of a course can be stopped all at once, given more
@@ -48,6 +49,7 @@ export function CourseModulesControl({ id, english = false }: { id: string; engl
     {canStop && <div><button type="button" disabled={busy} onClick={() => void act("stop")} className="min-h-11 rounded-xl border border-p-line px-4 font-bold">⏸ Зупинити модулі курсу</button>
       <p className="mt-1 text-xs text-p-muted">Зупиняє всі модулі, які ще готуються. Готові модулі не змінюються. Уже розпочатий виклик ШІ може завершитися й бути оплаченим.</p></div>}
     {canContinue && <>
+      <CourseVoicePicker id={id} disabled={busy} />
       <CourseMediaUpload items={media} english={english} draftOf={id} onChange={setMedia} onBusy={value => { setBusy(value); lock.current = value; }} />
       <p className="text-xs text-p-muted">Нові скріншоти отримають модулі, у яких ще не написано сценарій.</p>
       <button type="button" disabled={busy} onClick={() => void act("continue")} className={parentButton}>▶ Продовжити модулі ({modules.stopped})</button>

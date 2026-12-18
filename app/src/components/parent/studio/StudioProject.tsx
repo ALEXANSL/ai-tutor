@@ -13,6 +13,7 @@ import { StudioProgress } from "./StudioProgress";
 import { StudioReviewHistory } from "./StudioReviewHistory";
 import { StudioPreview } from "./StudioPreview";
 import { CourseMediaUpload, type CourseMediaItem } from "@/components/parent/course-studio/CourseMediaUpload";
+import { CourseVoicePicker } from "@/components/parent/course-studio/CourseVoicePicker";
 import { CourseModulesControl } from "@/components/parent/course-studio/CourseModulesControl";
 export function StudioProject({ id, initial, startEditing = false }: { id: string; initial: Project; startEditing?: boolean }) {
   const router = useRouter();
@@ -126,6 +127,7 @@ export function StudioProject({ id, initial, startEditing = false }: { id: strin
       {!!project.planReview?.at(-1)?.forAlex.length && <div role="status" className="mt-2 rounded-xl border border-p-danger p-3"><p className="font-bold">Варто глянути</p><ul className="list-disc pl-5">{project.planReview!.at(-1)!.forAlex.slice(0, 6).map((issue, i) => <li key={i}>{issue.where}: {issue.problem}</li>)}</ul></div>}
     </section>}
     {project.state === "plan_ready" && project.plan && courseGate && <section className="rounded-2xl border-2 border-p-primary/40 bg-p-surface p-5 text-sm leading-relaxed" aria-label="Курс чекає на тебе"><h2 className="text-lg font-bold">Курс чекає на твоє рішення</h2><p className="mt-2">План склали й перевірив незалежний рецензент. Нічого далі не готується, доки ти не погодиш план: переглянь і поправ теми нижче{presentationOnly ? ", додай свої скріншоти" : ""}, потім натисни кнопку внизу.</p></section>}
+    {project.state === "plan_ready" && project.plan && presentationOnly && courseGate && <CourseVoicePicker id={id} disabled={pending} />}
     {project.state === "plan_ready" && project.plan && presentationOnly && <CourseMediaUpload items={planMedia} english={project.request.language === "en"} draftOf={id} onChange={setPlanMedia} onBusy={value => { setPending(value); lock.current = value; }} />}
     {project.state === "plan_ready" && project.plan && <StudioPlanEditor initial={project.plan} disabled={pending} label={presentationOnly ? "Погодити план і запустити презентації" : undefined} onApprove={plan => void command("approve", plan, presentationOnly ? planMedia : undefined)} />}
     {project.state === "ready" && presentationOnly && studioIsCourse(project.request) && <CourseModulesControl id={id} english={project.request.language === "en"} />}

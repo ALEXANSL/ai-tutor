@@ -10,6 +10,9 @@ import { loadDeckBackup, removeDeckBackup, stoppedDeckPatch } from "@/server/dec
 import { readStudioProject, saveStudioProject } from "./store";
 import { pauseStudio, resumeStudio } from "./workflow";
 import { studioDeckCourse } from "./decks";
+import { isElevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
+import { defaultNarrationVoice } from "@/server/voice-settings";
+import { voiceLabel } from "@/lib/elevenlabs-voice";
 
 /**
  * D-217 (Alex 2026-12-18: «ШІ передав курс в підготовку презентації і спинити я цей процес не можу»):
@@ -66,10 +69,10 @@ export async function continueCourseModules(family: string, projectId: string, m
   // The English version is its own course: its modules get the same screenshots (captions may stay Ukrainian).
   const english = media && project.languageVersions?.en ? await readStudioProject(family, project.languageVersions.en) : null;
   if (english && media) await saveStudioProject(family, project.languageVersions!.en!, english, { request: studioRequestSchema.parse({ ...english.request, media: media.length ? media : undefined }) }).catch(() => undefined);
-  const course = studioDeckCourse(project);
-  for (const id of moduleIds(family, projectId, project)) {
+  for (const [index, id] of moduleIds(family, projectId, project).entries()) {
     const deck = await getDeck(family, id);
     if (!deck || !stoppedByParent(deck)) continue;
+    const course = studioDeckCourse(project, index);
     const fresh = media && deck.generated && !deck.generated.plan ? { generated: { ...deck.generated, course } } : {};
     await updateDeck(family, id, deck, { ...fresh, state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined, retry: null });
     await scheduleDeck(family, id);
@@ -119,4 +122,24 @@ export async function saveCourseMediaDraft(family: string, projectId: string, ra
   if (!project || project.request.output !== "presentation") throw new Error("Свої скріншоти потрапляють лише в озвучені презентації.");
   const { error } = await forFamily(family).upsert("jobs", { id: mediaDraftId(family, projectId), type: MEDIA_DRAFT, status: "done", payload: { projectId, media, savedAt: new Date().toISOString() } }, "id");
   if (error) throw new Error("Не вдалося зберегти скріншоти.");
+}
+
+/**
+ * D-220 (Alex 2026-12-18: «давай мій візьмемо»): a course has its own narration voice, e.g. the
+ * author's cloned voice, without changing the family default the child's lessons use.
+ */
+export async function courseVoice(family: string, projectId: string) {
+  const project = await courseProject(family, projectId);
+  const [voices, fallback] = await Promise.all([listElevenLabsVoices().catch(() => []), defaultNarrationVoice(family).catch(() => undefined)]);
+  return { voiceId: project.request.voiceId ?? fallback ?? "", voices: voices.map(v => ({ id: v.id, label: voiceLabel(v) })) };
+}
+export async function setCourseVoice(family: string, projectId: string, voiceId: string) {
+  if (!isElevenLabsVoiceId(voiceId)) throw new Error("Невідомий голос.");
+  const project = await courseProject(family, projectId);
+  await saveStudioProject(family, projectId, project, { request: studioRequestSchema.parse({ ...project.request, voiceId }) });
+  // Modules not voiced yet take the new voice; a voiced one keeps its sound until «Переозвучити».
+  for (const id of moduleIds(family, projectId, project)) {
+    const deck = await getDeck(family, id);
+    if (deck && !deck.voice && deck.voiceId !== voiceId) await updateDeck(family, id, deck, { voiceId }).catch(() => undefined);
+  }
 }

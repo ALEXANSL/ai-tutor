@@ -27,6 +27,8 @@ export const studioRequestSchema = z.object({
   versionOf: z.string().uuid().optional(),
   /** D-203: the author's own screenshots for the course's presentations (each with what it shows). */
   media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional(),
+  /** D-220: the ElevenLabs voice that narrates every module of this course (else the family default). */
+  voiceId: z.string().regex(/^[A-Za-z0-9]{20}$/u).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.media?.length && value.output !== "presentation") ctx.addIssue({ code: "custom", message: "Свої скріншоти потрапляють лише в озвучені презентації." });
   if (value.audience === "adult" && (value.mode !== "course" || value.subjectId || value.topicId || value.targetLanguage)) ctx.addIssue({ code: "custom", message: "Курс для дорослих не прив’язується до шкільного предмета чи уроку." });
