@@ -13,7 +13,7 @@ export async function scheduleDeck(family: string, id: string) {
   await kickDeck(family, id);
 }
 
-export interface LessonDeckRequest { key: unknown[]; subjectId: string; topicId: string | null; title: string; href: string; wishes: string; source?: string; standaloneCourse?: boolean; math?: MathDeckInfo; course?: DeckCourse }
+export interface LessonDeckRequest { key: unknown[]; subjectId: string; topicId: string | null; title: string; href: string; wishes: string; source?: string; standaloneCourse?: boolean; math?: MathDeckInfo; course?: DeckCourse; /** D-220: the course's own narration voice. */ voiceId?: string }
 
 /** Queue a narrated presentation generated from an existing lesson. The id is
  * derived from `key`, so repeating the same request never pays twice. */
@@ -24,7 +24,7 @@ export async function queueLessonDeck(family: string, request: LessonDeckRequest
     const subject = await forFamily(family).select("subjects", "name_uk").eq("id", request.subjectId).maybeSingle<{ name_uk: string }>().then(r => r.data?.name_uk ?? "", () => "");
     if (isMathSubject(subject)) request = { ...request, math: { format: "theory" } };
   }
-  const deck: NarratedDeck = { title: universalTitle(request.title), topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim(), ...(request.source ? { source: request.source } : {}), ...(request.standaloneCourse ? { standaloneCourse: true } : {}), ...(request.math ? { math: request.math } : {}), ...(request.course ? { course: request.course } : {}) }, state: "processing", revision: 0, slides: [], published: false, error: "" };
+  const deck: NarratedDeck = { title: universalTitle(request.title), topicId: request.topicId, subjectId: request.subjectId, driveId: "", generated: { href: request.href, wishes: request.wishes.trim(), ...(request.source ? { source: request.source } : {}), ...(request.standaloneCourse ? { standaloneCourse: true } : {}), ...(request.math ? { math: request.math } : {}), ...(request.course ? { course: request.course } : {}) }, state: "processing", revision: 0, slides: [], published: false, error: "", ...(request.voiceId ? { voiceId: request.voiceId } : {}) };
   const result = await forFamily(family).insert("jobs", { id, type: DECK_TYPE, status: "done", payload: deck });
   if (result.error && result.error.code !== "23505") throw new Error("Не вдалося зберегти презентацію.");
   let existing = result.error ? await getDeck(family, id) : null;

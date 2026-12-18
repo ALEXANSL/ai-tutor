@@ -3,7 +3,7 @@ import { studioDiagnosticFromHistory } from "@/server/studio/provider-history";
 import { studioParentView } from "@/lib/studio-parent-view";
 import { STUDIO_MAX_BUDGET } from "@/lib/studio";
 import { COURSE_MEDIA_MAX, courseMediaSchema } from "@/lib/course-media";
-import { continueCourseModules, courseMediaDraft, courseModules, saveCourseMediaDraft, stopCourseModules } from "@/server/studio/course-decks";
+import { continueCourseModules, courseMediaDraft, courseModules, courseVoice, saveCourseMediaDraft, setCourseVoice, stopCourseModules } from "@/server/studio/course-decks";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
@@ -201,5 +201,16 @@ export async function courseMediaDraftAction(rawId: string) {
 export async function saveCourseMediaDraftAction(rawId: string, rawMedia: unknown) {
   const { familyId } = await requireParentAccess();
   try { await saveCourseMediaDraft(familyId, idSchema.parse(rawId), rawMedia); return { status: "ok" as const }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+/** D-220: the course's own narration voice (e.g. the author's clone). */
+export async function courseVoiceAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { return { status: "ok" as const, ...await courseVoice(familyId, idSchema.parse(rawId)) }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+export async function setCourseVoiceAction(rawId: string, rawVoiceId: string) {
+  const { familyId } = await requireParentAccess();
+  try { await setCourseVoice(familyId, idSchema.parse(rawId), z.string().max(40).parse(rawVoiceId)); return { status: "ok" as const }; }
   catch (error) { return { status: "error" as const, message: message(error) }; }
 }
