@@ -245,7 +245,7 @@ export async function remakeDeckWithTeam(id: string, form?: FormData) {
     `${index + 1}. ${slide.heading.slice(0, 150)} — ${slide.takeaway.slice(0, 180)}`).join("\n").slice(0, 11000) : undefined;
   await updateDeck(familyId, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
-    generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse, ...(revisionNotes ? { revisionNotes, previousOutline } : {}),
+    generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse, ...(deck.generated.course ? { course: deck.generated.course } : {}), ...(revisionNotes ? { revisionNotes, previousOutline } : {}),
       // D-165: a remade maths lesson keeps its module (and an older maths deck becomes a theory module).
       ...(math ? { math } : {}) },
   });
