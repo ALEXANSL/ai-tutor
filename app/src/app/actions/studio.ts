@@ -3,7 +3,7 @@ import { studioDiagnosticFromHistory } from "@/server/studio/provider-history";
 import { studioParentView } from "@/lib/studio-parent-view";
 import { STUDIO_MAX_BUDGET } from "@/lib/studio";
 import { COURSE_MEDIA_MAX, courseMediaSchema } from "@/lib/course-media";
-import { continueCourseModules, courseModules, stopCourseModules } from "@/server/studio/course-decks";
+import { continueCourseModules, courseMediaDraft, courseModules, saveCourseMediaDraft, stopCourseModules } from "@/server/studio/course-decks";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
@@ -191,4 +191,15 @@ export async function continueCourseModulesAction(rawId: string, rawMedia?: unkn
     const media = rawMedia === undefined ? undefined : z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).parse(rawMedia);
     await continueCourseModules(familyId, idSchema.parse(rawId), media); revalidatePath("/parent/studio"); return { status: "ok" as const };
   } catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+/** D-218: course screenshots are saved on every change and shown with thumbnails after a reload. */
+export async function courseMediaDraftAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { return { status: "ok" as const, ...await courseMediaDraft(familyId, idSchema.parse(rawId)) }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+export async function saveCourseMediaDraftAction(rawId: string, rawMedia: unknown) {
+  const { familyId } = await requireParentAccess();
+  try { await saveCourseMediaDraft(familyId, idSchema.parse(rawId), rawMedia); return { status: "ok" as const }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
 }
