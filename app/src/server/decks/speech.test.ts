@@ -21,3 +21,10 @@ describe("speechText (D-147)", () => {
     expect(speechText("Готова? Тоді рушаймо")).toBe("Готова? Тоді рушаймо.");
   });
 });
+
+describe("speechText: ШІ (D-229)", () => {
+  it("says «штучний інтелект» in Ukrainian and keeps English as is", () => {
+    expect(speechText("Як прибрати воду з відповідей ШІ.")).toBe("Як прибрати воду з відповідей штучного інтелекту.");
+    expect(speechText("Ask the AI.", true)).toBe("Ask the AI.");
+  });
+});

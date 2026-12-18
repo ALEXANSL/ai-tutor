@@ -6,6 +6,8 @@
  * Pure and unit-tested; nothing is invented, only spelled the way a Ukrainian teacher says it.
  */
 
+import { spokenAi } from "@/lib/spoken-ai";
+
 /** How a Ukrainian teacher says these words. Keys are matched as whole words, case-insensitive. */
 export const SPOKEN: Record<string, string> = {
   mp3: "ем-пе-три", mp4: "ем-пе-чотири", jpg: "джейпег", jpeg: "джейпег", png: "пе-ен-ге", gif: "гіф",
@@ -52,6 +54,8 @@ function foreignLesson(text: string) {
 export function speechText(narration: string, english = false): string {
   let text = narration.trim().replace(/\s+/g, " ");
   if (!english && !foreignLesson(text)) {
+    // D-229: the voice says «штучний інтелект», the slide keeps «ШІ».
+    text = spokenAi(text);
     // "кіт.jpg", "пісня.mp3", ".mp4": the dot before a file extension is said aloud.
     text = text.replace(FILE, (_whole, name: string, ext: string) => `${name ? name + " " : ""}крапка ${SPOKEN[ext.toLowerCase()]}`);
     text = text.replace(/\b(wi-fi|e-mail)\b/gi, w => SPOKEN[w.toLowerCase()]!);
