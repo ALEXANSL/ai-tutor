@@ -24,7 +24,7 @@ import { IMAGE_RULES } from "./image-rules";
 import { subjectStyle } from "@/lib/subject-style";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
-import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker } from "./readings";
+import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker, readingsForDeck } from "./readings";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS, type QualitySettings } from "@/lib/quality";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
 import { researchBrief } from "@/server/quality/research";
@@ -184,7 +184,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   try {
     if (role === "analyst") {
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
-      const readings = extractReadings(material, answer.result.readings ?? []);
+      const readings = readingsForDeck(extractReadings(material, answer.result.readings ?? []), course);
       // D-175: with research switched off the council follows at once (no extra step).
       await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
@@ -213,7 +213,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const flat = parts.flat();
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
       const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
-      const readings = (team.readings ?? []).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
+      const readings = readingsForDeck(team.readings ?? [], course).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
       const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
       const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
@@ -223,7 +223,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const next = [...parts, slides];
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
       // D-158: the passages of the work go in verbatim, in full, where the teacher put their markers.
-      const placed = done ? placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), team.readings ?? []) : null;
+      const placed = done ? placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), readingsForDeck(team.readings ?? [], course)) : null;
       await save({ scriptParts: next, ...(placed ? { script: { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim: placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS) } : {}), models: { ...team.models, teacher: answer.model } });
     } else if (role === "art") {
       const slides = team.script!.slides;
