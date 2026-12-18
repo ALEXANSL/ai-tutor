@@ -43,3 +43,13 @@ it("D-217: a course plan waiting for approval is in «ready», a parent-stopped 
   expect(view.ready[0]).toMatchObject({ id: "p", status: "План готовий: переглянь, додай скріни й запусти" });
   expect(view.attention[0]!.note).toMatch(/Зупинено тобою/);
 });
+
+it("D-225: course modules the parent stopped show as one paused course card, not in «Потрібна твоя увага»", () => {
+  const stopped = { state: "error", error: "Підготовку зупинено: виправляємо мову озвучки" };
+  const links = new Map([["a", { projectId: "c", title: "Курс ChatGPT" }], ["b", { projectId: "c", title: "Курс ChatGPT" }], ["x", { projectId: "c", title: "Курс ChatGPT" }]]);
+  const view = studioDashboard([], [deck("a", stopped), deck("b", stopped), deck("x", { state: "error", error: "Таймаут" }), deck("lone", stopped)], new Map(), new Map(), links);
+  expect(view.paused).toHaveLength(1);
+  expect(view.paused[0]).toMatchObject({ id: "c", kind: "course", title: "Курс ChatGPT", status: "2 модулі на паузі", href: "/parent/studio/c#modules" });
+  // A real failure of a module and a stopped deck outside a course still need the parent.
+  expect(view.attention.map(item => item.id).sort()).toEqual(["lone", "x"]);
+});

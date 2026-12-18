@@ -13,7 +13,7 @@ export interface DashboardDeckRow {
 }
 export interface DashboardProgress { steps: string[]; active: number; detail: string; count?: { done: number; total: number; label: string } }
 export interface DashboardItem {
-  id: string; kind: "lesson" | "presentation"; title: string; subject: string; href: string; status: string; updatedAt: string;
+  id: string; kind: "lesson" | "presentation" | "course"; title: string; subject: string; href: string; status: string; updatedAt: string;
   progress?: DashboardProgress;
   /** D-204: a stopped item whose lesson already exists again (being prepared, ready or published). */
   duplicate?: boolean;
@@ -22,6 +22,8 @@ export interface DashboardItem {
 }
 export interface StudioDashboard {
   working: DashboardItem[]; ready: DashboardItem[]; attention: DashboardItem[];
+  /** D-225: courses whose modules the parent stopped — one card per course, not one per module. */
+  paused: DashboardItem[];
   /** Lessons and presentations the child already sees. */
   published: number;
 }
@@ -58,14 +60,20 @@ export function stopNote(row: Pick<DashboardProjectRow, "error" | "code" | "reco
   const done = num(row.recoveries ?? null);
   return done >= 4 ? "Наглядач уже 4 рази перезапускав цей крок без успіху. Відкрий картку або натисни «Перезапустити»." : "Наглядач перезапустить підготовку автоматично за кілька хвилин.";
 }
+/** D-225: a deck the parent stopped himself (D-195 / D-217), not a failure. */
+export const parentStoppedDeck = (row: Pick<DashboardDeckRow, "state" | "error">) => row.state === "error" && /^Підготовку зупинено/u.test(row.error ?? "");
+/** D-225: which course a module deck belongs to (deck id → course project). */
+export interface DeckCourseLink { projectId: string; title: string }
+const modulesWord = (count: number) => count % 10 === 1 && count % 100 !== 11 ? "модуль" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "модулі" : "модулів";
 function deckNote(error: string | null | undefined): string {
   if (/^Підготовку зупинено/u.test(error ?? "")) return "Зупинено тобою. Відкрий і натисни «Продовжити», коли будеш готовий.";
   return /кошт|баланс|поповн|quota|ліміт/iu.test(error ?? "") ? short(error!) : "Наглядач перезапустить презентацію автоматично (до 3 разів).";
 }
 export function studioDashboard(projects: readonly DashboardProjectRow[], decks: readonly DashboardDeckRow[], subjects: ReadonlyMap<string, string>,
-  deckProgress: ReadonlyMap<string, DeckProgressView> = new Map()): StudioDashboard {
+  deckProgress: ReadonlyMap<string, DeckProgressView> = new Map(), deckCourses: ReadonlyMap<string, DeckCourseLink> = new Map()): StudioDashboard {
   const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
   const working: DashboardItem[] = [], ready: DashboardItem[] = [], attention: DashboardItem[] = [];
+  const paused = new Map<string, DashboardItem & { count: number }>();
   let published = 0;
   const liveTitles: DashboardItem[] = [];
   for (const row of projects) {
@@ -84,7 +92,16 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     const base = { id: row.id, kind: "presentation" as const, title: (row.title || "Презентація").trim(), subject: subjectOf(row.subjectId),
       href: `/parent/studio/presentations/${row.id}`, status: "", updatedAt: row.updated_at };
     const progress = deckProgress.get(row.id);
-    if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
+    const course = deckCourses.get(row.id);
+    if (course && parentStoppedDeck(row)) {
+      // Alex 2026-12-18: 14 stopped modules flooded «Потрібна твоя увага» with restart/delete buttons.
+      const group = paused.get(course.projectId) ?? { id: course.projectId, kind: "course" as const, title: course.title, subject: base.subject,
+        href: `/parent/studio/${course.projectId}#modules`, status: "", updatedAt: row.updated_at, count: 0 };
+      group.count += 1;
+      if (row.updated_at > group.updatedAt) group.updatedAt = row.updated_at;
+      paused.set(course.projectId, group);
+    }
+    else if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
     else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась", note: deckNote(row.error) });
     else if (row.state === "ready" && !yes(row.published)) ready.push({ ...base, status: row.video === "pending" ? "Можна переглядати · відео MP4 ще збирається" : "Готово: переглянь і опублікуй", progress: row.video === "pending" ? progress : undefined });
     else if (row.state === "ready") { published += 1; liveTitles.push(base); }
@@ -94,5 +111,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   const key = (subject: string, title: string) => `${subject}|${title.toLocaleLowerCase("uk").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
   const alive = new Set(liveTitles.concat(working, ready).map(item => key(item.subject, item.title)));
   const marked = attention.map(item => alive.has(key(item.subject, item.title)) ? { ...item, duplicate: true } : item);
-  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), published };
+  const pausedItems = [...paused.values()].map(({ count, ...item }) => ({ ...item, status: `${count} ${modulesWord(count)} на паузі`,
+    note: "Ти зупинив ці модулі. Відкрий курс і натисни «Продовжити модулі», коли будеш готовий." }));
+  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), paused: pausedItems.sort(newest), published };
 }

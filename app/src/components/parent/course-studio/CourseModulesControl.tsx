@@ -43,7 +43,7 @@ export function CourseModulesControl({ id, english = false }: { id: string; engl
   if (!modules) return message ? <p role="alert" className="rounded-2xl border border-p-line p-4 text-sm">{message}</p> : null;
   const canStop = modules.working > 0;
   const canContinue = modules.stopped > 0;
-  return <section aria-label="Модулі курсу" className="space-y-3 rounded-2xl border-2 border-p-primary/40 bg-p-surface p-5 text-sm">
+  return <section id="modules" aria-label="Модулі курсу" className="scroll-mt-4 space-y-3 rounded-2xl border-2 border-p-primary/40 bg-p-surface p-5 text-sm">
     <h2 className="text-lg font-bold">Модулі курсу</h2>
     <p>Усього {modules.total}: готово {modules.ready}, готуються {modules.working}, зупинено тобою {modules.stopped}{modules.failed ? `, зупинились зі збоєм ${modules.failed}` : ""}.</p>
     {canStop && <div><button type="button" disabled={busy} onClick={() => void act("stop")} className="min-h-11 rounded-xl border border-p-line px-4 font-bold">⏸ Зупинити модулі курсу</button>

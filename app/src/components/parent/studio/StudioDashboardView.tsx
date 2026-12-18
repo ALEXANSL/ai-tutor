@@ -24,7 +24,7 @@ function Progress({ progress }: { progress: NonNullable<DashboardItem["progress"
 
 function Card({ item, actions }: { item: DashboardItem; actions?: boolean }) {
   const link = <Link href={withReturnTo(item.href, FROM)} className={`flex flex-col gap-2 p-4 ${actions ? "" : "h-full rounded-2xl border border-p-line bg-p-surface hover:border-p-primary"}`}>
-      <span className="text-xs font-semibold text-p-muted">{item.subject} · {item.kind === "presentation" ? "презентація" : "урок"}</span>
+      <span className="text-xs font-semibold text-p-muted">{item.subject} · {item.kind === "presentation" ? "презентація" : item.kind === "course" ? "курс" : "урок"}</span>
       <span className="break-words font-bold">{item.title}</span>
       <span className="text-sm font-semibold text-p-primary">{item.status}</span>
       {item.note && <span className="text-xs">{item.note}</span>}
@@ -32,7 +32,7 @@ function Card({ item, actions }: { item: DashboardItem; actions?: boolean }) {
       {item.progress && <Progress progress={item.progress} />}
     </Link>;
   return <li className="min-w-0">
-    {actions ? <div className="flex h-full flex-col justify-between rounded-2xl border border-p-line bg-p-surface hover:border-p-primary">{link}<AttentionActions id={item.id} kind={item.kind} title={item.title} /></div> : link}
+    {actions && item.kind !== "course" ? <div className="flex h-full flex-col justify-between rounded-2xl border border-p-line bg-p-surface hover:border-p-primary">{link}<AttentionActions id={item.id} kind={item.kind === "presentation" ? "presentation" : "lesson"} title={item.title} /></div> : link}
   </li>;
 }
 
@@ -69,6 +69,7 @@ export function StudioDashboardView({ dashboard, queue, budget }: {
       {budget && <Link href="/parent/studio?tab=week#limit" className="inline-flex min-h-11 items-center rounded-xl border border-p-line bg-p-surface px-3 font-bold">Ліміт підготовки цього місяця: {usd(budget.spent)}{budget.reserved ? ` (+${usd(budget.reserved)} готується)` : ""} з {usd(budget.monthlyUsd)} →</Link>}
     </div>
     <Section id="attention" title="Потрібна твоя увага" hint="Підготовка зупинилась. «Перезапустити» продовжить з місця зупинки, «Видалити» прибере непотрібну чернетку (наприклад, якщо ти вже створив новий урок)." items={dashboard.attention} empty="Усе йде без зупинок." actions />
+    {dashboard.paused.length > 0 && <Section id="paused" title="На паузі" hint="Модулі курсів, які ти зупинив сам. Вони не зламані й нікуди не зникнуть: відкрий курс, щоб продовжити." items={dashboard.paused} empty="" />}
     <Section id="working" title="Готуються зараз" hint="Можна закрити сторінку: уроки готуються самі, а прогрес оновлюється автоматично." items={dashboard.working} empty="Зараз нічого не готується. Обери уроки в «Розкладі тижня» або створи новий урок." />
     <Section id="ready" title="Готові — переглянь і опублікуй" hint="Дитина побачить урок лише після публікації." items={dashboard.ready} more={{ href: "/parent/studio/presentations?filter=unpublished", label: "Опублікувати кілька одразу" }} empty="Нових готових уроків поки немає." />
   </div>;
