@@ -18,7 +18,7 @@ import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
 import { voiceLabel } from "@/lib/elevenlabs-voice";
 import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
-import { returnLabel, safeReturnTo } from "@/lib/return-to";
+import { returnLabel, safeReturnTo, withReturnTo } from "@/lib/return-to";
 import { isAdultDeck } from "@/lib/narrated-deck";
 export const maxDuration = 300;
 export default async function ParentDeckPage({ params, searchParams }: { params: Promise<{id: string}>; searchParams?: Promise<{ from?: string }> }) {
@@ -47,7 +47,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   return <main className="mx-auto max-w-5xl space-y-5"><Link href={from ?? "/parent/studio/presentations"} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : "← Відео й презентації"}</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
     {deck.state === "ready" && <section aria-label="Відео з презентації" className="space-y-2">
-      {deck.video?.state === "ready" ? <p><a className={`${parentButton} inline-flex items-center`} href={`/api/presentations/${id}/lesson.mp4?preview=1`}>Завантажити відео MP4</a> <a className="underline" href={`/api/presentations/${id}/lesson.mp4?preview=1&play=1`}>Переглянути MP4</a>{deck.video.bytes ? <span className="ml-3 text-sm">{Math.max(1, Math.round(deck.video.bytes / 1048576))} МБ</span> : null}</p>
+      {deck.video?.state === "ready" ? <p><a className={`${parentButton} inline-flex items-center`} href={`/api/presentations/${id}/lesson.mp4?preview=1`}>Завантажити відео MP4</a> <Link className="underline" prefetch={false} href={withReturnTo(`/parent/studio/presentations/${id}/watch`, withReturnTo(`/parent/studio/presentations/${id}`, from))}>Переглянути MP4</Link>{deck.video.bytes ? <span className="ml-3 text-sm">{Math.max(1, Math.round(deck.video.bytes / 1048576))} МБ</span> : null}</p>
         : deck.video?.state === "error" ? <><p role="alert">Відео не вдалося зробити. {deck.video.error}</p><form action={remakeDeckVideo.bind(null, id)}><button className={parentButton}>Спробувати ще раз</button></form></>
         : <form action={remakeDeckVideo.bind(null, id)}>
             <button className={parentButton}>{deck.video?.state === "pending" ? "Відновити збірку MP4" : "Зібрати MP4"}</button>

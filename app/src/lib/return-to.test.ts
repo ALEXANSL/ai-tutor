@@ -16,3 +16,8 @@ it("adds the origin before the hash and labels the way back in plain words", () 
   expect(returnLabel(null)).toBe("← Огляд Майстерні");
   expect(returnLabel("/parent/studio/presentations?filter=all")).toBe("← Назад до відео й презентацій");
 });
+
+it("labels the way back to one presentation (D-215)", () => {
+  expect(returnLabel("/parent/studio/presentations/11111111-1111-4111-8111-111111111111?from=%2Fparent")).toBe("← Назад до презентації");
+  expect(returnLabel("/parent/studio/presentations?filter=ready")).toBe("← Назад до відео й презентацій");
+});
