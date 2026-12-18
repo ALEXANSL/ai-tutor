@@ -15,6 +15,8 @@ export const courseMediaSchema = z.object({
   path: z.string().regex(PATH),
   /** What the screenshot shows, in the author's words: the team needs it to pick the slide. */
   caption: z.string().trim().min(3, "Підпиши кожен скріншот: що на ньому показано.").max(300),
+  /** D-219: the author looked at it in the viewer and pressed «Прийняти». */
+  reviewed: z.boolean().optional(),
 }).strict();
 export type CourseMedia = z.infer<typeof courseMediaSchema>;
 /** A draft may hold a screenshot whose caption is still empty. */
