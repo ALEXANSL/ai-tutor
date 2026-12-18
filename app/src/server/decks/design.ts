@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { splitChoices, type Choices } from "@/lib/choice-options";
+import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialogue-turns";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
@@ -711,12 +712,23 @@ function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: Sli
   const lw = Math.min(4.5, 0.5 + measuredWidth(label, 16) / 72 / 0.93);
   page.addShape(deck.ShapeType.roundRect, { x: x + 0.4, y: y + 0.3, w: lw, h: 0.44, rectRadius: 0.22, fill: { color: T.sun }, line: { transparency: 100 } });
   fit(label.charAt(0).toUpperCase() + label.slice(1), x + 0.4, y + 0.3, lw, 0.44, 16, { bold: true, align: "center" });
-  const choices = splitChoices(example.source);
+  // Alex 2026-12-18: a stored text cut mid-word («Далі — розкл») loses its broken tail.
+  const source = withoutBrokenTail(example.source);
+  const dialogue = splitDialogue(source, example.result);
+  if (dialogue) {
+    // The AI's final answer in result («ШІ: таблиця…») is the dialogue's last bubble, not a grey line.
+    const merged = dialogue.length > (splitDialogue(source)?.length ?? 0);
+    const tail = merged ? 0 : example.result ? Math.min(0.9, h * 0.18) : 0;
+    drawDialogue(deck, page, dialogue, x + 0.5, y + 0.9, w - 1.0, h - 1.1 - (tail ? tail + 0.2 : 0));
+    if (tail) fit(example.result, x + 0.5, y + h - tail - 0.25, w - 1.0, tail, 22, { color: "5E5A55", valign: "top" });
+    return;
+  }
+  const choices = splitChoices(source);
   // Alex 2026-12-18: with a big result block the option cards shrank to thin strips with dot-sized letters.
   const resultH = example.result ? Math.min(choices ? 0.9 : 1.6, h * (choices ? 0.18 : 0.32)) : 0;
   const boxW = w - 1.0, boxH = h - 1.0 - resultH - (choices && resultH ? 0.4 : 0.2);
   if (choices) drawChoices(deck, page, fit, choices, example.highlight, x + 0.5, y + 0.9, boxW, boxH);
-  else drawPlainText(page, example, x + 0.5, y + 0.85, boxW, boxH);
+  else drawPlainText(page, { ...example, source }, x + 0.5, y + 0.85, boxW, boxH);
   if (example.result) fit(example.result, x + 0.5, y + h - resultH - 0.3, boxW, resultH, 22, { color: "5E5A55", valign: "top" });
 }
 
@@ -725,6 +737,28 @@ function drawPlainText(page: Page, example: SlideExample, x: number, y: number, 
   page.addText(highlightParts(example.source, example.highlight).map(part => ({ text: part.text, options: part.marked
     ? { bold: true, color: "D9542B", underline: { style: "heavy" as const, color: "FF7A50" } } : { color: T.ink } })),
   { x, y, w: boxW, h: boxH, fontFace: T.font, fontSize: measured.fontSize, bold: false, margin: 0, valign: "middle", wrap: true });
+}
+
+/** Alex 2026-12-18: a chat «Ви: … ШІ: …» as bubbles — the person on the right, the AI on the left. */
+function drawDialogue(deck: pptxgen, page: Page, turns: DialogueTurn[], x: number, y: number, w: number, h: number) {
+  const gap = 0.1, pad = 0.08, bw = w * 0.86, textW = bw - 0.4;
+  const label = (turn: DialogueTurn) => `${turn.speaker}: `;
+  const heights = (size: number) => turns.map(turn => {
+    const lines = fitSlideText(label(turn) + turn.text, textW, 100, size)?.lines.length ?? 1;
+    return lines * size * 1.28 / 72 + pad * 2;
+  });
+  let size = 22;
+  while (size > 10 && heights(size).reduce((a, b) => a + b, 0) + gap * (turns.length - 1) > h) size -= 1;
+  let top = y;
+  heights(size).forEach((bh, n) => {
+    const turn = turns[n]!, bx = turn.user ? x + w - bw : x;
+    page.addShape(deck.ShapeType.roundRect, { x: bx, y: top, w: bw, h: bh, rectRadius: 0.18, fill: { color: turn.user ? "FFF1EA" : "F7F4EF" }, line: { color: turn.user ? "FFB59C" : "E7E1D8", width: 1 } });
+    page.addText([
+      { text: label(turn), options: { bold: true, color: turn.user ? "D9542B" : "13897D" } },
+      { text: turn.text, options: { color: T.ink } },
+    ], { x: bx + 0.2, y: top, w: textW, h: bh, fontFace: T.font, fontSize: size, margin: 0, valign: "middle", wrap: true });
+    top += bh + gap;
+  });
 }
 
 /** D-223: the question on top, then every answer option on its own card with a letter badge. */
