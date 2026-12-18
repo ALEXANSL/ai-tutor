@@ -71,7 +71,7 @@ export async function retryDeck(id: string) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state === "ready") return;
-  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "" });
+  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined });
   // D-181: after a top-up the parent need not wait up to an hour for the next automatic attempt.
   if (deck.state === "processing" && deck.retry) {
     await updateDeck(familyId, id, deck, { retry: null });

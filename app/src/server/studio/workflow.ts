@@ -11,7 +11,7 @@ import { recordCall } from "@/server/ai/store";
 import { BackgroundResponsePending, AiNotConfiguredError, BudgetBlockedError, ProviderError } from "@/server/ai/types";
 import { studioNarrationText, studioModelLesson } from "@/lib/studio-narration";
 import { createHash, randomUUID } from "node:crypto";
-import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, isAdultStudio, isEnglishStudio, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
+import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, isAdultStudio, studioPlanNeedsApproval, studioRequestSchema, isEnglishStudio, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
 import { enqueueJob, registerJobHandler, type JobRow } from "@/server/jobs/runner";
 import { forFamily } from "@/server/db/family-scope";
 import { studioBaseCandidates } from "./base-sources";
@@ -317,7 +317,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     Object.assign(changes, { plan, state: planComplete ? "plan_ready" : "planning" });
     // D-175: a complete plan first goes to the independent reviewer (next background step).
     if (planComplete && quality.research && (project.planReview?.length ?? 0) < 2) Object.assign(changes, { state: "planning", planReviewDue: true });
-    else if (planComplete && project.autonomous) Object.assign(changes, { state: "generating", phase: "author", cursor: 0 });
+    else if (planComplete && project.autonomous && !studioPlanNeedsApproval(project.request)) Object.assign(changes, { state: "generating", phase: "author", cursor: 0 });
   } else {
     const units = [...project.units];
     if (project.phase === "author") {
@@ -404,7 +404,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   if (next.state === "ready" && project.state !== "ready" && !next.publication) await queueStudioDraftDecks(job.family_id, id, next);
   if (studioActive(next.state)) return { requeue: true as const };
 }
-export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }) {
+export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }, media?: StudioRequest["media"]) {
   const project = await readStudioProject(familyId, id);
   if (!project || project.revision !== revision || studioActive(project.state) || (["published", "withdrawn"].includes(project.state) && command !== "revise")) throw new Error("Онови чернетку перед дією.");
   if (project.pendingModelCall && !["retry", "regenerate", "restart"].includes(command)) throw new Error("Спочатку повторно перевір збережену відповідь або явно згенеруй нову; контекст незавершеного виклику не змінено.");
@@ -416,6 +416,9 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
   if (command === "approve") {
     if (project.state !== "plan_ready" || !plan || plan.lessons.length !== project.request.lessonCount) throw new Error("Перевір план та кількість уроків.");
     await validateStudioSourcePlan(familyId, project, plan);
+    // D-217: screenshots added while reviewing the plan go to every module of the course.
+    if (media?.some(item => !item.path.startsWith(courseMediaPrefix(familyId)))) throw new Error("Скріншот не знайдено серед твоїх завантажень.");
+    if (media !== undefined) changes.request = studioRequestSchema.parse({ ...(changes.request ?? project.request), media: media.length ? media : undefined });
     changes = { ...changes, plan, state: "generating", phase: "author", cursor: 0, units: [], lessonSources: undefined };
   } else if (command === "publish") {
     if (isAdultStudio(project.request)) throw new Error("Курс для дорослих не публікується дитині. Він піде на канал дорослих курсів.");
