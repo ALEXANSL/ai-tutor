@@ -2,7 +2,10 @@ import "server-only";
 import { studioRequestSchema, type StudioProject, type StudioRequest } from "@/lib/studio";
 import { getDeck, updateDeck } from "@/server/decks/store";
 import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
-import { courseMediaPrefix } from "@/lib/course-media";
+import { COURSE_MEDIA_MAX, courseMediaDraftSchema, courseMediaPrefix } from "@/lib/course-media";
+import { forFamily } from "@/server/db/family-scope";
+import { z } from "zod";
+import { createHash } from "node:crypto";
 import { loadDeckBackup, removeDeckBackup, stoppedDeckPatch } from "@/server/decks/backup";
 import { readStudioProject, saveStudioProject } from "./store";
 import { pauseStudio, resumeStudio } from "./workflow";
@@ -30,7 +33,7 @@ export async function courseModules(family: string, projectId: string): Promise<
   const count = (test: (deck: NonNullable<typeof decks[number]>) => boolean) => decks.filter(deck => deck && test(deck)).length;
   return {
     total: decks.length, working: count(deck => deck.state === "processing"), stopped: count(stoppedByParent), ready: count(deck => deck.state === "ready"),
-    failed: count(deck => deck.state === "error" && !stoppedByParent(deck)), notStarted: decks.filter(deck => !deck).length, media: project.request.media ?? [],
+    failed: count(deck => deck.state === "error" && !stoppedByParent(deck)), notStarted: decks.filter(deck => !deck).length, media: (await readMediaDraft(family, projectId)) ?? project.request.media ?? [],
   };
 }
 
@@ -72,4 +75,48 @@ export async function continueCourseModules(family: string, projectId: string, m
     await scheduleDeck(family, id);
   }
   if (project.state === "paused") await resumeStudio(family, projectId, project.revision, "retry");
+}
+
+const MEDIA_PREVIEW_TTL_S = 60 * 60;
+const MEDIA_DRAFT = "studio.course_media";
+const draftMediaSchema = z.array(courseMediaDraftSchema).max(COURSE_MEDIA_MAX);
+type DraftMedia = z.infer<typeof draftMediaSchema>;
+
+/** Its own row next to the project: saving a caption never changes the project revision a plan approval checks. */
+function mediaDraftId(family: string, projectId: string) {
+  const bytes = createHash("sha256").update(`${MEDIA_DRAFT}:${family}:${projectId}`).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 15) | 80; bytes[8] = (bytes[8]! & 63) | 128;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+async function readMediaDraft(family: string, projectId: string): Promise<DraftMedia | undefined> {
+  const { data, error } = await forFamily(family).select("jobs", "payload").eq("id", mediaDraftId(family, projectId)).eq("type", MEDIA_DRAFT).maybeSingle<{ payload: { projectId?: string; media?: unknown } }>();
+  if (error || data?.payload?.projectId !== projectId) return undefined;
+  const parsed = draftMediaSchema.safeParse(data.payload.media);
+  return parsed.success ? parsed.data.filter(item => item.path.startsWith(courseMediaPrefix(family))) : undefined;
+}
+
+/**
+ * D-218 (Alex 2026-12-18: «як я їх маю побачити?»): the course screenshots and their captions are saved
+ * as soon as they are added or edited, so they survive a reload and show on any device with thumbnails.
+ */
+export async function courseMediaDraft(family: string, projectId: string): Promise<{ media: DraftMedia; previews: Record<string, string> }> {
+  const project = await readStudioProject(family, projectId);
+  if (!project) throw new Error("Курс не знайдено.");
+  const media = (await readMediaDraft(family, projectId)) ?? project.request.media ?? [];
+  const previews: Record<string, string> = {};
+  if (media.length) {
+    const { data } = await forFamily(family).client.storage.from("course_assets").createSignedUrls(media.map(item => item.path), MEDIA_PREVIEW_TTL_S);
+    for (const entry of data ?? []) if (entry.path && entry.signedUrl) previews[entry.path] = entry.signedUrl;
+  }
+  return { media, previews };
+}
+
+export async function saveCourseMediaDraft(family: string, projectId: string, raw: unknown) {
+  const media = draftMediaSchema.parse(raw);
+  if (media.some(item => !item.path.startsWith(courseMediaPrefix(family)))) throw new Error("Скріншот не знайдено серед твоїх завантажень.");
+  const project = await readStudioProject(family, projectId);
+  if (!project || project.request.output !== "presentation") throw new Error("Свої скріншоти потрапляють лише в озвучені презентації.");
+  const { error } = await forFamily(family).upsert("jobs", { id: mediaDraftId(family, projectId), type: MEDIA_DRAFT, status: "done", payload: { projectId, media, savedAt: new Date().toISOString() } }, "id");
+  if (error) throw new Error("Не вдалося зберегти скріншоти.");
 }
