@@ -39,3 +39,16 @@ export async function setMonthlyLimit(familyId: string, limitUsd: number) {
   await scope.update("spend_months", { limit_usd: limitUsd, state, ...(state !== data.state ? { state_changed_at: new Date().toISOString() } : {}) }).eq("month", month);
   return { spentUsd, state };
 }
+
+/** D-221: the limit and this month's spend for the «Налаштування» page. */
+export async function loadMonthlyLimit(familyId: string) {
+  const scope = forFamily(familyId);
+  const month = monthKey(familyDateParts(new Date(), await getFamilyTimezone(scope)));
+  const [settings, spend] = await Promise.all([
+    scope.select("parent_settings", "monthly_limit_usd").maybeSingle<{ monthly_limit_usd: number | string | null }>(),
+    scope.select("spend_months", "spent_usd").eq("month", month).maybeSingle<{ spent_usd: number | string }>(),
+  ]);
+  const limitUsd = Number(settings.data?.monthly_limit_usd ?? 100);
+  const spentUsd = Number(spend.data?.spent_usd ?? 0);
+  return { limitUsd, spentUsd, state: budgetStateFor(spentUsd, limitUsd) };
+}

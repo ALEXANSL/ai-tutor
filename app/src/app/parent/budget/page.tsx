@@ -8,7 +8,6 @@ import { ModelDiagnostics } from "@/components/parent/ModelDiagnostics";
 import { ElevenLabsCheck } from "@/components/parent/ElevenLabsCheck";
 import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
 import { DefaultVoiceForm } from "@/components/parent/DefaultVoiceForm";
-import { MonthlyLimitForm } from "@/components/parent/MonthlyLimitForm";
 import { listElevenLabsVoices, elevenLabsVoiceId } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
 
@@ -60,7 +59,7 @@ export default async function BudgetPage() {
           <b>{t.forecastLabel}: </b>
           {money(forecast.forecastUsd)} <span className="text-p-muted">({t.forecastHint(Math.round(forecast.pctForecastOfLimit))})</span>
         </div>
-        <MonthlyLimitForm current={forecast.limitUsd} />
+        <p className="mt-3 text-[13px]">Змінити ліміт можна в <a href="/parent/settings" className="font-bold text-p-primary underline">Налаштуваннях</a>.</p>
         {data.safetyOverLimitUsd > 0 && (
           <p className="mt-2.5 text-[12px] text-p-muted">{t.safetyOverLimit(money(data.safetyOverLimitUsd))}</p>
         )}
