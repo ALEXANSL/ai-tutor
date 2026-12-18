@@ -1,4 +1,5 @@
 import type { StudioState } from "./studio";
+import type { CourseStatus, ModuleCounts } from "./course-status";
 
 /** D-169 «Майстерня курсів»: one course (a Майстерня project with more than one lesson). */
 export interface StudioCourse {
@@ -9,6 +10,8 @@ export interface StudioCourse {
   canMakeEnglish: boolean; englishPending: boolean;
   /** D-203: the course is made of narrated presentation modules (`ready` = modules handed to the presentation team). */
   modules?: boolean;
+  /** D-227: one status next to the title, the module states of a presentation course, and the archive mark. */
+  status: CourseStatus; moduleCounts: ModuleCounts | null; archived: boolean;
 }
 
 /** D-200: the two flows of the «Майстерня курсів». */
