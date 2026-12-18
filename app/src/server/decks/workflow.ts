@@ -173,7 +173,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
     const pdf = await renderDeckPdf(original, token);
     const doc = await PDFDocument.load(pdf);
     if (doc.getPageCount() !== notes.length || (generated?.layoutOnly && deck.slides.length !== notes.length)) throw new Error("Після перетворення кількість слайдів змінилася. Публікацію зупинено.");
-    const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true });
+    const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true, cacheControl: "60" });
     if (saved.error) throw storageFailure("Збереження PDF для перегляду", saved.error);
     if (generated?.layoutOnly) {
       // D-173: slides whose voice text was cleaned (the title slide) are voiced first; the video follows.

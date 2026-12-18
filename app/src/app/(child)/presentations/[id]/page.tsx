@@ -9,5 +9,5 @@ export default async function PublishedDeckPage({ params }: { params: Promise<{i
   if (!result) notFound();
   const { deck } = result;
   const lesson = deck.topicId ? (await deckLessonOptions(result.familyId, deck.subjectId)).find(t => t.id === deck.topicId) : null;
-  return <main className="mx-auto max-w-5xl space-y-4 p-4"><Link href={`/subject/${deck.subjectId}`}>← До уроків предмета</Link>{lesson && <Link className="ml-4 underline" href={lesson.href}>До уроку «{lesson.title}»</Link>}<h1 className="text-2xl font-bold">{deck.title}</h1><DeckPlayer id={id} scripts={deck.slides.map(s => s.narration)} /></main>;
+  return <main className="mx-auto max-w-5xl space-y-4 p-4"><Link href={`/subject/${deck.subjectId}`}>← До уроків предмета</Link>{lesson && <Link className="ml-4 underline" href={lesson.href}>До уроку «{lesson.title}»</Link>}<h1 className="text-2xl font-bold">{deck.title}</h1><DeckPlayer id={id} version={deck.revision} scripts={deck.slides.map(s => s.narration)} /></main>;
 }

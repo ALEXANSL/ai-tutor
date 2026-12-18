@@ -17,7 +17,7 @@ function savedSound(): Sound | null {
 }
 export const SLIDE_BREATH_MS = 700;
 
-export function DeckPlayer({ id, scripts, preview = false }: { id: string; scripts: string[]; preview?: boolean }) {
+export function DeckPlayer({ id, scripts, preview = false, version }: { id: string; scripts: string[]; preview?: boolean; version?: number }) {
   const [index, setIndex] = useState(0), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
   const [explanations, setExplanations] = useState<Record<number, { text?: string; error?: string }>>({});
   const [openExplanation, setOpenExplanation] = useState<number | null>(null);
@@ -73,7 +73,9 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
     let active = true;
     const surface = canvas.current!;
     setError(""); setDrawn(-1);
-    loadPdfDocument(base + suffix, base + "slides.pdf" + suffix)
+    // Alex 2026-12-18: redrawn slides must show at once, so the cached document is keyed by the deck's revision.
+    const pdfQuery = version === undefined ? suffix : `${suffix ? suffix + "&" : "?"}v=${version}`;
+    loadPdfDocument(base + pdfQuery, base + "slides.pdf" + pdfQuery)
       .then(async doc => {
         if (!active) return;
         const width = surface.parentElement?.clientWidth ?? surface.clientWidth;
@@ -81,7 +83,7 @@ export function DeckPlayer({ id, scripts, preview = false }: { id: string; scrip
         if (active) setDrawn(index);
       }).catch(e => { if (active && !isRenderCancelledError(e)) setError("Не вдалося показати слайд. Онови сторінку."); });
     return () => { active = false; renderTaskRef.current?.cancel(); };
-  }, [index, base, suffix, full]);
+  }, [index, base, suffix, full, version]);
   useEffect(() => {
     if (drawn !== index || !continuePlaying.current) return;
     continuePlaying.current = false;
