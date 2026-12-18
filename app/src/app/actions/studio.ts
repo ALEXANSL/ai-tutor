@@ -2,6 +2,8 @@
 import { studioDiagnosticFromHistory } from "@/server/studio/provider-history";
 import { studioParentView } from "@/lib/studio-parent-view";
 import { STUDIO_MAX_BUDGET } from "@/lib/studio";
+import { COURSE_MEDIA_MAX, courseMediaSchema } from "@/lib/course-media";
+import { continueCourseModules, courseModules, stopCourseModules } from "@/server/studio/course-decks";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
@@ -67,10 +69,10 @@ export async function pollStudioAction(rawId: string, rawLessonIndex?: number) {
   }
   return { status: "ok" as const, project: studioParentView(await studioDiagnosticFromHistory(familyId, id, project), rawLessonIndex === undefined ? undefined : z.number().int().safe().min(0).parse(rawLessonIndex)), activity };
 }
-const commandSchema = z.object({ id: idSchema, revision: z.number().int().nonnegative(), command: z.enum(["approve", "retry", "revise", "publish", "review", "regenerate", "restart"]), plan: studioPlanSchema.optional(), feedback: z.string().max(3000).optional(), budgetUsd: z.number().min(0.5).max(STUDIO_MAX_BUDGET).optional(), lessonIndex: z.number().int().safe().min(0).optional() }).strict();
+const commandSchema = z.object({ id: idSchema, revision: z.number().int().nonnegative(), command: z.enum(["approve", "retry", "revise", "publish", "review", "regenerate", "restart"]), plan: studioPlanSchema.optional(), feedback: z.string().max(3000).optional(), budgetUsd: z.number().min(0.5).max(STUDIO_MAX_BUDGET).optional(), lessonIndex: z.number().int().safe().min(0).optional(), media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional() }).strict();
 export async function commandStudioAction(raw: unknown) {
   const { familyId } = await requireParentAccess();
-  try { const input = commandSchema.parse(raw); await resumeStudio(familyId, input.id, input.revision, input.command, input.plan, input.feedback, input.budgetUsd, input.lessonIndex); kickStudio(familyId, input.id); revalidatePath("/parent/studio"); return { status: "ok" as const }; }
+  try { const input = commandSchema.parse(raw); await resumeStudio(familyId, input.id, input.revision, input.command, input.plan, input.feedback, input.budgetUsd, input.lessonIndex, undefined, undefined, input.media); kickStudio(familyId, input.id); revalidatePath("/parent/studio"); return { status: "ok" as const }; }
   catch (error) { return { status: "error" as const, message: message(error) }; }
 }
 export async function pauseStudioAction(rawId: string, revision: number) {
@@ -171,4 +173,22 @@ export async function downloadStoppedLessonAction(rawId: string) {
   lines.push("", "Ключ і пояснення");
   lesson.content.questions.forEach((q,i) => lines.push((i+1)+". "+q.options[q.correctIndex]+" — "+q.explanation));
   return { status:"ok" as const, title:lesson.content.title, text:lines.join("\n"), recovered };
+}
+/** D-216: stop, inspect and continue the presentation modules of a course. */
+export async function courseModulesAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { return { status: "ok" as const, modules: await courseModules(familyId, idSchema.parse(rawId)) }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+export async function stopCourseModulesAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { await stopCourseModules(familyId, idSchema.parse(rawId)); revalidatePath("/parent/studio"); return { status: "ok" as const }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+export async function continueCourseModulesAction(rawId: string, rawMedia?: unknown) {
+  const { familyId } = await requireParentAccess();
+  try {
+    const media = rawMedia === undefined ? undefined : z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).parse(rawMedia);
+    await continueCourseModules(familyId, idSchema.parse(rawId), media); revalidatePath("/parent/studio"); return { status: "ok" as const };
+  } catch (error) { return { status: "error" as const, message: message(error) }; }
 }

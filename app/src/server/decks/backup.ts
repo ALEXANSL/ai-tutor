@@ -40,5 +40,5 @@ export function stoppedDeckPatch(current: NarratedDeck, backup: NarratedDeck | u
     return { ...saved, state: "processing", error: "", retry: null, video: null,
       generated: { ...backup.generated, pptxReady: false, layoutOnly: true, layoutChecked: undefined } };
   }
-  return { state: "error", retry: null, error: "Підготовку зупинено. Можна продовжити з того місця, де вона зупинилась, або переробити урок із зауваженнями." };
+  return { state: "error", retry: null, parentStopped: true, error: "Підготовку зупинено. Можна продовжити з того місця, де вона зупинилась, або переробити урок із зауваженнями." };
 }

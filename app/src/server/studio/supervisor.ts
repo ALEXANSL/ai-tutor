@@ -42,7 +42,9 @@ export function lessonDecision(lesson: SupervisedLesson, now: number): Superviso
   return now - Date.parse(lesson.updatedAt) >= BACKOFF[count]! ? { act: "restart", key, count: count + 1, reset: code === "STUDIO-AI-ALL-PROVIDERS" } : { act: "wait" };
 }
 /** Presentations: «no money» hourly, anything else up to three times with growing pauses. */
-export function deckDecision(deck: { error?: string | null; updatedAt: string; recovery?: { count: number; at: string } }, now: number): SupervisorAction {
+export function deckDecision(deck: { error?: string | null; updatedAt: string; recovery?: { count: number; at: string }; parentStopped?: boolean }, now: number): SupervisorAction {
+  // D-216: the parent stopped it on purpose (e.g. to add screenshots); only their «Продовжити» continues it.
+  if (deck.parentStopped || /^Підготовку зупинено/u.test(deck.error ?? "")) return { act: "skip" };
   const money = /кошт|баланс|поповн|quota|ліміт/iu.test(deck.error ?? "");
   const count = deck.recovery?.count ?? 0;
   const last = Date.parse(deck.recovery?.at ?? deck.updatedAt);
@@ -117,7 +119,7 @@ async function superviseDecks(now: number) {
     try {
       const deck = await getDeck(row.family_id, row.id);
       if (!deck || deck.state !== "error") continue;
-      const decision = deckDecision({ error: deck.error, updatedAt: row.updated_at, recovery: deck.autoRecovery }, now);
+      const decision = deckDecision({ error: deck.error, updatedAt: row.updated_at, recovery: deck.autoRecovery, parentStopped: deck.parentStopped }, now);
       if (decision.act !== "restart") continue;
       const marked = await updateDeck(row.family_id, row.id, deck, { autoRecovery: { count: decision.count, at: new Date(now).toISOString() } });
       void marked;
