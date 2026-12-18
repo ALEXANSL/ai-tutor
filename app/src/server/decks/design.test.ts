@@ -205,3 +205,15 @@ it("D-203: an adult course module has no Вогник, a «Модуль курс
   expect(xml(3)).toContain("Скріншот автора курсу");
   expect(xml(5)).toContain("@AI-TUTOR-EDU"); expect(xml(5)).not.toContain("До зустрічі!");
 });
+
+it("D-223: answer options are readable cards with letters even with an answer line below", async () => {
+  const slide = { heading: "Що зробите?", takeaway: "", caption: "", photoQuery: "", imagePrompt: "", narration: "x", visual: { kind: "none" }, visualType: "example",
+    example: { kind: "text", result: "Правильно Б. А повторює помилку адвокатів, В — не перевірка.", source: "ChatGPT дав цитату з посиланням. А) Вставлю як є. Б) Відкрию посилання й знайду цитату. В) Попрошу ШІ підтвердити.", language: "ситуація", highlight: ["Б) Відкрию посилання й знайду цитату."], showResult: false } } as unknown as LessonSlidePlan["slides"][number];
+  const xml = strFromU8(unzipSync(await buildLessonPptx("Курс", { slides: [slide] }, [undefined]))["ppt/slides/slide1.xml"]!);
+  for (const letter of ["А", "Б", "В"]) expect(xml).toContain(`>${letter}<`);
+  // The highlight quotes the option with its letter; the option is still marked (bold).
+  expect(xml).toMatch(/b="1"[^>]*>(?:<[^>]+>)*Відкрию посилання/);
+  const sizes = [...xml.matchAll(/sz="(\d+)"[^>]*b="1"[^>]*>(?:<[^>]+>)*[АБВ]</g)].map(m => Number(m[1]) / 100);
+  expect(sizes).toHaveLength(3);
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11);
+});
