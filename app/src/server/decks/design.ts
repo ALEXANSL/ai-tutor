@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
 import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { splitChoices, type Choices } from "@/lib/choice-options";
+import { splitTable, type TextTable } from "@/lib/text-table";
 import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialogue-turns";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
@@ -723,6 +724,14 @@ function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: Sli
     if (tail) fit(example.result, x + 0.5, y + h - tail - 0.25, w - 1.0, tail, 22, { color: "5E5A55", valign: "top" });
     return;
   }
+  // Alex 2026-12-18: an AI answer given as a table («Ідея | Ціна | …») is drawn as a real table under the request.
+  const table = example.result ? splitTable(example.result) : null;
+  if (table) {
+    const topH = Math.min(1.5, (h - 1.0) * 0.3);
+    drawPlainText(page, { ...example, source }, x + 0.5, y + 0.85, w - 1.0, topH);
+    drawTable(deck, page, fit, table, x + 0.5, y + 0.95 + topH, w - 1.0, h - 1.15 - topH);
+    return;
+  }
   const choices = splitChoices(source);
   // Alex 2026-12-18: with a big result block the option cards shrank to thin strips with dot-sized letters.
   const resultH = example.result ? Math.min(choices ? 0.9 : 1.6, h * (choices ? 0.18 : 0.32)) : 0;
@@ -759,6 +768,21 @@ function drawDialogue(deck: pptxgen, page: Page, turns: DialogueTurn[], x: numbe
     ], { x: bx + 0.2, y: top, w: textW, h: bh, fontFace: T.font, fontSize: size, margin: 0, valign: "middle", wrap: true });
     top += bh + gap;
   });
+}
+
+/** A small «ШІ» label, the table with a coloured header row, and the note under it. */
+function drawTable(deck: pptxgen, page: Page, fit: SlideText, table: TextTable, x: number, y: number, w: number, h: number) {
+  const labelH = table.label ? 0.4 : 0, noteH = table.note ? Math.min(0.7, h * 0.16) : 0;
+  if (table.label) fit(`Відповідь ${table.label === "ШІ" || table.label === "Відповідь ШІ" ? "ШІ" : table.label}:`, x, y, w, labelH, 18, { bold: true, color: "13897D", valign: "middle" });
+  const top = y + labelH + 0.05, tableH = h - labelH - noteH - (noteH ? 0.15 : 0.05);
+  const cols = table.rows[0]!.length, colW = w / cols, rowH = tableH / table.rows.length;
+  let size = 20;
+  while (size > 10 && table.rows.some(row => row.some(cell => (fitSlideText(cell, colW - 0.2, rowH - 0.1, size)?.fontSize ?? 0) < size))) size -= 1;
+  page.addTable(table.rows.map((row, r) => row.map(cell => ({ text: cell, options: r === 0
+    ? { bold: true, color: T.ink, fill: { color: "FFE3D6" } }
+    : { color: T.ink, fill: { color: r % 2 ? "FFFFFF" : "F7F4EF" } } }))),
+  { x, y: top, w, colW: Array(cols).fill(colW), rowH: Array(table.rows.length).fill(rowH), fontFace: T.font, fontSize: size, valign: "middle", margin: 0.08, border: { type: "solid", pt: 1, color: "E7E1D8" } });
+  if (table.note) fit(table.note, x, y + h - noteH, w, noteH, 18, { color: "5E5A55", valign: "top" });
 }
 
 /** D-223: the question on top, then every answer option on its own card with a letter badge. */
