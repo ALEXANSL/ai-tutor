@@ -48,6 +48,18 @@ export function extractReadings(material: string, anchors: readonly ReadingAncho
   return found.sort((a, b) => a.from - b.from).map(({ title, scene, text }) => ({ title, scene, text }));
 }
 
+/**
+ * D-222 (Alex 2026-12-18): an adult course reads no verbatim passages. Its source is a how-to book,
+ * often in English, and module 1 of the ChatGPT course read the English book aloud in the middle of a
+ * Ukrainian narration. Any other deck keeps only passages written in the deck's own language.
+ */
+export function readingsForDeck(readings: readonly Reading[], course?: { audience?: "adult"; language?: "en" }): Reading[] {
+  if (course?.audience === "adult") return [];
+  const latin = (text: string) => (text.match(/[A-Za-z]/g) ?? []).length;
+  const cyrillic = (text: string) => (text.match(/[А-Яа-яІіЇїЄєҐґ]/g) ?? []).length;
+  return readings.filter(reading => course?.language === "en" ? latin(reading.text) >= cyrillic(reading.text) : cyrillic(reading.text) >= latin(reading.text));
+}
+
 /** Splits a passage at sentence ends into parts of about `words` words; a verse line or sentence is never cut. */
 export function chunkReading(text: string, words = READING_SLIDE_WORDS): string[] {
   const sentences = text.replace(/\r/g, "").split(/(?<=[.!?…»"”])\s+|\n+/u).map(s => s.trim()).filter(Boolean);

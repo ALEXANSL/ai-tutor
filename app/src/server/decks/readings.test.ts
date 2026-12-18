@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { chunkReading, extractReadings, placeReadings } from "./readings";
+import { chunkReading, extractReadings, placeReadings, readingsForDeck } from "./readings";
 
 const material = `Мета уроку: познайомитися з твором.
 
@@ -36,4 +36,12 @@ it("puts the full passage where the teacher placed the marker, and unplaced ones
   const { slides: out, verbatim } = placeReadings(slides, readings);
   expect(out.map(s => s.narration)).toEqual(["Привіт!", "Тепер послухай уривок твору і зверни увагу, що відчувають герої. Хвиля. Вітер.", "Послухай: Раз. Два. Три. Що ти відчув?"]);
   expect(verbatim).toEqual([false, true, true]);
+});
+
+it("D-222: adult course decks read no passages; other decks keep only their own language", () => {
+  const en = { title: "Book", scene: "", text: "Imagine having someone by your side who can help you write a letter." };
+  const uk = { title: "Казка", scene: "", text: "Жила собі лисичка в лісі, і була вона дуже хитра." };
+  expect(readingsForDeck([en, uk], { audience: "adult" })).toEqual([]);
+  expect(readingsForDeck([en, uk])).toEqual([uk]);
+  expect(readingsForDeck([en, uk], { language: "en" })).toEqual([en]);
 });
