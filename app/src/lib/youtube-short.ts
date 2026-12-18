@@ -110,8 +110,11 @@ export function shortTitle(hook: string) {
 /** Description: what the Short is about, a link to the full lesson, the family story and the usual footer. */
 export function shortDescription(input: { hook: string; lessonTitle: string; subject: string | null; grade: number | null; lessonVideoId?: string | null; channelUrl?: string | null }) {
   const subject = input.subject ? `${prettySubject(input.subject)}${input.grade ? `, ${input.grade} клас` : ""}` : "";
-  const full = input.lessonVideoId ? `Повний урок «${videoTitle(input.lessonTitle)}»: https://youtu.be/${input.lessonVideoId}`
-    : input.channelUrl ? `Повний урок «${videoTitle(input.lessonTitle)}» — на каналі: ${input.channelUrl}` : `Повний урок «${videoTitle(input.lessonTitle)}» — на нашому каналі.`;
+  // The internal lesson title can hold school labels («Діагностична робота №4») that the public-text gate refuses: then leave the name out.
+  const name = publicLessonName(input.lessonTitle);
+  const named = name ? `Повний урок «${name}»` : "Повний урок";
+  const full = input.lessonVideoId ? `${named}: https://youtu.be/${input.lessonVideoId}`
+    : input.channelUrl ? `${named} — на каналі: ${input.channelUrl}` : `${named} — на нашому каналі.`;
   return [
     `${videoTitle(say(input.hook))}.${subject ? ` ${subject}.` : ""}`,
     full,
@@ -119,6 +122,12 @@ export function shortDescription(input: { hook: string; lessonTitle: string; sub
     `${SUBSCRIBE_LINE}\n${FEEDBACK_LINE}`,
     "#shorts",
   ].join("\n\n").slice(0, 4800);
+}
+
+/** The lesson's title as viewers may see it, or "" when it holds something the public-text gate refuses. */
+export function publicLessonName(title: string) {
+  const name = videoTitle(title);
+  return name && !publicTextProblem(name, "title") && !publicTextProblem(`«${name}»`, "description") ? name : "";
 }
 
 /** True while the app is working on the Short (nothing for the parent to press). */

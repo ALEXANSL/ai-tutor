@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { shortPath } from "./short-store";
 import {
-  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
+  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, publicLessonName, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
   SHORT_HARD_LIMIT_SECONDS, SHORT_W, type DeckShort, type DeckShortYouTube,
 } from "@/lib/youtube-short";
 import { prettySubject, videoTags } from "@/lib/youtube-metadata";
@@ -287,7 +287,7 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
       title: short.title,
       description: shortDescription({ hook: short.hook, lessonTitle: deck.title, subject: subject.name, grade, lessonVideoId,
         channelUrl: settings.channelHandle ? `https://www.youtube.com/${settings.channelHandle.startsWith("@") ? "" : "@"}${settings.channelHandle}` : null }),
-      tags: videoTags(deck.title, subject.name, grade, ["shorts", short.hook]),
+      tags: videoTags(publicLessonName(deck.title) || short.hook, subject.name, grade, ["shorts", short.hook]),
       privacy: settings.privacy,
     });
     const fresh = await getYouTubeSettings(family);

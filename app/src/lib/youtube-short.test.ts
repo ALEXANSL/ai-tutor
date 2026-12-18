@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanHook, fallbackPick, shortBusy, shortCandidates, shortDescription, shortTitle, validPick } from "./youtube-short";
+import { publicLessonName, cleanHook, fallbackPick, shortBusy, shortCandidates, shortDescription, shortTitle, validPick } from "./youtube-short";
 import { publicTextProblem } from "./youtube-public-text";
 
 const words = (seconds: number) => "а".repeat(seconds * 14);
@@ -84,3 +84,14 @@ describe("Shorts made by the team itself (D-214)", () => {
     expect(backfillLessons(lessons, 10).map(l => l.id)).toEqual(["a", "c", "d"]);
   });
 });
+
+describe("D-214 school labels in the lesson title", () => {
+  it("leaves the lesson name out of the Short description when the gate refuses it", () => {
+    const title = "Підготовка до Діагностичної роботи №4: відношення, пропорції, масштаб і відсоткове відношення";
+    expect(publicLessonName(title)).toBe("");
+    const d = shortDescription({ hook: "Чому 1 см на карті — 1 км?", lessonTitle: title, subject: "Математика", grade: 6, lessonVideoId: "abc" });
+    expect(d).toContain("Повний урок: https://youtu.be/abc");
+    expect(publicTextProblem(d, "description")).toBeNull();
+  });
+});
+
