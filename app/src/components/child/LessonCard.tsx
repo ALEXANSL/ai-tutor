@@ -16,8 +16,8 @@ export type LessonFormat =
   | { kind: "extended"; href: string; title: string }
   | { kind: "video"; topicId: string; videoId?: string; title: string };
 
-const MAIN = "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold text-white shadow-sm transition-transform active:scale-[.98]";
-const CHIP = "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border-2 border-line bg-surface px-3.5 text-sm font-bold transition-transform active:scale-[.97]";
+const MAIN = "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-3 text-sm leading-tight text-center font-bold text-white shadow-sm transition-transform active:scale-[.98]";
+const CHIP = "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold transition-transform active:scale-[.97]";
 
 const MAIN_LABEL: Record<LessonFormat["kind"], string> = {
   deck: "▶ Дивитися презентацію",
@@ -72,12 +72,12 @@ export function LessonCard({ title, subjectName, cover, note, formats }: {
       {main.kind === "video"
         ? <div className={frame}>{picture}</div>
         : <Link href={main.href} tabIndex={-1} aria-hidden className={frame}>{picture}</Link>}
-      <div className="flex flex-1 flex-col gap-3 p-4">
+      <div className="flex flex-1 flex-col gap-2.5 p-3.5">
         <div>
-          <h3 className="text-[17px] leading-snug font-extrabold">{title}</h3>
+          <h3 className="line-clamp-3 text-[17px] leading-snug font-extrabold" title={title}>{title}</h3>
           {note && <p className="mt-1 text-sm text-muted">{note}</p>}
         </div>
-        <div className="mt-auto flex flex-col gap-2.5">
+        <div className="mt-auto flex flex-col gap-2">
           {main.kind === "video"
             ? <VideoLessonButton topicId={main.topicId} videoId={main.videoId} title={main.title} label={MAIN_LABEL.video} className={`${MAIN} bg-primary`} />
             : <Link href={main.href} className={MAIN} style={{ background: color }}>{MAIN_LABEL[main.kind]}</Link>}

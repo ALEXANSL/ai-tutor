@@ -61,7 +61,10 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
   const focusedTopics = topics.filter(topic => topic.id === focus?.topicId || focus?.topicIds?.includes(topic.id));
   const ts = uk.child.subject;
   const brand = subjectBrand(subject.name);
-  const grid = "grid gap-4 sm:grid-cols-2 min-[1100px]:grid-cols-3";
+  // Alex 2026-12-18: cards looked giant on a computer (the 3-column step never applied, so a wide
+  // screen showed two half-screen cards). Now as many ~16rem cards per row as fit: one on a phone,
+  // two on a tablet held upright, four to six on a computer.
+  const grid = "grid gap-3 sm:gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]";
   // D-170: what each lesson has, for the quick filters above the list.
   const formats = new Map(topics.map(topic => {
     const has: TopicFilter[] = [];
