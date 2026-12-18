@@ -1,12 +1,16 @@
 import "server-only";
-import { exchangeYouTubeCode, myChannel } from "./client";
-import { getYouTubeSettings, saveYouTubeSettings, sealToken } from "./settings";
+import { exchangeYouTubeCode, myChannel, YouTubeError } from "./client";
+import { getYouTubeSettings, saveYouTubeSettings, sealToken, type YouTubeChannelKind } from "./settings";
 
-/** ADR-054: finish the consent: keep the refresh token (encrypted) and the channel it belongs to. */
-export async function connectYouTube(familyId: string, code: string, redirectUri: string) {
+/** ADR-054: finish the consent: keep the refresh token (encrypted) and the channel it belongs to.
+ * D-228: `adult` is the adult courses channel (its own row, its own playlists, subtitles allowed). */
+export async function connectYouTube(familyId: string, code: string, redirectUri: string, kind: YouTubeChannelKind = "kids") {
   const { accessToken, refreshToken } = await exchangeYouTubeCode(code, redirectUri);
   const channel = await myChannel(accessToken);
-  const previous = await getYouTubeSettings(familyId).catch(() => null);
+  // The two channels must stay apart: children's lessons never go to the adult one and back.
+  const other = await getYouTubeSettings(familyId, kind === "adult" ? "kids" : "adult").catch(() => null);
+  if (other?.channelId === channel.id) throw new YouTubeError("This channel is already connected for the other audience", "failed");
+  const previous = await getYouTubeSettings(familyId, kind).catch(() => null);
   const sameChannel = previous?.channelId === channel.id;
   await saveYouTubeSettings(familyId, {
     token: sealToken(refreshToken),
@@ -17,6 +21,7 @@ export async function connectYouTube(familyId: string, code: string, redirectUri
     auto: previous?.auto ?? true,
     privacy: previous?.privacy ?? "public",
     playlists: sameChannel ? previous!.playlists : {},
-  });
+    ...(kind === "adult" && sameChannel && previous?.courses ? { courses: previous.courses } : {}),
+  }, kind);
   return channel;
 }

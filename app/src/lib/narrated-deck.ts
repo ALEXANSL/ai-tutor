@@ -84,6 +84,8 @@ export interface DeckYouTube {
   autoFixes?: number;
   /** The parent asked to upload anyway (button on the lesson): no check for this upload. */
   override?: boolean;
+  /** D-228: our own subtitles of an adult course module (failed = the video stays, YouTube's own captions only). */
+  captions?: "ready" | "failed";
 }
 export interface DeckQuality {
   videoAt: string;

@@ -1,0 +1,164 @@
+import "server-only";
+import type { DeckYouTube, NarratedDeck } from "@/lib/narrated-deck";
+import { isAdultDeck, isEnglishDeck } from "@/lib/narrated-deck";
+import { captionsSrt, moduleDescription, moduleTags } from "@/lib/course-youtube";
+import { publicTextProblem } from "@/lib/youtube-public-text";
+import { withChapters } from "@/lib/youtube-metadata";
+import { createServiceClient } from "@/server/supabase/clients";
+import { getDeck, updateDeck } from "@/server/decks/store";
+import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
+import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
+import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
+import { readStudioProject } from "@/server/studio/store";
+import { addToPlaylist, createPlaylist, describePlaylist, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
+import { lessonChapters, slideSeconds } from "./chapters";
+
+/**
+ * D-228 (Alex 2026-12-18): adult course modules go to the adult courses channel (@AI-TUTOR-EDU), never
+ * to the children's one. The parent puts a whole course in line from its page; modules then go up one
+ * after another in course order (YouTube and the playlist keep that order), each with our own
+ * subtitles, chapters and the requests from its slides in the description. A module whose video is
+ * not ready yet waits at the head of the line and goes up as soon as its MP4 is rendered.
+ */
+
+type Course = NonNullable<YouTubeSettings["courses"]>[string];
+
+const courseOf = (settings: YouTubeSettings | null, id: string): [string, Course] | undefined =>
+  Object.entries(settings?.courses ?? {}).find(([, course]) => course.queue.includes(id));
+
+/** True when this adult module is first in its course's line and its video is ready to go up. */
+export async function courseUploadDue(family: string, deck: NarratedDeck & { id?: string }, id: string) {
+  if (!isAdultDeck(deck) || deck.state !== "ready" || deck.video?.state !== "ready" || !deck.video.at) return false;
+  if (deck.youtube?.state === "pending" || (deck.youtube?.state === "ready" && deck.youtube.videoAt === deck.video.at)) return false;
+  const settings = await getYouTubeSettings(family, "adult").catch(() => null);
+  return courseOf(settings, id)?.[1].queue[0] === id;
+}
+
+function pending(deck: NarratedDeck): Pick<NarratedDeck, "youtube"> {
+  const y = deck.youtube;
+  // A new video of a module already on the channel is uploaded as a new video (the old one stays, the parent decides).
+  return { youtube: { ...(y ?? {}), state: "pending", error: undefined, failures: 0, ...(y?.videoAt === deck.video?.at ? {} : { videoId: undefined, playlistItemId: undefined, captions: undefined }) } };
+}
+
+/** Starts the head of a course's line when its video is ready (else it starts when the video is rendered). */
+async function startHead(family: string, course: Course) {
+  const head = course.queue[0];
+  if (!head) return false;
+  const deck = await getDeck(family, head);
+  if (!deck || !(await courseUploadDue(family, deck, head))) return false;
+  await updateDeck(family, head, deck, pending(deck));
+  await scheduleDeck(family, head);
+  return true;
+}
+
+/**
+ * Puts the course's ready-or-coming modules in line for the adult channel, in module order. Modules
+ * already uploaded with their current video are skipped. Returns how many are in line.
+ */
+export async function queueCourseOnYouTube(family: string, projectId: string) {
+  const settings = await getYouTubeSettings(family, "adult");
+  if (!settings) throw new Error("Спершу підключи канал дорослих курсів у Майстерні YouTube.");
+  const project = await readStudioProject(family, projectId);
+  if (!project?.plan) throw new Error("Курс не знайдено.");
+  const ids = project.plan.lessons.map((_, index) => studioDeckId(family, projectId, index));
+  const queue: string[] = [];
+  for (const id of ids) {
+    const deck = await getDeck(family, id);
+    // The descriptions and subtitles are Ukrainian for now: an English version waits for its own texts.
+    if (!deck || !isAdultDeck(deck) || isEnglishDeck(deck)) continue;
+    if (deck.youtube?.state === "ready" && deck.youtube.videoAt && deck.youtube.videoAt === deck.video?.at) continue;
+    queue.push(id);
+  }
+  const previous = settings.courses?.[projectId];
+  const course: Course = { title: project.plan.title.slice(0, 150), playlistId: previous?.playlistId, queue };
+  await updateYouTubeSettings(family, { courses: { ...(settings.courses ?? {}), [projectId]: course } }, "adult");
+  await startHead(family, course);
+  return queue.length;
+}
+
+export async function courseYouTubeState(family: string, projectId: string) {
+  const settings = await getYouTubeSettings(family, "adult").catch(() => null);
+  if (!settings) return { connected: false as const };
+  const course = settings.courses?.[projectId];
+  return { connected: true as const, channel: settings.channelTitle, handle: settings.channelHandle, waiting: course?.queue.length ?? 0, playlistId: course?.playlistId ?? null };
+}
+
+async function save(family: string, id: string, youtube: DeckYouTube) {
+  const fresh = await getDeck(family, id);
+  if (fresh) await updateDeck(family, id, fresh, { youtube });
+}
+
+/** One step of a module's upload (video, then subtitles, then playlist), like the children's lessons. */
+export async function publishCourseModule(family: string, id: string, deck: NarratedDeck, y: DeckYouTube): Promise<{ requeue: true } | undefined> {
+  const settings = await getYouTubeSettings(family, "adult");
+  if (!settings) throw new YouTubeError("Adult channel is not connected", "not_configured");
+  const refresh = openToken(settings.token);
+  if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
+  const access = await youtubeAccessToken(refresh);
+  if (deck.video?.state !== "ready" || !deck.video.at) throw new Error("Відео модуля ще не готове.");
+  const found = courseOf(settings, id);
+  const courseTitle = found?.[1].title ?? "Курс";
+  const plan = deck.generated?.plan?.slides ?? [];
+
+  if (y.videoAt !== deck.video.at) {
+    const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
+    if (file.error || !file.data) throw new Error("Не вдалося прочитати відео модуля.");
+    const seconds = await slideSeconds(family, id, deck).catch(() => null);
+    const chapters = seconds ? await lessonChapters(family, id, deck, seconds) : "";
+    const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
+      title: deck.title.slice(0, 100),
+      description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan }), chapters),
+      tags: moduleTags(deck.title, courseTitle),
+      privacy: settings.privacy,
+      forKids: false,
+    });
+    await save(family, id, { ...y, state: "pending", videoId: uploaded.videoId, videoAt: deck.video.at, privacy: uploaded.privacy, playlistId: undefined, playlistItemId: undefined, captions: undefined, error: undefined, failures: 0 });
+    return { requeue: true };
+  }
+
+  if (y.videoId && !y.captions) {
+    // Our own subtitles: best effort, a failure never keeps the module off the channel.
+    let captions: DeckYouTube["captions"] = "ready";
+    try {
+      const seconds = await slideSeconds(family, id, deck);
+      // Adult modules have no brand intro (D-203), so the slides start at 0.
+      const srt = captionsSrt(deck.slides.map((s, i) => ({ narration: s.narration, seconds: seconds[i]! })), SLIDE_PAUSE_SECONDS);
+      await uploadCaptions(access, y.videoId, srt);
+    } catch (error) {
+      console.error(`course captions failed: ${(error as Error).message}`);
+      captions = "failed";
+    }
+    await save(family, id, { ...y, captions });
+    return { requeue: true };
+  }
+
+  let playlistId = y.playlistId, playlistItemId = y.playlistItemId;
+  if (y.videoId && found && !playlistItemId) {
+    const [projectId, course] = found;
+    playlistId = course.playlistId;
+    if (!playlistId) {
+      playlistId = await createPlaylist(access, course.title, settings.privacy);
+      const project = await readStudioProject(family, projectId).catch(() => null);
+      const overview = project?.plan?.overview?.replace(/\s+/g, " ").trim().slice(0, 1500) ?? "";
+      const about = overview && !publicTextProblem(overview) ? overview : `Практичний курс «${course.title}» українською: короткі модулі з прикладами, які можна повторити.`;
+      await describePlaylist(access, playlistId, course.title, about).catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
+      const fresh = await getYouTubeSettings(family, "adult");
+      const current = fresh?.courses?.[projectId] ?? course;
+      await updateYouTubeSettings(family, { courses: { ...(fresh?.courses ?? {}), [projectId]: { ...current, playlistId } } }, "adult");
+    }
+    playlistItemId = await addToPlaylist(access, playlistId, y.videoId);
+  }
+  await save(family, id, { ...y, state: "ready", playlistId, playlistItemId, error: undefined, failures: 0, at: new Date().toISOString() });
+
+  // Next module of the course: out of the line, and the new head starts if its video is ready.
+  const latest = await getYouTubeSettings(family, "adult");
+  const entry = courseOf(latest, id);
+  if (latest && entry) {
+    const [projectId, course] = entry;
+    const next = { ...course, queue: course.queue.filter(q => q !== id) };
+    await updateYouTubeSettings(family, { courses: { ...(latest.courses ?? {}), [projectId]: next } }, "adult");
+    await startHead(family, next).catch(e => console.error(`course next module failed: ${(e as Error).message}`));
+  }
+  return undefined;
+}

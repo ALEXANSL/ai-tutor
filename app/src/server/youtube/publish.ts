@@ -20,6 +20,7 @@ import { authorPlaylist, rememberAuthorVideo } from "./digest";
 import { applyCover } from "./covers";
 import { shortPossible, shortRequest } from "./short-store";
 import { digestDescription, digestTitle, type DigestLesson } from "@/lib/youtube-digest";
+import { publishCourseModule } from "./course-publish";
 
 /**
  * ADR-054: a published narrated lesson goes to the family's YouTube channel by
@@ -83,7 +84,7 @@ function failure(error: unknown, y: DeckYouTube): { youtube: DeckYouTube; delay?
   const failures = (y.failures ?? 0) + 1;
   const e = error instanceof YouTubeError ? error : null;
   if (e?.code === "revoked" || e?.code === "not_configured") {
-    return { youtube: { ...y, state: "error", failures, error: "YouTube відключено або дозвіл відкликано. Підключіть канал знову в Налаштуваннях." } };
+    return { youtube: { ...y, state: "error", failures, error: "YouTube відключено або дозвіл відкликано. Підключіть канал знову в Майстерні YouTube." } };
   }
   if (e?.code === "quota" && failures <= 8) {
     return { youtube: { ...y, failures, error: "Денний ліміт YouTube вичерпано. Автоматична спроба через 3 години." }, delay: QUOTA_RETRY_SECONDS };
@@ -96,7 +97,8 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
   const y: DeckYouTube = deck.youtube ?? { state: "pending" };
   try {
     // D-203: the last guard: an adult course module is never uploaded to the children's channel.
-    if (isAdultDeck(deck)) throw new YouTubeError("Adult course modules go to the adult channel", "not_configured");
+    // D-228: it goes to the adult courses channel instead.
+    if (isAdultDeck(deck)) return await publishCourseModule(family, id, deck, y);
     const settings = await getYouTubeSettings(family);
     if (!settings) throw new YouTubeError("YouTube is not connected", "not_configured");
     const refresh = openToken(settings.token);

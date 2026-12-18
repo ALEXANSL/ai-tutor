@@ -12,6 +12,10 @@ import type { TidyReport } from "./channel";
  * the same passphrase the Drive token uses (ADR-024).
  */
 export const YOUTUBE_SETTINGS_TYPE = "youtube.settings";
+/** D-228: the adult courses channel (@AI-TUTOR-EDU) is its own connection, never mixed with the children's one. */
+export const YOUTUBE_ADULT_SETTINGS_TYPE = "youtube.settings.adult";
+export type YouTubeChannelKind = "kids" | "adult";
+const settingsType = (kind: YouTubeChannelKind) => kind === "adult" ? YOUTUBE_ADULT_SETTINGS_TYPE : YOUTUBE_SETTINGS_TYPE;
 
 export interface YouTubeSettings {
   token: string;
@@ -63,10 +67,12 @@ export interface YouTubeSettings {
   autoShorts?: boolean;
   /** D-214: version of the one-off pick of the first Shorts from lessons already on the channel. */
   shortsBackfill?: number;
+  /** D-228 (adult channel): course studio project id -> its playlist and the modules still to upload, in order. */
+  courses?: Record<string, { title: string; playlistId?: string; queue: string[] }>;
 }
 
-function rowId(familyId: string) {
-  const h = createHash("sha256").update(`${familyId}:${YOUTUBE_SETTINGS_TYPE}`).digest("hex");
+function rowId(familyId: string, kind: YouTubeChannelKind = "kids") {
+  const h = createHash("sha256").update(`${familyId}:${settingsType(kind)}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -97,21 +103,21 @@ export function openToken(sealed: string): string | null {
   }
 }
 
-export async function getYouTubeSettings(familyId: string): Promise<YouTubeSettings | null> {
-  const { data } = await forFamily(familyId).select("jobs", "payload").eq("type", YOUTUBE_SETTINGS_TYPE).eq("id", rowId(familyId)).maybeSingle<{ payload: YouTubeSettings | null }>();
+export async function getYouTubeSettings(familyId: string, kind: YouTubeChannelKind = "kids"): Promise<YouTubeSettings | null> {
+  const { data } = await forFamily(familyId).select("jobs", "payload").eq("type", settingsType(kind)).eq("id", rowId(familyId, kind)).maybeSingle<{ payload: YouTubeSettings | null }>();
   const s = data?.payload;
   return s?.token ? { ...s, auto: s.auto !== false, privacy: s.privacy ?? "public", playlists: s.playlists ?? {} } : null;
 }
 
-export async function saveYouTubeSettings(familyId: string, settings: YouTubeSettings) {
-  const { error } = await forFamily(familyId).upsert("jobs", [{ id: rowId(familyId), type: YOUTUBE_SETTINGS_TYPE, status: "done", payload: settings }], "id");
+export async function saveYouTubeSettings(familyId: string, settings: YouTubeSettings, kind: YouTubeChannelKind = "kids") {
+  const { error } = await forFamily(familyId).upsert("jobs", [{ id: rowId(familyId, kind), type: settingsType(kind), status: "done", payload: settings }], "id");
   if (error) throw new Error("Не вдалося зберегти налаштування YouTube.");
 }
 
-export async function updateYouTubeSettings(familyId: string, patch: Partial<YouTubeSettings>) {
-  const current = await getYouTubeSettings(familyId);
+export async function updateYouTubeSettings(familyId: string, patch: Partial<YouTubeSettings>, kind: YouTubeChannelKind = "kids") {
+  const current = await getYouTubeSettings(familyId, kind);
   if (!current) throw new Error("YouTube не підключено.");
-  await saveYouTubeSettings(familyId, { ...current, ...patch });
+  await saveYouTubeSettings(familyId, { ...current, ...patch }, kind);
 }
 
 /** The child's grade from the family's active academic year (NFR-PLAT-7: data, not code); null when none is set. */
@@ -120,7 +126,7 @@ export async function currentGrade(familyId: string): Promise<number | null> {
   return data?.grade ?? null;
 }
 
-export async function forgetYouTube(familyId: string) {
-  const { error } = await forFamily(familyId).delete("jobs").eq("type", YOUTUBE_SETTINGS_TYPE).eq("id", rowId(familyId));
+export async function forgetYouTube(familyId: string, kind: YouTubeChannelKind = "kids") {
+  const { error } = await forFamily(familyId).delete("jobs").eq("type", settingsType(kind)).eq("id", rowId(familyId, kind));
   if (error) throw new Error("Не вдалося відключити YouTube.");
 }

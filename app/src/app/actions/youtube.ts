@@ -18,6 +18,13 @@ export async function saveYouTubeOptions(form: FormData) {
   revalidatePath("/parent/youtube");
 }
 
+/** D-228: the adult courses channel has its own connection and its own «Відключити». */
+export async function disconnectAdultYouTube() {
+  const { familyId } = await requireParentAccess();
+  await forgetYouTube(familyId, "adult");
+  revalidatePath("/parent/youtube");
+}
+
 export async function disconnectYouTube() {
   const { familyId } = await requireParentAccess();
   await forgetYouTube(familyId);

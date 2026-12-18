@@ -9,6 +9,7 @@ import { dailyUploads } from "@/lib/youtube-pacing";
 import { uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { YouTubePanel } from "@/components/parent/YouTubePanel";
 import { ChannelIntroPanel } from "@/components/parent/ChannelIntroPanel";
+import { AdultChannelPanel } from "@/components/parent/AdultChannelPanel";
 import { createServiceClient } from "@/server/supabase/clients";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { playlistsByGrade, youtubeStudioLists, type StudioVideo } from "@/lib/youtube-studio";
@@ -27,7 +28,7 @@ const RECENT = 12;
 export default async function YouTubeStudioPage({ searchParams }: { searchParams: Promise<{ youtube?: string; youtube_error?: string }> }) {
   const { familyId, via } = await requireParentAccess();
   const scope = forFamily(familyId);
-  const [query, settings, timeZone] = await Promise.all([searchParams, getYouTubeSettings(familyId).catch(() => null), getFamilyTimezone(scope)]);
+  const [query, settings, adult, timeZone] = await Promise.all([searchParams, getYouTubeSettings(familyId).catch(() => null), getYouTubeSettings(familyId, "adult").catch(() => null), getFamilyTimezone(scope)]);
   const [grade, lessons, videos, subjects] = await Promise.all([
     settings ? currentGrade(familyId).catch(() => null) : null,
     settings ? channelLessons(familyId).catch(() => null) : null,
@@ -52,11 +53,16 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     connected={query.youtube === "connected"} error={query.youtube_error ?? null} lessons={lessons}
     upkeep={settings?.upkeep ? { ...settings.upkeep, when: date(settings.upkeep.at) } : null} />
     : <p className="text-sm">Підключити й налаштувати канал можна лише увійшовши своїм Google-акаунтом (не з режиму тата на планшеті).</p>;
+  // D-228: the adult courses channel, its own connection.
+  const adultPanel = <Panel title="Канал дорослих курсів"><AdultChannelPanel canConnect={via === "account"} connected={query.youtube === "connected_adult"}
+    channel={adult ? { title: adult.channelTitle, handle: adult.channelHandle, courses: Object.keys(adult.courses ?? {}).length,
+      connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.connectedAt)) } : null} /></Panel>;
 
   if (!settings) return <div className="mx-auto max-w-5xl">
     <PageTitle>Майстерня YouTube</PageTitle>
     <p className="mb-5 max-w-3xl text-sm leading-relaxed text-p-muted">Підключи канал один раз — далі готові уроки самі з’являються на YouTube з назвою за темою, описом, розділами, обкладинкою й у плейлисті предмета та класу. Щоночі ШІ-рецензент перевіряє уроки, а доглядач наводить порядок на каналі.</p>
     <Panel title="Канал">{panel}</Panel>
+    <div className="mt-6">{adultPanel}</div>
   </div>;
 
   return <div className="mx-auto max-w-6xl">
@@ -118,5 +124,6 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
       <ChannelIntroPanel intro={settings.intro ? { url: introUrl, name: settings.intro.name, when: date(settings.intro.at) } : null} />
     </Panel></div>
     <Panel title="Канал і налаштування">{panel}</Panel>
+    <div className="mt-6">{adultPanel}</div>
   </div>;
 }

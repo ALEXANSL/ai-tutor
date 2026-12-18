@@ -13,8 +13,13 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/youtube/v3";
 const UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos";
 export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube";
+/** D-228: own subtitles (captions.insert) need this scope; asked only for the adult courses channel. */
+export const YOUTUBE_CAPTIONS_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
+const CAPTIONS_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/captions";
 /** Shared with the Drive callback route, which also finishes the YouTube consent (same registered redirect URI). */
 export const YOUTUBE_STATE_COOKIE = "youtube_oauth_state";
+/** D-228: which channel the consent is for ("kids" or "adult"). */
+export const YOUTUBE_CHANNEL_COOKIE = "youtube_oauth_channel";
 /** Education (https://developers.google.com/youtube/v3/docs/videoCategories). */
 const EDUCATION_CATEGORY = "27";
 
@@ -29,11 +34,11 @@ function client() {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-export function youtubeAuthorizeUrl(redirectUri: string, state: string): string | null {
+export function youtubeAuthorizeUrl(redirectUri: string, state: string, captions = false): string | null {
   const c = client();
   if (!c) return null;
   return `${AUTH_URL}?${new URLSearchParams({
-    client_id: c.clientId, redirect_uri: redirectUri, response_type: "code", scope: YOUTUBE_SCOPE,
+    client_id: c.clientId, redirect_uri: redirectUri, response_type: "code", scope: captions ? `${YOUTUBE_SCOPE} ${YOUTUBE_CAPTIONS_SCOPE}` : YOUTUBE_SCOPE,
     access_type: "offline", prompt: "consent select_account", include_granted_scopes: "false", state,
   })}`;
 }
@@ -55,8 +60,9 @@ async function token(body: Record<string, string>, fetchImpl: typeof fetch) {
 export async function exchangeYouTubeCode(code: string, redirectUri: string, fetchImpl: typeof fetch = fetch) {
   const json = await token({ code, redirect_uri: redirectUri, grant_type: "authorization_code" }, fetchImpl);
   if (!json.refresh_token) throw new YouTubeError("Google returned no refresh token", "failed");
-  if (json.scope && !json.scope.split(" ").includes(YOUTUBE_SCOPE)) throw new YouTubeError("YouTube permission was not granted", "revoked");
-  return { accessToken: json.access_token!, refreshToken: json.refresh_token };
+  const scopes = json.scope?.split(" ");
+  if (scopes && !scopes.includes(YOUTUBE_SCOPE)) throw new YouTubeError("YouTube permission was not granted", "revoked");
+  return { accessToken: json.access_token!, refreshToken: json.refresh_token, captions: !scopes || scopes.includes(YOUTUBE_CAPTIONS_SCOPE) };
 }
 
 export async function youtubeAccessToken(refreshToken: string, fetchImpl: typeof fetch = fetch) {
@@ -322,4 +328,24 @@ export async function upsertSinglePlaylistSection(access: string, playlistId: st
   if (json.items?.some(s => s.snippet.type === "singlePlaylist" && s.contentDetails?.playlists?.includes(playlistId))) return false;
   await call(access, "POST", "channelSections?part=snippet,contentDetails", { snippet: { type: "singlePlaylist", position: 0 }, contentDetails: { playlists: [playlistId] } }, fetchImpl);
   return true;
+}
+
+/**
+ * D-228: our own subtitles from the narration text (exact words, not YouTube's guesses).
+ * One multipart request: the caption track's snippet, then the SRT file.
+ */
+export async function uploadCaptions(access: string, videoId: string, srt: string, language = "uk", name = "Українська", fetchImpl: typeof fetch = fetch) {
+  const boundary = `cap${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const body = [
+    `--${boundary}`, "Content-Type: application/json; charset=UTF-8", "",
+    JSON.stringify({ snippet: { videoId, language, name, isDraft: false } }),
+    `--${boundary}`, "Content-Type: application/octet-stream", "", srt, `--${boundary}--`, "",
+  ].join("\r\n");
+  const res = await fetchImpl(`${CAPTIONS_UPLOAD}?part=snippet&uploadType=multipart`, {
+    method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": `multipart/related; boundary=${boundary}` },
+    body, signal: AbortSignal.timeout(60_000),
+  });
+  const json = await res.json().catch(() => ({})) as { id?: string; error?: { message?: string; errors?: { reason?: string }[] } };
+  if (!res.ok || !json.id) throw apiError(res.status, json.error);
+  return json.id;
 }
