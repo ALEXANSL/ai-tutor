@@ -7,7 +7,7 @@ import { withReturnTo } from "@/lib/return-to";
 import { parentButton, parentInput } from "@/app/parent/ui";
 
 /**
- * D-226 (Alex 2026-12-18: «не клацати на лінк щоб побачити статус модуля»; «переробити конкретний модуль,
+ * D-227 (Alex 2026-12-18: «не клацати на лінк щоб побачити статус модуля»; «переробити конкретний модуль,
  * навіть якщо він вже готовий і озвучений»): every module of the course with its state, and a remake
  * with the parent's remarks right here. The ready version comes back if the remake is stopped.
  */

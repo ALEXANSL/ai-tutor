@@ -37,7 +37,7 @@ export type StudioDraftValues = z.infer<typeof draftValuesSchema>;
 const payloadSchema = z.object({
   version: z.literal(1), revision: revisionSchema, values: draftValuesSchema,
   projectId: uuid.nullable(), createdAt: z.string().datetime(), updatedAt: z.string().datetime(),
-  /** D-226: an unlaunched draft the parent put in the archive. */
+  /** D-227: an unlaunched draft the parent put in the archive. */
   archived: z.boolean().optional(),
 }).strict();
 type Payload = z.infer<typeof payloadSchema>;

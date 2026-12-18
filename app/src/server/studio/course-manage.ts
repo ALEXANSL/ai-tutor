@@ -12,7 +12,7 @@ import { readStudioProject, saveStudioProject, STUDIO_PROJECT, STUDIO_STEP } fro
 import { STUDIO_FORM_DRAFT } from "./drafts";
 
 /**
- * D-226 (Alex 2026-12-18): a course that stays a draft or was stopped must show that it is a draft and
+ * D-227 (Alex 2026-12-18): a course that stays a draft or was stopped must show that it is a draft and
  * be editable, archivable or deletable; each module shows its own state on the course page and can be
  * remade with remarks. A course the child sees, or a module on YouTube, is never deleted.
  */

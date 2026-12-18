@@ -18,7 +18,7 @@ export default async function StudioProjectPage({ params, searchParams }: { para
   if (!/^[a-f0-9-]{36}$/i.test(id)) notFound(); const project = await readStudioProject(familyId, id); if (!project) notFound();
   const decks = await studioProjectDecks(familyId, id, project);
   const query = await searchParams; const from = safeReturnTo(query.from);
-  // D-226: a course shows its own status next to the title and every module with its state.
+  // D-227: a course shows its own status next to the title and every module with its state.
   const course = studioIsCourse(project.request);
   const modules = course ? await courseModuleCards(familyId, id, project).catch(() => []) : [];
   const counts = modules.length ? countModules(modules.map(card => card.key)) : null;

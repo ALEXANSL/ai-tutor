@@ -24,7 +24,7 @@ export async function listStudioCourses(familyId: string): Promise<StudioCourse[
     .eq("payload->request->>mode", "course").order("created_at", { ascending: false }).limit(100).returns<Row[]>();
   if (error) throw new Error("Не вдалося завантажити курси.");
   const rows = (data ?? []).filter(row => Number(row.lessonCount) > 1);
-  // D-226: module states come from the small deck summaries; a failed read only hides the counts.
+  // D-227: module states come from the small deck summaries; a failed read only hides the counts.
   const counts = await coursesModuleCounts(familyId, rows.map(row => ({ id: row.id, modules: row.output === "presentation", planned: row.planLessons?.length ?? 0 }))).catch(() => new Map());
   return rows.map(row => {
     const state: StudioState = Object.hasOwn(studioStateLabels, row.state) ? row.state : "failed";

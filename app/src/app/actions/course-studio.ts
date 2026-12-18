@@ -24,7 +24,7 @@ export async function makeEnglishVersionAction(form: FormData) {
 
 const manageSchema = z.object({ kind: z.enum(["course", "draft"]), id: z.uuid(), action: z.enum(["archive", "restore", "delete"]) });
 
-/** D-226: archive, return from the archive or delete a course or an unlaunched course draft. */
+/** D-227: archive, return from the archive or delete a course or an unlaunched course draft. */
 export async function manageCourseAction(input: z.input<typeof manageSchema>): Promise<ManageResult> {
   const { familyId } = await requireParentAccess();
   const { kind, id, action } = manageSchema.parse(input);
@@ -39,7 +39,7 @@ export async function manageCourseAction(input: z.input<typeof manageSchema>): P
   }
 }
 
-/** D-226: remake one module of a course with the parent's remarks, even a ready and voiced one. */
+/** D-227: remake one module of a course with the parent's remarks, even a ready and voiced one. */
 export async function remakeCourseModuleAction(projectId: string, deckId: string, form: FormData) {
   const { familyId } = await requireParentAccess();
   z.uuid().parse(projectId);

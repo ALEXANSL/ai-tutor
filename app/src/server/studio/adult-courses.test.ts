@@ -6,6 +6,9 @@ import { canMakeEnglishVersion, englishVersionId, englishVersionRequest } from "
 import { studioAudienceRules } from "./prompts";
 import { validateStudioLesson } from "./workflow";
 import { studioDeckCourse } from "./decks";
+import { courseModuleTitle } from "@/lib/narrated-deck";
+import { videoTitle } from "@/lib/youtube-metadata";
+import { universalTitle } from "@/lib/universal-lesson";
 
 const ukId = "11111111-1111-4111-8111-111111111111";
 const adult = (changes: Record<string, unknown> = {}) => studioProjectFixture({
@@ -81,5 +84,14 @@ describe("D-203 course modules", () => {
     expect(studioDeckCourse(adult({ output: "presentation", language: "en" }))).toEqual({ audience: "adult", language: "en" });
     expect(studioDeckCourse(studioProjectFixture({ request: { ...studioProjectFixture().request, lessonCount: 6, output: "presentation" } }))).toEqual({});
     expect(studioDeckCourse(studioProjectFixture({ request: { ...studioProjectFixture().request, output: "presentation" } }))).toBeUndefined();
+  });
+  it("D-226: adult course modules are numbered «Модуль N.», children's course modules are not", () => {
+    expect(studioDeckCourse(adult({ output: "presentation" }), 2)).toEqual({ audience: "adult", module: 3 });
+    expect(studioDeckCourse(studioProjectFixture({ request: { ...studioProjectFixture().request, lessonCount: 6, output: "presentation" } }), 2)).toEqual({});
+    expect(courseModuleTitle("Переклад і листи", 3)).toBe("Модуль 3. Переклад і листи");
+    expect(courseModuleTitle("Модуль 7: Переклад і листи", 3)).toBe("Модуль 3. Переклад і листи");
+    expect(courseModuleTitle("Translation and letters", 3, "en")).toBe("Module 3. Translation and letters");
+    expect(videoTitle("Модуль 3. Переклад і листи")).toBe("Модуль 3. Переклад і листи");
+    expect(universalTitle("Модуль 3. Переклад і листи")).toBe("Модуль 3. Переклад і листи");
   });
 });

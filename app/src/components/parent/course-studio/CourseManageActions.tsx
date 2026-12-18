@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { manageCourseAction } from "@/app/actions/course-studio";
 
 /**
- * D-226: «в архів» / «повернути» / «видалити» on a course or an unlaunched course draft.
+ * D-227: «в архів» / «повернути» / «видалити» on a course or an unlaunched course draft.
  * Delete always asks once more right on the card; the server refuses what the child sees or YouTube has.
  */
 export function CourseManageActions({ id, kind, title, archived = false, afterDelete }: { id: string; kind: "course" | "draft"; title: string; archived?: boolean; afterDelete?: string }) {

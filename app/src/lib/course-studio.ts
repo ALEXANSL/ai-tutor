@@ -10,7 +10,7 @@ export interface StudioCourse {
   canMakeEnglish: boolean; englishPending: boolean;
   /** D-203: the course is made of narrated presentation modules (`ready` = modules handed to the presentation team). */
   modules?: boolean;
-  /** D-226: one status next to the title, the module states of a presentation course, and the archive mark. */
+  /** D-227: one status next to the title, the module states of a presentation course, and the archive mark. */
   status: CourseStatus; moduleCounts: ModuleCounts | null; archived: boolean;
 }
 

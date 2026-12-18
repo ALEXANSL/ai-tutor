@@ -1,7 +1,7 @@
 import { studioActive, type StudioState } from "./studio";
 
 /**
- * D-226 (Alex 2026-12-18: «біля назви потрібно індикатор: готується, на паузі, готово, потрібна увага»):
+ * D-227 (Alex 2026-12-18: «біля назви потрібно індикатор: готується, на паузі, готово, потрібна увага»):
  * one status of a whole course, shown next to its title without opening the modules.
  */
 export type CourseStatusKey = "draft" | "preparing" | "paused" | "attention" | "ready" | "visible" | "off" | "archived";

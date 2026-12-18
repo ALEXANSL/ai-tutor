@@ -21,7 +21,7 @@ export default async function CourseStudioPage({ searchParams }: { searchParams:
   const courses = all?.filter(course => course.audience === audience) ?? null;
   // Saved but not launched courses: the parent can still change everything before preparation starts.
   const allDrafts = drafts.filter(d => !d.projectId && d.values.mode === "course" && d.values.lessonCount > 1 && (d.values.audience === "adult") === (audience === "adult"));
-  // D-226: an unlaunched draft can be edited, archived or deleted; archived ones fold away.
+  // D-227: an unlaunched draft can be edited, archived or deleted; archived ones fold away.
   const courseDrafts = allDrafts.filter(d => !d.archived), archivedDrafts = allDrafts.filter(d => d.archived);
   const draftCard = (d: typeof allDrafts[number]) => <li key={d.id} className="flex flex-col gap-2 rounded-2xl border border-dashed border-p-line bg-p-surface p-5">
     <span className="flex flex-wrap items-center gap-2 text-xs font-bold"><span className="rounded-full border border-dashed border-p-primary px-2.5 py-0.5 text-p-primary">{d.archived ? "В архіві" : "Чернетка"}</span><span className="text-p-muted">уроків: {d.values.lessonCount}</span></span>

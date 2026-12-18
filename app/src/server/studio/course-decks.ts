@@ -13,6 +13,7 @@ import { studioDeckCourse } from "./decks";
 import { isElevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
 import { voiceLabel } from "@/lib/elevenlabs-voice";
+import { courseModuleTitle } from "@/lib/narrated-deck";
 
 /**
  * D-217 (Alex 2026-12-18: «ШІ передав курс в підготовку презентації і спинити я цей процес не можу»):
@@ -74,7 +75,9 @@ export async function continueCourseModules(family: string, projectId: string, m
     if (!deck || !stoppedByParent(deck)) continue;
     const course = studioDeckCourse(project, index);
     const fresh = media && deck.generated && !deck.generated.plan ? { generated: { ...deck.generated, course } } : {};
-    await updateDeck(family, id, deck, { ...fresh, state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined, retry: null });
+    // D-226: modules queued before the numbering rule get «Модуль N.» when they continue.
+    const title = course?.module ? { title: courseModuleTitle(deck.title, course.module, course.language) } : {};
+    await updateDeck(family, id, deck, { ...fresh, ...title, state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined, retry: null });
     await scheduleDeck(family, id);
   }
   if (project.state === "paused") await resumeStudio(family, projectId, project.revision, "retry");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { countModules, courseStatus, moduleStateKey, moduleSummary } from "./course-status";
 
-describe("course status (D-226)", () => {
+describe("course status (D-227)", () => {
   const m = (keys: Parameters<typeof countModules>[0]) => countModules(keys);
   it("reads module states from the deck summary", () => {
     expect(moduleStateKey(null)).toBe("not_started");
