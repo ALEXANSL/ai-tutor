@@ -7,7 +7,7 @@ import { parentButton } from "@/app/parent/ui";
 import { CourseMediaUpload, type CourseMediaItem } from "./CourseMediaUpload";
 
 /**
- * D-216 (Alex 2026-12-18): the presentation modules of a course can be stopped all at once, given more
+ * D-217 (Alex 2026-12-18): the presentation modules of a course can be stopped all at once, given more
  * screenshots and continued. A stopped module is never restarted by the supervisor, only by «Продовжити».
  */
 export function CourseModulesControl({ id, english = false }: { id: string; english?: boolean }) {

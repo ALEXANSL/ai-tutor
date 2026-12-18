@@ -21,7 +21,7 @@ export interface NarratedDeck {
   title: string;
   /** D-210: automatic restarts of a stopped presentation by the supervisor. */
   autoRecovery?: { count: number; at: string };
-  /** D-216: the parent stopped its preparation; the supervisor never restarts it, only «Продовжити» does. */
+  /** D-217: the parent stopped its preparation; the supervisor never restarts it, only «Продовжити» does. */
   parentStopped?: boolean;
   subjectId: string;
   topicId?: string | null;

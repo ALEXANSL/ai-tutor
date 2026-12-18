@@ -43,7 +43,7 @@ export function lessonDecision(lesson: SupervisedLesson, now: number): Superviso
 }
 /** Presentations: «no money» hourly, anything else up to three times with growing pauses. */
 export function deckDecision(deck: { error?: string | null; updatedAt: string; recovery?: { count: number; at: string }; parentStopped?: boolean }, now: number): SupervisorAction {
-  // D-216: the parent stopped it on purpose (e.g. to add screenshots); only their «Продовжити» continues it.
+  // D-217: the parent stopped it on purpose (e.g. to add screenshots); only their «Продовжити» continues it.
   if (deck.parentStopped || /^Підготовку зупинено/u.test(deck.error ?? "")) return { act: "skip" };
   const money = /кошт|баланс|поповн|quota|ліміт/iu.test(deck.error ?? "");
   const count = deck.recovery?.count ?? 0;

@@ -416,7 +416,7 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
   if (command === "approve") {
     if (project.state !== "plan_ready" || !plan || plan.lessons.length !== project.request.lessonCount) throw new Error("Перевір план та кількість уроків.");
     await validateStudioSourcePlan(familyId, project, plan);
-    // D-216: screenshots added while reviewing the plan go to every module of the course.
+    // D-217: screenshots added while reviewing the plan go to every module of the course.
     if (media?.some(item => !item.path.startsWith(courseMediaPrefix(familyId)))) throw new Error("Скріншот не знайдено серед твоїх завантажень.");
     if (media !== undefined) changes.request = studioRequestSchema.parse({ ...(changes.request ?? project.request), media: media.length ? media : undefined });
     changes = { ...changes, plan, state: "generating", phase: "author", cursor: 0, units: [], lessonSources: undefined };

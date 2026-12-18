@@ -34,7 +34,7 @@ it("leaves decisions that need the parent alone", () => {
 it("restarts stopped presentations three times, and money stops hourly", () => {
   expect(deckDecision({ error: "Помилка шаблону", updatedAt: ago(6) }, now)).toMatchObject({ act: "restart", count: 1 });
   expect(deckDecision({ error: "Помилка шаблону", updatedAt: ago(6), recovery: { count: 3, at: ago(500) } }, now)).toEqual({ act: "skip" });
-  // D-216: a presentation the parent stopped waits for their «Продовжити».
+  // D-217: a presentation the parent stopped waits for their «Продовжити».
   expect(deckDecision({ error: "x", updatedAt: ago(600), parentStopped: true }, now)).toEqual({ act: "skip" });
   expect(deckDecision({ error: "Підготовку зупинено. Можна продовжити", updatedAt: ago(600) }, now)).toEqual({ act: "skip" });
   expect(deckDecision({ error: "Закінчились кошти в OpenAI, поповни баланс", updatedAt: ago(20) }, now)).toEqual({ act: "wait" });

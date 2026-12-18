@@ -75,7 +75,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     if (ACTIVE.has(row.state)) working.push({ ...base, progress: projectProgress(row) });
     else if (ATTENTION.has(row.state)) attention.push(row.state === "failed" ? { ...base, note: stopNote(row) } : base);
     // A presentation-only project hands over to its presentation: the presentation row shows it from here.
-    // D-216: a course waits after its plan for the parent to review it and add screenshots.
+    // D-217: a course waits after its plan for the parent to review it and add screenshots.
     else if (row.state === "plan_ready") ready.push({ ...base, status: "План готовий: переглянь, додай скріни й запусти" });
     else if (row.state === "ready" && row.output !== "presentation") ready.push({ ...base, status: "Готово: переглянь і опублікуй" });
     else if (row.state === "published") { published += 1; liveTitles.push(base); }

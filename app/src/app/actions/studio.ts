@@ -174,7 +174,7 @@ export async function downloadStoppedLessonAction(rawId: string) {
   lesson.content.questions.forEach((q,i) => lines.push((i+1)+". "+q.options[q.correctIndex]+" — "+q.explanation));
   return { status:"ok" as const, title:lesson.content.title, text:lines.join("\n"), recovered };
 }
-/** D-216: stop, inspect and continue the presentation modules of a course. */
+/** D-217: stop, inspect and continue the presentation modules of a course. */
 export async function courseModulesAction(rawId: string) {
   const { familyId } = await requireParentAccess();
   try { return { status: "ok" as const, modules: await courseModules(familyId, idSchema.parse(rawId)) }; }

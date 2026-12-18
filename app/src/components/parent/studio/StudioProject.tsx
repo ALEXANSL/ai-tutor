@@ -28,7 +28,7 @@ export function StudioProject({ id, initial, startEditing = false }: { id: strin
   // D-200: an adult course is never published to the child; it waits for the adult channel instead.
   const adultCourse = project.request.audience === "adult";
   const previewSelection = useRef<number | undefined>(undefined);
-  // D-216: screenshots added while the course plan waits for approval.
+  // D-217: screenshots added while the course plan waits for approval.
   const [planMedia, setPlanMedia] = useState<CourseMediaItem[]>(initial.request.media ?? []);
   const courseGate = studioPlanNeedsApproval(project.request);
   const applyProject = useCallback((next: Project, observed?: StudioActivity) => {

@@ -9,7 +9,7 @@ import { pauseStudio, resumeStudio } from "./workflow";
 import { studioDeckCourse } from "./decks";
 
 /**
- * D-216 (Alex 2026-12-18: «ШІ передав курс в підготовку презентації і спинити я цей процес не можу»):
+ * D-217 (Alex 2026-12-18: «ШІ передав курс в підготовку презентації і спинити я цей процес не можу»):
  * the whole course of presentation modules can be stopped, given screenshots and continued.
  */
 export interface CourseModules { total: number; working: number; stopped: number; ready: number; failed: number; notStarted: number; media: NonNullable<StudioRequest["media"]> }

@@ -169,7 +169,7 @@ export const isAdultStudio = (request: Pick<StudioRequest, "audience">) => reque
 /** D-200: the whole course is in English (screen, voice and quizzes). */
 export const isEnglishStudio = (request: Pick<StudioRequest, "audience" | "language">) => request.audience === "adult" && request.language === "en";
 /**
- * D-216 (Alex 2026-12-18): a course stops after its plan. The parent reviews the plan, adds screenshots,
+ * D-217 (Alex 2026-12-18): a course stops after its plan. The parent reviews the plan, adds screenshots,
  * then approves; only then do the lessons or presentation modules start. A language version follows the
  * already approved plan, and single lessons (school week, extensions) keep running on their own.
  */

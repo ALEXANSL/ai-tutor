@@ -38,7 +38,7 @@ it("D-210: a stopped card says why and whether the supervisor continues by itsel
   expect(stopNote({ code: "STUDIO-BUDGET" })).toContain("місячний ліміт");
 });
 
-it("D-216: a course plan waiting for approval is in «ready», a parent-stopped deck says so", () => {
+it("D-217: a course plan waiting for approval is in «ready», a parent-stopped deck says so", () => {
   const view = studioDashboard([project("p", { state: "plan_ready", lessonCount: 8 })], [deck("s", { state: "error", error: "Підготовку зупинено. Можна продовжити" })], new Map());
   expect(view.ready[0]).toMatchObject({ id: "p", status: "План готовий: переглянь, додай скріни й запусти" });
   expect(view.attention[0]!.note).toMatch(/Зупинено тобою/);
