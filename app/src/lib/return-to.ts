@@ -28,6 +28,7 @@ export function returnLabel(from: string | null): string {
   if (!from) return "← Огляд Майстерні";
   if (from.includes("tab=week")) return "← Назад до розкладу тижня";
   if (from.includes("tab=catalog")) return "← Назад до каталогу";
+  if (/^\/parent\/studio\/presentations\/[^/?#]+/.test(from)) return "← Назад до презентації";
   if (from.startsWith("/parent/studio/presentations")) return "← Назад до відео й презентацій";
   if (from.startsWith("/parent/course-studio")) return "← Назад до Майстерні курсів";
   if (from.startsWith("/parent/subjects") || from.startsWith("/parent/courses")) return "← Назад до предмета";
