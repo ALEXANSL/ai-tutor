@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { captionChunks, captionsSrt, moduleDescription, modulePrompts, moduleTags } from "./course-youtube";
+import { publicTextProblem } from "./youtube-public-text";
+
+describe("course module subtitles (D-228)", () => {
+  it("cuts narration into sentences that fit two lines", () => {
+    const chunks = captionChunks("Привіт! Сьогодні ми навчимося просити штучний інтелект ставити нам уточнювальні запитання, а потім відповідати на них коротко, щоб результат був саме для вас. Готові?");
+    expect(chunks[0]).toBe("Привіт!");
+    expect(chunks.at(-1)).toBe("Готові?");
+    expect(chunks.every(c => c.length <= 85)).toBe(true);
+  });
+
+  it("times cues inside each slide and numbers them", () => {
+    const srt = captionsSrt([{ narration: "Перше речення. Друге речення.", seconds: 4.35 }, { narration: "Третє.", seconds: 2.35 }], 0.35);
+    expect(srt).toContain("1\n00:00:00,000 --> ");
+    expect(srt).toContain("3\n00:00:04,350 --> 00:00:06,300\nТретє.");
+    expect(srt.split("-->").length - 1).toBe(3);
+  });
+});
+
+describe("course module description (D-228)", () => {
+  const slides = [
+    { heading: "Вступ", takeaway: "Запит = роль + задача + контекст + формат." },
+    { heading: "Приклад", example: { kind: "text", language: "покращена версія", source: "Склади меню вечерь на 5 днів для сім’ї з 3 людей, без горіхів, до 30 хвилин готування." } },
+    { heading: "Квіз", example: { kind: "text", language: "ситуація", source: "Запит: «Сплануй вихідні». А) Нічого. Б) Додасте контекст." } },
+    { heading: "Діалог", example: { kind: "text", language: "приклад", source: "Ви: Хочу свято. ШІ: 1) Скільки років? 2) Де?" } },
+    { heading: "Коротке", example: { kind: "text", language: "чого бракує?", source: "Поясни дроби." } },
+  ];
+
+  it("lists only requests a viewer can copy", () => {
+    expect(modulePrompts(slides)).toEqual(["Склади меню вечерь на 5 днів для сім’ї з 3 людей, без горіхів, до 30 хвилин готування."]);
+  });
+
+  it("passes the public text gate", () => {
+    const text = moduleDescription({ title: "Модуль 2. Як розмовляти з ШІ", course: "ChatGPT для повсякденного життя", slides });
+    expect(publicTextProblem(text)).toBeNull();
+    expect(text).toContain("Запити з відео");
+    expect(moduleTags("Модуль 2. Як розмовляти з ШІ: роль, задача", "ChatGPT для повсякденного життя").join(",").length).toBeLessThanOrEqual(450);
+  });
+});

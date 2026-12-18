@@ -13,17 +13,22 @@ import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
  * own MP3 files. No AI call, no paid service. Empty when the lesson has no plan headings or a
  * narration file cannot be read.
  */
-export async function lessonChapters(family: string, id: string, deck: NarratedDeck): Promise<string> {
+/** How long each slide is on screen in the video: its narration MP3 plus the pause after it. */
+export async function slideSeconds(family: string, id: string, deck: NarratedDeck): Promise<number[]> {
+  return Promise.all(deck.slides.map(async slide => {
+    const res = await fetch(await signedAudioUrl(family, id, audioHash(slide.narration)), { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`audio ${res.status}`);
+    const length = mp3Seconds(new Uint8Array(await res.arrayBuffer()));
+    if (!length) throw new Error("audio length unknown");
+    return length + SLIDE_PAUSE_SECONDS;
+  }));
+}
+
+export async function lessonChapters(family: string, id: string, deck: NarratedDeck, known?: number[]): Promise<string> {
   const plan = deck.generated?.plan?.slides ?? [];
   if (!plan.some(s => s.heading?.trim()) || !deck.slides.length) return "";
   try {
-    const seconds = await Promise.all(deck.slides.map(async slide => {
-      const res = await fetch(await signedAudioUrl(family, id, audioHash(slide.narration)), { signal: AbortSignal.timeout(20_000) });
-      if (!res.ok) throw new Error(`audio ${res.status}`);
-      const length = mp3Seconds(new Uint8Array(await res.arrayBuffer()));
-      if (!length) throw new Error("audio length unknown");
-      return length + SLIDE_PAUSE_SECONDS;
-    }));
+    const seconds = known ?? await slideSeconds(family, id, deck);
     // D-176: the brand intro plays before the title slide, so it belongs to «Вступ».
     const intro = deck.video?.intro ?? 0;
     return videoChapters(deck.title, deck.slides.map((_, i) => ({ heading: plan[i]?.heading ?? "", seconds: seconds[i]! + (i === 0 ? intro : 0) })));

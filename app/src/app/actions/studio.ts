@@ -1,4 +1,5 @@
 "use server";
+import { courseYouTubeState, queueCourseOnYouTube } from "@/server/youtube/course-publish";
 import { studioDiagnosticFromHistory } from "@/server/studio/provider-history";
 import { studioParentView } from "@/lib/studio-parent-view";
 import { STUDIO_MAX_BUDGET } from "@/lib/studio";
@@ -191,6 +192,17 @@ export async function continueCourseModulesAction(rawId: string, rawMedia?: unkn
     const media = rawMedia === undefined ? undefined : z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).parse(rawMedia);
     await continueCourseModules(familyId, idSchema.parse(rawId), media); revalidatePath("/parent/studio"); return { status: "ok" as const };
   } catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+/** D-228: the adult course on the adult courses channel: its state and «Викласти курс на YouTube». */
+export async function courseYouTubeAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { return { status: "ok" as const, youtube: await courseYouTubeState(familyId, idSchema.parse(rawId)) }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+export async function queueCourseYouTubeAction(rawId: string) {
+  const { familyId } = await requireParentAccess();
+  try { const waiting = await queueCourseOnYouTube(familyId, idSchema.parse(rawId)); revalidatePath("/parent/studio"); return { status: "ok" as const, waiting }; }
+  catch (error) { return { status: "error" as const, message: message(error) }; }
 }
 /** D-218: course screenshots are saved on every change and shown with thumbnails after a reload. */
 export async function courseMediaDraftAction(rawId: string) {

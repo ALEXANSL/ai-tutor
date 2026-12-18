@@ -36,6 +36,7 @@ import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./vi
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { publishDeckToYouTube, youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
 import { getYouTubeSettings } from "@/server/youtube/settings";
+import { courseUploadDue } from "@/server/youtube/course-publish";
 import { shortStep, shortWork } from "@/server/youtube/short";
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
@@ -55,7 +56,8 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
       const settings = await getYouTubeSettings(family).catch(() => null);
       const next = { ...fresh, video: ready };
       // D-162: a «Від автора» video goes to the channel as soon as its MP4 is ready.
-      const youtube = youtubeUploadWanted(next, settings) || (next.digest && settings) ? youtubePending(next) : {};
+      // D-228: an adult course module first in its course's line for the adult channel goes up now.
+      const youtube = youtubeUploadWanted(next, settings) || (next.digest && settings) || await courseUploadDue(family, next, id).catch(() => false) ? youtubePending(next) : {};
       await updateDeck(family, id, fresh, { video: ready, ...youtube });
       await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
       if (youtube.youtube) return { requeue: true as const, resetAttempts: true };
