@@ -18,6 +18,8 @@ import { PageTitle, Panel, parentButton } from "../ui";
 import { saveQualitySettingsAction } from "@/app/actions/quality";
 import { baseOwnerRules, qualitySettings } from "@/server/quality/rules";
 import { OWNER_RULES_MAX } from "@/lib/quality";
+import { MonthlyLimitForm } from "@/components/parent/MonthlyLimitForm";
+import { loadMonthlyLimit } from "@/server/budget/limit";
 
 type Search = Promise<{ drive?: string; drive_error?: string; }>;
 const KNOWN_ERRORS: DriveConnectQueryStatus[] = ["denied", "state", "not_configured", "failed"];
@@ -31,13 +33,14 @@ export const maxDuration = 300;
 export default async function SettingsPage({ searchParams }: { searchParams: Search }) {
   const { familyId, via } = await requireParentAccess();
   const scope = forFamily(familyId);
-  const [settings, timeZone, drive, query, literatureMaterials, quality] = await Promise.all([
+  const [settings, timeZone, drive, query, literatureMaterials, quality, limit] = await Promise.all([
     loadParentSettings(scope),
     getFamilyTimezone(scope),
     getDriveConnectionStatus(familyId),
     searchParams,
     listLiteratureCandidateMaterials(familyId),
     qualitySettings(familyId),
+    loadMonthlyLimit(familyId),
   ]);
   const t = uk.parent.settings;
   const queryStatus: DriveConnectQueryStatus =
@@ -60,6 +63,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     <>
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
+      <Panel title="Місячний ліміт на ШІ">
+        {/* D-221: the limit lives first in «Налаштування» (Alex couldn't find it under «Бюджет і моделі»). */}
+        <p className="text-[14px]">Цього місяця витрачено <b>${limit.spentUsd.toFixed(2)}</b> з <b>${limit.limitUsd.toFixed(2)}</b>.</p>
+        {limit.state === "budget" || limit.state === "hard_stop" ? <p className="mt-1 text-[13px] font-bold text-p-danger">Ліміт вичерпано: нові уроки й курси чекають, доки ти його не збільшиш.</p> : null}
+        <MonthlyLimitForm current={limit.limitUsd} />
+        <p className="mt-2 text-[12px] text-p-muted">Докладні витрати за функціями й уроками — у <a href="/parent/budget" className="font-bold text-p-primary underline">Бюджеті і моделях</a>.</p>
+      </Panel>
       <Panel title="Правила для ШІ й контроль якості">
         {/* D-175: one store of Alex's rules that every agent reads, and the quality switches. */}
         <p className="mb-3 text-[13px] text-p-muted">Ці правила читає кожен агент: презентації, курси, сценарії й тексти YouTube. Перед роботою агент сам досліджує тему в інтернеті, а після — незалежний рецензент перевіряє результат і відправляє на виправлення. Тобі показується лише короткий звіт і те, що агенти не змогли виправити самі.</p>
