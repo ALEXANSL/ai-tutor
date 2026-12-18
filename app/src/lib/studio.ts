@@ -118,6 +118,8 @@ export interface StudioProject {
   publicationRevision?: boolean;
   /** D-200: separate language versions of this adult course (project ids), e.g. the English one. */
   languageVersions?: { en?: string };
+  /** D-226: the parent put this course in the archive (hidden from the main list; nothing is deleted). */
+  archived?: boolean;
   revisionRequestId?: string;
   childAccess?: "enabled" | "disabled";
   /** Explicit parent-requested review: never auto-start author/design after its verdict. */
