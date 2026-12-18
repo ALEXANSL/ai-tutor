@@ -1,6 +1,6 @@
 import "server-only";
 import { leftForAlex, needsFix, type QualitySettings, type QualityReview, type StoredResearch } from "@/lib/quality";
-import type { StudioProject } from "@/lib/studio";
+import { studioPlanNeedsApproval, type StudioProject } from "@/lib/studio";
 import { researchBrief } from "@/server/quality/research";
 import { reviewOutput } from "@/server/quality/review";
 import { saveStudioProject } from "./store";
@@ -58,7 +58,7 @@ export async function runStudioQualityStep(familyId: string, id: string, project
 
   if (project.planReviewDue && project.plan) {
     const rounds = project.planReview ?? [];
-    const go = project.autonomous ? { state: "generating" as const, phase: "author" as const, cursor: 0 } : { state: "plan_ready" as const };
+    const go = project.autonomous && !studioPlanNeedsApproval(project.request) ? { state: "generating" as const, phase: "author" as const, cursor: 0 } : { state: "plan_ready" as const };
     if (!room) {
       await saveStudioProject(familyId, id, project, { planReviewDue: false, ...go });
       return { requeue: true };

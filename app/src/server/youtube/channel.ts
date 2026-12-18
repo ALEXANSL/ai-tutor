@@ -13,7 +13,7 @@ import {
 } from "./client";
 import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
-import { applyCover, COVER_VERSION, COVERS_ON_EXISTING } from "./covers";
+import { applyCover, COVER_VERSION, COVERS_ON_EXISTING, isLiterature, LITERATURE_COVER_VERSION } from "./covers";
 import { lessonChapters } from "./chapters";
 import { channelSeries, findSeriesVideos, tidySeries, unlinkBrokenEpisodes } from "./series";
 import { distinctTitles } from "./titles";
@@ -179,7 +179,9 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   }
   const lessons = (decks ?? []).map(d => d.payload).filter(d => d.slides.length && !d.digest);
   const uploads = await myUploads(access);
-  const videos = uploads.filter(v => !authorVideos.has(v.id));
+  // D-211: a Short cut from a lesson is not a second copy of that lesson (never hidden or retitled).
+  const shortVideos = new Set(settings.shorts ?? []);
+  const videos = uploads.filter(v => !authorVideos.has(v.id) && !shortVideos.has(v.id));
   // Lesson videos never become cartoon episodes by a look-alike title.
   const lessonIds = new Set(videos.filter(v => lessons.some(d => d.youtube?.videoId === v.id) || matchLesson(v.snippet.title, lessons)).map(v => v.id));
   // A private video is never an episode (2026-12-09: the wrong upload of episode 1 is private, the right one is public).
@@ -218,6 +220,8 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const live = videos.filter(v => v.status.privacyStatus !== "private" && !seriesVideos.has(v.id));
   // D-192: literature titles that open with the author are written again once ("work first, then author").
   const workFirstDone = new Set(settings.workFirst ?? []);
+  // D-208: a video whose title changed gets its cover drawn again (the cover shows the title's topic).
+  const retitled = new Set<string>();
   const workFirstDue = (v: ChannelVideo) => /літератур/iu.test(videoSubject.get(v.id) ?? "") && !workFirstDone.has(v.id);
   const toWrite = live.filter(v => !v.snippet.description?.trim() || isThinAutoDescription(v.snippet.description) || !seoDone.has(v.id) || workFirstDue(v)
     // Alex 2026-12-09: any public text that fails the safety check is rewritten.
@@ -247,7 +251,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
     };
     const ok = await attempt("опис", video.snippet.title, () => updateVideoSnippet(access, video, snippet));
     if (ok) {
-      if (snippet.title !== video.snippet.title) report.titlesFixed!++;
+      if (snippet.title !== video.snippet.title) { report.titlesFixed!++; retitled.add(video.id); }
       video.snippet = snippet;
       report.descriptionsAdded++;
       chaptersDone.delete(video.id); // the new text has no chapters yet: added below
@@ -287,7 +291,7 @@ export async function tidyChannel(access: string, family: string, settings: YouT
       const wanted = searchTitle(title, subject, gradeOf(subject));
       if (wanted === video.snippet.title) continue;
       const snippet = { ...video.snippet, title: wanted };
-      if (await attempt("назва (схожі уроки)", video.snippet.title, () => updateVideoSnippet(access, video, snippet))) { video.snippet = snippet; report.titlesFixed!++; }
+      if (await attempt("назва (схожі уроки)", video.snippet.title, () => updateVideoSnippet(access, video, snippet))) { video.snippet = snippet; report.titlesFixed!++; retitled.add(video.id); }
     }
     pairsDone.add(key);
   }
@@ -352,11 +356,20 @@ export async function tidyChannel(access: string, family: string, settings: YouT
   const coversDone = new Set(settings.covers?.version === COVER_VERSION ? settings.covers.done : []);
   if (settings.covers?.blocked) report.problem ??= settings.covers.blocked;
   else if (COVERS_ON_EXISTING) {
-    for (const video of live.filter(v => v.status.privacyStatus !== "private" && !coversDone.has(v.id)).slice(0, 12)) {
+    const litDone = new Set(settings.literatureCovers?.version === LITERATURE_COVER_VERSION ? settings.literatureCovers.done : []);
+    const litDue = (v: ChannelVideo) => isLiterature(videoSubject.get(v.id)) && !litDone.has(v.id);
+    // Literature first (D-208), then any video still without this version's cover or with a new title.
+    const due = live.filter(v => v.status.privacyStatus !== "private" && (!coversDone.has(v.id) || retitled.has(v.id) || litDue(v)))
+      .sort((a, b) => Number(litDue(b)) - Number(litDue(a)));
+    for (const video of due.slice(0, 16)) {
       if (Date.now() > deadline + 60_000) break;
       const deck = lessons.find(d => d.youtube?.videoId === video.id) ?? matchLesson(video.snippet.title, lessons);
-      if (await applyCover(family, access, video.id, { title: video.snippet.title, subject: videoSubject.get(video.id) || null, grade, deck })) report.coversSet = (report.coversSet ?? 0) + 1;
+      if (await applyCover(family, access, video.id, { title: video.snippet.title, subject: videoSubject.get(video.id) || null, grade, deck })) {
+        report.coversSet = (report.coversSet ?? 0) + 1;
+        if (isLiterature(videoSubject.get(video.id))) litDone.add(video.id);
+      }
     }
+    await updateYouTubeSettings(family, { literatureCovers: { version: LITERATURE_COVER_VERSION, done: [...litDone].slice(-500) } });
   }
 
   // D-164: chapters in the descriptions of lesson videos this app uploaded (times from the slides'

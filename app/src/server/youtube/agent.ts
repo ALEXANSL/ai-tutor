@@ -41,7 +41,8 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
   // D-191: the list reads the small `deck_card` summary; a whole deck is read only lesson by lesson below.
   const { data } = await forFamily(familyId).select("jobs", "id,payload:deck_card").eq("type", DECK_TYPE).eq("deck_card->>state", "ready").returns<{ id: string; payload: DeckCard }[]>();
   const result = { queued: 0, linked: 0, approved: 0 };
-  const taken = new Set((data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean));
+  // D-211: Shorts are never linked as a hand-uploaded copy of a lesson.
+  const taken = new Set([...(data ?? []).map(r => r.payload.youtube?.videoId).filter(Boolean), ...((await getYouTubeSettings(familyId))?.shorts ?? [])]);
   // Two versions of one topic: only the newest goes to the channel (Alex saw doubles on 2026-12-04).
   const rows = [...data ?? []].filter(r => !r.payload.digest).sort((a, b) => (b.payload.video?.at ?? "").localeCompare(a.payload.video?.at ?? ""));
   const sent = new Map((data ?? []).filter(r => !r.payload.digest && (r.payload.youtube?.videoId || r.payload.youtube?.state === "pending")).map(r => [titleKey(r.payload.title), r.id]));

@@ -6,12 +6,12 @@ import { BudgetBlockedError } from "@/server/ai/types";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { StudioProject } from "@/lib/studio";
 import { studioLessonFixture, studioPlanFixture, studioProjectFixture, studioVisualFixture } from "./__fixtures__/project";
-const f = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), create: vi.fn(), enqueue: vi.fn(), call: vi.fn(), sources: vi.fn(), config: vi.fn(), prepare: vi.fn(), activate: vi.fn(), deck: vi.fn() }));
+const f = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), create: vi.fn(), enqueue: vi.fn(), call: vi.fn(), sources: vi.fn(), config: vi.fn(), prepare: vi.fn(), activate: vi.fn(), deck: vi.fn(), alternative: vi.fn() }));
 vi.mock("./store", () => ({ STUDIO_STEP: "studio.step", readStudioProject: f.read, saveStudioProject: f.save, createStudioProject: f.create }));
 vi.mock("./review-history", () => ({ saveStudioReviewEvent: vi.fn() }));
 vi.mock("./base-sources", () => ({ studioBaseCandidates: async () => ({topics:[],subjectName:null,fallbackMaterialId:null}), studioPreparedBaseSources: vi.fn() }));
 vi.mock("./sources", async original => ({ ...await original<typeof import("./sources")>(), loadStudioSources: f.sources }));
-vi.mock("./model", () => ({ studioModelConfig: f.config, studioReservation: () => 0.1, callStudioModel: f.call }));
+vi.mock("./model", async original => { const real = await original<typeof import("./model")>(); return { studioModelConfig: f.config, studioReservation: () => 0.1, callStudioModel: f.call, StudioNoProviderError: real.StudioNoProviderError, STUDIO_PROVIDER_NAMES: real.STUDIO_PROVIDER_NAMES, studioAlternative: f.alternative }; });
 vi.mock("./decks", async original => ({ ...await original<typeof import("./decks")>(), queueStudioPresentation: f.deck }));
 vi.mock("./publish", () => ({ prepareStudioPublication: f.prepare, activateStudioPublication: f.activate }));
 vi.mock("@/server/jobs/runner", () => ({ enqueueJob: f.enqueue, registerJobHandler: vi.fn() }));
@@ -385,7 +385,7 @@ it("recovers from a specialist quota rejection using a fresh reservation and ind
   expect(await step()).toMatchObject({requeue:true});
   expect(project.heldUsd).toBe(0);
   await step();
-  expect(f.config).toHaveBeenLastCalledWith("family","studio.review",true);
+  expect(f.config).toHaveBeenLastCalledWith("family","studio.review",true,[]);
   expect(project.state).toBe("ready");
   expect(project.spentUsd).toBeCloseTo(0.02);
 });
@@ -483,4 +483,43 @@ it("hands planned lessons to the presentation queue without authoring text lesso
   expect(project.state).toBe("ready");
   expect(project.units).toEqual([]);
   await expect(resumeStudio("family", id, project.revision, "publish")).rejects.toThrow();
+});
+
+// D-210: three AIs work as one team; a lesson stops only when none of them can do the step.
+it("hands a timed-out step to the next AI at once and returns to the main AI after success", async () => {
+  const { ProviderError } = await import("@/server/ai/types");
+  project = studioProjectFixture({ autonomous: true });
+  f.config.mockResolvedValue({ route: { primary_provider: "openai", params: { max_tokens: 1000 } }, rates: {} });
+  f.call.mockRejectedValueOnce(new ProviderError("t", "openai", null, true, "timeout"));
+  expect(await step()).toMatchObject({ requeue: true });
+  expect(project.providerAvoid?.["studio.plan"]).toEqual(["openai"]);
+  expect(project.state).toBe("planning");
+  await step();
+  expect(f.config).toHaveBeenLastCalledWith("family", "studio.plan", undefined, ["openai"]);
+  expect(project.plan).not.toBeNull();
+  expect(project.providerAvoid?.["studio.plan"]).toBeUndefined();
+});
+it("names the AI without money on the card when no other AI can take the step", async () => {
+  const { ProviderError } = await import("@/server/ai/types");
+  const { StudioNoProviderError } = await import("./model");
+  project = studioProjectFixture({ autonomous: true });
+  f.config.mockResolvedValueOnce({ route: { primary_provider: "openai", params: { max_tokens: 1000 } }, rates: {} });
+  f.call.mockRejectedValueOnce(new ProviderError("q", "openai", 429, false, "quota"));
+  expect(await step()).toMatchObject({ requeue: true });
+  expect(project.fundsOut).toEqual(["openai"]); expect(project.heldUsd).toBe(0);
+  f.config.mockRejectedValueOnce(new StudioNoProviderError(["openai", "anthropic", "gemini"]));
+  const current = job(); let failure: unknown; try { await step(); } catch (error) { failure = error; } await failStudioStep(current, failure);
+  expect(project.state).toBe("failed");
+  expect(project.failureDiagnostic?.code).toBe("STUDIO-AI-FUNDS");
+  expect(project.error).toContain("OpenAI (ChatGPT)");
+  expect(project.error).toContain("Anthropic (Claude), Google (Gemini) теж не відповів");
+});
+it("lets another AI try after three unusable answers instead of stopping", async () => {
+  project = studioProjectFixture({ autonomous: true });
+  f.alternative.mockReturnValue({ provider: "anthropic", model: "claude-sonnet-5" });
+  f.call.mockResolvedValue({ result: '{"title":', failure: { code: "STUDIO-AI-INCOMPLETE", paths: [] }, model: { provider: "openai", model: "test" }, costUsd: 0.01 });
+  for (let i = 0; i < 4; i++) await step();
+  expect(project.state).toBe("planning");
+  expect(project.providerAvoid?.["studio.plan"]).toEqual(["openai"]);
+  expect(project.regeneration?.attempt).toBe(1);
 });

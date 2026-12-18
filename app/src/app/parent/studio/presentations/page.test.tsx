@@ -19,7 +19,7 @@ import PresentationsPage from "./page";
 it("shows ready videos by subject with separate playback and download links", async () => {
   const markup = renderToStaticMarkup(await PresentationsPage({ searchParams: Promise.resolve({ filter: "ready", q: "ТИСК" }) }));
   expect(markup).toContain("Географія");
-  expect(markup).toContain("/api/presentations/ready/lesson.mp4?preview=1&amp;play=1");
+  expect(markup).toContain("/parent/studio/presentations/ready/watch?from=");
   expect(markup).toContain('href="/api/presentations/ready/lesson.mp4?preview=1"');
   expect(markup).not.toContain("Температура повітря");
 });

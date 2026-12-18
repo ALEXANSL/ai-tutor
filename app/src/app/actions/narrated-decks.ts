@@ -15,6 +15,7 @@ import { MATH_DECK_FORMATS, isMathSubject, parseProblemNumbers } from "@/lib/mat
 import { mathLessonProblemNumbers, mathProblemsSource, mathSummarySource } from "@/server/decks/math/source";
 import { youtubePending, youtubeUploadWanted } from "@/server/youtube/publish";
 import { startOwnDeck } from "@/server/decks/own-deck";
+import { shortPossible, shortRequest } from "@/server/youtube/short-store";
 import { loadDeckBackup, removeDeckBackup, saveDeckBackup, stoppedDeckPatch } from "@/server/decks/backup";
 
 const schedule = scheduleDeck;
@@ -70,7 +71,7 @@ export async function retryDeck(id: string) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state === "ready") return;
-  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "" });
+  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined });
   // D-181: after a top-up the parent need not wait up to an hour for the next automatic attempt.
   if (deck.state === "processing" && deck.retry) {
     await updateDeck(familyId, id, deck, { retry: null });
@@ -296,5 +297,38 @@ export async function uploadDeckToYouTube(id: string) {
   // D-150: on a lesson the quality check held back, this button is the parent's "upload anyway".
   await updateDeck(familyId, id, deck, youtubePending(deck, deck.youtube?.state === "held"));
   await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-211: cut a vertical Short from this lesson (`again`: another moment than the current one). */
+export async function makeDeckShort(id: string, again: boolean) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, id);
+  if (!deck) throw new Error("Презентацію не знайдено.");
+  if (!shortPossible(deck)) throw new Error("Шортс можна зробити з готового дитячого уроку, коли його відео MP4 зібрано.");
+  if (deck.short?.youtube?.state === "pending") throw new Error("Шортс саме викладається на YouTube.");
+  await updateDeck(familyId, id, deck, shortRequest(deck, again));
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-211: the parent watched the Short and sends it to YouTube. */
+export async function publishDeckShort(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, id);
+  if (!deck?.short || deck.short.state !== "ready") throw new Error("Шортс ще не готовий.");
+  if (deck.short.youtube?.state === "ready" || deck.short.youtube?.state === "pending") return;
+  if (!await getYouTubeSettings(familyId)) throw new Error("Спершу підключіть YouTube-канал у Налаштуваннях.");
+  await updateDeck(familyId, id, deck, { short: { ...deck.short, youtube: { state: "pending", failures: 0 } } });
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-211: drop the Short (a Short already on YouTube stays there; only the app forgets it). */
+export async function dropDeckShort(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, id);
+  if (!deck?.short) return;
+  await updateDeck(familyId, id, deck, { short: null });
   revalidatePath(`/parent/studio/presentations/${id}`);
 }

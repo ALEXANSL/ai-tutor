@@ -27,6 +27,7 @@ function Card({ item, actions }: { item: DashboardItem; actions?: boolean }) {
       <span className="text-xs font-semibold text-p-muted">{item.subject} · {item.kind === "presentation" ? "презентація" : "урок"}</span>
       <span className="break-words font-bold">{item.title}</span>
       <span className="text-sm font-semibold text-p-primary">{item.status}</span>
+      {item.note && <span className="text-xs">{item.note}</span>}
       {item.duplicate && <span className="text-xs font-semibold text-p-muted">Уже є інша версія цього уроку — цю можна видалити.</span>}
       {item.progress && <Progress progress={item.progress} />}
     </Link>;

@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { cleanHook, fallbackPick, shortBusy, shortCandidates, shortDescription, shortTitle, validPick } from "./youtube-short";
+import { publicTextProblem } from "./youtube-public-text";
+
+const words = (seconds: number) => "а".repeat(seconds * 14);
+const lesson = [
+  { heading: "Титул", narration: words(10), cover: true as const },
+  { heading: "Піраміди", narration: words(20) },
+  { heading: "Як будували", narration: words(25) },
+  { heading: "Дуже довгий", narration: words(90) },
+  { heading: "Фараон", narration: words(30) },
+  { heading: "Підсумок", narration: words(20) },
+];
+
+describe("YouTube Short from a lesson (D-211)", () => {
+  it("never offers the title slide, the closing summary or a slide too long for a Short", () => {
+    expect(shortCandidates(lesson).map(c => c.index)).toEqual([1, 2, 4]);
+  });
+
+  it("accepts 1–3 consecutive slides within the length limits and nothing tried before", () => {
+    const c = shortCandidates(lesson);
+    expect(validPick([2, 1], c)).toEqual([1, 2]);
+    expect(validPick([1, 2], c, [[1, 2]])).toBeNull();
+    expect(validPick([2, 4], c)).toBeNull();
+    expect(validPick([0], c)).toBeNull();
+    expect(validPick([], c)).toBeNull();
+  });
+
+  it("falls back to the run nearest 45 s, and to another one after «Інший фрагмент»", () => {
+    const c = shortCandidates(lesson);
+    const first = fallbackPick(c)!;
+    expect(first).toEqual([1, 2]);
+    const second = fallbackPick(c, [first])!;
+    expect(second).not.toEqual(first);
+    expect(fallbackPick([], [])).toBeNull();
+  });
+
+  it("keeps the hook short and clean, else uses the slide heading", () => {
+    expect(cleanHook("«Чому піраміди стоять 4500 років?»", "x")).toBe("Чому піраміди стоять 4500 років?");
+    expect(cleanHook("Урок 5", "Як будували піраміди")).toBe("Як будували піраміди");
+    expect(cleanHook("", "Як будували піраміди")).toBe("Як будували піраміди");
+  });
+
+  it("titles the Short with #shorts and passes the public-text gate", () => {
+    const title = shortTitle("Чому піраміди стоять 4500 років?");
+    expect(title).toBe("Чому піраміди стоять 4500 років? #shorts");
+    expect(title.length).toBeLessThanOrEqual(100);
+    expect(publicTextProblem(title, "title")).toBeNull();
+    const description = shortDescription({ hook: "Чому піраміди стоять 4500 років?", lessonTitle: "Урок 3. Єгипетські піраміди", subject: "Історія", grade: 6, lessonVideoId: "abc123" });
+    expect(description).toContain("https://youtu.be/abc123");
+    expect(description).not.toMatch(/Урок 3/);
+    expect(publicTextProblem(description)).toBeNull();
+    const noVideo = shortDescription({ hook: "Хук", lessonTitle: "Тема", subject: null, grade: null, channelUrl: "https://www.youtube.com/@AI-TUTOR-UA" });
+    expect(noVideo).toContain("https://www.youtube.com/@AI-TUTOR-UA");
+    expect(publicTextProblem(noVideo)).toBeNull();
+  });
+
+  it("is busy while planned, rendered or uploaded", () => {
+    expect(shortBusy(null)).toBe(false);
+    expect(shortBusy({ state: "rendering", slides: [], hook: "", title: "", at: "" })).toBe(true);
+    expect(shortBusy({ state: "ready", slides: [1], hook: "", title: "", at: "", youtube: { state: "pending" } })).toBe(true);
+    expect(shortBusy({ state: "ready", slides: [1], hook: "", title: "", at: "", youtube: { state: "ready", videoId: "x" } })).toBe(false);
+  });
+});
+
+describe("Shorts made by the team itself (D-214)", () => {
+  it("counts only this week's Shorts toward the limit", async () => {
+    const { shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP } = await import("./youtube-short");
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    const list = withShortUpload(["2026-12-01T10:00:00Z", "2026-12-15T10:00:00Z"], now);
+    expect(shortsThisWeek(list, now)).toBe(2);
+    expect(SHORT_WEEKLY_CAP).toBeGreaterThan(0);
+  });
+
+  it("picks the best-rated lessons for the first Shorts, at most two per subject", async () => {
+    const { backfillLessons } = await import("./youtube-short");
+    const lessons = [
+      { id: "a", subjectId: "hist", score: 24, at: "2026-12-10" },
+      { id: "b", subjectId: "hist", score: 23, at: "2026-12-11" },
+      { id: "c", subjectId: "hist", score: 23, at: "2026-12-12" },
+      { id: "d", subjectId: "geo", score: 20, at: "2026-12-12" },
+    ];
+    expect(backfillLessons(lessons, 3).map(l => l.id)).toEqual(["a", "c", "d"]);
+    expect(backfillLessons(lessons, 10).map(l => l.id)).toEqual(["a", "c", "d"]);
+  });
+});

@@ -91,7 +91,7 @@ export default async function PresentationsPage({ searchParams }: { searchParams
             {tube && <li>{youtubeLink && deck.youtube === "ready" ? <a className="font-bold text-p-primary" href={youtubeLink} target="_blank" rel="noreferrer">{tube} ↗</a> : tube}</li>}
           </ul>
           <div className="flex flex-wrap gap-2">
-            {videoReady && <><a className={parentButton} href={mp4 + "&play=1"}>Переглянути MP4</a><a className={link} href={mp4}>Завантажити MP4</a></>}
+            {videoReady && <><Link className={parentButton} href={withReturnTo(`/parent/studio/presentations/${deck.id}/watch`, here)} prefetch={false}>Переглянути MP4</Link><a className={link} href={mp4}>Завантажити MP4</a></>}
             <Link className={link} href={route} prefetch={false}>{videoReady ? "Презентація" : "Відкрити урок"}</Link>
             {ready && !videoReady && deck.video !== "pending" && <form action={remakeDeckVideo.bind(null, deck.id)}><button className={parentButton}>{deck.video === "error" ? "Повторити збірку MP4" : "Зібрати MP4"}</button></form>}
             {videoReady && (staleOnYouTube(deck) || deck.youtube === "error") && <form action={uploadDeckToYouTube.bind(null, deck.id)}><button className={parentButton}>{deck.youtube === "error" ? "Викласти ще раз" : "Замінити відео на YouTube"}</button></form>}

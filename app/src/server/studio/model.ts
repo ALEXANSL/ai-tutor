@@ -12,7 +12,39 @@ export type StudioRole = "studio.resolve" | "studio.assess" | "studio.source" | 
 const OUTPUT: Record<StudioRole, number> = { "studio.resolve": 6000, "studio.assess": 4000, "studio.source": 8000, "studio.plan": 6000, "studio.author": 16000, "studio.design": 5000, "studio.review": 8000, "studio.repair": 6000 };
 const OLD_OUTPUT: Record<StudioRole, number> = { "studio.resolve": 6000, "studio.assess": 4000, "studio.source": 8000, "studio.plan": 4500, "studio.author": 12000, "studio.design": 5000, "studio.review": 6000, "studio.repair": 6000 };
 export function studioRouteRole(role: StudioRole) { return ["studio.plan", "studio.author", "studio.review"].includes(role) ? `${role}_full` : role; }
-export async function studioModelConfig(familyId: string, role: StudioRole, useDefault = false) {
+/** D-210 (Alex 2026-12-17): three top AIs work as one team. When one times out, is down or has no money,
+ * the same step goes to the next one instead of stopping the lesson. */
+export const STUDIO_PROVIDER_CHAIN = [
+  { provider: "openai", model: "gpt-5.4", rates: { input_usd_per_mtok: 2.5, output_usd_per_mtok: 15 } },
+  { provider: "anthropic", model: "claude-sonnet-5", rates: { input_usd_per_mtok: 2, output_usd_per_mtok: 10 } },
+  { provider: "gemini", model: "gemini-3.1-pro-preview", rates: { input_usd_per_mtok: 2, output_usd_per_mtok: 12 } },
+] as const;
+export const STUDIO_PROVIDER_NAMES: Record<string, string> = { openai: "OpenAI (ChatGPT)", anthropic: "Anthropic (Claude)", gemini: "Google (Gemini)" };
+function providerKey(provider: string) {
+  return provider === "openai" ? getServerSecret("OPENAI_API_KEY") : provider === "anthropic" ? getServerSecret("ANTHROPIC_API_KEY") : provider === "gemini" ? geminiKey() : undefined;
+}
+/** The next configured provider for a step after `avoid` failed, or null when none is left. */
+export function studioAlternative(avoid: readonly string[]) {
+  return STUDIO_PROVIDER_CHAIN.find(item => !avoid.includes(item.provider) && !!providerKey(item.provider)) ?? null;
+}
+export async function studioModelConfig(familyId: string, role: StudioRole, useDefault = false, avoid: readonly string[] = []) {
+  const base = await studioBaseModelConfig(familyId, role, useDefault);
+  if (!avoid.includes(base.route.primary_provider)) return { ...base, switched: undefined as boolean | undefined };
+  const next = studioAlternative(avoid);
+  if (!next) throw new StudioNoProviderError([...avoid]);
+  const db = createServiceClient();
+  const price = await db.from("model_prices").upsert({ provider: next.provider, model: next.model, ...next.rates, notes: "D-210 Майстерня: запасний виконавець." }, { onConflict: "provider,model", ignoreDuplicates: true });
+  if (price.error) throw new AiNotConfiguredError("studio_price");
+  const rates = await loadPrice(next.provider, next.model);
+  if (!rates || !(rates.input_usd_per_mtok > 0) || !(rates.output_usd_per_mtok > 0)) throw new AiNotConfiguredError("studio_price_missing");
+  // Long steps get the same 3.5 minutes as the main author; shorter steps keep their own timeout.
+  const timeout = ["studio.author", "studio.plan", "studio.review", "studio.repair"].includes(role) ? 210000 : Math.max(base.route.params.timeout_ms ?? 120000, 150000);
+  return { route: { ...base.route, primary_provider: next.provider, primary_model: next.model, params: { ...base.route.params, timeout_ms: timeout } }, rates, specialist: undefined, switched: true as boolean | undefined };
+}
+export class StudioNoProviderError extends Error {
+  constructor(readonly tried: string[]) { super("STUDIO-AI-ALL-PROVIDERS"); this.name = "StudioNoProviderError"; }
+}
+async function studioBaseModelConfig(familyId: string, role: StudioRole, useDefault = false) {
   const db = createServiceClient();
   const price = await db.from("model_prices").upsert({ provider: "openai", model: "gpt-5.4", input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 <=272K tokens; verified official model page 2026-11-09; preserve owner overrides." }, { onConflict: "provider,model", ignoreDuplicates: true });
   if (price.error) throw new AiNotConfiguredError("studio_price");
@@ -49,7 +81,8 @@ export async function studioModelConfig(familyId: string, role: StudioRole, useD
     && route.params.timeout_ms === 120000 && route.params.budget_policy === "defer";
   const params = seededAuthor ? { ...route.params, timeout_ms: 210000 } : standard && role === "studio.repair" ? { ...route.params, effort: "low" as const, max_tokens: 12000 }
     // Medium-effort reasoning counts as output: 6000 tokens cut ~8% of December plans mid-JSON (STUDIO-AI-INCOMPLETE).
-    : standard && role === "studio.plan" ? { ...route.params, max_tokens: 12000 } : route.params;
+    // 12000 plan tokens take up to ~3 min; the old 2-minute timeout cut every long plan (STUDIO-AI-TIMEOUT, 2026-12-16/17).
+    : standard && role === "studio.plan" ? { ...route.params, max_tokens: 12000, timeout_ms: 210000 } : route.params;
   return { route: { ...selected, role: routingRole, params }, rates, specialist: selected !== route || undefined };
 }
 export function studioReservation(system: string, prompt: string, schema: z.ZodType, maxTokens: number, rates: { input_usd_per_mtok: number; output_usd_per_mtok: number }) {

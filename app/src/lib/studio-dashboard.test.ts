@@ -30,3 +30,16 @@ it("marks a stopped lesson whose topic was made again as a duplicate (D-204)", (
   expect(view.attention.find(item => item.id === "d1")?.duplicate).toBe(true);
   expect(view.attention.find(item => item.id === "lone")?.duplicate).toBeUndefined();
 });
+it("D-210: a stopped card says why and whether the supervisor continues by itself", async () => {
+  const { stopNote } = await import("./studio-dashboard");
+  expect(stopNote({ code: "STUDIO-AI-FUNDS", error: "STUDIO-AI-FUNDS · етап plan: закінчились кошти в OpenAI (ChatGPT). Готові частини збережено." })).toBe("Закінчились кошти в OpenAI (ChatGPT). Готові частини збережено.");
+  expect(stopNote({ code: "STUDIO-SOURCE-NO-PROGRESS", recoveries: "1" })).toContain("перезапустить підготовку автоматично");
+  expect(stopNote({ code: "STUDIO-PLAN-COUNT", recoveries: 4 })).toContain("4 рази");
+  expect(stopNote({ code: "STUDIO-BUDGET" })).toContain("місячний ліміт");
+});
+
+it("D-217: a course plan waiting for approval is in «ready», a parent-stopped deck says so", () => {
+  const view = studioDashboard([project("p", { state: "plan_ready", lessonCount: 8 })], [deck("s", { state: "error", error: "Підготовку зупинено. Можна продовжити" })], new Map());
+  expect(view.ready[0]).toMatchObject({ id: "p", status: "План готовий: переглянь, додай скріни й запусти" });
+  expect(view.attention[0]!.note).toMatch(/Зупинено тобою/);
+});

@@ -20,7 +20,7 @@ const SUBJECT_COLORS: [RegExp, string][] = [
 export const thumbColor = (subject: string | null) => SUBJECT_COLORS.find(([re]) => re.test(subject ?? ""))?.[1] ?? "#FF7A50";
 
 let fontsReady = false;
-function fonts() {
+export function fonts() {
   if (fontsReady) return;
   const dir = join(process.cwd(), "assets/fonts");
   GlobalFonts.registerFromPath(join(dir, "Unbounded-Bold.ttf"), "Unbounded");
@@ -64,7 +64,7 @@ export function fitTitle(ctx: Pick<SKRSContext2D, "font" | "measureText">, text:
   return { size, lines, lineHeight };
 }
 
-function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
@@ -76,7 +76,8 @@ function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
  * five words, cut at a comma where it can be; the full title stays in the video's title under the cover.
  */
 export function coverText(title: string) {
-  let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s+/g, " ").trim();
+  // D-208: «Твір (Автор): …» — the cover names the work, never the author (statistics 17.12).
+  let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s*\([^)]*\)/gu, "").replace(/\s+/g, " ").trim();
   const head = t.split(/:\s+/u)[0]!.trim();
   if (head.split(" ").length >= 2) t = head;
   if (t.split(" ").length <= 5) return t;
@@ -92,7 +93,7 @@ export function coverText(title: string) {
 }
 
 /** Thick dark outline under white letters: readable on any picture, even at phone size. */
-function outlined(ctx: SKRSContext2D, text: string, x: number, y: number, fill: string, size: number) {
+export function outlined(ctx: SKRSContext2D, text: string, x: number, y: number, fill: string, size: number) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(20,18,30,0.92)";
   ctx.lineWidth = Math.max(8, Math.round(size * 0.16));
@@ -119,6 +120,8 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
     const w = THUMB_W - left, h = THUMB_H;
     const scale = Math.max(w / img.width, h / img.height);
     ctx.save();
+    // D-208: a wide picture used to spill left of its area and show as a stripe in the colour panel.
+    ctx.beginPath(); ctx.rect(left, 0, w, h); ctx.clip();
     ctx.filter = "saturate(1.3) brightness(1.08) contrast(1.05)";
     ctx.drawImage(img, left + (w - img.width * scale) / 2, (h - img.height * scale) / 2, img.width * scale, img.height * scale);
     ctx.restore();

@@ -5,6 +5,7 @@ import { getDeck } from "@/server/decks/store";
 import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
+import { DeckShortPanel } from "@/components/decks/DeckShortPanel";
 import { deckLessonOptions } from "@/server/decks/placement";
 import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, stopDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { getYouTubeSettings } from "@/server/youtube/settings";
@@ -17,7 +18,7 @@ import { ElevenLabsQuota } from "@/components/parent/ElevenLabsQuota";
 import { voiceLabel } from "@/lib/elevenlabs-voice";
 import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
-import { returnLabel, safeReturnTo } from "@/lib/return-to";
+import { returnLabel, safeReturnTo, withReturnTo } from "@/lib/return-to";
 import { isAdultDeck } from "@/lib/narrated-deck";
 export const maxDuration = 300;
 export default async function ParentDeckPage({ params, searchParams }: { params: Promise<{id: string}>; searchParams?: Promise<{ from?: string }> }) {
@@ -46,7 +47,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   return <main className="mx-auto max-w-5xl space-y-5"><Link href={from ?? "/parent/studio/presentations"} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : "← Відео й презентації"}</Link><h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
     {deck.state === "ready" && <section aria-label="Відео з презентації" className="space-y-2">
-      {deck.video?.state === "ready" ? <p><a className={`${parentButton} inline-flex items-center`} href={`/api/presentations/${id}/lesson.mp4?preview=1`}>Завантажити відео MP4</a> <a className="underline" href={`/api/presentations/${id}/lesson.mp4?preview=1&play=1`}>Переглянути MP4</a>{deck.video.bytes ? <span className="ml-3 text-sm">{Math.max(1, Math.round(deck.video.bytes / 1048576))} МБ</span> : null}</p>
+      {deck.video?.state === "ready" ? <p><a className={`${parentButton} inline-flex items-center`} href={`/api/presentations/${id}/lesson.mp4?preview=1`}>Завантажити відео MP4</a> <Link className="underline" prefetch={false} href={withReturnTo(`/parent/studio/presentations/${id}/watch`, withReturnTo(`/parent/studio/presentations/${id}`, from))}>Переглянути MP4</Link>{deck.video.bytes ? <span className="ml-3 text-sm">{Math.max(1, Math.round(deck.video.bytes / 1048576))} МБ</span> : null}</p>
         : deck.video?.state === "error" ? <><p role="alert">Відео не вдалося зробити. {deck.video.error}</p><form action={remakeDeckVideo.bind(null, id)}><button className={parentButton}>Спробувати ще раз</button></form></>
         : <form action={remakeDeckVideo.bind(null, id)}>
             <button className={parentButton}>{deck.video?.state === "pending" ? "Відновити збірку MP4" : "Зібрати MP4"}</button>
@@ -71,6 +72,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.state === "held" ? "Викласти на YouTube все одно" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
         {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
       </div>}
+      {deck.video?.state === "ready" && !adult && !deck.digest && <DeckShortPanel id={id} short={deck.short} youtubeConnected={!!youtube} />}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
     {adult ? <p>Модуль курсу для дорослих. Дитина його не бачить.</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :

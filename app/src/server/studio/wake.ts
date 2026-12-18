@@ -9,7 +9,7 @@ import { signStudioWake, studioContinuationUrl } from "./wake-auth";
 export function dispatchStudioContinuation(familyId: string, projectId: string, token: string) {
   after(() => requestStudioContinuation(familyId, projectId, token));
 }
-async function requestStudioContinuation(familyId: string, projectId: string, token: string) {
+export async function requestStudioContinuation(familyId: string, projectId: string, token: string) {
   const url = studioContinuationUrl(); if (!url) return;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (new URL(url).hostname.endsWith(".vercel.app") && process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers["x-vercel-protection-bypass"] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;

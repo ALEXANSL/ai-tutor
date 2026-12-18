@@ -11,14 +11,14 @@ import { recordCall } from "@/server/ai/store";
 import { BackgroundResponsePending, AiNotConfiguredError, BudgetBlockedError, ProviderError } from "@/server/ai/types";
 import { studioNarrationText, studioModelLesson } from "@/lib/studio-narration";
 import { createHash, randomUUID } from "node:crypto";
-import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, isAdultStudio, isEnglishStudio, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
+import { STUDIO_PLAN_BATCH_SIZE, studioPlanBatchSchema, studioDesignSchema, studioLessonSchema, studioAuthorSchema, studioReviewResponseSchema, studioCanAutoResumeReview, studioCanResumeIncompleteRepair, studioActive, studioPublicationVisible, isAdultStudio, studioPlanNeedsApproval, studioRequestSchema, isEnglishStudio, type StudioPlan, type StudioProject, type StudioRequest } from "@/lib/studio";
 import { enqueueJob, registerJobHandler, type JobRow } from "@/server/jobs/runner";
 import { forFamily } from "@/server/db/family-scope";
 import { studioBaseCandidates } from "./base-sources";
 import { applyStudioResolution, applyStudioAssessment, studioResolveSchema, studioAssessSchema } from "./source-selection";
 import { loadStudioSources } from "./sources";
 import { createStudioProject, readStudioProject, saveStudioProject, STUDIO_STEP } from "./store";
-import { callStudioModel, studioModelConfig, studioReservation, type StudioRole } from "./model";
+import { callStudioModel, studioAlternative, studioModelConfig, studioReservation, StudioNoProviderError, STUDIO_PROVIDER_NAMES, type StudioRole } from "./model";
 import { studioAudienceRules, studioSystem } from "./prompts";
 import { canMakeEnglishVersion, startEnglishVersion } from "./language-versions";
 import { courseMediaPrefix } from "@/lib/course-media";
@@ -103,6 +103,10 @@ export function validateStudioLesson(project: StudioProject, raw: unknown, conte
     if (lesson.blocks.some(block => block.narrationLanguage && !["uk-UA", language].includes(block.narrationLanguage))) throw new Error("STUDIO-LANGUAGE-MISMATCH");
   }
   return lesson;
+}
+/** D-210: providers this step must skip: those that failed for the role and those without money. */
+export function studioAvoided(project: Pick<StudioProject, "providerAvoid" | "fundsOut">, role: StudioRole) {
+  return [...new Set([...(project.providerAvoid?.[role] ?? []), ...(project.fundsOut ?? [])])];
 }
 class StudioCapError extends Error {
   constructor(readonly requiredUsd: number, readonly availableUsd: number) { super("STUDIO-CAP"); }
@@ -220,7 +224,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     else throw new Error("STUDIO-UNCERTAIN-CALL");
   } else {
     if (project.activeCall) throw new Error("STUDIO-UNCERTAIN-CALL");
-    const config = await studioModelConfig(job.family_id, role, project.unavailableSpecialists?.includes(role));
+    const config = await studioModelConfig(job.family_id, role, project.unavailableSpecialists?.includes(role), studioAvoided(project, role));
     // Hand the job to a fresh worker before reserving or sending a paid call.
     if (deadline - Date.now() < (config.route.params.timeout_ms ?? 120000) + 25000) {
       return { requeue: true as const, delaySeconds: 1 };
@@ -237,6 +241,25 @@ export async function runStudioStep(job: JobRow, deadline: number) {
         await saveStudioProject(job.family_id, id, current, { pendingModelCall: { ...pending, background: { id: error.responseId, started: Date.now(), model: config.route.primary_model, role: config.route.role, rates: config.rates } } });
         return { requeue: true as const, delaySeconds: 15 };
       }
+      // D-210: no money, or no answer in time → the same step goes to the next of the three AIs at once.
+      const funds = error instanceof ProviderError && (error.code === "quota" || error.status === 402);
+      const current = project;
+      const switchProvider = async () => {
+        const project = current;
+        const provider = config.route.primary_provider;
+        const fundsOut = funds ? [...new Set([...(project.fundsOut ?? []), provider])] : project.fundsOut;
+        const uncertain = !(error instanceof ProviderError) || error.status === null;
+        await saveStudioProject(job.family_id, id, project, {
+          activeCall: false, pendingModelCall: undefined,
+          // An unanswered call may still be billed: keep its reserve, as the transport retry does.
+          ...(uncertain ? { unresolvedModelCalls: [...(project.unresolvedModelCalls ?? []), pending] } : { heldUsd: Math.max(0, project.heldUsd - reserved) }),
+          providerAvoid: { ...project.providerAvoid, [role]: [...new Set([...(project.providerAvoid?.[role] ?? []), provider])] },
+          ...(fundsOut ? { fundsOut } : {}),
+        });
+        console.warn("studio provider switch", id, role, provider, funds ? "funds" : error instanceof ProviderError ? error.code ?? error.status : "error");
+        return { requeue: true as const, delaySeconds: 1 };
+      };
+      if (project.autonomous && !config.specialist && (funds || (error instanceof ProviderError && error.code === "timeout"))) return switchProvider();
       if (project.autonomous && project.lastTransportRetryHash !== inputHash && error instanceof ProviderError && error.retryable && (error.status === null || error.status >= 500)) {
         await saveStudioProject(job.family_id, id, project, {
           activeCall: false, pendingModelCall: undefined, lastTransportRetryHash: inputHash,
@@ -261,6 +284,8 @@ export async function runStudioStep(job: JobRow, deadline: number) {
         });
         return { requeue: true as const, delaySeconds: 30 };
       }
+      // D-210: an outage that survived one retry, a repeated rate limit or a rejected key → next AI.
+      if (project.autonomous && error instanceof ProviderError && (error.status === null || error.status >= 500 || [401, 403, 404, 429].includes(error.status))) return switchProvider();
       if (error instanceof AiNotConfiguredError || error instanceof BudgetBlockedError || (error instanceof ProviderError && error.status !== null && error.status >= 400 && error.status < 500 && ![408, 409].includes(error.status))) await saveStudioProject(job.family_id, id, project, { activeCall: false, pendingModelCall: undefined, heldUsd: Math.max(0, project.heldUsd - reserved) });
       throw error;
     }
@@ -292,7 +317,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     Object.assign(changes, { plan, state: planComplete ? "plan_ready" : "planning" });
     // D-175: a complete plan first goes to the independent reviewer (next background step).
     if (planComplete && quality.research && (project.planReview?.length ?? 0) < 2) Object.assign(changes, { state: "planning", planReviewDue: true });
-    else if (planComplete && project.autonomous) Object.assign(changes, { state: "generating", phase: "author", cursor: 0 });
+    else if (planComplete && project.autonomous && !studioPlanNeedsApproval(project.request)) Object.assign(changes, { state: "generating", phase: "author", cursor: 0 });
   } else {
     const units = [...project.units];
     if (project.phase === "author") {
@@ -357,9 +382,20 @@ export async function runStudioStep(job: JobRow, deadline: number) {
       });
       return { requeue: true as const };
     }
+    // D-210: three attempts by one AI did not give a usable answer → the next AI tries, with the same diagnostic.
+    const author = result.model.provider, tried = [...new Set([...(project.providerAvoid?.[role] ?? []), author])];
+    if (project.autonomous && diagnostic.category === "content" && project.pendingModelCall?.billed && !project.reviewOnly && studioAlternative([...tried, ...(project.fundsOut ?? [])])) {
+      await saveStudioProject(job.family_id, id, project, {
+        activeCall: false, pendingModelCall: undefined, providerAvoid: { ...project.providerAvoid, [role]: tried },
+        regeneration: { pending: project.pendingModelCall, diagnostic, attempt: 1 },
+      });
+      return { requeue: true as const };
+    }
     await saveStudioProject(job.family_id, id, project, { activeCall: false, state: "failed", failureDiagnostic: diagnostic, error: studioFailureMessage(diagnostic, true) }); return;
   }
-  const next = await saveStudioProject(job.family_id, id, project, { ...changes, pendingModelCall: undefined, regeneration: undefined, failureDiagnostic: undefined, error: changes.error ?? null });
+  const next = await saveStudioProject(job.family_id, id, project, { ...changes, pendingModelCall: undefined, regeneration: undefined, failureDiagnostic: undefined, error: changes.error ?? null,
+    // D-210: the main AI gets the next step again; a provider without money stays skipped.
+    ...(project.providerAvoid?.[role] ? { providerAvoid: { ...project.providerAvoid, [role]: undefined } } : {}) });
   // D-200: «українська + англійська» — the English version starts once the Ukrainian plan is complete.
   // It waits for authoring to begin, so the plan has passed the independent plan review first.
   if (next.request.alsoEnglish && canMakeEnglishVersion(next) && ["author", "design", "review", "repair"].includes(next.phase)) {
@@ -368,7 +404,7 @@ export async function runStudioStep(job: JobRow, deadline: number) {
   if (next.state === "ready" && project.state !== "ready" && !next.publication) await queueStudioDraftDecks(job.family_id, id, next);
   if (studioActive(next.state)) return { requeue: true as const };
 }
-export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }) {
+export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }, media?: StudioRequest["media"]) {
   const project = await readStudioProject(familyId, id);
   if (!project || project.revision !== revision || studioActive(project.state) || (["published", "withdrawn"].includes(project.state) && command !== "revise")) throw new Error("Онови чернетку перед дією.");
   if (project.pendingModelCall && !["retry", "regenerate", "restart"].includes(command)) throw new Error("Спочатку повторно перевір збережену відповідь або явно згенеруй нову; контекст незавершеного виклику не змінено.");
@@ -380,6 +416,9 @@ export async function resumeStudio(familyId: string, id: string, revision: numbe
   if (command === "approve") {
     if (project.state !== "plan_ready" || !plan || plan.lessons.length !== project.request.lessonCount) throw new Error("Перевір план та кількість уроків.");
     await validateStudioSourcePlan(familyId, project, plan);
+    // D-217: screenshots added while reviewing the plan go to every module of the course.
+    if (media?.some(item => !item.path.startsWith(courseMediaPrefix(familyId)))) throw new Error("Скріншот не знайдено серед твоїх завантажень.");
+    if (media !== undefined) changes.request = studioRequestSchema.parse({ ...(changes.request ?? project.request), media: media.length ? media : undefined });
     changes = { ...changes, plan, state: "generating", phase: "author", cursor: 0, units: [], lessonSources: undefined };
   } else if (command === "publish") {
     if (isAdultStudio(project.request)) throw new Error("Курс для дорослих не публікується дитині. Він піде на канал дорослих курсів.");
@@ -456,7 +495,19 @@ export async function pauseStudio(familyId: string, id: string, revision: number
 }
 export async function failStudioStep(job: JobRow, error: unknown) {
   const id = String(job.payload.projectId ?? ""); const project = await readStudioProject(job.family_id, id);
-  if (project && project.token === job.payload.token && studioActive(project.state)) await saveStudioProject(job.family_id, id, project, { state: "failed", failureDiagnostic: studioFailureDiagnostic(error, project.phase), error: error instanceof ProviderError ? studioFailureMessage(studioFailureDiagnostic(error, project.phase), false) : safeStageError(error) });
+  if (!project || project.token !== job.payload.token || !studioActive(project.state)) return;
+  if (error instanceof StudioNoProviderError) {
+    // D-210: every AI was tried. Name the ones without money: the parent tops up, the supervisor continues.
+    const funds = project.fundsOut ?? [];
+    const diagnostic = { phase: project.phase, code: funds.length ? "STUDIO-AI-FUNDS" : "STUDIO-AI-ALL-PROVIDERS", paths: [], category: "processing" as const, at: new Date().toISOString(), ...(funds[0] ? { provider: funds[0] } : {}) };
+    const names = (list: string[]) => list.map(item => STUDIO_PROVIDER_NAMES[item] ?? item).join(", ");
+    const message = funds.length
+      ? `STUDIO-AI-FUNDS · етап ${project.phase}: закінчились кошти в ${names(funds)}${error.tried.some(item => !funds.includes(item)) ? `; ${names(error.tried.filter(item => !funds.includes(item)))} теж не відповів` : ""}. Готові частини збережено. Поповни баланс — підготовка продовжиться сама протягом години (або натисни «Перезапустити»).`
+      : `STUDIO-AI-ALL-PROVIDERS · етап ${project.phase}: жоден із трьох ШІ (${names(error.tried)}) зараз не відповів. Готові частини збережено; підготовка автоматично повториться за кілька хвилин.`;
+    await saveStudioProject(job.family_id, id, project, { state: "failed", activeCall: false, failureDiagnostic: diagnostic, error: message });
+    return;
+  }
+  await saveStudioProject(job.family_id, id, project, { state: "failed", failureDiagnostic: studioFailureDiagnostic(error, project.phase), error: error instanceof ProviderError ? studioFailureMessage(studioFailureDiagnostic(error, project.phase), false) : safeStageError(error) });
 }
 /** Project-specific CAS claim: does not start unrelated ingest/warmup jobs. Compatible with generic claim_jobs leases. */
 export async function runStudioQueue(familyId: string, projectId: string, token: string, budgetMs = 255000) {

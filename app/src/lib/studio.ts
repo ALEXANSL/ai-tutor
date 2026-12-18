@@ -27,6 +27,8 @@ export const studioRequestSchema = z.object({
   versionOf: z.string().uuid().optional(),
   /** D-203: the author's own screenshots for the course's presentations (each with what it shows). */
   media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional(),
+  /** D-220: the ElevenLabs voice that narrates every module of this course (else the family default). */
+  voiceId: z.string().regex(/^[A-Za-z0-9]{20}$/u).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.media?.length && value.output !== "presentation") ctx.addIssue({ code: "custom", message: "Свої скріншоти потрапляють лише в озвучені презентації." });
   if (value.audience === "adult" && (value.mode !== "course" || value.subjectId || value.topicId || value.targetLanguage)) ctx.addIssue({ code: "custom", message: "Курс для дорослих не прив’язується до шкільного предмета чи уроку." });
@@ -86,6 +88,12 @@ export interface StudioProject {
   planReview?: { round: number; verdict: QualityReview["verdict"]; scores: QualityReview["scores"]; report: string; issues: number; forAlex: QualityReview["issues"]; model: string }[];
   planFixes?: string;
   unavailableSpecialists?: string[];
+  /** D-210: providers that failed for a role (timeout, outage, no funds): the next call of that role uses another of the three. */
+  providerAvoid?: Partial<Record<string, string[]>>;
+  /** D-210: providers that answered «no money» (quota / 402) while this project was being prepared. */
+  fundsOut?: string[];
+  /** D-210: automatic restarts made by the supervisor for the stopped step `key` (phase:cursor). */
+  autoRecovery?: { key: string; count: number; at: string };
   lastTransportRetryHash?: string;
   lastRateLimitRetryHash?: string;
   pendingModelCall?: StudioPendingModelCall;
@@ -162,3 +170,13 @@ export function studioCanAutoResumeReview(project: Pick<StudioProject, "state" |
 export const isAdultStudio = (request: Pick<StudioRequest, "audience">) => request.audience === "adult";
 /** D-200: the whole course is in English (screen, voice and quizzes). */
 export const isEnglishStudio = (request: Pick<StudioRequest, "audience" | "language">) => request.audience === "adult" && request.language === "en";
+/**
+ * D-217 (Alex 2026-12-18): a course stops after its plan. The parent reviews the plan, adds screenshots,
+ * then approves; only then do the lessons or presentation modules start. A language version follows the
+ * already approved plan, and single lessons (school week, extensions) keep running on their own.
+ */
+export const studioPlanNeedsApproval = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience" | "versionOf">) =>
+  request.mode === "course" && request.lessonCount > 1 && !request.versionOf;
+/** A «Майстерня курсів» course (its presentations are course modules; see studioDeckCourse). */
+export const studioIsCourse = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience">) =>
+  request.audience === "adult" || (request.mode === "course" && request.lessonCount > 1);
