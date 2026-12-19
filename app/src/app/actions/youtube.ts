@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
 import { forgetYouTube, updateYouTubeSettings } from "@/server/youtube/settings";
 import { keepChannelTidy } from "@/server/youtube/agent";
+import { setUpAdultChannel } from "@/server/youtube/adult-channel";
 import { YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { DAILY_UPLOAD_CHOICES, dailyUploads } from "@/lib/youtube-pacing";
 
@@ -16,6 +17,14 @@ export async function saveYouTubeOptions(form: FormData) {
   const update = (DAILY_UPLOAD_CHOICES as readonly number[]).includes(daily) ? { dailyUploads: dailyUploads(daily) } : {};
   await updateYouTubeSettings(familyId, { auto: form.get("auto") === "on", privacy, ...update });
   revalidatePath("/parent/youtube");
+}
+
+/** D-232: «Оформити канал ще раз»: About, keywords and watermark of the adult courses channel. */
+export async function setUpAdultYouTube() {
+  const { familyId } = await requireParentAccess();
+  await setUpAdultChannel(familyId, true);
+  revalidatePath("/parent/youtube");
+  redirect("/parent/youtube#adult-channel");
 }
 
 /** D-228: the adult courses channel has its own connection and its own «Відключити». */

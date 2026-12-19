@@ -6,6 +6,7 @@
  *   (the module's cheat sheet), chapters and the channel footer.
  */
 import { publicTextProblem } from "./youtube-public-text";
+import { KIDS_CHANNEL_URL } from "./adult-channel";
 
 export interface CaptionSlide { narration: string; seconds: number }
 
@@ -101,7 +102,7 @@ export function modulePrompts(slides: ModuleSlide[]): string[] {
   return out;
 }
 
-export const ADULT_FOOTER = "Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. Підписуйтеся, щоб не пропустити наступні модулі.";
+export const ADULT_FOOTER = `Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. Підписуйтеся, щоб не пропустити наступні модулі.\nКурс підготував тато, а не сертифікований викладач; це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси.\nУроки для дітей шкільного віку: ${KIDS_CHANNEL_URL}`;
 
 /** The description of a module video (chapters are added by the caller, they need the audio lengths). */
 export function moduleDescription(input: { title: string; course: string; slides: ModuleSlide[] }): string {

@@ -1,0 +1,57 @@
+/**
+ * D-232 (Alex 2026-12-19): the public texts of the adult courses channel @AI-TUTOR-EDU. Pure, no AI:
+ * the channel's About, its search keywords, each course playlist's description and each module's
+ * video title. Never built from the parent's brief or the course plan's notes (D-171f): only the
+ * course title and the module titles, which are public anyway.
+ * Rules: honest story (a dad, not a certified teacher, no official curricula), not for kids,
+ * modules «Модуль N.», the channel is spoken «Ей-Ай Тьютор Еду».
+ */
+import { FEEDBACK_EMAIL } from "./youtube-metadata";
+import { publicTextProblem } from "./youtube-public-text";
+
+export const KIDS_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-UA";
+export const ADULT_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-EDU";
+
+/** Bump when the About, keywords or watermark change: the app sets them again on the next upload. */
+export const ADULT_CHANNEL_SETUP_VERSION = 1;
+
+/** YouTube allows at most 1000 characters in a channel description. */
+export const ADULT_CHANNEL_ABOUT = [
+  "AI Tutor Edu: короткі практичні курси українською про штучний інтелект і цифрову безпеку для дорослих. Без зайвих термінів, на реальних прикладах, які можна одразу повторити.",
+  "Перший курс: ChatGPT з нуля для щоденних справ. Далі: Claude, Gemini, безпека в інтернеті, шахрайські схеми, безпечні покупки й оплати.",
+  "Я тато, а не сертифікований викладач: спершу робив уроки для доньки, тепер ділюся тим, що сам щодня застосовую. Це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси. Штучний інтелект помиляється: важливе перевіряйте.",
+  "Дивіться плейлист курсу по порядку, від «Модуль 1». У кожному відео субтитри, розділи й запити в описі, які можна скопіювати.",
+  `Уроки для дітей: ${KIDS_CHANNEL_URL}`,
+  `Питання й ідеї курсів: ${FEEDBACK_EMAIL}`,
+].join("\n\n");
+
+/** Short channel-wide search phrases (YouTube: comma-separated, ≤ 500 characters). */
+export const ADULT_CHANNEL_KEYWORDS = [
+  "штучний інтелект", "ChatGPT українською", "курс ChatGPT", "ChatGPT для початківців", "як користуватися ChatGPT",
+  "ШІ для початківців", "нейромережі для початківців", "промпти українською", "запити до ChatGPT", "ШІ у повсякденному житті",
+  "Claude", "Gemini", "цифрова безпека", "кібербезпека для початківців", "безпека в інтернеті", "шахрайство в інтернеті",
+  "курси українською", "навчання для дорослих", "AI Tutor Edu",
+];
+
+/** The video title of a module: «Модуль N. …» plus the course's short name when it fits (search). */
+export function moduleVideoTitle(title: string, course: string): string {
+  const clean = title.replace(/\s+/g, " ").trim();
+  const short = course.split(/[:—|]/u)[0]!.replace(/\s+/g, " ").trim();
+  const withCourse = short && !clean.toLowerCase().includes(short.toLowerCase()) ? `${clean} | ${short}` : clean;
+  return withCourse.length <= 100 && !publicTextProblem(withCourse, "title") ? withCourse : clean.slice(0, 100);
+}
+
+/** The course playlist's description: what it is, the modules in order, how to watch, the honest note. */
+export function coursePlaylistAbout(course: string, modules: string[]): string {
+  const list = modules.map(m => m.replace(/\s+/g, " ").trim()).filter(m => m && !publicTextProblem(m, "title"))
+    .map((m, i) => /^Модуль\s+\d+\./u.test(m) ? m : `Модуль ${i + 1}. ${m}`);
+  const parts = [
+    `«${course}»: практичний курс українською для дорослих. Короткі модулі з реальними прикладами, які можна повторити у себе.`,
+    list.length ? `Модулі по порядку:\n${list.join("\n")}` : "",
+    "Дивіться по порядку, від «Модуль 1». У кожному відео є субтитри й розділи, а в описі запити з відео, які можна скопіювати.",
+    "Курс підготував тато, а не сертифікований викладач; це не офіційна програма навчання. Відповіді штучного інтелекту можуть містити помилки: важливе перевіряйте.",
+    `Канал AI Tutor Edu: ${ADULT_CHANNEL_URL}`,
+  ];
+  const text = parts.filter(Boolean).join("\n\n");
+  return text.length <= 4900 ? text : parts.filter((p, i) => p && i !== 1).join("\n\n");
+}

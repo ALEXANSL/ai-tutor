@@ -69,6 +69,8 @@ export interface YouTubeSettings {
   shortsBackfill?: number;
   /** D-228 (adult channel): course studio project id -> its playlist and the modules still to upload, in order. */
   courses?: Record<string, { title: string; playlistId?: string; queue: string[] }>;
+  /** D-232 (adult channel): About, keywords and watermark set in this ADULT_CHANNEL_SETUP_VERSION; the trailer video. */
+  setup?: { version: number; at: string; error?: string; trailer?: string };
 }
 
 function rowId(familyId: string, kind: YouTubeChannelKind = "kids") {

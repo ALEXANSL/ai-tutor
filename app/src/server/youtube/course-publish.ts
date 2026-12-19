@@ -2,7 +2,6 @@ import "server-only";
 import type { DeckYouTube, NarratedDeck } from "@/lib/narrated-deck";
 import { isAdultDeck, isEnglishDeck } from "@/lib/narrated-deck";
 import { captionsSrt, moduleDescription, moduleTags } from "@/lib/course-youtube";
-import { publicTextProblem } from "@/lib/youtube-public-text";
 import { withChapters } from "@/lib/youtube-metadata";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck } from "@/server/decks/store";
@@ -13,6 +12,8 @@ import { readStudioProject } from "@/server/studio/store";
 import { addToPlaylist, createPlaylist, describePlaylist, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { lessonChapters, slideSeconds } from "./chapters";
+import { coursePlaylistAbout, moduleVideoTitle } from "@/lib/adult-channel";
+import { setAdultTrailerOnce, setUpAdultChannel } from "./adult-channel";
 
 /**
  * D-228 (Alex 2026-12-18): adult course modules go to the adult courses channel (@AI-TUTOR-EDU), never
@@ -97,6 +98,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
   if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
   const access = await youtubeAccessToken(refresh);
   if (deck.video?.state !== "ready" || !deck.video.at) throw new Error("Відео модуля ще не готове.");
+  // D-232: the channel's About, keywords and watermark (once per version; never stops the upload).
+  await setUpAdultChannel(family).catch(e => console.error(`adult channel setup failed: ${(e as Error).message}`));
   const found = courseOf(settings, id);
   const courseTitle = found?.[1].title ?? "Курс";
   const plan = deck.generated?.plan?.slides ?? [];
@@ -107,7 +110,7 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     const seconds = await slideSeconds(family, id, deck).catch(() => null);
     const chapters = seconds ? await lessonChapters(family, id, deck, seconds) : "";
     const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
-      title: deck.title.slice(0, 100),
+      title: moduleVideoTitle(deck.title, courseTitle),
       description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan }), chapters),
       tags: moduleTags(deck.title, courseTitle),
       privacy: settings.privacy,
@@ -140,8 +143,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     if (!playlistId) {
       playlistId = await createPlaylist(access, course.title, settings.privacy);
       const project = await readStudioProject(family, projectId).catch(() => null);
-      const overview = project?.plan?.overview?.replace(/\s+/g, " ").trim().slice(0, 1500) ?? "";
-      const about = overview && !publicTextProblem(overview) ? overview : `Практичний курс «${course.title}» українською: короткі модулі з прикладами, які можна повторити.`;
+      // D-232: never the plan's overview (it holds the team's notes on method): the title and module titles only.
+      const about = coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? []);
       await describePlaylist(access, playlistId, course.title, about).catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
       const fresh = await getYouTubeSettings(family, "adult");
       const current = fresh?.courses?.[projectId] ?? course;
@@ -150,6 +153,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     playlistItemId = await addToPlaylist(access, playlistId, y.videoId);
   }
   await save(family, id, { ...y, state: "ready", playlistId, playlistItemId, error: undefined, failures: 0, at: new Date().toISOString() });
+  // D-232: module 1 of the first course on the channel is the trailer for visitors who have not subscribed.
+  if (y.videoId && found && studioDeckId(family, found[0], 0) === id) await setAdultTrailerOnce(family, access, y.videoId);
 
   // Next module of the course: out of the line, and the new head starts if its video is ready.
   const latest = await getYouTubeSettings(family, "adult");
