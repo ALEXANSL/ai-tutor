@@ -174,11 +174,12 @@ export const isAdultStudio = (request: Pick<StudioRequest, "audience">) => reque
 export const isEnglishStudio = (request: Pick<StudioRequest, "audience" | "language">) => request.audience === "adult" && request.language === "en";
 /**
  * D-217 (Alex 2026-12-18): a course stops after its plan. The parent reviews the plan, adds screenshots,
- * then approves; only then do the lessons or presentation modules start. A language version follows the
- * already approved plan, and single lessons (school week, extensions) keep running on their own.
+ * then approves; only then do the lessons or presentation modules start. Single lessons (school week,
+ * extensions) keep running on their own. D-234 (Alex 2026-12-19): the English version stops after its plan
+ * too: its examples are adapted for an English-speaking audience and it gets its own screenshots.
  */
 export const studioPlanNeedsApproval = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience" | "versionOf">) =>
-  request.mode === "course" && request.lessonCount > 1 && !request.versionOf;
+  request.mode === "course" && request.lessonCount > 1;
 /** A «Майстерня курсів» course (its presentations are course modules; see studioDeckCourse). */
 export const studioIsCourse = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience">) =>
   request.audience === "adult" || (request.mode === "course" && request.lessonCount > 1);

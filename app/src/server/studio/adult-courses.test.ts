@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./store", () => ({ readStudioProject: vi.fn(), saveStudioProject: vi.fn(), createStudioProject: vi.fn(), STUDIO_STEP: "studio.step" }));
-import { studioRequestSchema, type StudioLesson } from "@/lib/studio";
+import { studioPlanNeedsApproval, studioRequestSchema, type StudioLesson } from "@/lib/studio";
 import { studioLessonFixture, studioPlanFixture, studioProjectFixture } from "./__fixtures__/project";
 import { canMakeEnglishVersion, englishVersionId, englishVersionRequest } from "./language-versions";
 import { studioAudienceRules } from "./prompts";
@@ -62,6 +62,11 @@ describe("D-200 adult courses", () => {
     expect(request.alsoEnglish).toBeUndefined();
     expect(request.sourceText).toContain(studioPlanFixture.lessons[0]!.title);
     expect(request.sourceText).toContain("Мої нотатки");
+    // D-234: local examples are adapted; Ukrainian screenshots and voice stay with the Ukrainian course; the plan stops for review.
+    expect(request.sourceText).toContain("Lviv");
+    const withShots = englishVersionRequest(ukId, { ...project, request: { ...project.request, output: "presentation", voiceId: "A".repeat(20), media: [{ path: "course-media/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.png", caption: "Модуль 1. Головний екран" }] } });
+    expect(withShots.media).toBeUndefined(); expect(withShots.voiceId).toBeUndefined();
+    expect(studioPlanNeedsApproval({ ...request, mode: "course", lessonCount: 18 })).toBe(true);
     expect(englishVersionId(ukId)).toBe(englishVersionId(ukId.toUpperCase()));
     expect(canMakeEnglishVersion({ ...project, languageVersions: { en: englishVersionId(ukId) } })).toBe(false);
     expect(canMakeEnglishVersion(adult({ language: "en" }))).toBe(false);
