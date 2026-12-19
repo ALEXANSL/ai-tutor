@@ -5,6 +5,7 @@ import { CourseManageActions } from "./CourseManageActions";
 import type { CourseAudience, StudioCourse } from "@/lib/course-studio";
 import { makeEnglishVersionAction } from "@/app/actions/course-studio";
 import { PendingButton } from "@/components/parent/PendingButton";
+import { CourseLanguageBadge } from "./CourseLanguage";
 
 const EMPTY = {
   child: { title: "Тут з’являться курси для дітей", text: "Курс — це кілька уроків по порядку на одну тему: наприклад, «Динозаври: від яйця до вимирання» на 8 уроків. Назви тему, а Майстерня складе план і підготує всі уроки." },
@@ -18,7 +19,9 @@ export function CourseList({ courses, audience = "child" }: { courses: StudioCou
     <p className="mt-2 max-w-2xl text-sm text-p-muted">{EMPTY[audience].text}</p>
   </section>;
   const titles = new Map(courses.map(course => [course.id, course.title]));
-  const active = courses.filter(course => !course.archived), archived = courses.filter(course => course.archived);
+  // D-235: the English version stands right after its Ukrainian course, so the pair is seen together.
+  const paired = pairVersions(courses);
+  const active = paired.filter(course => !course.archived), archived = paired.filter(course => course.archived);
   const card = (course: StudioCourse) => {
     const m = course.moduleCounts;
     const ready = m ? m.ready : course.ready, total = m ? m.total : course.total;
@@ -27,11 +30,11 @@ export function CourseList({ courses, audience = "child" }: { courses: StudioCou
     return <li key={course.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-p-line bg-p-surface p-5">
       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
         <span role="status" className={`rounded-full px-2.5 py-0.5 ${courseStatusTone[course.status.key]}`}>{course.status.label}</span>
-        {adult && <span className="rounded-full border border-p-line px-2.5 py-0.5">{course.language === "en" ? "🇬🇧 English" : "🇺🇦 Українська"}</span>}
+        {adult && <CourseLanguageBadge language={course.language} />}
         {course.subjectName && !adult && <span className="text-p-muted">{course.subjectName}</span>}
       </div>
       <h3 className="break-words text-lg font-bold">{course.title}</h3>
-      {course.versionOf && <p className="-mt-2 text-xs text-p-muted">Англійська версія курсу{titles.has(course.versionOf) ? ` «${titles.get(course.versionOf)}»` : ""}</p>}
+      {course.versionOf && <p className="-mt-2 text-xs text-p-muted">Англійська версія курсу {titles.has(course.versionOf) ? <a href={`#course-${course.versionOf}`} className="font-bold text-p-primary">«{titles.get(course.versionOf)}»</a> : ""}</p>}
       <div>
         <div className="flex justify-between gap-2 text-sm"><span>{m ? <>Модулі: <b>{moduleSummary(m)}</b></> : <>Готово уроків: <b>{ready} з {total}</b></>}</span><span className="text-p-muted">${course.spentUsd.toFixed(2)}</span></div>
         <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-p-bg" role="progressbar" aria-label={`Готово ${ready} з ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={ready}><div className="h-full rounded-full bg-p-primary" style={{ width: `${percent}%` }} /></div>
@@ -59,4 +62,12 @@ export function CourseList({ courses, audience = "child" }: { courses: StudioCou
       <p className="mb-3 text-sm text-p-muted">Курси в архіві нічого не готують і не витрачають. Їх можна повернути або видалити.</p>
       <ul className="grid gap-4 md:grid-cols-2">{archived.map(card)}</ul></details>}
   </>;
+}
+
+/** D-235: each English version goes right after its Ukrainian course; the rest keeps its order. */
+export function pairVersions<T extends { id: string; versionOf: string | null }>(courses: T[]): T[] {
+  const ids = new Set(courses.map(course => course.id));
+  const versions = new Map<string, T[]>();
+  for (const course of courses) if (course.versionOf && ids.has(course.versionOf)) versions.set(course.versionOf, [...versions.get(course.versionOf) ?? [], course]);
+  return courses.flatMap(course => course.versionOf && ids.has(course.versionOf) ? [] : [course, ...versions.get(course.id) ?? []]);
 }
