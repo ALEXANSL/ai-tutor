@@ -9,7 +9,7 @@ import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
 import { readStudioProject } from "@/server/studio/store";
-import { addToPlaylist, createPlaylist, describePlaylist, setThumbnail, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { addToPlaylist, createPlaylist, describePlaylist, longUploadsAllowed, setThumbnail, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { lessonChapters, slideSeconds } from "./chapters";
 import { lessonThumbnail } from "./thumbnail";
@@ -24,6 +24,8 @@ import { setAdultTrailerOnce, setUpAdultChannel } from "./adult-channel";
  * subtitles, chapters and the requests from its slides in the description. A module whose video is
  * not ready yet waits at the head of the line and goes up as soon as its MP4 is rendered.
  */
+
+const NOT_VERIFIED = "Канал AI-TUTOR-EDU ще не підтверджений, а без цього YouTube не приймає відео довші за 15 хвилин. Підтверди канал на youtube.com/verify і натисни «Викласти курс на YouTube» ще раз.";
 
 type Course = NonNullable<YouTubeSettings["courses"]>[string];
 
@@ -62,6 +64,9 @@ async function startHead(family: string, course: Course) {
 export async function queueCourseOnYouTube(family: string, projectId: string) {
   const settings = await getYouTubeSettings(family, "adult");
   if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new Error("Спершу підключи канал дорослих курсів AI-TUTOR-EDU у Майстерні YouTube.");
+  const refresh = openToken(settings.token);
+  if (!refresh) throw new Error("Підключи канал AI-TUTOR-EDU ще раз у Майстерні YouTube.");
+  if (!(await longUploadsAllowed(await youtubeAccessToken(refresh)))) throw new Error(NOT_VERIFIED);
   const project = await readStudioProject(family, projectId);
   if (!project?.plan) throw new Error("Курс не знайдено.");
   const ids = project.plan.lessons.map((_, index) => studioDeckId(family, projectId, index));
@@ -113,6 +118,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
   if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
   const access = await youtubeAccessToken(refresh);
   if (deck.video?.state !== "ready" || !deck.video.at) throw new Error("Відео модуля ще не готове.");
+  // D-232b: never upload a module the channel cannot take (YouTube rejects it only after the upload).
+  if (y.videoAt !== deck.video.at && !(await longUploadsAllowed(access))) throw new Error(NOT_VERIFIED);
   // D-232: the channel's About, keywords and watermark (once per version; never stops the upload).
   await setUpAdultChannel(family).catch(e => console.error(`adult channel setup failed: ${(e as Error).message}`));
   const found = courseOf(settings, id);
