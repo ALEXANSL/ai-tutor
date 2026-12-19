@@ -19,7 +19,7 @@ export const ADULT_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-EDU";
 export const ADULT_CHANNEL_ID = "UC93eNHWg3JODEtn1Y25D6eA";
 
 /** Bump when the About, keywords or watermark change: the app sets them again on the next upload. */
-export const ADULT_CHANNEL_SETUP_VERSION = 1;
+export const ADULT_CHANNEL_SETUP_VERSION = 2;
 
 /** YouTube allows at most 1000 characters in a channel description. */
 export const ADULT_CHANNEL_ABOUT = [
@@ -29,6 +29,18 @@ export const ADULT_CHANNEL_ABOUT = [
   "Дивіться плейлист курсу по порядку, від «Модуль 1». У кожному відео субтитри, розділи й запити в описі, які можна скопіювати.",
   `Уроки для дітей: ${KIDS_CHANNEL_URL}`,
   `Питання й ідеї курсів: ${FEEDBACK_EMAIL}`,
+].join("\n\n");
+
+/**
+ * D-232c (Alex 2026-12-19): the English About, set as the channel's «en» translation. YouTube shows it
+ * to viewers whose YouTube language is English; Ukrainian viewers keep the Ukrainian About.
+ */
+export const ADULT_CHANNEL_ABOUT_EN = [
+  "AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults, in English and Ukrainian. No jargon, just real examples you can repeat right away.",
+  "First course: ChatGPT from scratch for everyday tasks. Next: Claude, Gemini, online safety, scams, safe shopping and payments.",
+  "I'm a dad, not a certified teacher: I started by making lessons for my daughter and now share what I use every day. This is not an official curriculum and not material from the companies behind these services. AI makes mistakes, so double-check what matters.",
+  "Watch each course playlist in order, from Module 1. Every video has subtitles, chapters and copyable prompts in the description.",
+  `Questions and course ideas: ${FEEDBACK_EMAIL}`,
 ].join("\n\n");
 
 /** Short channel-wide search phrases (YouTube: comma-separated, ≤ 500 characters). */

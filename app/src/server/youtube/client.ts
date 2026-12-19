@@ -192,6 +192,23 @@ export async function describePlaylist(access: string, playlistId: string, title
  * family story ("Я тато…") is set to the current one; any other text of the parent's stays, with the
  * story added on top once. Their own keywords stay.
  */
+/**
+ * D-232c: an English (or other) translation of the channel's About; YouTube picks it by the viewer's
+ * language. The name stays the channel's own (the owner may rename it in Studio).
+ */
+export async function setChannelLocalization(access: string, language: string, description: string, fetchImpl: typeof fetch = fetch) {
+  type Localized = Record<string, { title: string; description: string }>;
+  const json = await call<{ items?: { id: string; snippet?: { title?: string }; localizations?: Localized }[] }>(access, "GET", "channels?part=snippet,localizations&mine=true", null, fetchImpl);
+  const item = json.items?.[0];
+  const title = item?.snippet?.title;
+  if (!item || !title) return false;
+  const current = item.localizations?.[language];
+  if (current?.title === title && current.description === description) return false;
+  assertPublicText({ description });
+  await call(access, "PUT", "channels?part=localizations", { id: item.id, localizations: { ...(item.localizations ?? {}), [language]: { title, description } } }, fetchImpl);
+  return true;
+}
+
 /** Clean, short, comma-separated channel keywords within YouTube's 500 characters. */
 export function channelKeywordList(keywords: string[]) {
   const clean = keywords.map(k => k.replace(/["'«»<>,:;|]/g, " ").replace(/\s+/g, " ").trim().toLowerCase())

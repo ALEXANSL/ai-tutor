@@ -23,7 +23,7 @@ YouTube API **не дозволяє** змінити аватар, банер, �
 ## Опис каналу (UA, ставить застосунок; ≤ 1000 знаків)
 Див. `ADULT_CHANNEL_ABOUT` у `app/src/lib/adult-channel.ts` — це єдине джерело правди.
 
-## Опис каналу (EN, для майбутньої англійської версії; вставляти вручну як переклад у Studio → «Основна інформація» → «Додати мову»)
+## Опис каналу (EN): ставить застосунок як англійський переклад (D-232c, `ADULT_CHANNEL_ABOUT_EN`); YouTube показує його глядачам з англійською мовою інтерфейсу
 > AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults. No jargon, just real examples you can repeat right away.
 >
 > First course: ChatGPT from scratch for everyday tasks. Next: Claude, Gemini, online safety, scams, safe shopping and payments.

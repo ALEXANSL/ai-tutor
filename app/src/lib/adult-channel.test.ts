@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_KEYWORDS, coursePlaylistAbout, moduleVideoTitle } from "./adult-channel";
+import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ABOUT_EN, ADULT_CHANNEL_KEYWORDS, coursePlaylistAbout, moduleVideoTitle } from "./adult-channel";
 import { ADULT_FOOTER } from "./course-youtube";
 import { publicTextProblem } from "./youtube-public-text";
 
@@ -7,7 +7,7 @@ const COURSE = "ChatGPT для повсякденного життя: від п�
 
 describe("adult channel public texts (D-232)", () => {
   it("pass the public text gate and keep the honest story", () => {
-    for (const text of [ADULT_CHANNEL_ABOUT, ADULT_FOOTER, coursePlaylistAbout(COURSE, ["Знайомство: що ChatGPT вміє, а чого ні", "Безпека і приватність"])]) {
+    for (const text of [ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ABOUT_EN, ADULT_FOOTER, coursePlaylistAbout(COURSE, ["Знайомство: що ChatGPT вміє, а чого ні", "Безпека і приватність"])]) {
       expect(publicTextProblem(text)).toBeNull();
       expect(text).not.toMatch(/НУШ|за програмою/u);
     }
@@ -15,6 +15,8 @@ describe("adult channel public texts (D-232)", () => {
     expect(ADULT_CHANNEL_ABOUT).toContain("https://www.youtube.com/@AI-TUTOR-UA");
     expect(ADULT_FOOTER).toContain("https://www.youtube.com/@AI-TUTOR-UA");
     expect(ADULT_CHANNEL_ABOUT.length).toBeLessThan(1000);
+    expect(ADULT_CHANNEL_ABOUT_EN.length).toBeLessThan(1000);
+    expect(ADULT_CHANNEL_ABOUT_EN).toMatch(/a dad, not a certified teacher/);
   });
 
   it("keywords are short phrases that fit YouTube's limit", () => {
