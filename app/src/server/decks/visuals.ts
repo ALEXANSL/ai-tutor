@@ -114,21 +114,21 @@ async function commonsPhoto(family: string, query: string): Promise<SlideVisual 
   return { kind: "photo", path, credit: parts.slice(0, -1).join(" · "), sourceUrl: parts.at(-1) };
 }
 
-async function placeMap(family: string, slide: LessonSlide): Promise<SlideVisual | undefined> {
+async function placeMap(family: string, slide: LessonSlide, course?: DeckCourse): Promise<SlideVisual | undefined> {
   const places = validPlaces(slide.places);
   if (!places.length) return;
   try {
     const { bytes, labels } = await renderPlaceMap(places);
     const path = `deck-images/${family}/${createHash("sha256").update(`deck-map-v2\n${JSON.stringify(places)}`).digest("hex")}.jpg`;
     await save(path, bytes);
-    return { kind: "map", path, labels, credit: "Карта: Natural Earth (суспільне надбання)" };
+    return { kind: "map", path, labels, credit: course?.language === "en" ? "Map: Natural Earth (public domain)" : "Карта: Natural Earth (суспільне надбання)" };
   } catch { return; }
 }
 
 /** A map saved before the 2026-12-14 frame fix whose places lie outside the picture is drawn again
  * (free: code draws it); if that fails, the slide keeps no picture rather than stopping the deck. */
-export async function redrawBrokenMap(family: string, slide: LessonSlide): Promise<SlideVisual> {
-  return await placeMap(family, slide) ?? { kind: "none" };
+export async function redrawBrokenMap(family: string, slide: LessonSlide, course?: DeckCourse): Promise<SlideVisual> {
+  return await placeMap(family, slide, course) ?? { kind: "none" };
 }
 
 /** D-155: re-laying out an old deck (no paid pictures) still keeps its real photos: a slide saved
@@ -159,7 +159,7 @@ export async function prepareSlideVisual(family: string, deckId: string, lessonT
     return picture?.path ? { kind: "diagram", path: picture.path, credit: picture.credit } : { kind: "diagram" };
   }
   const order = slide.visualType === "none" ? []
-    : slide.visualType === "map" ? [() => placeMap(family, slide), ai, photo]
+    : slide.visualType === "map" ? [() => placeMap(family, slide, course), ai, photo]
     : slide.visualType === "photo" ? [photo, ai]
     : [ai];
   for (const next of order) { const visual = await next(); if (visual) return visual; }

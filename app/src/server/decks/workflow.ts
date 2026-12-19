@@ -120,7 +120,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       const brokenMaps = plan.slides.flatMap((slide, index) => slide.visual?.kind === "map" && !labelsOnMap(slide.visual.labels) ? [index] : []);
       if (brokenMaps.length) {
         const slides = [...plan.slides];
-        for (const index of brokenMaps) slides[index] = { ...slides[index]!, visual: await redrawBrokenMap(family, slides[index]!) };
+        for (const index of brokenMaps) slides[index] = { ...slides[index]!, visual: await redrawBrokenMap(family, slides[index]!, deck.generated?.course) };
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }

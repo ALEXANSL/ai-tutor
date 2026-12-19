@@ -450,9 +450,9 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       if (s.visual?.kind === "screen" && bytes) {
         const box = await contain(bytes, (W - 1.2) * 0.58, H - 2.0 - 0.8);
         page.addImage({ data: data(box.bytes), x: 0.6, y: 2.0, w: box.w, h: box.h, altText: s.caption });
-        fit("Скріншот автора курсу", 0.6, Math.min(H - 0.55, 2.05 + box.h), box.w, 0.3, 11, { color: "6B6862" });
-        drawExample(deck, page, fit, s.example, 0.6 + box.w + 0.3, 2.0, W - 1.2 - box.w - 0.3, H - 2.0 - 0.7);
-      } else drawExample(deck, page, fit, s.example, 0.6, 2.0, W - 1.2, H - 2.0 - 0.7);
+        fit(english ? "Screenshot: course author" : "Скріншот автора курсу", 0.6, Math.min(H - 0.55, 2.05 + box.h), box.w, 0.3, 11, { color: "6B6862" });
+        drawExample(deck, page, fit, s.example, 0.6 + box.w + 0.3, 2.0, W - 1.2 - box.w - 0.3, H - 2.0 - 0.7, english);
+      } else drawExample(deck, page, fit, s.example, 0.6, 2.0, W - 1.2, H - 2.0 - 0.7, english);
       counter(deck, page, fit, i + 1, total, false);
       notes();
       continue;
@@ -612,8 +612,9 @@ function windowDots(deck: pptxgen, page: Page, x: number, y: number) {
   ["FF7A50", "FFC53D", "2EC4B6"].forEach((color, n) => page.addShape(deck.ShapeType.ellipse, { x: x + n * 0.24, y, w: 0.15, h: 0.15, fill: { color }, line: { transparency: 100 } }));
 }
 
-export function drawExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number) {
-  if (example.kind === "text") return drawTextExample(deck, page, fit, example, x, y, w, h);
+/** D-237: `english` draws the fixed labels (example, output, AI answer) in English for an English course. */
+export function drawExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number, english = false) {
+  if (example.kind === "text") return drawTextExample(deck, page, fit, example, x, y, w, h, english);
   const html = /^(html?)$/iu.test(example.language);
   const preview = example.showResult && html && looksLikeHtml(example.source) ? htmlPreview(example.source) : undefined;
   const output = example.showResult && !preview ? example.result.trim() : "";
@@ -621,7 +622,7 @@ export function drawExample(deck: pptxgen, page: Page, fit: SlideText, example: 
   const codeW = side ? Math.min(w * 0.62, 7.6) : w;
   drawCode(deck, page, example, x, y, codeW, h);
   if (side && preview) drawBrowser(deck, page, preview, FILE_NAMES[example.language] ?? "index.html", x + codeW + 0.3, y, w - codeW - 0.3, h);
-  else if (side) drawConsole(deck, page, output, x + codeW + 0.3, y, w - codeW - 0.3, h);
+  else if (side) drawConsole(deck, page, output, x + codeW + 0.3, y, w - codeW - 0.3, h, english);
 }
 
 function drawCode(deck: pptxgen, page: Page, example: SlideExample, x: number, y: number, w: number, h: number) {
@@ -702,10 +703,10 @@ function drawBrowser(deck: pptxgen, page: Page, preview: HtmlPreview, file: stri
   }
 }
 
-function drawConsole(deck: pptxgen, page: Page, output: string, x: number, y: number, w: number, h: number) {
+function drawConsole(deck: pptxgen, page: Page, output: string, x: number, y: number, w: number, h: number, english = false) {
   page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.18, fill: { color: "101318" }, line: { transparency: 100 },
     shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.25 } });
-  page.addText("Результат", { x: x + 0.3, y: y + 0.12, w: w - 0.6, h: 0.36, fontFace: T.font, bold: true, fontSize: 13, color: "B8BCD0", margin: 0, valign: "middle" });
+  page.addText(english ? "Output" : "Результат", { x: x + 0.3, y: y + 0.12, w: w - 0.6, h: 0.36, fontFace: T.font, bold: true, fontSize: 13, color: "B8BCD0", margin: 0, valign: "middle" });
   const lines = output.split("\n").slice(0, 14);
   const size = monoFit(lines, w - 0.6, h - 0.8, 20);
   const lineH = size * 1.35 / 72;
@@ -714,10 +715,10 @@ function drawConsole(deck: pptxgen, page: Page, output: string, x: number, y: nu
   });
 }
 
-function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number) {
+function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: SlideExample, x: number, y: number, w: number, h: number, english = false) {
   page.addShape(deck.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.3, fill: { color: T.white }, line: { transparency: 100 },
     shadow: { type: "outer", blur: 10, offset: 3, angle: 90, color: "000000", opacity: 0.15 } });
-  const label = example.language && !/^(text|uk|ukrainian|українськ)/iu.test(example.language) ? example.language : "Приклад";
+  const label = example.language && !/^(text|uk|ukrainian|українськ)/iu.test(example.language) ? example.language : english ? "Example" : "Приклад";
   const lw = Math.min(4.5, 0.5 + measuredWidth(label, 16) / 72 / 0.93);
   page.addShape(deck.ShapeType.roundRect, { x: x + 0.4, y: y + 0.3, w: lw, h: 0.44, rectRadius: 0.22, fill: { color: T.sun }, line: { transparency: 100 } });
   fit(label.charAt(0).toUpperCase() + label.slice(1), x + 0.4, y + 0.3, lw, 0.44, 16, { bold: true, align: "center" });
@@ -738,7 +739,7 @@ function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: Sli
   if (table) {
     const topH = Math.min(1.5, (h - 1.0) * 0.3);
     drawPlainText(page, { ...example, source }, x + 0.5, y + 0.85, w - 1.0, topH);
-    drawTable(deck, page, fit, table, x + 0.5, y + 0.95 + topH, w - 1.0, h - 1.15 - topH);
+    drawTable(deck, page, fit, table, x + 0.5, y + 0.95 + topH, w - 1.0, h - 1.15 - topH, english);
     return;
   }
   const choices = splitChoices(source);
@@ -780,9 +781,9 @@ function drawDialogue(deck: pptxgen, page: Page, turns: DialogueTurn[], x: numbe
 }
 
 /** A small «ШІ» label, the table with a coloured header row, and the note under it. */
-function drawTable(deck: pptxgen, page: Page, fit: SlideText, table: TextTable, x: number, y: number, w: number, h: number) {
+function drawTable(deck: pptxgen, page: Page, fit: SlideText, table: TextTable, x: number, y: number, w: number, h: number, english = false) {
   const labelH = table.label ? 0.4 : 0, noteH = table.note ? Math.min(0.7, h * 0.16) : 0;
-  if (table.label) fit(`Відповідь ${table.label === "ШІ" || table.label === "Відповідь ШІ" ? "ШІ" : table.label}:`, x, y, w, labelH, 18, { bold: true, color: "13897D", valign: "middle" });
+  if (table.label) fit(english ? `${/^(ШІ|Відповідь ШІ|AI)$/u.test(table.label) ? "AI" : table.label} answer:` : `Відповідь ${table.label === "ШІ" || table.label === "Відповідь ШІ" ? "ШІ" : table.label}:`, x, y, w, labelH, 18, { bold: true, color: "13897D", valign: "middle" });
   const top = y + labelH + 0.05, tableH = h - labelH - noteH - (noteH ? 0.15 : 0.05);
   const cols = table.rows[0]!.length, colW = w / cols, rowH = tableH / table.rows.length;
   let size = 20;
