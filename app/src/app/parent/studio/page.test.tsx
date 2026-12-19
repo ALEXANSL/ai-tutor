@@ -9,7 +9,7 @@ vi.mock("@/server/studio/dashboard", () => ({ readStudioDashboard: async () => (
   working: [{ id: "w1", kind: "presentation", title: "Дроби", subject: "Математика", href: "/parent/studio/presentations/w1", status: "Готуємо презентацію", updatedAt: "2026-12-12T10:00:00Z",
     progress: { steps: ["План уроку", "Сценарій", "Дизайн і рецензія"], active: 1, detail: "Пишемо сценарій", count: { done: 4, total: 16, label: "Слайдів зі збереженим сценарієм" } } }],
   ready: [{ id: "r1", kind: "lesson", title: "Греція", subject: "Історія", href: "/parent/studio/r1", status: "Готово: переглянь і опублікуй", updatedAt: "2026-12-12T09:00:00Z" }],
-  attention: [], published: 7 }) }));
+  attention: [], paused: [], published: 7, onYouTube: 2 }) }));
 vi.mock("@/server/studio/prep-queue", () => ({ listPrepQueues: async () => [] }));
 vi.mock("@/server/studio/auto-prep", () => ({ prepOverview: async () => ({ monthlyUsd: 300, spent: 40, reserved: 8, left: 252, estimateUsd: 4, subjects: [] }), preparedProjects: async () => new Map() }));
 vi.mock("@/app/actions/studio", () => ({ setStudioAccessAction: vi.fn() }));

@@ -190,3 +190,26 @@ export const SHORT_STALE_MS = 15 * 60_000;
 export function shortStale(short: DeckShort | null | undefined, now = Date.now()) {
   return shortBusy(short) && short?.youtube?.state !== "pending" && now - Date.parse(short?.at ?? "") > SHORT_STALE_MS;
 }
+
+/** D-241 (Alex 2026-12-19 «в додатку я не бачу шортсів»): one row of the Shorts list in «Майстерня YouTube». */
+export interface ShortListRow { id: string; lesson: string; adult: boolean; short: Pick<DeckShort, "state" | "title" | "at" | "error" | "reason" | "youtube"> }
+export interface ShortListItem { id: string; lesson: string; channel: "AI-TUTOR-UA" | "AI-TUTOR-EDU"; title: string; status: string; videoId?: string; at: string }
+export interface ShortList { onChannel: ShortListItem[]; coming: ShortListItem[]; problems: ShortListItem[]; skipped: number }
+
+/** Sorts the lessons' Shorts into what is on the channel, what is still coming (and when) and what failed. */
+export function shortList(rows: readonly ShortListRow[]): ShortList {
+  const out: ShortList = { onChannel: [], coming: [], problems: [], skipped: 0 };
+  for (const row of rows) {
+    const s = row.short;
+    const item = { id: row.id, lesson: row.lesson, channel: row.adult ? "AI-TUTOR-EDU" as const : "AI-TUTOR-UA" as const, title: (s.title || "").replace(/\s*#shorts\s*$/u, ""), at: s.at ?? "" };
+    const yt = s.youtube;
+    if (s.state === "skipped") out.skipped += 1;
+    else if (s.state === "ready" && yt?.state === "ready" && yt.videoId) out.onChannel.push({ ...item, status: "На YouTube", videoId: yt.videoId });
+    else if (s.state === "error" || (s.state === "ready" && yt?.state === "error")) out.problems.push({ ...item, status: (s.state === "error" ? s.error : yt?.error) || "Шортс не вдалося зробити." });
+    else out.coming.push({ ...item, status: s.state === "planning" ? "Команда вибирає момент уроку (у черзі підготовки)" : s.state === "rendering" ? "Збирається вертикальне відео"
+      : yt?.state === "pending" ? yt.error || "Викладається на YouTube" : "Готовий, чекає викладання" });
+  }
+  const newest = (a: ShortListItem, b: ShortListItem) => b.at.localeCompare(a.at);
+  out.onChannel.sort(newest); out.coming.sort(newest); out.problems.sort(newest);
+  return out;
+}

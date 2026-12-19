@@ -1,6 +1,7 @@
 import "server-only";
 import { isNewsDeck, type NarratedDeck } from "@/lib/narrated-deck";
-import type { DeckShort } from "@/lib/youtube-short";
+import type { DeckShort, ShortListRow } from "@/lib/youtube-short";
+import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 
 /** D-211: where a lesson's Short is kept (the video_lessons bucket, next to the lesson's MP4). */
@@ -25,4 +26,17 @@ export async function signedShortUrl(family: string, id: string) {
   const { data, error } = await createServiceClient().storage.from("video_lessons").createSignedUrl(shortPath(family, id), 3600);
   if (error || !data) throw new Error("Шортс недоступний.");
   return data.signedUrl;
+}
+
+/**
+ * D-241: the Shorts of lessons already on a channel, for the list in «Майстерня YouTube». Only rows
+ * whose small deck_card says the lesson is on YouTube are read, and of those only `payload->short`.
+ */
+export async function listDeckShorts(family: string, adultIds: ReadonlySet<string>): Promise<ShortListRow[]> {
+  const { data, error } = await forFamily(family).select("jobs", "id,lesson:deck_card->>title,short:payload->short")
+    .eq("type", "presentation.deck").eq("deck_card->youtube->>state", "ready").eq("deck_card->>digest", "false")
+    .returns<{ id: string; lesson: string | null; short: DeckShort | null }[]>();
+  if (error) throw new Error("Не вдалося прочитати шортси.");
+  return (data ?? []).flatMap(row => row.short && typeof row.short === "object" && row.short.state
+    ? [{ id: row.id, lesson: (row.lesson ?? "Урок").trim(), adult: adultIds.has(row.id), short: row.short }] : []);
 }
