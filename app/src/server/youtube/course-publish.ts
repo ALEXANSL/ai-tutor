@@ -1,6 +1,8 @@
 import "server-only";
 import type { DeckYouTube, NarratedDeck } from "@/lib/narrated-deck";
-import { isAdultDeck, isEnglishDeck } from "@/lib/narrated-deck";
+import { isAdultDeck, isEnglishDeck, isNewsDeck } from "@/lib/narrated-deck";
+import { NEWS_COURSE_KEY, NEWS_PLAYLIST_ABOUT, NEWS_PLAYLIST_TITLE, newsDescription, newsLinks, newsTags } from "@/lib/ai-news";
+import { readNewsIssue } from "@/server/news/store";
 import { captionsSrt, moduleDescription, moduleTags } from "@/lib/course-youtube";
 import { withChapters } from "@/lib/youtube-metadata";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -84,6 +86,20 @@ export async function queueCourseOnYouTube(family: string, projectId: string) {
   return queue.length;
 }
 
+/**
+ * D-237: a weekly news issue that passed its final fact check joins the adult channel's line under
+ * the news «course» (its own playlist «Новини ШІ щотижня»). Without a connected, verified channel it
+ * waits in the line and goes up once the channel is there.
+ */
+export async function queueNewsOnYouTube(family: string, deckId: string) {
+  const settings = await getYouTubeSettings(family, "adult");
+  if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new Error("Канал AI-TUTOR-EDU не підключено: випуск чекає, поки канал підключать у Майстерні YouTube.");
+  const previous = settings.courses?.[NEWS_COURSE_KEY];
+  const course: Course = { title: NEWS_PLAYLIST_TITLE, playlistId: previous?.playlistId, queue: [...(previous?.queue ?? []).filter(id => id !== deckId), deckId] };
+  await updateYouTubeSettings(family, { courses: { ...(settings.courses ?? {}), [NEWS_COURSE_KEY]: course } }, "adult");
+  await startHead(family, course);
+}
+
 export async function courseYouTubeState(family: string, projectId: string) {
   const settings = await getYouTubeSettings(family, "adult").catch(() => null);
   if (!settings) return { connected: false as const };
@@ -99,13 +115,16 @@ async function save(family: string, id: string, youtube: DeckYouTube) {
 /** D-232: «МОДУЛЬ N · CHATGPT» chip, the short topic, the module's first picture on the right. */
 async function courseCover(access: string, videoId: string, deck: NarratedDeck, course: string) {
   const en = isEnglishDeck(deck);
+  const news = isNewsDeck(deck);
   const n = deck.title.match(/^\s*(?:Модуль|Module)\s+(\d+)\./iu)?.[1];
   const short = course.split(/[:—|]/u)[0]!.trim().split(" ")[0] ?? "";
-  const chip = `${n ? `${en ? "Module" : "Модуль"} ${n}` : en ? "Course module" : "Модуль курсу"}${short && short.length <= 14 ? ` · ${short}` : ""}`;
+  const chip = news ? "Новини ШІ · тиждень" : `${n ? `${en ? "Module" : "Модуль"} ${n}` : en ? "Course module" : "Модуль курсу"}${short && short.length <= 14 ? ` · ${short}` : ""}`;
   // A real picture of the topic; a screenshot is unreadable at cover size, so then Вогник stands in.
   const visual = (deck.generated?.plan?.slides ?? []).map(sl => sl.visual).find(v => v?.path && !["none", "diagram", "map", "screen"].includes(v.kind ?? ""));
   const picture = visual?.path ? await loadDeckImage(visual.path).catch(() => undefined) : undefined;
-  const jpeg = await lessonThumbnail({ title: deck.title, subject: null, picture, chip, adult: true });
+  // D-237: the cover of a news issue says the week, not the long «Новини ШІ за тиждень: …».
+  const title = news ? deck.title.replace(/^Новини ШІ за тиждень:\s*/u, "Головне за ") : deck.title;
+  const jpeg = await lessonThumbnail({ title, subject: null, picture, chip, adult: true });
   await setThumbnail(access, videoId, jpeg);
 }
 
@@ -127,13 +146,24 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
   const plan = deck.generated?.plan?.slides ?? [];
   // D-235: an English version goes up in English: texts, tags, subtitles, cover and playlist.
   const en = isEnglishDeck(deck);
+  // D-237: a news issue carries its checked items' primary sources in the description.
+  const issue = isNewsDeck(deck) ? await readNewsIssue(family, deck.generated!.course!.news!.issueId) : null;
+  if (isNewsDeck(deck) && (!issue || issue.final?.verdict !== "pass")) throw new Error("Випуск новин не пройшов фінальну перевірку фактів — не викладається.");
 
   if (y.videoAt !== deck.video.at) {
     const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
     if (file.error || !file.data) throw new Error("Не вдалося прочитати відео модуля.");
     const seconds = await slideSeconds(family, id, deck).catch(() => null);
     const chapters = seconds ? await lessonChapters(family, id, deck, seconds) : "";
-    const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
+    const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), issue ? {
+      title: deck.title.slice(0, 100),
+      description: withChapters(newsDescription(issue.week, issue.verified), chapters),
+      tags: newsTags(issue.verified),
+      allowedLinks: newsLinks(issue.verified),
+      privacy: settings.privacy,
+      forKids: false,
+      language: "uk",
+    } : {
       title: moduleVideoTitle(deck.title, courseTitle),
       description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan, en }), chapters),
       tags: moduleTags(deck.title, courseTitle, en),
@@ -169,9 +199,9 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     playlistId = course.playlistId;
     if (!playlistId) {
       playlistId = await createPlaylist(access, course.title, settings.privacy, fetch, en ? "en" : "uk");
-      const project = await readStudioProject(family, projectId).catch(() => null);
+      const project = projectId === NEWS_COURSE_KEY ? null : await readStudioProject(family, projectId).catch(() => null);
       // D-232: never the plan's overview (it holds the team's notes on method): the title and module titles only.
-      const about = coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? [], en);
+      const about = projectId === NEWS_COURSE_KEY ? NEWS_PLAYLIST_ABOUT : coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? [], en);
       await describePlaylist(access, playlistId, course.title, about, fetch, en ? "en" : "uk").catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
       const fresh = await getYouTubeSettings(family, "adult");
       const current = fresh?.courses?.[projectId] ?? course;

@@ -10,6 +10,9 @@ import { uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { YouTubePanel } from "@/components/parent/YouTubePanel";
 import { ChannelIntroPanel } from "@/components/parent/ChannelIntroPanel";
 import { AdultChannelPanel } from "@/components/parent/AdultChannelPanel";
+import { NewsPanel } from "@/components/parent/NewsPanel";
+import { listNewsIssues, readNewsSettings } from "@/server/news/store";
+import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
 import { dropWrongAdultChannel } from "@/server/youtube/adult-channel";
 import { createServiceClient } from "@/server/supabase/clients";
 import { PendingButton } from "@/components/parent/PendingButton";
@@ -32,6 +35,7 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
   // D-232a: an adult connection to the wrong channel is undone and dropped before the page shows it.
   const droppedWrong = await dropWrongAdultChannel(familyId).catch(() => false);
   const [query, settings, adult, timeZone] = await Promise.all([searchParams, getYouTubeSettings(familyId).catch(() => null), getYouTubeSettings(familyId, "adult").catch(() => null), getFamilyTimezone(scope)]);
+  const [news, newsIssues] = await Promise.all([readNewsSettings(familyId).catch(() => ({ enabled: false, at: "" })), listNewsIssues(familyId, 6).catch(() => [])]);
   const [grade, lessons, videos, subjects] = await Promise.all([
     settings ? currentGrade(familyId).catch(() => null) : null,
     settings ? channelLessons(familyId).catch(() => null) : null,
@@ -61,12 +65,15 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     setup={adult?.setup ? { at: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.setup.at)), error: adult.setup.error } : null}
     channel={adult ? { title: adult.channelTitle, handle: adult.channelHandle, courses: Object.keys(adult.courses ?? {}).length,
       connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.connectedAt)) } : null} /></Panel>;
+  // D-237: the weekly AI news issue on the adult channel.
+  const newsPanel = <Panel title="Новини ШІ щотижня (AI-TUTOR EDU)"><NewsPanel enabled={news.enabled} issues={newsIssues} channelReady={adult?.channelId === ADULT_CHANNEL_ID} when={date} /></Panel>;
 
   if (!settings) return <div className="mx-auto max-w-5xl">
     <PageTitle>Майстерня YouTube</PageTitle>
     <p className="mb-5 max-w-3xl text-sm leading-relaxed text-p-muted">Підключи канал один раз — далі готові уроки самі з’являються на YouTube з назвою за темою, описом, розділами, обкладинкою й у плейлисті предмета та класу. Щоночі ШІ-рецензент перевіряє уроки, а доглядач наводить порядок на каналі.</p>
     <Panel title="Канал">{panel}</Panel>
     <div className="mt-6">{adultPanel}</div>
+    <div className="mt-6">{newsPanel}</div>
   </div>;
 
   return <div className="mx-auto max-w-6xl">
@@ -129,5 +136,6 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     </Panel></div>
     <Panel title="Канал і налаштування">{panel}</Panel>
     <div className="mt-6">{adultPanel}</div>
+    <div className="mt-6">{newsPanel}</div>
   </div>;
 }

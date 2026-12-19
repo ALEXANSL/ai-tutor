@@ -8,6 +8,9 @@ import { keepChannelTidy } from "@/server/youtube/agent";
 import { setUpAdultChannel, undoWrongAdultSetup } from "@/server/youtube/adult-channel";
 import { YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { DAILY_UPLOAD_CHOICES, dailyUploads } from "@/lib/youtube-pacing";
+import { after } from "next/server";
+import { saveNewsSettings } from "@/server/news/store";
+import { runNewsStep, startNewsIssueNow } from "@/server/news/issue";
 
 /** ADR-054: YouTube options (D-169: in the «Майстерня YouTube»): auto-upload and privacy of new lessons. */
 export async function saveYouTubeOptions(form: FormData) {
@@ -48,4 +51,20 @@ export async function tidyYouTubeChannel() {
   await keepChannelTidy(familyId);
   revalidatePath("/parent/youtube");
   redirect("/parent/youtube#youtube");
+}
+
+/** D-237: the weekly AI news issue on @AI-TUTOR-EDU switched on or off. */
+export async function saveNewsOptions(form: FormData) {
+  const { familyId } = await requireParentAccess();
+  await saveNewsSettings(familyId, form.get("enabled") === "on");
+  revalidatePath("/parent/youtube");
+}
+
+/** D-237: «Зробити випуск зараз» — the last seven days; the work goes on in the background (the tab may be closed). */
+export async function makeNewsIssueNow() {
+  const { familyId } = await requireParentAccess();
+  const id = await startNewsIssueNow(familyId);
+  after(() => runNewsStep(familyId, id).then(() => undefined, error => console.error(`news issue start deferred: ${(error as Error).message}`)));
+  revalidatePath("/parent/youtube");
+  redirect("/parent/youtube#ai-news");
 }

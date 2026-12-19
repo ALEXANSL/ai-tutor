@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createServiceClient } from "@/server/supabase/clients";
 import { ensureJobHandlers } from "@/server/jobs/kick";
 import { superviseStudio } from "@/server/studio/supervisor";
+import { superviseNews } from "@/server/news/issue";
 
 /**
  * D-210: the Майстерня supervisor, called every five minutes by Supabase pg_cron (Vercel Hobby allows
@@ -17,6 +18,10 @@ export async function POST(request: Request) {
   const { data, error } = await createServiceClient().rpc("studio_supervisor_token_ok", { candidate: token });
   if (error || data !== true) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   ensureJobHandlers();
+  const started = Date.now();
   const report = await superviseStudio();
+  // D-237: the weekly AI news issue moves on in the same five-minute pass, after the answer
+  // (pg_cron waits only 60 s; the steps use the rest of this invocation's 300 s).
+  after(() => superviseNews(started, started + 285_000).then(n => { if (n) console.warn("news supervisor stepped", n); }, error => console.error(`news supervisor deferred: ${(error as Error).message}`)));
   return NextResponse.json(report);
 }

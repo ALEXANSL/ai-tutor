@@ -144,11 +144,11 @@ export async function setVideoPrivacy(access: string, videoId: string, privacy: 
 }
 
 /** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */
-export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en" }
+export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en"; /** D-237: the primary sources a news video links to (the only outside links allowed). */ allowedLinks?: string[] }
 
 /** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
 export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
-  assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags });
+  assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags, allowedLinks: meta.allowedLinks });
   const start = await fetchImpl(`${UPLOAD}?uploadType=resumable&part=snippet,status`, {
     method: "POST",
     headers: {
