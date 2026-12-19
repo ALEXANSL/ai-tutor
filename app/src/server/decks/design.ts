@@ -6,6 +6,7 @@ import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/li
 import { splitChoices, type Choices } from "@/lib/choice-options";
 import { splitTable, type TextTable } from "@/lib/text-table";
 import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialogue-turns";
+import { listLines } from "@/lib/list-lines";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
@@ -714,7 +715,8 @@ function drawTextExample(deck: pptxgen, page: Page, fit: SlideText, example: Sli
   page.addShape(deck.ShapeType.roundRect, { x: x + 0.4, y: y + 0.3, w: lw, h: 0.44, rectRadius: 0.22, fill: { color: T.sun }, line: { transparency: 100 } });
   fit(label.charAt(0).toUpperCase() + label.slice(1), x + 0.4, y + 0.3, lw, 0.44, 16, { bold: true, align: "center" });
   // Alex 2026-12-18: a stored text cut mid-word («Далі — розкл») loses its broken tail.
-  const source = withoutBrokenTail(example.source);
+  // D-231: an inline checklist («☐ … ☐ …») is drawn one item per line.
+  const source = listLines(withoutBrokenTail(example.source));
   const dialogue = splitDialogue(source, example.result);
   if (dialogue) {
     // The AI's final answer in result («ШІ: таблиця…») is the dialogue's last bubble, not a grey line.
