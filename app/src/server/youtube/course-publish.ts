@@ -30,6 +30,20 @@ import { setAdultTrailerOnce, setUpAdultChannel } from "./adult-channel";
 
 const NOT_VERIFIED = "Канал AI-TUTOR-EDU ще не підтверджений, а без цього YouTube не приймає відео довші за 15 хвилин. Підтверди канал на youtube.com/verify і натисни «Викласти курс на YouTube» ще раз.";
 
+/**
+ * D-242 (Alex 2026-12-19: the button answered 403 at night): when the day's YouTube quota is spent, the
+ * verification check itself is refused. The course still goes in line: each upload checks the channel
+ * again and waits for the quota (automatic retry every 3 hours), so the parent presses the button once.
+ */
+async function verifiedOrQuotaOut(access: string) {
+  try {
+    return await longUploadsAllowed(access);
+  } catch (error) {
+    if (error instanceof YouTubeError && error.code === "quota") return true;
+    throw error;
+  }
+}
+
 type Course = NonNullable<YouTubeSettings["courses"]>[string];
 
 const courseOf = (settings: YouTubeSettings | null, id: string): [string, Course] | undefined =>
@@ -69,7 +83,7 @@ export async function queueCourseOnYouTube(family: string, projectId: string) {
   if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new Error("Спершу підключи канал дорослих курсів AI-TUTOR-EDU у Майстерні YouTube.");
   const refresh = openToken(settings.token);
   if (!refresh) throw new Error("Підключи канал AI-TUTOR-EDU ще раз у Майстерні YouTube.");
-  if (!(await longUploadsAllowed(await youtubeAccessToken(refresh)))) throw new Error(NOT_VERIFIED);
+  if (!(await verifiedOrQuotaOut(await youtubeAccessToken(refresh)))) throw new Error(NOT_VERIFIED);
   const project = await readStudioProject(family, projectId);
   if (!project?.plan) throw new Error("Курс не знайдено.");
   const ids = project.plan.lessons.map((_, index) => studioDeckId(family, projectId, index));
