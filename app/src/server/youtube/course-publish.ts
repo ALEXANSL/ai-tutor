@@ -9,10 +9,12 @@ import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
 import { readStudioProject } from "@/server/studio/store";
-import { addToPlaylist, createPlaylist, describePlaylist, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { addToPlaylist, createPlaylist, describePlaylist, setThumbnail, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { lessonChapters, slideSeconds } from "./chapters";
-import { coursePlaylistAbout, moduleVideoTitle } from "@/lib/adult-channel";
+import { lessonThumbnail } from "./thumbnail";
+import { loadDeckImage } from "@/server/decks/visuals";
+import { ADULT_CHANNEL_ID, coursePlaylistAbout, moduleVideoTitle } from "@/lib/adult-channel";
 import { setAdultTrailerOnce, setUpAdultChannel } from "./adult-channel";
 
 /**
@@ -59,7 +61,7 @@ async function startHead(family: string, course: Course) {
  */
 export async function queueCourseOnYouTube(family: string, projectId: string) {
   const settings = await getYouTubeSettings(family, "adult");
-  if (!settings) throw new Error("Спершу підключи канал дорослих курсів у Майстерні YouTube.");
+  if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new Error("Спершу підключи канал дорослих курсів AI-TUTOR-EDU у Майстерні YouTube.");
   const project = await readStudioProject(family, projectId);
   if (!project?.plan) throw new Error("Курс не знайдено.");
   const ids = project.plan.lessons.map((_, index) => studioDeckId(family, projectId, index));
@@ -90,10 +92,23 @@ async function save(family: string, id: string, youtube: DeckYouTube) {
   if (fresh) await updateDeck(family, id, fresh, { youtube });
 }
 
+/** D-232: «МОДУЛЬ N · CHATGPT» chip, the short topic, the module's first picture on the right. */
+async function courseCover(access: string, videoId: string, deck: NarratedDeck, course: string) {
+  const n = deck.title.match(/^\s*Модуль\s+(\d+)\./u)?.[1];
+  const short = course.split(/[:—|]/u)[0]!.trim().split(" ")[0] ?? "";
+  const chip = `${n ? `Модуль ${n}` : "Модуль курсу"}${short && short.length <= 14 ? ` · ${short}` : ""}`;
+  // A real picture of the topic; a screenshot is unreadable at cover size, so then Вогник stands in.
+  const visual = (deck.generated?.plan?.slides ?? []).map(sl => sl.visual).find(v => v?.path && !["none", "diagram", "map", "screen"].includes(v.kind ?? ""));
+  const picture = visual?.path ? await loadDeckImage(visual.path).catch(() => undefined) : undefined;
+  const jpeg = await lessonThumbnail({ title: deck.title, subject: null, picture, chip, adult: true });
+  await setThumbnail(access, videoId, jpeg);
+}
+
 /** One step of a module's upload (video, then subtitles, then playlist), like the children's lessons. */
 export async function publishCourseModule(family: string, id: string, deck: NarratedDeck, y: DeckYouTube): Promise<{ requeue: true } | undefined> {
   const settings = await getYouTubeSettings(family, "adult");
-  if (!settings) throw new YouTubeError("Adult channel is not connected", "not_configured");
+  // D-232a: modules go only to @AI-TUTOR-EDU, never to a channel picked by mistake.
+  if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new YouTubeError("Adult channel is not connected", "not_configured");
   const refresh = openToken(settings.token);
   if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
   const access = await youtubeAccessToken(refresh);
@@ -116,6 +131,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
       privacy: settings.privacy,
       forKids: false,
     });
+    // D-232: the module's own cover (best effort; YouTube allows covers only on a verified channel).
+    await courseCover(access, uploaded.videoId, deck, courseTitle).catch(e => console.error(`course cover failed: ${(e as Error).message}`));
     await save(family, id, { ...y, state: "pending", videoId: uploaded.videoId, videoAt: deck.video.at, privacy: uploaded.privacy, playlistId: undefined, playlistItemId: undefined, captions: undefined, error: undefined, failures: 0 });
     return { requeue: true };
   }

@@ -5,10 +5,12 @@ import { parentButton } from "@/app/parent/ui";
  * D-228: the adult courses channel (@AI-TUTOR-EDU) next to the children's one. Its own Google consent
  * (with permission for our own subtitles); courses are put on it from each course's page.
  */
-export function AdultChannelPanel({ channel, connected, canConnect, setup }: {
+export function AdultChannelPanel({ channel, connected, canConnect, setup, wrongChannel }: {
   channel: { title: string; handle: string | null; connectedAt: string; courses: number } | null; connected: boolean; canConnect: boolean;
   /** D-232: whether the app has set the channel's About, keywords and watermark. */
   setup?: { at: string; error?: string } | null;
+  /** D-232a: the parent picked another channel (e.g. the personal one) on Google's page. */
+  wrongChannel?: boolean;
 }) {
   const link = channel?.handle ? `https://www.youtube.com/${channel.handle}` : null;
   return <div id="adult-channel" className="flex scroll-mt-4 flex-col gap-3 text-sm">
@@ -26,6 +28,7 @@ export function AdultChannelPanel({ channel, connected, canConnect, setup }: {
       <form action={setUpAdultYouTube}><button type="submit" className="underline">Оформити канал ще раз</button></form>
     </div>}
     {channel && canConnect && <form action={disconnectAdultYouTube}><button type="submit" className="text-[13px] underline">Відключити канал курсів</button></form>}
+    {wrongChannel && <p role="alert" className="text-[13px] font-bold text-p-danger">На сторінці Google обрано не той канал. Курси для дорослих викладаються лише на AI-TUTOR-EDU: натисніть «Підключити» ще раз і в списку каналів оберіть саме AI-TUTOR-EDU (не особистий канал з вашим іменем).</p>}
     {connected && <p role="status" className="text-[13px] font-bold text-p-success">Канал дорослих курсів підключено.</p>}
   </div>;
 }

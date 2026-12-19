@@ -3,9 +3,9 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess } from "@/server/auth/guards";
-import { forgetYouTube, updateYouTubeSettings } from "@/server/youtube/settings";
+import { forgetYouTube, getYouTubeSettings, updateYouTubeSettings } from "@/server/youtube/settings";
 import { keepChannelTidy } from "@/server/youtube/agent";
-import { setUpAdultChannel } from "@/server/youtube/adult-channel";
+import { setUpAdultChannel, undoWrongAdultSetup } from "@/server/youtube/adult-channel";
 import { YOUTUBE_PRIVACY } from "@/lib/youtube-metadata";
 import { DAILY_UPLOAD_CHOICES, dailyUploads } from "@/lib/youtube-pacing";
 
@@ -30,6 +30,8 @@ export async function setUpAdultYouTube() {
 /** D-228: the adult courses channel has its own connection and its own «Відключити». */
 export async function disconnectAdultYouTube() {
   const { familyId } = await requireParentAccess();
+  // D-232a: a channel connected by mistake gets its own texts and watermark back.
+  await undoWrongAdultSetup(await getYouTubeSettings(familyId, "adult").catch(() => null));
   await forgetYouTube(familyId, "adult");
   revalidatePath("/parent/youtube");
 }
