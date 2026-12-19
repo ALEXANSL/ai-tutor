@@ -55,6 +55,7 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     : <p className="text-sm">Підключити й налаштувати канал можна лише увійшовши своїм Google-акаунтом (не з режиму тата на планшеті).</p>;
   // D-228: the adult courses channel, its own connection.
   const adultPanel = <Panel title="Канал дорослих курсів"><AdultChannelPanel canConnect={via === "account"} connected={query.youtube === "connected_adult"}
+    setup={adult?.setup ? { at: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.setup.at)), error: adult.setup.error } : null}
     channel={adult ? { title: adult.channelTitle, handle: adult.channelHandle, courses: Object.keys(adult.courses ?? {}).length,
       connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.connectedAt)) } : null} /></Panel>;
 

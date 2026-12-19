@@ -1,4 +1,5 @@
 import "server-only";
+import { setUpAdultChannel } from "./adult-channel";
 import { exchangeYouTubeCode, myChannel, YouTubeError } from "./client";
 import { getYouTubeSettings, saveYouTubeSettings, sealToken, type YouTubeChannelKind } from "./settings";
 
@@ -23,5 +24,7 @@ export async function connectYouTube(familyId: string, code: string, redirectUri
     playlists: sameChannel ? previous!.playlists : {},
     ...(kind === "adult" && sameChannel && previous?.courses ? { courses: previous.courses } : {}),
   }, kind);
+  // D-232: the adult channel gets its About, keywords and watermark right away (best effort).
+  if (kind === "adult") await setUpAdultChannel(familyId, true).catch(e => console.error(`adult channel setup failed: ${(e as Error).message}`));
   return channel;
 }

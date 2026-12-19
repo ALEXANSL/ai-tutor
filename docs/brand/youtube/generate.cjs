@@ -19,6 +19,9 @@ const pages={
  'edu-avatar.png':[800,800,`<body style="width:800px;height:800px;background:radial-gradient(circle at 50% 42%,#2C2750 0%,${NIGHT} 70%);position:relative">
   <svg width="800" height="800" style="position:absolute;inset:0"><circle cx="400" cy="400" r="330" fill="none" stroke="${TEAL}" stroke-width="10" opacity=".9"/></svg>
   <div style="position:absolute;left:150px;top:120px;width:500px;height:500px">${vohnyk('calm',true,'b')}</div></body>`],
+ 'edu-watermark.png':[300,300,`<body style="width:300px;height:300px;background:transparent;position:relative">
+  <svg width="300" height="300" style="position:absolute;inset:0"><circle cx="150" cy="150" r="146" fill="${NIGHT}"/><circle cx="150" cy="150" r="136" fill="none" stroke="${TEAL}" stroke-width="8"/></svg>
+  <div style="position:absolute;left:48px;top:40px;width:204px;height:204px">${vohnyk('calm',false,'w')}</div></body>`],
  'ua-banner.png':[2560,1440,`<body style="width:2560px;height:1440px;position:relative;background:linear-gradient(115deg,${CORAL} 0%,#FF8F6B 30%,#A07AF0 70%,${LILAC} 100%)">
   ${deco(2560,1440,[SUN,"#fff",TEAL,SKY,"#fff"],7,110)}
   <div style="position:absolute;left:507px;top:508px;width:1546px;height:423px;display:flex;align-items:center;gap:56px;padding:0 60px">
@@ -34,12 +37,12 @@ const pages={
    <div style="width:330px;height:330px;flex:none">${vohnyk('calm',true,'d')}</div>
    <div style="font-family:Unbounded;color:#fff">
     <div style="font-size:112px;font-weight:800;letter-spacing:-.03em;line-height:1">${word(CORAL,'#fff')} <span style="color:${TEAL}">EDU</span></div>
-    <div style="font-family:Nunito;font-size:46px;font-weight:800;margin-top:28px;line-height:1.25;color:#E9E6FF">Курси для дорослих: штучний інтелект,<br>бізнес-аналіз, продажі</div>
+    <div style="font-family:Nunito;font-size:46px;font-weight:800;margin-top:28px;line-height:1.25;color:#E9E6FF">Штучний інтелект і цифрова безпека<br>простими словами. Курси для дорослих</div>
    </div></div></body>`],
 };
 (async()=>{const b=await chromium.launch();fs.mkdirSync('out',{recursive:true});
  for(const [f,[w,h,body]] of Object.entries(pages)){const p=await b.newPage({viewport:{width:w,height:h}});
   await p.setContent(`<!doctype html><html><head><meta charset="utf-8">${fonts}<style>${base}</style></head>${body}</html>`,{waitUntil:'networkidle'});
   await p.evaluate(()=>document.fonts.ready);console.log(f,await p.evaluate(()=>document.fonts.check('800 40px Unbounded')));
-  await p.screenshot({path:'out/'+f});await p.close();}
+  await p.screenshot({path:'out/'+f,omitBackground:f.includes('watermark')});await p.close();}
  await b.close();})();

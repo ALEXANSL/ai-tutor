@@ -18,6 +18,7 @@ import { lessonChapters } from "./chapters";
 import { channelSeries, findSeriesVideos, tidySeries, unlinkBrokenEpisodes } from "./series";
 import { distinctTitles } from "./titles";
 import { publicTextProblem } from "@/lib/youtube-public-text";
+import { ADULT_CHANNEL_URL } from "@/lib/adult-channel";
 
 /**
  * ADR-054: keeping the channel tidy. Playlists are "Предмет · N клас" (N from the active academic year); the
@@ -37,6 +38,8 @@ export const CHANNEL_ABOUT = [
   `Важливо: ${NOT_OFFICIAL.charAt(0).toLowerCase()}${NOT_OFFICIAL.slice(1)}`,
   "Тут уроки з історії, географії, математики, інформатики, української та зарубіжної літератури. Плейлисти згруповані за класами й предметами, нові уроки з'являються щотижня. Якщо урок допоміг вашій дитині, поставте лайк і підпишіться на канал, щоб не пропустити нові.",
   `Побажання, ідеї нових тем і зауваження пишіть на ${FEEDBACK_EMAIL}`,
+  // D-232: the cross-link to the adult courses channel, for parents.
+  `Для батьків: короткі курси про штучний інтелект і цифрову безпеку на каналі ${ADULT_CHANNEL_URL}`,
 ].join("\n\n");
 
 export const playlistSlot = (grade: number | null, subjectId: string) => `${grade ?? 0}:${subjectId}`;

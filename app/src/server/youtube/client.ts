@@ -16,6 +16,7 @@ export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube";
 /** D-228: own subtitles (captions.insert) need this scope; asked only for the adult courses channel. */
 export const YOUTUBE_CAPTIONS_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
 const CAPTIONS_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/captions";
+const WATERMARK_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/watermarks/set";
 /** Shared with the Drive callback route, which also finishes the YouTube consent (same registered redirect URI). */
 export const YOUTUBE_STATE_COOKIE = "youtube_oauth_state";
 /** D-228: which channel the consent is for ("kids" or "adult"). */
@@ -348,4 +349,27 @@ export async function uploadCaptions(access: string, videoId: string, srt: strin
   const json = await res.json().catch(() => ({})) as { id?: string; error?: { message?: string; errors?: { reason?: string }[] } };
   if (!res.ok || !json.id) throw apiError(res.status, json.error);
   return json.id;
+}
+
+/**
+ * D-232: the channel's watermark over all its videos (YouTube shows it in the player's corner and
+ * links it to «Підписатися»). The whole video, from the first second. One multipart request.
+ */
+export async function setWatermark(access: string, channelId: string, png: Uint8Array, fetchImpl: typeof fetch = fetch) {
+  const boundary = `wm${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const head = new TextEncoder().encode([
+    `--${boundary}`, "Content-Type: application/json; charset=UTF-8", "",
+    JSON.stringify({ timing: { type: "offsetFromStart", offsetMs: 0 } }),
+    `--${boundary}`, "Content-Type: image/png", "", "",
+  ].join("\r\n"));
+  const tail = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
+  const body = new Uint8Array(head.length + png.length + tail.length);
+  body.set(head, 0); body.set(png, head.length); body.set(tail, head.length + png.length);
+  const res = await fetchImpl(`${WATERMARK_UPLOAD}?channelId=${encodeURIComponent(channelId)}&uploadType=multipart`, {
+    method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": `multipart/related; boundary=${boundary}` },
+    body: body as unknown as BodyInit, signal: AbortSignal.timeout(60_000),
+  });
+  if (res.ok || res.status === 204) return;
+  const json = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: { reason?: string }[] } };
+  throw apiError(res.status, json.error);
 }
