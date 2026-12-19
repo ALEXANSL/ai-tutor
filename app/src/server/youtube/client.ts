@@ -96,6 +96,15 @@ export async function myChannel(access: string, fetchImpl: typeof fetch = fetch)
   return { id: channel.id, title: channel.snippet.title, handle: channel.snippet.customUrl ?? null };
 }
 
+/**
+ * D-232b: an unverified channel takes videos of at most 15 minutes and YouTube rejects a longer one only
+ * after the upload («відео задовге»). `allowed` = the channel may upload long videos.
+ */
+export async function longUploadsAllowed(access: string, fetchImpl: typeof fetch = fetch) {
+  const json = await call<{ items?: { status?: { longUploadsStatus?: string } }[] }>(access, "GET", "channels?part=status&mine=true", null, fetchImpl);
+  return json.items?.[0]?.status?.longUploadsStatus === "allowed";
+}
+
 export async function myPlaylists(access: string, fetchImpl: typeof fetch = fetch) {
   const out: { id: string; title: string; description?: string }[] = [];
   let page = "";
