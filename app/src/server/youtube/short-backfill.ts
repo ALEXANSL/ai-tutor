@@ -3,7 +3,8 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck, DECK_TYPE } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
 import { backfillLessons } from "@/lib/youtube-short";
-import { getYouTubeSettings, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
+import { getYouTubeSettings, updateYouTubeSettings, YOUTUBE_ADULT_SETTINGS_TYPE, YOUTUBE_SETTINGS_TYPE } from "./settings";
+import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
 import { shortPossible, shortRequest } from "./short-store";
 
 /**
@@ -17,7 +18,42 @@ export const SHORTS_BACKFILL_CANDIDATES = 8;
 
 type Row = { id: string; subjectId: string; verdict: string | null; scores: Record<string, number> | null; uploaded: string | null; adult: string | null; short: unknown };
 
+/**
+ * D-239 (Alex 2026-12-19 «до курсу наріж шортсів»): once per family, every Ukrainian course module
+ * already on @AI-TUTOR-EDU goes to the team; it makes a Short only where a moment deserves it
+ * (about one module in three). News issues never get one. Raise the version to pick again.
+ */
+export const ADULT_SHORTS_BACKFILL_VERSION = 1;
+
+type AdultRow = { id: string; language: string | null; news: unknown; short: unknown };
+
+async function backfillAdultShorts() {
+  const db = createServiceClient();
+  const { data: families } = await db.from("jobs").select("family_id,version:payload->shortsBackfill").eq("type", YOUTUBE_ADULT_SETTINGS_TYPE).returns<{ family_id: string; version: number | null }[]>();
+  let queued = 0;
+  for (const family of (families ?? []).filter(f => f.version !== ADULT_SHORTS_BACKFILL_VERSION)) {
+    const settings = await getYouTubeSettings(family.family_id, "adult");
+    if (!settings || settings.channelId !== ADULT_CHANNEL_ID) continue;
+    const { data, error } = await db.from("jobs").select("id,language:payload->generated->course->>language,news:payload->generated->course->news,short:payload->short")
+      .eq("family_id", family.family_id).eq("type", DECK_TYPE).eq("deck_card->>state", "ready").eq("deck_card->youtube->>state", "ready")
+      .eq("payload->generated->course->>audience", "adult").returns<AdultRow[]>();
+    // A failed read is tried again on the next supervisor run; done modules are skipped by `deck.short`.
+    if (error) throw new Error(`adult shorts backfill read failed: ${error.message}`);
+    for (const row of (data ?? []).filter(r => !r.language && !r.news && !r.short)) {
+      const deck = await getDeck(family.family_id, row.id);
+      if (!deck || deck.short || !shortPossible(deck) || deck.youtube?.state !== "ready") continue;
+      await updateDeck(family.family_id, row.id, deck, { short: { ...shortRequest(deck, false).short, auto: true, backfill: true } });
+      await scheduleDeck(family.family_id, row.id);
+      queued++;
+    }
+    // Marked only after a full pass, so a failure halfway is picked up again on the next run.
+    await updateYouTubeSettings(family.family_id, { shortsBackfill: ADULT_SHORTS_BACKFILL_VERSION }, "adult");
+  }
+  return queued;
+}
+
 export async function backfillShorts() {
+  const adult = await backfillAdultShorts().catch(e => { console.error(`adult shorts backfill failed: ${(e as Error).message}`); return 0; });
   const db = createServiceClient();
   const { data: families } = await db.from("jobs").select("family_id,version:payload->shortsBackfill").eq("type", YOUTUBE_SETTINGS_TYPE).returns<{ family_id: string; version: number | null }[]>();
   let queued = 0;
@@ -39,5 +75,5 @@ export async function backfillShorts() {
       queued++;
     }
   }
-  return queued;
+  return queued + adult;
 }

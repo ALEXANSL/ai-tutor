@@ -305,7 +305,7 @@ export async function makeDeckShort(id: string, again: boolean) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck) throw new Error("Презентацію не знайдено.");
-  if (!shortPossible(deck)) throw new Error("Шортс можна зробити з готового дитячого уроку, коли його відео MP4 зібрано.");
+  if (!shortPossible(deck)) throw new Error("Шортс можна зробити з готового уроку чи модуля курсу, коли його відео MP4 зібрано.");
   if (deck.short?.youtube?.state === "pending") throw new Error("Шортс саме викладається на YouTube.");
   await updateDeck(familyId, id, deck, shortRequest(deck, again));
   await schedule(familyId, id);
@@ -318,7 +318,7 @@ export async function publishDeckShort(id: string) {
   const deck = await getDeck(familyId, id);
   if (!deck?.short || deck.short.state !== "ready") throw new Error("Шортс ще не готовий.");
   if (deck.short.youtube?.state === "ready" || deck.short.youtube?.state === "pending") return;
-  if (!await getYouTubeSettings(familyId)) throw new Error("Спершу підключіть YouTube-канал у Налаштуваннях.");
+  if (!await getYouTubeSettings(familyId, isAdultDeck(deck) ? "adult" : "kids")) throw new Error("Спершу підключіть YouTube-канал у Налаштуваннях.");
   await updateDeck(familyId, id, deck, { short: { ...deck.short, youtube: { state: "pending", failures: 0 } } });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);

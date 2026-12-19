@@ -95,3 +95,16 @@ describe("D-214 school labels in the lesson title", () => {
   });
 });
 
+
+describe("D-239 adult course Shorts", () => {
+  it("links the full module and the course channel, without the children's family story", async () => {
+    const { adultShortDescription } = await import("./youtube-short");
+    const d = adultShortDescription({ hook: "Як ChatGPT пише лист за хвилину?", module: "Модуль 3. Переклад і листи", course: "ChatGPT з нуля", moduleVideoId: "xyz", channelUrl: "https://www.youtube.com/@AI-TUTOR-EDU", feedback: "aitutorua@gmail.com" });
+    expect(d).toContain("Повний модуль «Модуль 3. Переклад і листи»: https://youtu.be/xyz");
+    expect(d).toContain("@AI-TUTOR-EDU");
+    expect(d).not.toMatch(/доньк|дітей/u);
+    expect(publicTextProblem(d, "description")).toBeNull();
+    const en = adultShortDescription({ hook: "Write a letter in a minute", module: "Module 3. Letters", course: "ChatGPT from scratch", channelUrl: "https://www.youtube.com/@AI-TUTOR-EDU", feedback: "aitutorua@gmail.com", en: true });
+    expect(en).toContain("Full module «Module 3. Letters» on the channel");
+  });
+});

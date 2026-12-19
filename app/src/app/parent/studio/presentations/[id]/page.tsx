@@ -20,7 +20,7 @@ import { voiceLabel } from "@/lib/elevenlabs-voice";
 import { elevenLabsVoiceId, listElevenLabsVoices } from "@/server/ai/providers/elevenlabs";
 import { defaultNarrationVoice } from "@/server/voice-settings";
 import { returnLabel, safeReturnTo, withReturnTo } from "@/lib/return-to";
-import { isAdultDeck } from "@/lib/narrated-deck";
+import { isAdultDeck, isNewsDeck } from "@/lib/narrated-deck";
 export const maxDuration = 300;
 export default async function ParentDeckPage({ params, searchParams }: { params: Promise<{id: string}>; searchParams?: Promise<{ from?: string }> }) {
   const { familyId } = await requireParentAccess();
@@ -44,6 +44,8 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
   const yt = deck.youtube;
   // D-203: an adult course module is never published to the child nor put on the children's channel.
   const adult = isAdultDeck(deck);
+  // D-239: an adult module's Short goes to @AI-TUTOR-EDU.
+  const adultYoutube = adult && deck.state === "ready" ? await getYouTubeSettings(familyId, "adult").catch(() => null) : null;
   const lessonVoice = deck.voiceId ?? elevenLabsVoiceId(await defaultNarrationVoice(familyId).catch(() => undefined));
   return <main className="mx-auto max-w-5xl space-y-5"><Link href={from ?? "/parent/studio/presentations"} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{from ? returnLabel(from) : "← Відео й презентації"}</Link>{adult && <p><CourseLanguageBadge language={deck.generated?.course?.language} /></p>}<h1 className="text-2xl font-bold">{deck.title}</h1>
     {deck.generated?.pptxReady && <a className="underline" href={`/api/presentations/${id}/lesson.pptx?preview=1`}>Завантажити PowerPoint</a>}
@@ -73,7 +75,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         {youtube && yt?.state !== "pending" && !(yt?.state === "ready" && yt.videoAt === deck.video.at) && <form action={uploadDeckToYouTube.bind(null, id)}><button className={parentButton}>{yt?.state === "error" ? "Спробувати викласти ще раз" : yt?.state === "held" ? "Викласти на YouTube все одно" : yt?.videoId ? "Викласти нову версію на YouTube" : "Викласти на YouTube"}</button></form>}
         {!youtube && <p className="text-sm">Щоб уроки самі з’являлися на YouTube, підключіть канал у <Link className="underline" href="/parent/settings#youtube">Налаштуваннях</Link>.</p>}
       </div>}
-      {deck.video?.state === "ready" && !adult && !deck.digest && <DeckShortPanel id={id} short={deck.short} youtubeConnected={!!youtube} />}
+      {deck.video?.state === "ready" && !deck.digest && !isNewsDeck(deck) && <DeckShortPanel id={id} short={deck.short} youtubeConnected={adult ? !!adultYoutube : !!youtube} />}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
     {adult ? <p>{deck.generated?.course?.news ? "Щотижневий випуск новин ШІ для каналу AI-TUTOR EDU. Дитина його не бачить; на канал іде сам після фінальної перевірки фактів." : "Модуль курсу для дорослих. Дитина його не бачить."}</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :

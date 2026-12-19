@@ -124,6 +124,26 @@ export function shortDescription(input: { hook: string; lessonTitle: string; sub
   ].join("\n\n").slice(0, 4800);
 }
 
+/**
+ * D-239: the description of a Short cut from an adult course module (@AI-TUTOR-EDU): no children's
+ * family story, a link to the full module and to the course channel.
+ */
+export function adultShortDescription(input: { hook: string; module: string; course: string; moduleVideoId?: string | null; channelUrl: string; feedback: string; en?: boolean }) {
+  const name = publicLessonName(input.module);
+  const course = publicLessonName(input.course);
+  const en = !!input.en;
+  const full = input.moduleVideoId
+    ? `${en ? "Full module" : "Повний модуль"}${name ? ` «${name}»` : ""}: https://youtu.be/${input.moduleVideoId}`
+    : `${en ? "Full module" : "Повний модуль"}${name ? ` «${name}»` : ""} ${en ? "on the channel" : "— на каналі"}: ${input.channelUrl}`;
+  return [
+    `${videoTitle(say(input.hook))}.`,
+    full,
+    `${en ? "The whole course in order" : "Увесь курс по порядку"}${course ? ` «${course}»` : ""}: ${input.channelUrl}`,
+    en ? `Questions and course ideas: ${input.feedback}` : `Питання й ідеї курсів: ${input.feedback}`,
+    "#shorts",
+  ].join("\n\n").slice(0, 4800);
+}
+
 /** The lesson's title as viewers may see it, or "" when it holds something the public-text gate refuses. */
 export function publicLessonName(title: string) {
   const name = videoTitle(title);

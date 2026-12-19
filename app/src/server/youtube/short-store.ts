@@ -1,14 +1,17 @@
 import "server-only";
-import { isAdultDeck, type NarratedDeck } from "@/lib/narrated-deck";
+import { isNewsDeck, type NarratedDeck } from "@/lib/narrated-deck";
 import type { DeckShort } from "@/lib/youtube-short";
 import { createServiceClient } from "@/server/supabase/clients";
 
 /** D-211: where a lesson's Short is kept (the video_lessons bucket, next to the lesson's MP4). */
 export const shortPath = (family: string, id: string) => `${family}/presentations/${id}/short.mp4`;
 
-/** Can a Short be made from this deck now (a ready children's lesson with its MP4)? */
+/**
+ * Can a Short be made from this deck now (a ready lesson or, D-239, adult course module with its MP4)?
+ * Never from a «Від автора» digest or a weekly news issue (old news makes a poor Short).
+ */
 export function shortPossible(deck: NarratedDeck) {
-  return deck.state === "ready" && deck.video?.state === "ready" && !deck.digest && !isAdultDeck(deck) && deck.slides.length > 0;
+  return deck.state === "ready" && deck.video?.state === "ready" && !deck.digest && !isNewsDeck(deck) && deck.slides.length > 0;
 }
 
 /** The patch that asks for a (new) Short; `again`: another moment than the current one. */
