@@ -11,6 +11,7 @@ import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
 import { readStudioProject } from "@/server/studio/store";
+import { shortPossible, shortRequest } from "./short-store";
 import { addToPlaylist, createPlaylist, describePlaylist, longUploadsAllowed, setThumbnail, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { lessonChapters, slideSeconds } from "./chapters";
@@ -210,6 +211,16 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     playlistItemId = await addToPlaylist(access, playlistId, y.videoId);
   }
   await save(family, id, { ...y, state: "ready", playlistId, playlistItemId, error: undefined, failures: 0, at: new Date().toISOString() });
+  // D-239 (Alex 2026-12-19 «до курсу наріж шортсів»): with the module on @AI-TUTOR-EDU the team decides
+  // whether a moment deserves a Short; if so it is made and uploaded there by itself (not for news issues).
+  let short = false;
+  if (settings.autoShorts !== false) {
+    const fresh = await getDeck(family, id);
+    if (fresh && !fresh.short && shortPossible(fresh)) {
+      await updateDeck(family, id, fresh, { short: { ...shortRequest(fresh, false).short, auto: true } });
+      short = true;
+    }
+  }
   // D-232: module 1 of the first course on the channel is the trailer for visitors who have not subscribed.
   if (y.videoId && found && studioDeckId(family, found[0], 0) === id) await setAdultTrailerOnce(family, access, y.videoId);
 
@@ -222,5 +233,5 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     await updateYouTubeSettings(family, { courses: { ...(latest.courses ?? {}), [projectId]: next } }, "adult");
     await startHead(family, next).catch(e => console.error(`course next module failed: ${(e as Error).message}`));
   }
-  return undefined;
+  return short ? { requeue: true } : undefined;
 }
