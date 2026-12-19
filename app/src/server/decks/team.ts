@@ -248,7 +248,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
       // D-159/D-180: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
-      const wrong = math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format)] : [];
+      const wrong = [...(math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format)] : []),
+        ...(course?.language === "en" ? ukrainianTextFixes(reviewed) : [])];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review, team.strict);
       const rounds = [...(team.rounds ?? []), { round: recheck ? 2 : 1, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
@@ -302,6 +303,21 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     await updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, fallback: [...(team.fallback ?? []), role] } } });
   }
   return { requeue: true as const };
+}
+
+const CYRILLIC = /[А-Яа-яІіЇїЄєҐґ]/u;
+
+/** D-237 (2026-12-19): an English course module once kept a whole Ukrainian narration on its opening
+ * scene, read aloud by the English voice. Every slide of an English deck whose visible text or
+ * narration has Ukrainian letters goes back to the editor with an explicit fix. */
+export function ukrainianTextFixes(slides: unknown[]) {
+  return slides.flatMap((raw, i) => {
+    const slide = (raw ?? {}) as { heading?: string; takeaway?: string; narration?: string; caption?: string; example?: { source?: string; result?: string } | null; diagram?: { items?: { title?: string; note?: string }[] } | null };
+    const parts = [slide.heading, slide.takeaway, slide.narration, slide.caption, slide.example?.source, slide.example?.result, ...(slide.diagram?.items ?? []).flatMap(item => [item.title, item.note])];
+    return parts.some(part => part && CYRILLIC.test(part))
+      ? [{ slide: i + 1, problem: "Ukrainian text in an English course module (heading, narration, caption, example or diagram).", fix: "Rewrite every Ukrainian part of this slide in natural English for an international audience; keep the meaning and the slide's role." }]
+      : [];
+  });
 }
 
 const NO_DIAGRAM = { layout: "cards" as const, items: [] };

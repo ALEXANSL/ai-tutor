@@ -12,7 +12,7 @@ vi.mock("@/server/quality/rules", () => ({ qualitySettings: f.settings, ownerRul
 vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES } from "./team";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes } from "./team";
 import { ProviderError } from "@/server/ai/types";
 import { seededRoute } from "@/server/ai/seeded-route";
 
@@ -322,5 +322,16 @@ describe("D-222: adult course charter", () => {
       expect(system).toContain("андрагогіка");
     }
     expect(deckTeamSystem("teacher")).toContain("11–12 років");
+  });
+});
+
+describe("ukrainianTextFixes (D-237)", () => {
+  it("sends English slides with Ukrainian text back to the editor", () => {
+    const fixes = ukrainianTextFixes([
+      { heading: "Voice chat", takeaway: "Talk, don't type", narration: "Picture a hallway." },
+      { heading: "Hands full", takeaway: "Speak instead", narration: "Уяви коридор. Ти тримаєш дві панелі." },
+      { heading: "Example", takeaway: "A request", narration: "Try this.", example: { source: "Prompt", result: "Відповідь" } },
+    ]);
+    expect(fixes.map(f => f.slide)).toEqual([2, 3]);
   });
 });
