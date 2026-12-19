@@ -1,7 +1,8 @@
 import "server-only";
-import { setUpAdultChannel } from "./adult-channel";
+import { setUpAdultChannel, undoWrongAdultSetup } from "./adult-channel";
+import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
 import { exchangeYouTubeCode, myChannel, YouTubeError } from "./client";
-import { getYouTubeSettings, saveYouTubeSettings, sealToken, type YouTubeChannelKind } from "./settings";
+import { forgetYouTube, getYouTubeSettings, saveYouTubeSettings, sealToken, type YouTubeChannelKind } from "./settings";
 
 /** ADR-054: finish the consent: keep the refresh token (encrypted) and the channel it belongs to.
  * D-228: `adult` is the adult courses channel (its own row, its own playlists, subtitles allowed). */
@@ -12,6 +13,14 @@ export async function connectYouTube(familyId: string, code: string, redirectUri
   const other = await getYouTubeSettings(familyId, kind === "adult" ? "kids" : "adult").catch(() => null);
   if (other?.channelId === channel.id) throw new YouTubeError("This channel is already connected for the other audience", "failed");
   const previous = await getYouTubeSettings(familyId, kind).catch(() => null);
+  if (kind === "adult") {
+    // D-232a: a channel connected by mistake gets its own texts and watermark back first.
+    await undoWrongAdultSetup(previous);
+    if (channel.id !== ADULT_CHANNEL_ID) {
+      if (previous && previous.channelId !== ADULT_CHANNEL_ID) await forgetYouTube(familyId, "adult");
+      throw new YouTubeError(`Wrong channel for adult courses: ${channel.title}`, "wrong_channel");
+    }
+  }
   const sameChannel = previous?.channelId === channel.id;
   await saveYouTubeSettings(familyId, {
     token: sealToken(refreshToken),

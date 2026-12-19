@@ -11,6 +11,12 @@ import { publicTextProblem } from "./youtube-public-text";
 
 export const KIDS_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-UA";
 export const ADULT_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-EDU";
+/**
+ * D-232a (2026-12-19): the only channel the adult courses may go to. Google's account picker makes it
+ * easy to pick the parent's personal channel; the app then dressed that channel as AI Tutor Edu.
+ * Any other channel is refused at connect, and the app's own texts are taken back from it.
+ */
+export const ADULT_CHANNEL_ID = "UC93eNHWg3JODEtn1Y25D6eA";
 
 /** Bump when the About, keywords or watermark change: the app sets them again on the next upload. */
 export const ADULT_CHANNEL_SETUP_VERSION = 1;

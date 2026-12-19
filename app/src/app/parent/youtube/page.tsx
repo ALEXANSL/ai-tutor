@@ -10,6 +10,7 @@ import { uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { YouTubePanel } from "@/components/parent/YouTubePanel";
 import { ChannelIntroPanel } from "@/components/parent/ChannelIntroPanel";
 import { AdultChannelPanel } from "@/components/parent/AdultChannelPanel";
+import { dropWrongAdultChannel } from "@/server/youtube/adult-channel";
 import { createServiceClient } from "@/server/supabase/clients";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { playlistsByGrade, youtubeStudioLists, type StudioVideo } from "@/lib/youtube-studio";
@@ -28,6 +29,8 @@ const RECENT = 12;
 export default async function YouTubeStudioPage({ searchParams }: { searchParams: Promise<{ youtube?: string; youtube_error?: string }> }) {
   const { familyId, via } = await requireParentAccess();
   const scope = forFamily(familyId);
+  // D-232a: an adult connection to the wrong channel is undone and dropped before the page shows it.
+  const droppedWrong = await dropWrongAdultChannel(familyId).catch(() => false);
   const [query, settings, adult, timeZone] = await Promise.all([searchParams, getYouTubeSettings(familyId).catch(() => null), getYouTubeSettings(familyId, "adult").catch(() => null), getFamilyTimezone(scope)]);
   const [grade, lessons, videos, subjects] = await Promise.all([
     settings ? currentGrade(familyId).catch(() => null) : null,
@@ -54,7 +57,7 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     upkeep={settings?.upkeep ? { ...settings.upkeep, when: date(settings.upkeep.at) } : null} />
     : <p className="text-sm">Підключити й налаштувати канал можна лише увійшовши своїм Google-акаунтом (не з режиму тата на планшеті).</p>;
   // D-228: the adult courses channel, its own connection.
-  const adultPanel = <Panel title="Канал дорослих курсів"><AdultChannelPanel canConnect={via === "account"} connected={query.youtube === "connected_adult"}
+  const adultPanel = <Panel title="Канал дорослих курсів"><AdultChannelPanel canConnect={via === "account"} connected={query.youtube === "connected_adult"} wrongChannel={droppedWrong || query.youtube_error === "wrong_adult_channel"}
     setup={adult?.setup ? { at: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.setup.at)), error: adult.setup.error } : null}
     channel={adult ? { title: adult.channelTitle, handle: adult.channelHandle, courses: Object.keys(adult.courses ?? {}).length,
       connectedAt: new Intl.DateTimeFormat("uk-UA", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(adult.connectedAt)) } : null} /></Panel>;

@@ -24,7 +24,7 @@ export const YOUTUBE_CHANNEL_COOKIE = "youtube_oauth_channel";
 /** Education (https://developers.google.com/youtube/v3/docs/videoCategories). */
 const EDUCATION_CATEGORY = "27";
 
-export type YouTubeErrorCode = "not_configured" | "revoked" | "quota" | "not_found" | "failed";
+export type YouTubeErrorCode = "not_configured" | "revoked" | "quota" | "not_found" | "failed" | "wrong_channel";
 export class YouTubeError extends Error {
   constructor(message: string, readonly code: YouTubeErrorCode, readonly status: number | null = null) { super(message); }
 }
@@ -372,4 +372,37 @@ export async function setWatermark(access: string, channelId: string, png: Uint8
   if (res.ok || res.status === 204) return;
   const json = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: { reason?: string }[] } };
   throw apiError(res.status, json.error);
+}
+
+/** D-232a: takes the watermark off a channel (used to undo it on a channel connected by mistake). */
+export async function unsetWatermark(access: string, channelId: string, fetchImpl: typeof fetch = fetch) {
+  const res = await fetchImpl(`${API}/watermarks/unset?channelId=${encodeURIComponent(channelId)}`, {
+    method: "POST", headers: { authorization: `Bearer ${access}` }, signal: AbortSignal.timeout(30_000),
+  });
+  if (res.ok || res.status === 204) return;
+  const json = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: { reason?: string }[] } };
+  throw apiError(res.status, json.error);
+}
+
+/**
+ * D-232a: takes the app's About text and keywords back off a channel connected by mistake: a field
+ * that still holds exactly what the app set is emptied; anything the owner changed since stays.
+ */
+export async function clearChannelText(access: string, description: string, keywords: string[], fetchImpl: typeof fetch = fetch) {
+  type Branding = { channel?: Record<string, unknown> & { keywords?: string; description?: string }; [k: string]: unknown };
+  const json = await call<{ items?: { id: string; brandingSettings?: Branding }[] }>(access, "GET", "channels?part=brandingSettings&mine=true", null, fetchImpl);
+  const item = json.items?.[0];
+  if (!item) return false;
+  const current = item.brandingSettings?.channel ?? {};
+  const ours = channelKeywordList(keywords);
+  const channel = { ...current };
+  let changed = false;
+  if (current.description?.trim() === description.trim()) { channel.description = ""; changed = true; }
+  else if (current.description?.includes(description)) { channel.description = current.description.replace(description, "").trim(); changed = true; }
+  // YouTube gives the keywords back in its own format (quoted, space-separated): two of ours mark the set as ours.
+  const now = current.keywords?.toLowerCase() ?? "";
+  if (now && ours.split(", ").filter(k => k.includes(" ") && now.includes(k)).length >= 2) { channel.keywords = ""; changed = true; }
+  if (!changed) return false;
+  await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
+  return true;
 }

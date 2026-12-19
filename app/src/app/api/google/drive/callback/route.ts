@@ -54,6 +54,8 @@ export async function GET(request: NextRequest) {
     } catch (e) {
       console.error(`connectYouTube failed: ${(e as Error).name}: ${(e as Error).message}`);
       const kind = e instanceof YouTubeError ? e.code : "failed";
+      // D-232a: the adult courses go only to @AI-TUTOR-EDU.
+      if (kind === "wrong_channel") return back("youtube_error=wrong_adult_channel#adult-channel");
       return back(`youtube_error=${kind === "not_found" ? "no_channel" : kind === "not_configured" ? "not_configured" : kind === "revoked" ? "scope" : "failed"}`);
     }
     // D-228: the adult courses channel has no children's tidy-up; its modules go up from the course page.

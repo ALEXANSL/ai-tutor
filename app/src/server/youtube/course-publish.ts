@@ -12,7 +12,7 @@ import { readStudioProject } from "@/server/studio/store";
 import { addToPlaylist, createPlaylist, describePlaylist, uploadCaptions, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { lessonChapters, slideSeconds } from "./chapters";
-import { coursePlaylistAbout, moduleVideoTitle } from "@/lib/adult-channel";
+import { ADULT_CHANNEL_ID, coursePlaylistAbout, moduleVideoTitle } from "@/lib/adult-channel";
 import { setAdultTrailerOnce, setUpAdultChannel } from "./adult-channel";
 
 /**
@@ -59,7 +59,7 @@ async function startHead(family: string, course: Course) {
  */
 export async function queueCourseOnYouTube(family: string, projectId: string) {
   const settings = await getYouTubeSettings(family, "adult");
-  if (!settings) throw new Error("Спершу підключи канал дорослих курсів у Майстерні YouTube.");
+  if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new Error("Спершу підключи канал дорослих курсів AI-TUTOR-EDU у Майстерні YouTube.");
   const project = await readStudioProject(family, projectId);
   if (!project?.plan) throw new Error("Курс не знайдено.");
   const ids = project.plan.lessons.map((_, index) => studioDeckId(family, projectId, index));
@@ -93,7 +93,8 @@ async function save(family: string, id: string, youtube: DeckYouTube) {
 /** One step of a module's upload (video, then subtitles, then playlist), like the children's lessons. */
 export async function publishCourseModule(family: string, id: string, deck: NarratedDeck, y: DeckYouTube): Promise<{ requeue: true } | undefined> {
   const settings = await getYouTubeSettings(family, "adult");
-  if (!settings) throw new YouTubeError("Adult channel is not connected", "not_configured");
+  // D-232a: modules go only to @AI-TUTOR-EDU, never to a channel picked by mistake.
+  if (!settings || settings.channelId !== ADULT_CHANNEL_ID) throw new YouTubeError("Adult channel is not connected", "not_configured");
   const refresh = openToken(settings.token);
   if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
   const access = await youtubeAccessToken(refresh);

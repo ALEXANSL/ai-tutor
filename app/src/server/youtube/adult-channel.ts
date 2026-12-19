@@ -1,8 +1,8 @@
 import "server-only";
-import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
-import { setChannelTrailer, setWatermark, tuneChannelSearch, youtubeAccessToken } from "./client";
+import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ID, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
+import { clearChannelText, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
 import { EDU_WATERMARK_PNG_BASE64 } from "./edu-watermark";
-import { getYouTubeSettings, openToken, updateYouTubeSettings } from "./settings";
+import { forgetYouTube, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
 /**
  * D-232 (Alex 2026-12-19): dresses the adult courses channel by itself once it is connected:
@@ -14,6 +14,8 @@ import { getYouTubeSettings, openToken, updateYouTubeSettings } from "./settings
 export async function setUpAdultChannel(family: string, force = false) {
   const settings = await getYouTubeSettings(family, "adult").catch(() => null);
   if (!settings) return null;
+  // D-232a: never dress any channel but @AI-TUTOR-EDU.
+  if (settings.channelId !== ADULT_CHANNEL_ID) return null;
   // A refused step is tried again at most once a day, not on every upload step.
   const fresh = settings.setup?.version === ADULT_CHANNEL_SETUP_VERSION && (!settings.setup.error || Date.now() - Date.parse(settings.setup.at) < 24 * 3600_000);
   if (!force && fresh) return settings.setup;
@@ -44,4 +46,35 @@ export async function setAdultTrailerOnce(family: string, access: string, videoI
   } catch (error) {
     console.error(`adult channel trailer failed: ${(error as Error).message}`);
   }
+}
+
+/**
+ * D-232a: undoes the app's About text, keywords and watermark on a channel that was connected as the
+ * adult one by mistake (the parent's personal channel, 2026-12-19). Uses that connection's own token,
+ * so it must run before the connection is replaced or forgotten. Best effort, never throws.
+ */
+export async function undoWrongAdultSetup(settings: YouTubeSettings | null) {
+  if (!settings || settings.channelId === ADULT_CHANNEL_ID || !settings.setup) return;
+  try {
+    const refresh = openToken(settings.token);
+    if (!refresh) return;
+    const access = await youtubeAccessToken(refresh);
+    await clearChannelText(access, ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_KEYWORDS).catch(e => console.error(`undo channel text failed: ${(e as Error).message}`));
+    await unsetWatermark(access, settings.channelId).catch(e => console.error(`undo watermark failed: ${(e as Error).message}`));
+    console.log(`D-232a: undid the adult channel setup on ${settings.channelId}`);
+  } catch (error) {
+    console.error(`undo adult setup failed: ${(error as Error).message}`);
+  }
+}
+
+/**
+ * D-232a: when the adult connection points at any channel but @AI-TUTOR-EDU, the app's texts and
+ * watermark come back off it and the connection is dropped. Returns true when it did so.
+ */
+export async function dropWrongAdultChannel(family: string) {
+  const settings = await getYouTubeSettings(family, "adult").catch(() => null);
+  if (!settings || settings.channelId === ADULT_CHANNEL_ID) return false;
+  await undoWrongAdultSetup(settings);
+  await forgetYouTube(family, "adult");
+  return true;
 }
