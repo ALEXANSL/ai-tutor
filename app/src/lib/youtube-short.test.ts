@@ -108,3 +108,20 @@ describe("D-239 adult course Shorts", () => {
     expect(en).toContain("Full module «Module 3. Letters» on the channel");
   });
 });
+
+it("D-241: sorts Shorts into on the channel, coming and needing attention", async () => {
+  const { shortList } = await import("./youtube-short");
+  const base = { title: "Звідки 25%? #shorts", at: "2026-12-19T15:00:00Z" };
+  const list = shortList([
+    { id: "a", lesson: "Модуль 10", adult: true, short: { ...base, state: "ready", youtube: { state: "ready", videoId: "4BgYYNWVMSg" } } },
+    { id: "b", lesson: "Модуль 1", adult: true, short: { ...base, state: "planning" } },
+    { id: "c", lesson: "Піраміди", adult: false, short: { ...base, state: "ready", youtube: { state: "pending", error: "Чекає своєї черги" } } },
+    { id: "d", lesson: "Дроби", adult: false, short: { ...base, state: "error", error: "Не вдалося" } },
+    { id: "e", lesson: "Вулкани", adult: false, short: { ...base, state: "skipped" } },
+  ]);
+  expect(list.onChannel).toMatchObject([{ id: "a", channel: "AI-TUTOR-EDU", title: "Звідки 25%?", videoId: "4BgYYNWVMSg" }]);
+  expect(list.coming.map(item => item.id).sort()).toEqual(["b", "c"]);
+  expect(list.coming.find(item => item.id === "c")?.status).toBe("Чекає своєї черги");
+  expect(list.problems).toMatchObject([{ id: "d", channel: "AI-TUTOR-UA", status: "Не вдалося" }]);
+  expect(list.skipped).toBe(1);
+});

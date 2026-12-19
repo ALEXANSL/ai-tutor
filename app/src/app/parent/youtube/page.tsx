@@ -17,6 +17,10 @@ import { dropWrongAdultChannel } from "@/server/youtube/adult-channel";
 import { createServiceClient } from "@/server/supabase/clients";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { playlistsByGrade, youtubeStudioLists, type StudioVideo } from "@/lib/youtube-studio";
+import { listDeckShorts } from "@/server/youtube/short-store";
+import { adultDeckIds } from "@/server/studio/adult-decks";
+import { shortList } from "@/lib/youtube-short";
+import { ShortsList } from "@/components/parent/ShortsList";
 import { PageTitle, Panel, parentButton } from "../ui";
 
 export const maxDuration = 300;
@@ -43,6 +47,8 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     listSubjects(familyId).catch(() => []),
   ]);
   const names = new Map(subjects.map(s => [s.id, s.name]));
+  // D-241: the Shorts of both channels.
+  const shorts = shortList(await adultDeckIds(familyId).then(ids => listDeckShorts(familyId, ids)).catch(() => []));
   // D-176: a short-lived link to watch the uploaded brand intro on this page.
   const introUrl = settings?.intro ? await createServiceClient().storage.from("video_lessons").createSignedUrl(settings.intro.path, 3600)
     .then(r => r.data?.signedUrl ?? null, () => null) : null;
@@ -74,14 +80,15 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
     <Panel title="Канал">{panel}</Panel>
     <div className="mt-6">{adultPanel}</div>
     <div className="mt-6">{newsPanel}</div>
+    {(shorts.onChannel.length + shorts.coming.length + shorts.problems.length) > 0 && <div className="mt-6"><ShortsList list={shorts} /></div>}
   </div>;
 
   return <div className="mx-auto max-w-6xl">
     <PageTitle action={link ? <a href={link} target="_blank" rel="noreferrer" className="text-sm font-bold text-p-primary">Відкрити канал ↗</a> : undefined}>Майстерня YouTube</PageTitle>
     <p className="-mt-2 mb-5 max-w-3xl text-sm leading-relaxed text-p-muted">Канал працює сам: опублікований дитині урок тієї ж ночі йде на YouTube після перевірки рецензентом. Тут видно, що вже на каналі, що в черзі і де потрібне твоє рішення.</p>
 
-    <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-      {([["На каналі", lessons?.onChannel ?? lists.onChannel.length], ["У черзі", lists.queue.length], ["Потребують уваги", lists.attention.length], ["Відео «Від автора»", lists.author.length]] as const).map(([label, value]) =>
+    <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
+      {([["На каналі", lessons?.onChannel ?? lists.onChannel.length], ["У черзі", lists.queue.length], ["Потребують уваги", lists.attention.length], ["Шортси на каналі", shorts.onChannel.length], ["Відео «Від автора»", lists.author.length]] as const).map(([label, value]) =>
         <div key={label} className="rounded-2xl border border-p-line bg-p-surface p-4"><dt className="text-xs font-bold text-p-muted">{label}</dt><dd className="mt-1 text-2xl font-bold">{value}</dd></div>)}
     </dl>
 
@@ -130,6 +137,8 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
         <a href={watch(v.youtubeVideo!)} target="_blank" rel="noreferrer" className="font-bold text-p-primary">{v.digestTitle || v.title} ↗</a>
       </li>)}</ul> : <p className="text-sm text-p-muted">На каналі ще немає уроків із застосунку.</p>}
     </section>
+
+    <ShortsList list={shorts} />
 
     <div className="mb-6"><Panel title="Заставка каналу">
       <ChannelIntroPanel intro={settings.intro ? { url: introUrl, name: settings.intro.name, when: date(settings.intro.at) } : null} />

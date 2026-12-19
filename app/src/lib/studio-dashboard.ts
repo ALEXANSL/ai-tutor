@@ -10,6 +10,8 @@ export interface DashboardProjectRow {
 }
 export interface DashboardDeckRow {
   id: string; updated_at: string; title: string | null; subjectId: string | null; state: string; published: string | boolean | null; video: string | null; error?: string | null;
+  /** D-241: the lesson's own video on YouTube (deck_card.youtube). */
+  youtube?: string | null; youtubeVideo?: string | null;
 }
 export interface DashboardProgress { steps: string[]; active: number; detail: string; count?: { done: number; total: number; label: string } }
 export interface DashboardItem {
@@ -26,6 +28,8 @@ export interface StudioDashboard {
   paused: DashboardItem[];
   /** Lessons and presentations the child already sees. */
   published: number;
+  /** D-241: lessons and course modules already on YouTube (also those the child does not see). */
+  onYouTube: number;
 }
 
 const ACTIVE = new Set(["planning", "generating", "publishing"]);
@@ -63,7 +67,9 @@ export function stopNote(row: Pick<DashboardProjectRow, "error" | "code" | "reco
 /** D-225: a deck the parent stopped himself (D-195 / D-217), not a failure. */
 export const parentStoppedDeck = (row: Pick<DashboardDeckRow, "state" | "error">) => row.state === "error" && /^Підготовку зупинено/u.test(row.error ?? "");
 /** D-225: which course a module deck belongs to (deck id → course project). */
-export interface DeckCourseLink { projectId: string; title: string }
+export interface DeckCourseLink { projectId: string; title: string; /** D-241: a module of an adult course (never shown to the child). */ adult?: boolean }
+/** D-241: the lesson's video is already on a YouTube channel. */
+export const deckOnYouTube = (row: Pick<DashboardDeckRow, "youtube" | "youtubeVideo">) => row.youtube === "ready" && !!row.youtubeVideo;
 const modulesWord = (count: number) => count % 10 === 1 && count % 100 !== 11 ? "модуль" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "модулі" : "модулів";
 function deckNote(error: string | null | undefined): string {
   if (/^Підготовку зупинено/u.test(error ?? "")) return "Зупинено тобою. Відкрий і натисни «Продовжити», коли будеш готовий.";
@@ -74,7 +80,9 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
   const working: DashboardItem[] = [], ready: DashboardItem[] = [], attention: DashboardItem[] = [];
   const paused = new Map<string, DashboardItem & { count: number }>();
-  let published = 0;
+  // D-241: ready adult modules not yet on YouTube, one card per course (the parent's next step is «Викласти курс»).
+  const adultReady = new Map<string, DashboardItem & { count: number }>();
+  let published = 0, onYouTube = 0;
   const liveTitles: DashboardItem[] = [];
   for (const row of projects) {
     const state = row.state as StudioState;
@@ -103,9 +111,23 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
     }
     else if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
     else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась", note: deckNote(row.error) });
+    // Alex 2026-12-19: «якщо курс уже на ютюб, то чому відео там?» — a video on the channel is done.
+    else if (row.state === "ready" && deckOnYouTube(row)) { onYouTube += 1; if (yes(row.published)) published += 1; liveTitles.push(base); }
+    else if (row.state === "ready" && course?.adult) {
+      if (row.youtube === "pending") working.push({ ...base, status: "Викладається на YouTube" });
+      else {
+        const group = adultReady.get(course.projectId) ?? { id: course.projectId, kind: "course" as const, title: course.title, subject: "Курс для дорослих",
+          href: `/parent/studio/${course.projectId}`, status: "", updatedAt: row.updated_at, count: 0 };
+        group.count += 1;
+        if (row.updated_at > group.updatedAt) group.updatedAt = row.updated_at;
+        adultReady.set(course.projectId, group);
+      }
+    }
     else if (row.state === "ready" && !yes(row.published)) ready.push({ ...base, status: row.video === "pending" ? "Можна переглядати · відео MP4 ще збирається" : "Готово: переглянь і опублікуй", progress: row.video === "pending" ? progress : undefined });
     else if (row.state === "ready") { published += 1; liveTitles.push(base); }
   }
+  for (const { count, ...item } of adultReady.values()) ready.push({ ...item, status: `Готово ${count} ${modulesWord(count)}: переглянь і виклади курс на YouTube`,
+    note: "Дитина курсів для дорослих не бачить. Кнопка «Викласти курс на YouTube» — на сторінці курсу." });
   const newest = (a: DashboardItem, b: DashboardItem) => b.updatedAt.localeCompare(a.updatedAt);
   // D-204: Alex makes a new lesson when one stops; the stopped copy is then only clutter.
   const key = (subject: string, title: string) => `${subject}|${title.toLocaleLowerCase("uk").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
@@ -113,5 +135,5 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   const marked = attention.map(item => alive.has(key(item.subject, item.title)) ? { ...item, duplicate: true } : item);
   const pausedItems = [...paused.values()].map(({ count, ...item }) => ({ ...item, status: `${count} ${modulesWord(count)} на паузі`,
     note: "Ти зупинив ці модулі. Відкрий курс і натисни «Продовжити модулі», коли будеш готовий." }));
-  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), paused: pausedItems.sort(newest), published };
+  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), paused: pausedItems.sort(newest), published, onYouTube };
 }

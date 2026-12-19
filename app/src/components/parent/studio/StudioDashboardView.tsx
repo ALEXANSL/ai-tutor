@@ -57,10 +57,11 @@ export function StudioDashboardView({ dashboard, queue, budget }: {
     { href: "#ready", label: "Готові — переглянь", value: dashboard.ready.length },
     { href: "#attention", label: "Потрібна твоя увага", value: dashboard.attention.length, warn: dashboard.attention.length > 0 },
     { href: "/parent/studio/presentations", label: "Уже бачить дитина", value: dashboard.published },
+    { href: "/parent/youtube", label: "Уже на YouTube", value: dashboard.onYouTube },
   ];
   const queueReady = queue ? queue.items.filter(item => item.state && ["ready", "published", "needs_changes"].includes(item.state)).length : 0;
   return <div>
-    <ul aria-label="Коротко" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles.map(tile => <li key={tile.label}>
+    <ul aria-label="Коротко" className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{tiles.map(tile => <li key={tile.label}>
       <Link href={tile.href} className={`flex min-h-24 flex-col justify-between rounded-2xl border bg-p-surface p-4 hover:border-p-primary ${tile.warn ? "border-p-danger" : "border-p-line"}`}>
         <span className="text-sm font-bold text-p-muted">{tile.label}</span><span className={`text-3xl font-bold ${tile.warn ? "text-p-danger" : ""}`}>{tile.value}</span>
       </Link></li>)}</ul>
@@ -71,6 +72,6 @@ export function StudioDashboardView({ dashboard, queue, budget }: {
     <Section id="attention" title="Потрібна твоя увага" hint="Підготовка зупинилась. «Перезапустити» продовжить з місця зупинки, «Видалити» прибере непотрібну чернетку (наприклад, якщо ти вже створив новий урок)." items={dashboard.attention} empty="Усе йде без зупинок." actions />
     {dashboard.paused.length > 0 && <Section id="paused" title="На паузі" hint="Модулі курсів, які ти зупинив сам. Вони не зламані й нікуди не зникнуть: відкрий курс, щоб продовжити." items={dashboard.paused} empty="" />}
     <Section id="working" title="Готуються зараз" hint="Можна закрити сторінку: уроки готуються самі, а прогрес оновлюється автоматично." items={dashboard.working} empty="Зараз нічого не готується. Обери уроки в «Розкладі тижня» або створи новий урок." />
-    <Section id="ready" title="Готові — переглянь і опублікуй" hint="Дитина побачить урок лише після публікації." items={dashboard.ready} more={{ href: "/parent/studio/presentations?filter=unpublished", label: "Опублікувати кілька одразу" }} empty="Нових готових уроків поки немає." />
+    <Section id="ready" title="Готові — переглянь і опублікуй" hint="Дитина побачить урок лише після публікації. Те, що вже на YouTube, сюди не потрапляє; курси для дорослих ідуть на YouTube кнопкою на сторінці курсу." items={dashboard.ready} more={{ href: "/parent/studio/presentations?filter=unpublished", label: "Опублікувати кілька одразу" }} empty="Нових готових уроків поки немає." />
   </div>;
 }

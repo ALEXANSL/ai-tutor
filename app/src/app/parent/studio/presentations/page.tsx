@@ -9,6 +9,7 @@ import { DeckUpload } from "@/components/decks/DeckUpload";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { StudioNav } from "@/components/parent/studio/StudioNav";
 import { withReturnTo } from "@/lib/return-to";
+import { adultDeckIds } from "@/server/studio/adult-decks";
 
 export const maxDuration = 300;
 const link = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-3 text-sm font-bold";
@@ -22,13 +23,16 @@ export default async function PresentationsPage({ searchParams }: { searchParams
   const filter: Filter = isFilter(input.filter) ? input.filter : "all";
   const q = typeof input.q === "string" ? input.q.trim().slice(0, 120) : "";
   const subject = typeof input.subject === "string" ? input.subject : "";
-  const [subjects, enabled, decks] = await Promise.all([listSubjects(familyId), isUploadsFolderConfigured(familyId), listStudioDeckVideos(familyId).then(rows => rows.filter(row => !row.digestTitle))]);
+  const [subjects, enabled, decks, adultIds] = await Promise.all([listSubjects(familyId), isUploadsFolderConfigured(familyId), listStudioDeckVideos(familyId).then(rows => rows.filter(row => !row.digestTitle)),
+    adultDeckIds(familyId).catch(() => new Set<string>())]);
+  // D-241: modules of adult courses never go to the child; they go to @AI-TUTOR-EDU from the course page.
+  const adult = (deck: (typeof decks)[number]) => adultIds.has(deck.id);
   const search = q.toLocaleLowerCase("uk-UA");
   const isPublished = (deck: (typeof decks)[number]) => deck.published === true || deck.published === "true";
   const staleOnYouTube = (deck: (typeof decks)[number]) => deck.youtube === "ready" && !!deck.youtubeVideoAt && !!deck.videoAt && deck.youtubeVideoAt !== deck.videoAt;
   const matches: Record<Filter, (deck: (typeof decks)[number]) => boolean> = {
     all: () => true,
-    unpublished: deck => deck.state === "ready" && !isPublished(deck),
+    unpublished: deck => deck.state === "ready" && !isPublished(deck) && !adult(deck),
     ready: deck => deck.video === "ready" && deck.state === "ready",
     pending: deck => deck.video !== "ready" || deck.state !== "ready",
     youtube: deck => deck.youtube === "held" || deck.youtube === "error" || staleOnYouTube(deck),
@@ -81,13 +85,14 @@ export default async function PresentationsPage({ searchParams }: { searchParams
         const youtubeLink = deck.youtubeVideo ? `https://youtu.be/${deck.youtubeVideo}` : null;
         const tube = deck.youtube === "ready" ? staleOnYouTube(deck) ? "На каналі стара версія, нова ще не викладена" : "На YouTube"
           : deck.youtube === "pending" ? deck.youtubeError || "Викладаємо на YouTube…" : deck.youtube === "held" ? "Рецензент затримав урок: причини на сторінці уроку"
-            : deck.youtube === "error" ? deck.youtubeError || "Не вдалося викласти на YouTube" : published ? "На YouTube ще немає" : null;
+            : deck.youtube === "error" ? deck.youtubeError || "Не вдалося викласти на YouTube" : published ? "На YouTube ще немає"
+              : adult(deck) && ready ? "На YouTube ще немає: «Викласти курс на YouTube» на сторінці курсу" : null;
         return <li key={deck.id} className={`space-y-2 rounded-2xl border bg-p-surface p-4 ${canPublish ? "border-p-primary" : "border-p-line"}`}>
           <p className="text-xs font-bold text-p-muted">{status}</p>
           {canPublish ? <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" form="bulk-publish" name="ids" value={deck.id} className="mt-1 h-5 w-5 shrink-0" /><span className="break-words font-bold">{deck.title}</span></label>
             : <h3 className="break-words font-bold">{deck.title}</h3>}
           <ul className="space-y-0.5 text-sm">
-            {ready && <li>{published ? "✓ Дитина бачить урок" : "Дитина ще не бачить урок"}</li>}
+            {ready && <li>{adult(deck) ? "Курс для дорослих: дитина його не бачить" : published ? "✓ Дитина бачить урок" : "Дитина ще не бачить урок"}</li>}
             {tube && <li>{youtubeLink && deck.youtube === "ready" ? <a className="font-bold text-p-primary" href={youtubeLink} target="_blank" rel="noreferrer">{tube} ↗</a> : tube}</li>}
           </ul>
           <div className="flex flex-wrap gap-2">

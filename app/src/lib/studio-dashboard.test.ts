@@ -53,3 +53,19 @@ it("D-225: course modules the parent stopped show as one paused course card, not
   // A real failure of a module and a stopped deck outside a course still need the parent.
   expect(view.attention.map(item => item.id).sort()).toEqual(["lone", "x"]);
 });
+
+it("D-241: lessons and course modules on YouTube are done; adult modules not yet there are one course card", () => {
+  const ua = { projectId: "ua", title: "ChatGPT для початківців", adult: true };
+  const en = { projectId: "en", title: "ChatGPT First Steps", adult: true };
+  const links = new Map([["m1", ua], ["m2", ua], ["e1", en], ["e2", en], ["e3", en]]);
+  const onTube = { state: "ready", youtube: "ready", youtubeVideo: "abc" };
+  const view = studioDashboard([], [
+    deck("m1", onTube), deck("m2", onTube), deck("e1", { state: "ready" }), deck("e2", { state: "ready" }), deck("e3", { state: "ready", youtube: "pending" }),
+    deck("kid", { state: "ready", published: "true", youtube: "ready", youtubeVideo: "k" }), deck("new", { state: "ready" }),
+  ], new Map(), new Map(), links);
+  expect(view.ready.map(item => item.id).sort()).toEqual(["en", "new"]);
+  expect(view.ready.find(item => item.id === "en")).toMatchObject({ kind: "course", status: "Готово 2 модулі: переглянь і виклади курс на YouTube", href: "/parent/studio/en" });
+  expect(view.working.find(item => item.id === "e3")?.status).toBe("Викладається на YouTube");
+  expect(view.onYouTube).toBe(3);
+  expect(view.published).toBe(1);
+});
