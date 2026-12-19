@@ -47,6 +47,8 @@ export const newsGatherSchema = z.object({ items: z.array(newsCandidateSchema).m
 
 export const newsVerifySchema = z.object({
   verdict: z.enum(["confirmed", "partly", "not_confirmed"]),
+  /** The headline rewritten from what the page confirms (the finder's headline is never published as is). */
+  headline: text(160),
   publishedDate: z.string().trim().max(10),
   quotes: z.array(text(400)).max(4),
   facts: text(1200),
@@ -185,12 +187,18 @@ export interface DroppedNews { headline: string; sourceUrl: string; reason: stri
 export function acceptVerdict(item: NewsCandidate, verdict: NewsVerdict, week: NewsWeek, page: string | null): { ok: VerifiedNews } | { dropped: DroppedNews } {
   const drop = (reason: string) => ({ dropped: { headline: item.headline, sourceUrl: item.sourceUrl, reason } });
   if (verdict.verdict === "not_confirmed") return drop(`джерело не підтверджує: ${verdict.problems || "без пояснення"}`.slice(0, 400));
+  // Codex review #391: a partly confirmed item is dropped whole (Alex: «ніяких вигадок»), never repaired.
+  if (verdict.verdict === "partly") return drop(`джерело підтверджує лише частину: ${verdict.problems || "без пояснення"}`.slice(0, 400));
   const quotes = page ? verdict.quotes.filter(q => quoteOnPage(q, page)) : verdict.quotes.filter(q => q.trim().length >= 20);
   if (!quotes.length) return drop(page ? "перевіряльник не навів жодної дослівної цитати зі сторінки джерела" : "немає цитати з джерела");
   if (verdict.facts.trim().length < 20) return drop("перевіряльник не виписав підтверджені факти");
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(verdict.publishedDate) ? verdict.publishedDate : item.date;
+  if (verdict.headline.trim().length < 5) return drop("перевіряльник не склав заголовок із підтвердженого");
+  // The date must come from the checker (the page), never from the finder.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(verdict.publishedDate)) return drop("на сторінці джерела не знайдено дати публікації");
+  const date = verdict.publishedDate;
   if (date < addDays(week.start, -1) || date > addDays(week.end, 1)) return drop(`дата ${date} поза тижнем ${week.label}`);
-  return { ok: { ...item, facts: verdict.facts.trim(), quotes: quotes.slice(0, 3), publishedDate: date, method: page ? "page" : "web" } };
+  // Only checked text goes on: the checker's headline and facts; the finder's «why» is not a checked fact.
+  return { ok: { ...item, headline: verdict.headline.trim(), what: verdict.facts.trim(), why: "", facts: verdict.facts.trim(), quotes: quotes.slice(0, 3), publishedDate: date, method: page ? "page" : "web" } };
 }
 
 /** The checked material the deck team may tell (and nothing beyond it). */
@@ -203,7 +211,6 @@ export function newsFactSheet(title: string, week: NewsWeek, items: VerifiedNews
       `Хто: ${item.company || item.sourceName}. Дата: ${item.publishedDate}. Тип: ${newsCategoryLabels[item.category]}.`,
       `Підтверджені факти: ${item.facts}`,
       `Дослівно з джерела: ${item.quotes.map(q => `«${q}»`).join(" ")}`,
-      item.why ? `Чому це важливо звичайному користувачеві: ${item.why}` : "",
       `Джерело (назви його голосом): ${item.sourceName}, ${item.sourceUrl}`,
     ].filter(Boolean).join("\n")),
   ].join("\n\n");
@@ -221,19 +228,25 @@ export const newsLinks = (items: Pick<VerifiedNews, "sourceUrl">[]) => items.map
 
 /** The video's public description: the items with their primary sources, the honest note, contacts. */
 export function newsDescription(week: NewsWeek, items: VerifiedNews[]): string {
+  // YouTube counts the limit in bytes and chapters are added after. Codex review #391: every item keeps
+  // its headline and source link; the one-line summaries are added only while there is room.
+  const bytes = (t: string) => new TextEncoder().encode(t).length;
+  const BUDGET = 3400;
   const blocks = items.map((item, index) => {
     const head = `${index + 1}. ${item.headline.replace(/\s+/g, " ").trim()}`;
-    if (!fits(head)) return null;
     const line = firstSentence(item.facts);
-    return [head, fits(line) ? line : "", `Джерело: ${item.sourceName} — ${item.sourceUrl}`].filter(Boolean).join("\n");
-  }).filter((b): b is string => !!b);
-  // YouTube counts the limit in bytes and chapters are added after: keep room, and never cut a link in half.
-  const bytes = (t: string) => new TextEncoder().encode(t).length;
-  const kept: string[] = [];
-  for (const block of blocks) if (bytes([...kept, block].join("\n\n")) <= 3000) kept.push(block);
+    return { head: fits(head) ? head : `${index + 1}. Новина від ${item.sourceName}`, line: fits(line) ? line : "", source: `Джерело: ${item.sourceName} — ${item.sourceUrl}` };
+  });
+  const render = (withLine: boolean[]) => blocks.map((b, i) => [b.head, withLine[i] ? b.line : "", b.source].filter(Boolean).join("\n")).join("\n\n");
+  const withLine = blocks.map(() => false);
+  for (let i = 0; i < blocks.length; i++) {
+    if (!blocks[i]!.line) continue;
+    withLine[i] = true;
+    if (bytes(render(withLine)) > BUDGET) withLine[i] = false;
+  }
   return [
     `Головне зі світу штучного інтелекту за ${week.label}: коротко, простою мовою й лише з перевірених джерел.`,
-    kept.join("\n\n"),
+    render(withLine),
     "Кожну новину ми перевірили за першоджерелом (офіційний блог компанії, наукову статтю чи документ регулятора); посилання — біля кожної новини. Помітили неточність? Напишіть у коментарях або на " + FEEDBACK_EMAIL + ".",
     `Нові огляди щотижня на каналі AI-TUTOR EDU: ${ADULT_CHANNEL_URL}`,
   ].filter(Boolean).join("\n\n");

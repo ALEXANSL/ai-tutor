@@ -48,11 +48,17 @@ describe("AI news sources and checks (D-237)", () => {
   });
 
   it("accepts an item only with a word-for-word quote found on the page and a date in the week", () => {
-    const verdict = { verdict: "confirmed" as const, publishedDate: "2026-12-09", quotes: ["Claude can now remember your projects and preferences across conversations."], facts: "Пам’ять доступна в усіх платних планах Claude.", problems: "" };
+    const verdict = { verdict: "confirmed" as const, headline: "Claude запам’ятовує проєкти в платних планах", publishedDate: "2026-12-09", quotes: ["Claude can now remember your projects and preferences across conversations."], facts: "Пам’ять доступна в усіх платних планах Claude.", problems: "" };
     expect(acceptVerdict(candidate(), verdict, week, page)).toHaveProperty("ok");
     expect(acceptVerdict(candidate(), { ...verdict, quotes: ["Claude now remembers everything forever for free users."] }, week, page)).toHaveProperty("dropped");
     expect(acceptVerdict(candidate(), { ...verdict, publishedDate: "2026-11-20" }, week, page)).toHaveProperty("dropped");
     expect(acceptVerdict(candidate(), { ...verdict, verdict: "not_confirmed" }, week, page)).toHaveProperty("dropped");
+    // Codex review #391: partly confirmed is dropped; the date must come from the page; only checked text goes on.
+    expect(acceptVerdict(candidate(), { ...verdict, verdict: "partly" }, week, page)).toHaveProperty("dropped");
+    expect(acceptVerdict(candidate(), { ...verdict, publishedDate: "" }, week, page)).toHaveProperty("dropped");
+    const ok = acceptVerdict(candidate(), verdict, week, page);
+    expect("ok" in ok && ok.ok.headline).toBe("Claude запам’ятовує проєкти в платних планах");
+    expect("ok" in ok && ok.ok.why).toBe("");
     expect(quoteOnPage("Claude can now remember your projects", "x Claude  can now remember your projects y")).toBe(true);
     expect(quoteOnPage("short", page)).toBe(false);
   });
@@ -80,7 +86,15 @@ describe("AI news public texts (D-237)", () => {
     expect(publicTextProblem(NEWS_PLAYLIST_ABOUT)).toBeNull();
   });
 
-  it("drops an item from the description when its text would fail the gate", () => {
+  it("keeps every item's source link even in a long issue (Codex review #391)", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ ...items[0]!, headline: `Довгий заголовок новини номер ${i + 1} про штучний інтелект і нові функції`,
+      facts: "Дуже довгий опис підтверджених фактів новини українською мовою, який займає багато місця в описі відео. ".repeat(4), sourceUrl: `https://www.anthropic.com/news/item-${i + 1}-with-a-long-address` }));
+    const description = newsDescription(week, many);
+    for (const item of many) expect(description).toContain(item.sourceUrl);
+    expect(new TextEncoder().encode(description).length).toBeLessThan(4200);
+  });
+
+  it("never publishes a headline that would fail the gate", () => {
     const bad = { ...items[0]!, headline: "Створи 5 промптів для сценарію" };
     expect(newsDescription(week, [bad, items[1]!])).not.toContain("Створи 5");
   });

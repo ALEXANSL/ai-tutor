@@ -112,9 +112,12 @@ async function verifyBatch(family: string, id: string, issue: NewsIssue, deadlin
   let from = issue.checked ?? 0;
   while (from < candidates.length && Date.now() < deadline - 100_000) {
     const batch = candidates.slice(from, from + VERIFY_PARALLEL);
-    const results = await Promise.all(batch.map(item => verifyOne(family, id, current, item).catch((error: Error) => ({
-      result: { dropped: { headline: item.headline, sourceUrl: item.sourceUrl, reason: `перевірка не вдалася (${error.message.slice(0, 120)})` } }, costUsd: 0, model: "",
-    }))));
+    // Codex review #391: a technical failure (provider down, no money) is not a verdict: the step is
+    // deferred and the same candidates are checked again on the next pass, never marked as checked.
+    const settled = await Promise.allSettled(batch.map(item => verifyOne(family, id, current, item)));
+    const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) throw failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason));
+    const results = settled.map(r => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof verifyOne>>>).value);
     const verified = [...current.verified], dropped = [...current.dropped];
     for (const r of results) {
       if ("ok" in r.result) verified.push(r.result.ok);
@@ -160,7 +163,7 @@ async function finalCheck(family: string, id: string, issue: NewsIssue) {
   const route = await plainRoute(family, "news.final", OPUS, GPT, 8000);
   const answer = await callStructured("news.final", {
     system: promptSection("ai_news.md", "final"),
-    prompt: JSON.stringify({ news: issue.verified.map(({ headline, company, publishedDate, facts, quotes, why, sourceName, sourceUrl }) => ({ headline, company, publishedDate, facts, quotes, why, sourceName, sourceUrl })), slides }).slice(0, 120_000),
+    prompt: JSON.stringify({ news: issue.verified.map(({ headline, company, publishedDate, facts, quotes, sourceName, sourceUrl }) => ({ headline, company, publishedDate, facts, quotes, sourceName, sourceUrl })), slides }).slice(0, 120_000),
     schema: newsFinalSchema,
   }, { familyId: family, ref: { table: "jobs", id } }, withRoute(route));
   return { final: answer.result, costUsd: answer.costUsd, model: `${answer.model.provider}/${answer.model.model}` };
