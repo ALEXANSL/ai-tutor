@@ -118,10 +118,10 @@ export async function myPlaylists(access: string, fetchImpl: typeof fetch = fetc
   return out;
 }
 
-export async function createPlaylist(access: string, title: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch) {
+export async function createPlaylist(access: string, title: string, privacy: YouTubePrivacy, fetchImpl: typeof fetch = fetch, language = "uk") {
   assertPublicText({ playlistTitle: title });
   const json = await call<{ id: string }>(access, "POST", "playlists?part=snippet,status", {
-    snippet: { title, defaultLanguage: "uk" }, status: { privacyStatus: privacy },
+    snippet: { title, defaultLanguage: language }, status: { privacyStatus: privacy },
   }, fetchImpl);
   return json.id;
 }
@@ -144,7 +144,7 @@ export async function setVideoPrivacy(access: string, videoId: string, privacy: 
 }
 
 /** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */
-export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean }
+export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en" }
 
 /** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
 export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
@@ -156,7 +156,7 @@ export async function uploadVideo(access: string, bytes: Uint8Array, meta: Video
       "x-upload-content-type": "video/mp4", "x-upload-content-length": String(bytes.length),
     },
     body: JSON.stringify({
-      snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: EDUCATION_CATEGORY, defaultLanguage: "uk", defaultAudioLanguage: "uk" },
+      snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: EDUCATION_CATEGORY, defaultLanguage: meta.language ?? "uk", defaultAudioLanguage: meta.language ?? "uk" },
       // Lessons are made for school children: YouTube requires the "made for kids" mark (COPPA).
       status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.forKids ?? true, embeddable: true, license: "youtube" },
     }),
@@ -181,9 +181,9 @@ export async function renamePlaylist(access: string, playlistId: string, title: 
 }
 
 /** Playlist title and description together (the update replaces the whole snippet). */
-export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch) {
+export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch, language = "uk") {
   assertPublicText({ playlistTitle: title, description });
-  await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, description, defaultLanguage: "uk" } }, fetchImpl);
+  await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, description, defaultLanguage: language } }, fetchImpl);
 }
 
 /**

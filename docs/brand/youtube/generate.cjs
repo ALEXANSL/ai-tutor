@@ -37,7 +37,7 @@ const pages={
    <div style="width:330px;height:330px;flex:none">${vohnyk('calm',true,'d')}</div>
    <div style="font-family:Unbounded;color:#fff">
     <div style="font-size:112px;font-weight:800;letter-spacing:-.03em;line-height:1">${word(CORAL,'#fff')} <span style="color:${TEAL}">EDU</span></div>
-    <div style="font-family:Nunito;font-size:46px;font-weight:800;margin-top:28px;line-height:1.25;color:#E9E6FF">Штучний інтелект і цифрова безпека<br>простими словами. Курси для дорослих</div>
+    <div style="font-family:Nunito;font-size:46px;font-weight:800;margin-top:28px;line-height:1.25;color:#E9E6FF">AI and online safety, made simple.<br>Courses for adults</div><div style="font-family:Nunito;font-size:34px;font-weight:700;margin-top:18px;line-height:1.3;color:#B9B3E6">Штучний інтелект і цифрова безпека простими словами</div>
    </div></div></body>`],
 };
 (async()=>{const b=await chromium.launch();fs.mkdirSync('out',{recursive:true});

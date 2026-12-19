@@ -60,9 +60,16 @@ export function moduleVideoTitle(title: string, course: string): string {
 }
 
 /** The course playlist's description: what it is, the modules in order, how to watch, the honest note. */
-export function coursePlaylistAbout(course: string, modules: string[]): string {
+export function coursePlaylistAbout(course: string, modules: string[], en = false): string {
   const list = modules.map(m => m.replace(/\s+/g, " ").trim()).filter(m => m && !publicTextProblem(m, "title"))
-    .map((m, i) => /^Модуль\s+\d+\./u.test(m) ? m : `Модуль ${i + 1}. ${m}`);
+    .map((m, i) => /^(Модуль|Module)\s+\d+\./iu.test(m) ? m : `${en ? "Module" : "Модуль"} ${i + 1}. ${m}`);
+  if (en) return [
+    `"${course}": a practical course for adults. Short modules with real examples you can repeat yourself.`,
+    list.length ? `Modules in order:\n${list.join("\n")}` : "",
+    "Watch in order, from Module 1. Every video has subtitles and chapters, and the description has the prompts from the video to copy.",
+    "This course was made by a dad, not a certified teacher; it is not an official curriculum. AI answers can contain mistakes: check what matters.",
+    `AI Tutor Edu channel: ${ADULT_CHANNEL_URL}`,
+  ].filter(Boolean).join("\n\n").slice(0, 4900);
   const parts = [
     `«${course}»: практичний курс українською для дорослих. Короткі модулі з реальними прикладами, які можна повторити у себе.`,
     list.length ? `Модулі по порядку:\n${list.join("\n")}` : "",

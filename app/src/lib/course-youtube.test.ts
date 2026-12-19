@@ -38,3 +38,20 @@ describe("course module description (D-228)", () => {
     expect(moduleTags("Модуль 2. Як розмовляти з ШІ: роль, задача", "ChatGPT для повсякденного життя").join(",").length).toBeLessThanOrEqual(450);
   });
 });
+
+describe("English course version on YouTube (D-235)", () => {
+  const slides = [
+    { heading: "Role", takeaway: "Give the AI a role, a task, context and a format.", example: { kind: "text", language: "template", source: "You are a travel planner. Plan a 3-day trip to Edinburgh for two adults on a budget of 600 USD." } },
+    { takeaway: "Check facts that matter.", example: { kind: "text", language: "example", source: "You: hi there, AI: hello how can I help you today with your plans" } },
+  ];
+  it("writes the description, tags and prompts in English", () => {
+    const text = moduleDescription({ title: "Module 2. How to talk to AI", course: "ChatGPT for Everyday Life", slides, en: true });
+    expect(text).toContain("a module of the course");
+    expect(text).toContain("Plan a 3-day trip to Edinburgh");
+    expect(text).not.toMatch(/[А-Яа-яІіЇїЄє]/u);
+    expect(text).not.toContain("You: hi there");
+    const tags = moduleTags("Module 2. How to talk to AI: role, task", "ChatGPT for Everyday Life", true);
+    expect(tags.join(" ")).not.toMatch(/[А-Яа-яІіЇїЄє]|Module 2/u);
+    expect(tags).toContain("how to use ChatGPT");
+  });
+});
