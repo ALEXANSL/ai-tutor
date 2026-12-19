@@ -19,6 +19,9 @@ const columns = "id,created_at,title:payload->plan->>title,requestTitle:payload-
  * D-169 «Майстерня курсів»: Майстерня projects that are courses (more than one
  * lesson). Reads only the plan titles and counts, never sources or lesson text.
  */
+/** D-236: until its plan is written, the English version has no English title of its own. */
+export const ENGLISH_PENDING_TITLE = "Англійська версія (англійська назва з’явиться разом із планом)";
+
 export async function listStudioCourses(familyId: string): Promise<StudioCourse[]> {
   const { data, error } = await forFamily(familyId).select("jobs", columns).eq("type", STUDIO_PROJECT).eq("payload->>version", "1")
     .eq("payload->request->>mode", "course").order("created_at", { ascending: false }).limit(100).returns<Row[]>();
@@ -38,7 +41,7 @@ export async function listStudioCourses(familyId: string): Promise<StudioCourse[
       // D-200: «Зробити англійську версію» once the Ukrainian adult plan is complete (or it starts by itself).
       canMakeEnglish: adult && !english && !row.versionOf && !row.englishId && lessons.length > 0 && lessons.length === (Number(row.lessonCount) || 0),
       englishPending: adult && !english && !row.englishId && (row.alsoEnglish === true || row.alsoEnglish === "true"),
-      id: row.id, title: row.title || row.requestTitle, subjectName: row.subjectName, state, createdAt: row.created_at,
+      id: row.id, title: row.title || (row.versionOf && row.language === "en" ? ENGLISH_PENDING_TITLE : row.requestTitle), subjectName: row.subjectName, state, createdAt: row.created_at,
       spentUsd: Number(row.spentUsd) || 0, lessons,
       visible,
       archived, moduleCounts: counts.get(row.id) ?? null,
