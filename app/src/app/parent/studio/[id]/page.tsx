@@ -31,7 +31,7 @@ export default async function StudioProjectPage({ params, searchParams }: { para
       {waiting ? <p className="mt-1 text-sm text-p-muted">{project.request.output === "presentation" ? "Після підготовки плану й джерел тут з’являться посилання на презентації." : "Підготуються автоматично після того, як ти опублікуєш уроки."}</p>
         : <ul className="mt-2 space-y-1">{decks.map(deck => <li key={deck.id}><Link href={withReturnTo(`/parent/studio/presentations/${deck.id}`, `/parent/studio/${id}${from ? `?from=${encodeURIComponent(from)}` : ""}`)} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">{deck.title} · {deck.label}</Link></li>)}</ul>}
     </section>}
-    <StudioProject id={id} initial={studioParentView(await studioDiagnosticFromHistory(familyId, id, project))} startEditing={query.edit === "1"}
+    <StudioProject id={id} initial={studioParentView(await studioDiagnosticFromHistory(familyId, id, project))} startEditing={query.edit === "1"} from={from ?? undefined}
       status={status ? { label: status.label, tone: courseStatusTone[status.key], detail: counts ? `Модулі: ${moduleSummary(counts)}` : undefined } : undefined} />
     {course && project.request.mode === "course" && (project.archived || !["planning", "generating", "publishing"].includes(project.state)) && <section aria-label="Керування курсом" className="mt-5 rounded-2xl border border-p-line bg-p-surface p-4">
       <h2 className="mb-2 text-base font-bold">Керування курсом</h2>
