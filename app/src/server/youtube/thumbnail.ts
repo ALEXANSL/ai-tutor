@@ -105,9 +105,10 @@ export function outlined(ctx: SKRSContext2D, text: string, x: number, y: number,
 /** The cover as a JPEG (YouTube's limit is 2 MB). `picture`: the lesson's own image, if any.
  * v2 (Alex 2026-12-08): the picture fills most of the cover, brighter; a short title in big
  * outlined letters; a yellow grade sticker; a larger Вогник. */
-export async function lessonThumbnail(input: { title: string; subject: string | null; grade?: number | null; picture?: Buffer; chip?: string }) {
+export async function lessonThumbnail(input: { title: string; subject: string | null; grade?: number | null; picture?: Buffer; chip?: string; adult?: boolean }) {
   fonts();
-  const color = thumbColor(input.subject);
+  // D-232: adult course modules (@AI-TUTOR-EDU): the channel's night colour, no Вогник, «AI-TUTOR EDU».
+  const color = input.adult ? "#1B1830" : thumbColor(input.subject);
   const canvas = createCanvas(THUMB_W, THUMB_H);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = color;
@@ -131,17 +132,17 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
     ctx.fillRect(left - 10, 0, 340, THUMB_H);
   } else {
     const glow = ctx.createRadialGradient(930, 340, 40, 930, 340, 420);
-    glow.addColorStop(0, "rgba(255,255,255,0.55)"); glow.addColorStop(1, "rgba(255,255,255,0)");
+    glow.addColorStop(0, input.adult ? "rgba(46,196,182,0.35)" : "rgba(255,255,255,0.55)"); glow.addColorStop(1, input.adult ? "rgba(46,196,182,0)" : "rgba(255,255,255,0)");
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, THUMB_W, THUMB_H);
-    const big = await loadImage(await mascotPng("think", 900));
+    const big = await loadImage(await mascotPng(input.adult ? "calm" : "think", 900));
     ctx.drawImage(big, 690, 70, 520, 520);
   }
   // A light ray behind the text keeps the left side bright, not flat.
   const ray = ctx.createLinearGradient(0, 0, 0, THUMB_H);
   ray.addColorStop(0, "rgba(255,255,255,0.22)"); ray.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = ray;
-  ctx.fillRect(0, 0, left + 200, THUMB_H);
+  ctx.fillRect(0, 0, input.adult && !input.picture ? THUMB_W : left + 200, THUMB_H);
 
   // The yellow sticker: «ІСТОРІЯ · N КЛАС», slightly tilted.
   const chip = (input.chip ?? `${input.subject ? prettySubject(input.subject) : "Урок"}${input.grade ? ` · ${input.grade} клас` : ""}`).toUpperCase();
@@ -158,7 +159,7 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   ctx.restore();
 
   // The short title: big white letters with a dark outline, over the colour and the picture's edge.
-  const text = coverText(input.title);
+  const text = coverText(input.adult ? input.title.replace(/^\s*Модуль\s+\d+\.\s*/u, "") : input.title);
   const box = { x: 52, y: 140, w: 720, h: 420 };
   const fit = fitTitle(ctx, text, box.w, box.h, [124, 112, 100, 90, 80, 72, 64, 56]);
   ctx.font = `${fit.size}px Unbounded`;
@@ -166,6 +167,16 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   const top = box.y + Math.max(0, (box.h - fit.lines.length * fit.lineHeight) / 2);
   fit.lines.forEach((line, i) => outlined(ctx, line, box.x, top + i * fit.lineHeight, i === 0 ? "#FFFFFF" : "#FFF3B0", fit.size));
 
+  if (input.adult) {
+    ctx.textBaseline = "alphabetic";
+    ctx.font = "34px Unbounded";
+    outlined(ctx, "AI", 52, 676, "#FF7A50", 34);
+    const a = ctx.measureText("AI").width;
+    outlined(ctx, "-TUTOR", 52 + a, 676, "#FFFFFF", 34);
+    const t = ctx.measureText("-TUTOR").width;
+    outlined(ctx, " EDU", 52 + a + t, 676, "#2EC4B6", 34);
+    return canvas.encode("jpeg", 90);
+  }
   // «Вогник» peeking from the bottom corner, and the small wordmark.
   const mascot = await loadImage(await mascotPng("joy", 360));
   ctx.drawImage(mascot, 30, 560, 160, 160);
