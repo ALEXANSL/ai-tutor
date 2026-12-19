@@ -326,7 +326,8 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
   // D-158: whatever the editor returned, the author's text stays exactly as copied from the material.
   const verbatim = team.verbatim ?? [], script = team.script?.slides ?? [];
-  parsed.slides = parsed.slides.map((s, i) => verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
+  // D-233: an adult course never reads the source book aloud, even from a script saved before D-222.
+  parsed.slides = parsed.slides.map((s, i) => course?.audience !== "adult" && verbatim[i] && script[i] ? { ...s, narration: script[i]!.narration, reading: true } : s);
   // D-173: universal lessons; no "Урок 1.", § or page labels on any slide or in the voice.
   title = universalTitle(title);
   // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
@@ -353,7 +354,9 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const universalDiagram = { ...diagram, items: diagram.items.map(i => ({ title: universalText(i.title), note: universalText(i.note) })) };
     // D-195: a slide with a real example shows it (drawn by code, no paid picture).
     const example = "example" in s ? cleanExample(s.example as SlideExample) : undefined;
-    if (example) return { ...s, example, visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], visual: { kind: "example" as const } };
+    // D-233: the author's screenshot (photoQuery «own:…») is kept beside the request, not dropped for it.
+    const ownShot = /^own:/u.test((s as { photoQuery?: string }).photoQuery ?? "");
+    if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
     return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
   }), outroSlide(course)] };
 }

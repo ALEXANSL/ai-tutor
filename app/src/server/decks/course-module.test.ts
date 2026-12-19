@@ -56,4 +56,17 @@ describe("D-203 course modules", () => {
     expect(youtubeUploadWanted(deck, { auto: true }, true)).toBe(false);
     expect(youtubeUploadWanted({ ...deck, generated: { href: "", wishes: "" } }, { auto: true })).toBe(true);
   });
+  it("D-233: adult courses never read the book aloud, and a request slide keeps the author's screenshot", () => {
+    const team = { verbatim: [true], script: { slides: [{ narration: "First, turn off the water supply." }] } } as never;
+    const adult = finalPlan("Побут", [{ ...slide, photoQuery: "" }], team, undefined, { audience: "adult" });
+    expect(adult.slides[1]!.narration).toBe("Подивіться на адресний рядок.");
+    expect((adult.slides[1] as { reading?: boolean }).reading).toBeUndefined();
+    const example = { kind: "text" as const, language: "", source: "Допоможи прибрати дві кімнати.", highlight: [], showResult: false, result: "" };
+    const withShot = finalPlan("Побут", [{ ...slide, example }], {}, undefined, { audience: "adult" }).slides[1]!;
+    expect(withShot.example?.source).toContain("Допоможи");
+    expect(withShot.visual).toBeUndefined();
+    expect(withShot.visualType).toBe("photo");
+    const noShot = finalPlan("Побут", [{ ...slide, photoQuery: "", example }], {}, undefined, { audience: "adult" }).slides[1]!;
+    expect(noShot.visual).toEqual({ kind: "example" });
+  });
 });
