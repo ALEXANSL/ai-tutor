@@ -67,9 +67,7 @@ export async function continueCourseModules(family: string, projectId: string, m
     const request = studioRequestSchema.parse({ ...project.request, media: media.length ? media : undefined });
     project = await saveStudioProject(family, projectId, project, { request });
   }
-  // The English version is its own course: its modules get the same screenshots (captions may stay Ukrainian).
-  const english = media && project.languageVersions?.en ? await readStudioProject(family, project.languageVersions.en) : null;
-  if (english && media) await saveStudioProject(family, project.languageVersions!.en!, english, { request: studioRequestSchema.parse({ ...english.request, media: media.length ? media : undefined }) }).catch(() => undefined);
+  // D-234: the English version is its own course with its own (English) screenshots, so nothing is copied to it.
   for (const [index, id] of moduleIds(family, projectId, project).entries()) {
     const deck = await getDeck(family, id);
     if (!deck || !stoppedByParent(deck)) continue;
