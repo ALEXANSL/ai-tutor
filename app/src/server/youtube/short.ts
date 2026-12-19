@@ -69,8 +69,10 @@ function slideHeadings(deck: NarratedDeck) {
 
 async function planShort(family: string, id: string, deck: NarratedDeck) {
   const short = deck.short!;
+  // D-240 (Alex 2026-12-19, the first course Short drew most of the channel's views): every adult course module gets a Short.
+  const everyModule = isAdultDeck(deck);
   // D-214: a Short the team makes by itself counts toward the week's limit (the first ones picked from the channel do not).
-  if (short.auto && !short.backfill) {
+  if (short.auto && !short.backfill && !everyModule) {
     const settings = await getYouTubeSettings(family, channelOf(deck));
     const done = shortsThisWeek(settings?.shortUploads);
     if (done >= SHORT_WEEKLY_CAP) {
@@ -89,14 +91,14 @@ async function planShort(family: string, id: string, deck: NarratedDeck) {
       prompt: JSON.stringify({
         title: deck.title, subject, tried: short.tried ?? [],
         // D-214: the team decides itself whether this lesson deserves a Short; the parent's button always gets one.
-        mode: short.auto ? "team" : "parent",
+        mode: short.auto && !everyModule ? "team" : "parent",
         ...(isAdultDeck(deck) ? { audience: "adult", language: isEnglishDeck(deck) ? "en" : "uk" } : {}),
         candidates: candidates.map(c => ({ index: c.index, heading: c.heading, narration: c.narration.slice(0, 1100), seconds: c.seconds })),
       }).slice(0, 60000),
       schema: pickSchema,
     }, { familyId: family, ref: { table: "jobs", id } }, { ...defaultRouterDeps, loadRoute: async () => route });
     const pick = pickSchema.parse(answer.result);
-    if (short.auto && !pick.worthy) {
+    if (short.auto && !everyModule && !pick.worthy) {
       await saveShort(family, id, { state: "skipped", reason: (pick.reason.trim() || "Команда не знайшла в уроці моменту, вартого окремого шортса.").slice(0, 300) }, short.at);
       return;
     }
