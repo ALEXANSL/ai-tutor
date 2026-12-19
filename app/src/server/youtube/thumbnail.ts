@@ -159,7 +159,7 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   ctx.restore();
 
   // The short title: big white letters with a dark outline, over the colour and the picture's edge.
-  const text = coverText(input.adult ? input.title.replace(/^\s*Модуль\s+\d+\.\s*/u, "") : input.title);
+  const text = coverText(input.adult ? input.title.replace(/^\s*(Модуль|Module)\s+\d+\.\s*/iu, "") : input.title);
   const box = { x: 52, y: 140, w: 720, h: 420 };
   const fit = fitTitle(ctx, text, box.w, box.h, [124, 112, 100, 90, 80, 72, 64, 56]);
   ctx.font = `${fit.size}px Unbounded`;

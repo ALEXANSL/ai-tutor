@@ -73,8 +73,7 @@ export async function queueCourseOnYouTube(family: string, projectId: string) {
   const queue: string[] = [];
   for (const id of ids) {
     const deck = await getDeck(family, id);
-    // The descriptions and subtitles are Ukrainian for now: an English version waits for its own texts.
-    if (!deck || !isAdultDeck(deck) || isEnglishDeck(deck)) continue;
+    if (!deck || !isAdultDeck(deck)) continue;
     if (deck.youtube?.state === "ready" && deck.youtube.videoAt && deck.youtube.videoAt === deck.video?.at) continue;
     queue.push(id);
   }
@@ -99,9 +98,10 @@ async function save(family: string, id: string, youtube: DeckYouTube) {
 
 /** D-232: «МОДУЛЬ N · CHATGPT» chip, the short topic, the module's first picture on the right. */
 async function courseCover(access: string, videoId: string, deck: NarratedDeck, course: string) {
-  const n = deck.title.match(/^\s*Модуль\s+(\d+)\./u)?.[1];
+  const en = isEnglishDeck(deck);
+  const n = deck.title.match(/^\s*(?:Модуль|Module)\s+(\d+)\./iu)?.[1];
   const short = course.split(/[:—|]/u)[0]!.trim().split(" ")[0] ?? "";
-  const chip = `${n ? `Модуль ${n}` : "Модуль курсу"}${short && short.length <= 14 ? ` · ${short}` : ""}`;
+  const chip = `${n ? `${en ? "Module" : "Модуль"} ${n}` : en ? "Course module" : "Модуль курсу"}${short && short.length <= 14 ? ` · ${short}` : ""}`;
   // A real picture of the topic; a screenshot is unreadable at cover size, so then Вогник stands in.
   const visual = (deck.generated?.plan?.slides ?? []).map(sl => sl.visual).find(v => v?.path && !["none", "diagram", "map", "screen"].includes(v.kind ?? ""));
   const picture = visual?.path ? await loadDeckImage(visual.path).catch(() => undefined) : undefined;
@@ -125,6 +125,8 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
   const found = courseOf(settings, id);
   const courseTitle = found?.[1].title ?? "Курс";
   const plan = deck.generated?.plan?.slides ?? [];
+  // D-235: an English version goes up in English: texts, tags, subtitles, cover and playlist.
+  const en = isEnglishDeck(deck);
 
   if (y.videoAt !== deck.video.at) {
     const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
@@ -133,10 +135,11 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     const chapters = seconds ? await lessonChapters(family, id, deck, seconds) : "";
     const uploaded = await uploadVideo(access, new Uint8Array(await file.data.arrayBuffer()), {
       title: moduleVideoTitle(deck.title, courseTitle),
-      description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan }), chapters),
-      tags: moduleTags(deck.title, courseTitle),
+      description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan, en }), chapters),
+      tags: moduleTags(deck.title, courseTitle, en),
       privacy: settings.privacy,
       forKids: false,
+      language: en ? "en" : "uk",
     });
     // D-232: the module's own cover (best effort; YouTube allows covers only on a verified channel).
     await courseCover(access, uploaded.videoId, deck, courseTitle).catch(e => console.error(`course cover failed: ${(e as Error).message}`));
@@ -151,7 +154,7 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
       const seconds = await slideSeconds(family, id, deck);
       // Adult modules have no brand intro (D-203), so the slides start at 0.
       const srt = captionsSrt(deck.slides.map((s, i) => ({ narration: s.narration, seconds: seconds[i]! })), SLIDE_PAUSE_SECONDS);
-      await uploadCaptions(access, y.videoId, srt);
+      await uploadCaptions(access, y.videoId, srt, en ? "en" : "uk", en ? "English" : "Українська");
     } catch (error) {
       console.error(`course captions failed: ${(error as Error).message}`);
       captions = "failed";
@@ -165,11 +168,11 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
     const [projectId, course] = found;
     playlistId = course.playlistId;
     if (!playlistId) {
-      playlistId = await createPlaylist(access, course.title, settings.privacy);
+      playlistId = await createPlaylist(access, course.title, settings.privacy, fetch, en ? "en" : "uk");
       const project = await readStudioProject(family, projectId).catch(() => null);
       // D-232: never the plan's overview (it holds the team's notes on method): the title and module titles only.
-      const about = coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? []);
-      await describePlaylist(access, playlistId, course.title, about).catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
+      const about = coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? [], en);
+      await describePlaylist(access, playlistId, course.title, about, fetch, en ? "en" : "uk").catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
       const fresh = await getYouTubeSettings(family, "adult");
       const current = fresh?.courses?.[projectId] ?? course;
       await updateYouTubeSettings(family, { courses: { ...(fresh?.courses ?? {}), [projectId]: { ...current, playlistId } } }, "adult");

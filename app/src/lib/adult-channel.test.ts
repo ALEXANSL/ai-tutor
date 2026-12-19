@@ -35,3 +35,12 @@ describe("adult channel public texts (D-232)", () => {
     expect(moduleVideoTitle(long, COURSE)).toBe(long);
   });
 });
+
+describe("English course playlist (D-235)", () => {
+  it("is all English and numbers modules «Module N.»", () => {
+    const about = coursePlaylistAbout("ChatGPT for Everyday Life", ["Module 1. Meet ChatGPT", "Talk to AI"], true);
+    expect(about).toContain("Module 1. Meet ChatGPT\nModule 2. Talk to AI");
+    expect(about).not.toMatch(/[А-Яа-яІіЇїЄє]/u);
+    expect(publicTextProblem(about)).toBeNull();
+  });
+});
