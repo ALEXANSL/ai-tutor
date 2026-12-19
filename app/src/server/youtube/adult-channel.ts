@@ -1,6 +1,6 @@
 import "server-only";
-import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ID, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
-import { clearChannelText, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
+import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ABOUT_EN, ADULT_CHANNEL_ID, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
+import { clearChannelText, setChannelLocalization, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
 import { EDU_WATERMARK_PNG_BASE64 } from "./edu-watermark";
 import { forgetYouTube, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
@@ -25,6 +25,8 @@ export async function setUpAdultChannel(family: string, force = false) {
   try {
     const access = await youtubeAccessToken(refresh);
     await tuneChannelSearch(access, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_ABOUT).catch(e => { errors.push(`опис каналу: ${(e as Error).message}`); });
+    // The Ukrainian About is the default; English viewers see its translation (Alex 2026-12-19).
+    await setChannelLocalization(access, "en", ADULT_CHANNEL_ABOUT_EN).catch(e => { errors.push(`англійський опис: ${(e as Error).message}`); });
     const png = Uint8Array.from(Buffer.from(EDU_WATERMARK_PNG_BASE64, "base64"));
     await setWatermark(access, settings.channelId, png).catch(e => { errors.push(`водяний знак: ${(e as Error).message}`); });
   } catch (error) {
