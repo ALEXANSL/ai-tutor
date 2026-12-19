@@ -92,7 +92,8 @@ export function subjectTeamAddendum(role: DeckTeamRole, subject: string | null |
 /** The charter plus the role's section of prompts/deck_team.md. */
 export function deckTeamSystem(role: DeckTeamRole, course?: DeckCourse) {
   // D-222: an adult course module gets its own charter; the school charter (pupil, NUSh, readings) never reaches it.
-  const charter = course?.audience === "adult" ? promptSection("deck_course.md", "charter_adult") : deckPromptSection("charter"), own = deckPromptSection(role);
+  // D-237: a weekly news issue has its own charter (facts only from the checked material, lively presenter).
+  const charter = course?.news ? promptSection("deck_course.md", "charter_news") : course?.audience === "adult" ? promptSection("deck_course.md", "charter_adult") : deckPromptSection("charter"), own = deckPromptSection(role);
   const pictures = role === "teacher" || role === "art" || role === "review" || role === "editor" ? `\n\nПравила зображень:\n${IMAGE_RULES}` : "";
   const ear = role === "teacher" || role === "editor" ? `\n\n${deckPromptSection("speech")}` : "";
   return `${charter}\n\n${own}${pictures}${ear}`;
@@ -102,6 +103,11 @@ export function deckTeamSystem(role: DeckTeamRole, course?: DeckCourse) {
  * English and the author's screenshots when set). They outrank the general charter where they differ. */
 export function courseTeamAddendum(role: DeckTeamRole, course: DeckCourse | undefined) {
   if (!course || role === "analyst") return "";
+  if (course.news) {
+    const news = [promptSection("deck_course.md", "news")];
+    if (role === "review" || role === "editor") news.push(promptSection("deck_course.md", "review_news"));
+    return "\n\nПравила новинного випуску (мають перевагу над загальними правилами вище):\n" + news.join("\n\n");
+  }
   const parts = [promptSection("deck_course.md", "course")];
   if (course.audience === "adult") parts.push(promptSection("deck_course.md", "adult"));
   if (course.language === "en") parts.push(promptSection("deck_course.md", "english"));
@@ -191,7 +197,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
       // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
-      if (!settings.research) {
+      // D-237: a news issue tells only its checked material; a fresh search would bring unchecked facts.
+      if (!settings.research || course?.news) {
         await save({ research: { skipped: "off" } });
       } else {
         const fs = team.factSheet!;

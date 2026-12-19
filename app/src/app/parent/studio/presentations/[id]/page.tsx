@@ -53,7 +53,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         : <form action={remakeDeckVideo.bind(null, id)}>
             <button className={parentButton}>{deck.video?.state === "pending" ? "Відновити збірку MP4" : "Зібрати MP4"}</button>
           </form>}
-      {deck.video?.state === "ready" && adult && <p className="text-sm">Модуль курсу для дорослих: на дитячий канал не викладається. Викладання на канал дорослих курсів @AI-TUTOR-EDU — наступний етап.</p>}
+      {deck.video?.state === "ready" && adult && !deck.generated?.course?.news && <p className="text-sm">Модуль курсу для дорослих: на дитячий канал не викладається. Викладання на канал дорослих курсів @AI-TUTOR-EDU — наступний етап.</p>}
       {deck.video?.state === "ready" && !adult && <div aria-label="YouTube" className="space-y-1">
         {yt?.state === "pending" ? <p role="status">Урок викладається на YouTube у фоні. Сторінку можна закрити.{yt.error ? ` ${yt.error}` : ""}</p>
           : yt?.state === "ready" && yt.videoId && yt.videoAt === deck.video.at ? <p>На YouTube: <a className="underline" href={`https://www.youtube.com/watch?v=${yt.videoId}`} target="_blank" rel="noreferrer">дивитися урок</a>{yt.privacy === "unlisted" ? " (за посиланням)" : yt.privacy === "private" ? " (приватне)" : ""}</p>
@@ -76,7 +76,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
       {deck.video?.state === "ready" && !adult && !deck.digest && <DeckShortPanel id={id} short={deck.short} youtubeConnected={!!youtube} />}
     </section>}
     {queueUnavailable && <p role="status">Не вдалося перевірити чергу. Показано останній збережений стан презентації.</p>}
-    {adult ? <p>Модуль курсу для дорослих. Дитина його не бачить.</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :
+    {adult ? <p>{deck.generated?.course?.news ? "Щотижневий випуск новин ШІ для каналу AI-TUTOR EDU. Дитина його не бачить; на канал іде сам після фінальної перевірки фактів." : "Модуль курсу для дорослих. Дитина його не бачить."}</p> : deck.state === "processing" ? <p>{deck.topicId ? "Додатковий матеріал вибраного уроку" : "Додатковий матеріал предмета"}</p> :
       <form action={changeDeckPlacement.bind(null, id)} className="flex flex-wrap items-end gap-3"><label>Урок (необов’язково)<select className={parentInput} name="topicId" defaultValue={deck.topicId ?? ""}><option value="">Додатковий матеріал предмета</option>{options.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label><button className={parentButton}>Зберегти прив’язку</button></form>}
     {deck.state === "processing" && deck.retry && <p role="status">{deck.retry.reason} {retryMinutes ? `Автоматична спроба приблизно через ${retryMinutes} хв.` : "Повтор заплановано. Сторінку можна закрити, підготовка продовжується у фоновій черзі."}</p>}
     {deck.state === "processing" && deck.retry && <form action={retryDeck.bind(null, id)}><button className={parentButton}>Спробувати зараз</button></form>}

@@ -33,8 +33,10 @@ const SPAM: [RegExp, string][] = [
 ];
 
 /** The first reason this text must not go public, or null. `kind` tunes length limits YouTube enforces. */
-export function publicTextProblem(text: string, kind: "title" | "description" | "tag" | "playlist-title" = "description"): string | null {
-  const value = text ?? "";
+export function publicTextProblem(text: string, kind: "title" | "description" | "tag" | "playlist-title" = "description", allowedLinks: string[] = []): string | null {
+  // D-237: a news video names its primary sources; only those exact links pass, any other link still blocks.
+  let value = text ?? "";
+  for (const link of allowedLinks) if (/^https:\/\/\S+$/.test(link)) value = value.split(link).join(" ");
   if (kind === "title" || kind === "playlist-title") {
     if (!value.trim()) return "порожня назва";
     if (value.length > (kind === "title" ? 100 : 150)) return "задовга назва";
@@ -49,14 +51,14 @@ export function publicTextProblem(text: string, kind: "title" | "description" | 
 export class UnsafePublicText extends Error {}
 
 /** Throws before publishing when any piece is not fit for viewers. */
-export function assertPublicText(parts: { title?: string; description?: string; tags?: string[]; playlistTitle?: string }) {
+export function assertPublicText(parts: { title?: string; description?: string; tags?: string[]; playlistTitle?: string; allowedLinks?: string[] }) {
   const checks: [string | undefined, Parameters<typeof publicTextProblem>[1], string][] = [
     [parts.title, "title", "назва"], [parts.playlistTitle, "playlist-title", "назва плейлиста"], [parts.description, "description", "опис"],
     ...(parts.tags ?? []).map(t => [t, "tag", "тег"] as [string, "tag", string]),
   ];
   for (const [value, kind, label] of checks) {
     if (value === undefined) continue;
-    const problem = publicTextProblem(value, kind);
+    const problem = publicTextProblem(value, kind, kind === "description" ? parts.allowedLinks : []);
     if (problem) throw new UnsafePublicText(`Не викладено: ${label} не пройшла перевірку безпеки — ${problem}.`);
   }
   if ((parts.tags ?? []).join(",").length > 480) throw new UnsafePublicText("Не викладено: забагато тегів.");

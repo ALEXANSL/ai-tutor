@@ -1,0 +1,80 @@
+import "server-only";
+import { forFamily } from "@/server/db/family-scope";
+import { documentId } from "@/server/audiobooks/store";
+import type { DroppedNews, NewsCandidate, NewsFinal, NewsIssueState, NewsWeek, VerifiedNews } from "@/lib/ai-news";
+
+/** D-237: one weekly AI news issue (a jobs row; its narrated deck is a separate presentation row). */
+export const NEWS_ISSUE = "news.issue";
+export const NEWS_SETTINGS = "news.settings";
+
+export interface NewsIssue {
+  version: 1;
+  week: NewsWeek;
+  title: string;
+  state: NewsIssueState;
+  createdAt: string;
+  updatedAt: string;
+  /** «Зробити випуск зараз» (not the Monday run). */
+  manual?: boolean;
+  /** A step is running since this time (the supervisor leaves it alone for a few minutes). */
+  stepAt?: string;
+  candidates?: NewsCandidate[];
+  searchNotes?: string;
+  /** How many candidates were checked against their source pages so far. */
+  checked?: number;
+  verified: VerifiedNews[];
+  dropped: DroppedNews[];
+  deckId?: string;
+  /** When the deck was (re)queued, to report a deck that never gets ready. */
+  deckAt?: string;
+  /** Failed steps in a row (a provider down, no money); after a few the issue stops with the reason. */
+  failures?: number;
+  final?: NewsFinal & { at: string; model: string; round: number };
+  /** The deck was written again once after the final check found problems. */
+  remade?: boolean;
+  videoId?: string;
+  error?: string;
+  costUsd: number;
+  models?: Record<string, string>;
+}
+export interface NewsSettings { enabled: boolean; at: string }
+
+export const newsIssueId = (family: string, week: NewsWeek) => documentId(JSON.stringify([NEWS_ISSUE, family, week.start, week.end]));
+const settingsId = (family: string) => documentId(JSON.stringify([NEWS_SETTINGS, family]));
+
+export async function readNewsIssue(family: string, id: string): Promise<NewsIssue | null> {
+  const { data, error } = await forFamily(family).select("jobs", "payload").eq("id", id).eq("type", NEWS_ISSUE).maybeSingle<{ payload: NewsIssue }>();
+  if (error) throw new Error("Не вдалося прочитати випуск новин.");
+  return data?.payload?.version === 1 ? data.payload : null;
+}
+
+/** Creates the issue once (the same week twice is the same row); returns false when it already exists. */
+export async function createNewsIssue(family: string, id: string, issue: NewsIssue): Promise<boolean> {
+  const { error } = await forFamily(family).insert("jobs", { id, type: NEWS_ISSUE, status: "done", payload: issue });
+  if (error && error.code !== "23505") throw new Error("Не вдалося створити випуск новин.");
+  return !error;
+}
+
+export async function saveNewsIssue(family: string, id: string, issue: NewsIssue, patch: Partial<NewsIssue>): Promise<NewsIssue> {
+  const next: NewsIssue = { ...issue, ...patch, updatedAt: new Date().toISOString() };
+  const { error } = await forFamily(family).update("jobs", { payload: next }).eq("id", id).eq("type", NEWS_ISSUE);
+  if (error) throw new Error("Не вдалося зберегти випуск новин.");
+  return next;
+}
+
+export async function listNewsIssues(family: string, limit = 8): Promise<(NewsIssue & { id: string })[]> {
+  const { data, error } = await forFamily(family).select("jobs", "id,payload").eq("type", NEWS_ISSUE).order("created_at", { ascending: false }).limit(limit)
+    .returns<{ id: string; payload: NewsIssue }[]>();
+  if (error) return [];
+  return (data ?? []).filter(r => r.payload?.version === 1).map(r => ({ ...r.payload, id: r.id }));
+}
+
+export async function readNewsSettings(family: string): Promise<NewsSettings> {
+  const { data } = await forFamily(family).select("jobs", "payload").eq("id", settingsId(family)).eq("type", NEWS_SETTINGS).maybeSingle<{ payload: NewsSettings }>();
+  return { enabled: data?.payload?.enabled === true, at: data?.payload?.at ?? "" };
+}
+
+export async function saveNewsSettings(family: string, enabled: boolean) {
+  const { error } = await forFamily(family).upsert("jobs", { id: settingsId(family), type: NEWS_SETTINGS, status: "done", payload: { enabled, at: new Date().toISOString() } }, "id");
+  if (error) throw new Error("Не вдалося зберегти налаштування новин.");
+}

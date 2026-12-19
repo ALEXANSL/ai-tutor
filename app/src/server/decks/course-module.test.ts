@@ -70,3 +70,14 @@ describe("D-203 course modules", () => {
     expect(noShot.visual).toEqual({ kind: "example" });
   });
 });
+
+describe("weekly AI news issue deck (D-237)", () => {
+  it("gets the news rules instead of the course rules, and the strictest review", () => {
+    const news = { audience: "adult" as const, news: { issueId: "i" } };
+    const teacher = courseTeamAddendum("teacher", news);
+    expect(teacher).toContain("щотижневий огляд новин ШІ");
+    expect(teacher).not.toContain("Модуль триває не довше 20 хвилин");
+    expect(courseTeamAddendum("review", news)).toContain("Рецензія новинного випуску");
+    expect(courseTeamAddendum("teacher", news)).not.toContain("Рецензія новинного випуску");
+  });
+});
