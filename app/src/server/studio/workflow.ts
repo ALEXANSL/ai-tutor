@@ -315,6 +315,10 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     await validateStudioSourcePlan(job.family_id, project, plan, lessons.length === project.request.lessonCount);
     const planComplete = lessons.length === project.request.lessonCount;
     Object.assign(changes, { plan, state: planComplete ? "plan_ready" : "planning" });
+    // D-236 (Alex 2026-12-19): the English version starts with the Ukrainian course title; its own English
+    // title comes with the plan and replaces it everywhere the course is named.
+    if (isEnglishStudio(project.request) && project.request.versionOf && plan.title.trim() && plan.title.trim() !== project.request.title)
+      changes.request = studioRequestSchema.parse({ ...project.request, title: plan.title.trim().slice(0, 200) });
     // D-175: a complete plan first goes to the independent reviewer (next background step).
     if (planComplete && quality.research && (project.planReview?.length ?? 0) < 2) Object.assign(changes, { state: "planning", planReviewDue: true });
     else if (planComplete && project.autonomous && !studioPlanNeedsApproval(project.request)) Object.assign(changes, { state: "generating", phase: "author", cursor: 0 });
