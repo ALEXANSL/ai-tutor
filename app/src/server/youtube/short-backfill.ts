@@ -34,10 +34,11 @@ async function backfillAdultShorts() {
   for (const family of (families ?? []).filter(f => f.version !== ADULT_SHORTS_BACKFILL_VERSION)) {
     const settings = await getYouTubeSettings(family.family_id, "adult");
     if (!settings || settings.channelId !== ADULT_CHANNEL_ID) continue;
-    await updateYouTubeSettings(family.family_id, { shortsBackfill: ADULT_SHORTS_BACKFILL_VERSION }, "adult");
-    const { data } = await db.from("jobs").select("id,language:payload->generated->course->>language,news:payload->generated->course->news,short:payload->short")
+    const { data, error } = await db.from("jobs").select("id,language:payload->generated->course->>language,news:payload->generated->course->news,short:payload->short")
       .eq("family_id", family.family_id).eq("type", DECK_TYPE).eq("deck_card->>state", "ready").eq("deck_card->youtube->>state", "ready")
       .eq("payload->generated->course->>audience", "adult").returns<AdultRow[]>();
+    // A failed read is tried again on the next supervisor run; done modules are skipped by `deck.short`.
+    if (error) throw new Error(`adult shorts backfill read failed: ${error.message}`);
     for (const row of (data ?? []).filter(r => !r.language && !r.news && !r.short)) {
       const deck = await getDeck(family.family_id, row.id);
       if (!deck || deck.short || !shortPossible(deck) || deck.youtube?.state !== "ready") continue;
@@ -45,6 +46,8 @@ async function backfillAdultShorts() {
       await scheduleDeck(family.family_id, row.id);
       queued++;
     }
+    // Marked only after a full pass, so a failure halfway is picked up again on the next run.
+    await updateYouTubeSettings(family.family_id, { shortsBackfill: ADULT_SHORTS_BACKFILL_VERSION }, "adult");
   }
   return queued;
 }
