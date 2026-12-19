@@ -445,7 +445,14 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       pill(deck, page, 0.6, 0.38, 1.0, accent);
       fit(s.heading, 0.6, 0.5, W - 1.2, 0.85, "heading", { display: true });
       if (s.takeaway) fit(s.takeaway, 0.6, 1.38, W - 1.2, 0.5, 18, { bold: true, color: "6B6862" });
-      drawExample(deck, page, fit, s.example, 0.6, 2.0, W - 1.2, H - 2.0 - 0.7);
+      // D-233 (2026-12-19): a slide that has both the author's screenshot and the request shows both,
+      // the screenshot on the left and the request card beside it.
+      if (s.visual?.kind === "screen" && bytes) {
+        const box = await contain(bytes, (W - 1.2) * 0.58, H - 2.0 - 0.8);
+        page.addImage({ data: data(box.bytes), x: 0.6, y: 2.0, w: box.w, h: box.h, altText: s.caption });
+        fit("Скріншот автора курсу", 0.6, Math.min(H - 0.55, 2.05 + box.h), box.w, 0.3, 11, { color: "6B6862" });
+        drawExample(deck, page, fit, s.example, 0.6 + box.w + 0.3, 2.0, W - 1.2 - box.w - 0.3, H - 2.0 - 0.7);
+      } else drawExample(deck, page, fit, s.example, 0.6, 2.0, W - 1.2, H - 2.0 - 0.7);
       counter(deck, page, fit, i + 1, total, false);
       notes();
       continue;
