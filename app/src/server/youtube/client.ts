@@ -89,6 +89,16 @@ function apiError(status: number, error?: { message?: string; errors?: { reason?
   return new YouTubeError(`YouTube API ${status} ${reason}: ${error?.message ?? ""}`.slice(0, 300), code, status);
 }
 
+/**
+ * D-245 (Alex 2026-12-20): YouTube's own limit on videos a channel may upload in 24 hours
+ * (uploadLimitExceeded) is not the API quota in Google Cloud; the parent sees which one it is.
+ */
+export function quotaWaitText(error: unknown) {
+  return /uploadLimitExceeded/.test((error as Error)?.message ?? "")
+    ? "YouTube тимчасово не приймає нові відео: канал досяг ліміту завантажень за добу (це ліміт каналу, не квота Google Cloud). Автоматична спроба через 3 години."
+    : "Денний ліміт YouTube вичерпано. Автоматична спроба через 3 години.";
+}
+
 export async function myChannel(access: string, fetchImpl: typeof fetch = fetch) {
   const json = await call<{ items?: { id: string; snippet: { title: string; customUrl?: string } }[] }>(access, "GET", "channels?part=snippet&mine=true", null, fetchImpl);
   const channel = json.items?.[0];
