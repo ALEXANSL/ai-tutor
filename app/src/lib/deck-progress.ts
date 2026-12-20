@@ -49,6 +49,8 @@ export function deckProgressView(deck: NarratedDeck): DeckProgressView {
     return stage(3, "Збираємо оформлені слайди в PowerPoint.");
   }
 
+  const check = generated?.pptxReady && !slides.length ? generated.slideCheck : undefined;
+  if (check && !check.done) return stage(3, "Перевіряємо готові слайди: чи вміщується текст і чи все добре видно.", check.pages ? count(check.next, check.pages, "Слайдів перевірено") : undefined);
   if (!slides.length) return stage(steps.length - 3, "Готуємо слайди для перегляду.");
 
   const done = slides.filter(slide => slide.ready).length;

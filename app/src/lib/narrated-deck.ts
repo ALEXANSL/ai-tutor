@@ -25,6 +25,10 @@ export interface DeckSlide {
   /** Alex 2026-12-07: what the listener found wrong in the kept recording (only when every take had a problem). */
   voiceIssues?: string[];
 }
+/** D-246: a problem a vision model saw on a finished slide (numbered from 1). */
+export type SlideCheckIssue = { slide: number; kind: "overflow" | "overlap" | "contrast" | "broken_word" | "other"; problem: string; fix: string };
+export type SlideCheckState = { next: number; pages?: number; issues: SlideCheckIssue[]; done?: true };
+
 export interface NarratedDeck {
   title: string;
   /** D-210: automatic restarts of a stopped presentation by the supervisor. */
@@ -40,7 +44,11 @@ export interface NarratedDeck {
     /** D-159: a maths module (theory, textbook problems or a summary); absent for an ordinary lesson. */
     math?: MathDeckInfo;
     /** D-203: a course module (see DeckCourse). */
-    course?: DeckCourse };
+    course?: DeckCourse;
+    /** D-246: the check of the finished slides (rendered PDF) before the voice; reset on every new PPTX. */
+    slideCheck?: SlideCheckState;
+    /** D-246: 1 once the on-screen text was shortened after a check; the next check only records. */
+    checkRound?: 1 };
   slides: DeckSlide[];
   state: "processing" | "ready" | "error";
   published: boolean;

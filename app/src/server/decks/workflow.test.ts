@@ -6,7 +6,7 @@ import type { JobHandler } from "@/server/jobs/runner";
 const f = vi.hoisted(() => ({
   author: vi.fn(), team: vi.fn(), design: vi.fn(),
   register: vi.fn(), get: vi.fn(), update: vi.fn(), vision: vi.fn(), voice: vi.fn(), exists: vi.fn(), save: vi.fn(),
-  source: vi.fn(), render: vi.fn(), visual: vi.fn(), free: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(), busy: vi.fn(),
+  source: vi.fn(), render: vi.fn(), visual: vi.fn(), free: vi.fn(), image: vi.fn(), notes: vi.fn(), download: vi.fn(), upload: vi.fn(), look: vi.fn(), check: vi.fn(), fit: vi.fn(), left: vi.fn(), video: vi.fn(), cleanup: vi.fn(), busy: vi.fn(),
 }));
 vi.mock("./slots", () => ({ deckSlotsBusy: f.busy, deckWaitSeconds: () => 25 }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: f.register }));
@@ -14,6 +14,7 @@ vi.mock("./store", () => ({ getDeck: f.get, updateDeck: f.update, pdfPath: () =>
 vi.mock("@/server/homework/model", () => ({ callHomeworkModel: f.author }));
 vi.mock("./team", async original => ({ cleanDiagram: (await original<typeof import("./team")>()).cleanDiagram, runDeckTeamStep: f.team }));
 vi.mock("./look", () => ({ DECK_LOOKS_PER_STEP: 4, lookAtSlide: f.look }));
+vi.mock("./slide-check", () => ({ SLIDE_CHECK_PAGES: 8, FIXABLE_KINDS: new Set(["overflow", "broken_word", "overlap"]), checkSlidePages: f.check, fitSlideTexts: f.fit }));
 vi.mock("./design", () => ({ buildLessonPptx: f.design }));
 vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, freeSlidePhoto: f.free, loadDeckImage: f.image }));
 vi.mock("./notes", async original => ({ narrationFromNotes: (await original<typeof import("./notes")>()).narrationFromNotes, speakerNotes: f.notes }));
@@ -57,6 +58,7 @@ beforeEach(async () => {
   f.render.mockResolvedValue(bytes); f.upload.mockResolvedValue({ error: null }); f.download.mockResolvedValue({ data: new Blob([bytes]) });
   f.vision.mockResolvedValue({ result: { narration: "Текст лектора" } }); f.voice.mockResolvedValue({ audioBase64: "audio" });
   f.look.mockImplementation(async (_family, _id, _title, slide) => ({ ...slide, looked: true }));
+  f.check.mockResolvedValue({ issues: [], pages: 2 });
 });
 
 describe("narrated teacher decks", () => {
@@ -140,7 +142,12 @@ it("creates a lesson deck in durable steps with a real picture per slide, then v
   expect(f.image).toHaveBeenCalledWith("deck-images/family/a.jpg");
   expect(f.design.mock.calls[0]![2]).toEqual([Buffer.from("jpeg"), undefined]);
   expect(deck.generated).toMatchObject({ pptxReady: true, pptxBucket: "lesson-presentations" });
+  // D-246: the rendered slides are checked once before the voice; the checked PDF is not rendered again.
+  await run(); await run();
+  expect(f.check).toHaveBeenCalledTimes(1);
+  expect(deck.generated?.slideCheck).toEqual({ next: 2, pages: 2, issues: [], done: true });
   await run(); await run(); await run();
+  expect(f.render).toHaveBeenCalledTimes(1);
   expect(deck).toMatchObject({ state: "ready", published: false });
   expect(f.source).not.toHaveBeenCalled();
   expect(f.vision).not.toHaveBeenCalled();
@@ -193,7 +200,7 @@ it("reflows a finished presentation without regenerating its script, pictures or
   deck = { ...deck, slides, published: true, generated: { href: "/lesson", wishes: "", layoutOnly: true, plan: { slides: [planned, planned] } } };
   await run();
   expect(deck.generated).toMatchObject({ layoutOnly: true, layoutChecked: true, pptxReady: true });
-  await run();
+  await run(); await run(); await run();
   expect(deck).toMatchObject({ state: "ready", published: true, slides, video: { state: "pending" } });
   expect(deck.generated?.layoutOnly).toBeUndefined();
   for (const unused of [f.team, f.author, f.visual, f.look, f.vision, f.voice, f.save]) expect(unused).not.toHaveBeenCalled();
@@ -232,4 +239,27 @@ it("restarts a legacy pending MP4 in bounded steps and uses the saved checkpoint
   expect(deck.video).toMatchObject({ state: "ready", bytes: 120 });
   expect(f.cleanup).toHaveBeenCalledWith(["part"]);
   expect(f.voice).not.toHaveBeenCalled();
+});
+
+it("D-246: shortens the on-screen text once when it does not fit, lays the slides out again and checks once more", async () => {
+  const slides = [{ notes: "", narration: "Перший", ready: true }, { notes: "", narration: "Другий", ready: true }];
+  const planned = { heading: "Дуже довга назва слайда", takeaway: "Пояснення", caption: "", photoQuery: "", narration: "Перший", visualType: "illustration" as const, visual: { kind: "ai" as const, path: "image" } };
+  deck = { ...deck, slides, published: true, generated: { href: "/lesson", wishes: "", layoutOnly: true, plan: { slides: [planned, planned] } } };
+  const overflow = { slide: 1, kind: "overflow" as const, problem: "Назва за краєм", fix: "Скоротити" };
+  f.check.mockResolvedValueOnce({ issues: [overflow], pages: 2 }).mockResolvedValueOnce({ issues: [overflow], pages: 2 });
+  f.fit.mockImplementation(async (_family, _id, plan) => ({ slides: [{ ...plan.slides[0], heading: "Коротка назва" }, plan.slides[1]] }));
+  await run(); await run(); await run();
+  expect(f.fit).toHaveBeenCalledTimes(1);
+  expect(deck.generated).toMatchObject({ pptxReady: false, checkRound: 1 });
+  expect(deck.generated?.plan?.slides[0]).toMatchObject({ heading: "Коротка назва", narration: "Перший" });
+  await run(); await run(); await run();
+  // The second check only records what is left: no second fix, no stop.
+  expect(f.fit).toHaveBeenCalledTimes(1);
+  expect(deck.generated?.slideCheck).toMatchObject({ done: true, issues: [overflow] });
+  expect(deck.generated?.checkRound).toBeUndefined();
+  await run();
+  expect(deck).toMatchObject({ state: "ready", slides, video: { state: "pending" } });
+  expect(f.design).toHaveBeenCalledTimes(2);
+  expect(f.render).toHaveBeenCalledTimes(2);
+  for (const unused of [f.team, f.voice, f.save]) expect(unused).not.toHaveBeenCalled();
 });
