@@ -22,3 +22,16 @@ describe("publicTextProblem", () => {
     expect(() => assertPublicText({ title: "Коло і довжина кола | Математика 6 клас", tags: ["математика", "6 клас"] })).not.toThrow();
   });
 });
+
+describe("AI-course vocabulary (D-243)", () => {
+  it("lets the bare word prompt through only for adult AI-course texts", () => {
+    const text = "Prompts from the video to copy and try:\n1) Write a short prompt for a birthday card.";
+    expect(publicTextProblem(text)).toBe("промпт");
+    expect(publicTextProblem(text, "description", [], true)).toBeNull();
+    expect(publicTextProblem("Visual prompt: a sunny kitchen", "description", [], true)).toBe("промпт");
+    expect(publicTextProblem("System prompt: you are a helper", "description", [], true)).toBe("промпт");
+    expect(publicTextProblem("TODO prompt", "description", [], true)).toBe("технічне сміття");
+    expect(() => assertPublicText({ description: text, aiCourse: true })).not.toThrow();
+    expect(() => assertPublicText({ description: text })).toThrow();
+  });
+});
