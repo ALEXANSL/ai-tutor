@@ -38,11 +38,15 @@ import { publishDeckToYouTube, youtubePending, youtubeUploadWanted } from "@/ser
 import { getYouTubeSettings } from "@/server/youtube/settings";
 import { courseUploadDue } from "@/server/youtube/course-publish";
 import { shortStep, shortWork } from "@/server/youtube/short";
+import { PAUSE_RECHECK_VERSION } from "./video-args";
+
+/** D-245: a re-checked lesson is replaced on YouTube only when this many seconds of pauses were cut. */
+export const RECHECK_REPLACE_SECONDS = 3;
 
 async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
   const video = deck.video!;
   if (!video.runId) {
-    await updateDeck(family, id, deck, { video: { state: "pending", runId: randomUUID(), rendered: 0, at: new Date().toISOString() } });
+    await updateDeck(family, id, deck, { video: { state: "pending", runId: randomUUID(), rendered: 0, at: new Date().toISOString(), ...(video.recheckOf ? { recheckOf: video.recheckOf } : {}) } });
     return { requeue: true as const, resetAttempts: true };
   }
   try {
@@ -51,19 +55,23 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
     if (fresh?.state !== "ready" || fresh.video?.state !== "pending" || fresh.video.runId !== video.runId) return;
     const at = new Date().toISOString();
     if ("bytes" in result) {
-      const ready = { state: "ready" as const, bytes: result.bytes, at, ...(result.intro ? { intro: result.intro } : {}) };
+      const trimmed = Math.round((fresh.video.trimmed ?? 0) * 10) / 10;
+      // D-245: a re-check that found no long pause keeps the old date, so YouTube is left alone.
+      const keepAt = fresh.video.recheckOf && trimmed < RECHECK_REPLACE_SECONDS ? fresh.video.recheckOf : null;
+      const ready = { state: "ready" as const, bytes: result.bytes, at: keepAt ?? at, ...(result.intro ? { intro: result.intro } : {}), ...(trimmed ? { trimmed } : {}), ...(fresh.video.recheckOf ? { rechecked: PAUSE_RECHECK_VERSION } : {}) };
       // ADR-054: a published lesson goes to YouTube (again, if its video was re-rendered).
       const settings = await getYouTubeSettings(family).catch(() => null);
       const next = { ...fresh, video: ready };
       // D-162: a «Від автора» video goes to the channel as soon as its MP4 is ready.
       // D-228: an adult course module first in its course's line for the adult channel goes up now.
-      const youtube = youtubeUploadWanted(next, settings) || (next.digest && settings) || await courseUploadDue(family, next, id).catch(() => false) ? youtubePending(next) : {};
+      // D-245: a re-check that cut real pauses replaces the channel copy even when uploads are manual.
+      const youtube = keepAt ? {} : youtubeUploadWanted(next, settings, !!fresh.video.recheckOf) || (next.digest && settings) || await courseUploadDue(family, next, id).catch(() => false) ? youtubePending(next) : {};
       await updateDeck(family, id, fresh, { video: ready, ...youtube });
       await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
       if (youtube.youtube) return { requeue: true as const, resetAttempts: true };
       return;
     }
-    await updateDeck(family, id, fresh, { video: { ...fresh.video, rendered: result.rendered, at } });
+    await updateDeck(family, id, fresh, { video: { ...fresh.video, rendered: result.rendered, at, trimmed: (fresh.video.trimmed ?? 0) + result.trimmed } });
     return { requeue: true as const, resetAttempts: true };
   } catch (error) {
     if (error instanceof VideoToolMissing) throw new Error("Сервер збірки MP4 не має доступу до відеокодера.");

@@ -14,7 +14,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { pdfPath } from "./store";
-import { cleanAudioArgs, concatList, introArgs, parseDuration, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-args";
+import { cleanAudioArgs, concatList, cutPausesArgs, cutSeconds, introArgs, parseDuration, levelsArgs, parseLevels, parseMeanVolume, pauseCuts, quietPauses, quietThreshold, segmentArgs, VIDEO_HEIGHT, VIDEO_WIDTH, volumeArgs } from "./video-args";
 import { getYouTubeSettings } from "@/server/youtube/settings";
 
 /**
@@ -60,6 +60,7 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
     const doc = await task.promise;
     if (doc.numPages !== deck.slides.length) throw new Error("Кількість слайдів не збігається з озвученням.");
     const segments: string[] = [];
+    let trimmed = 0;
     for (let index = start; index < end; index++) {
       const page = await doc.getPage(index + 1);
       const base = page.getViewport({ scale: 1 });
@@ -76,12 +77,15 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
       const audio = await fetch(await signedAudioUrl(family, id, audioHash(deck.slides[index]!.narration)), { signal: AbortSignal.timeout(20_000) });
       if (!audio.ok) throw new Error(`Не вдалося прочитати озвучку слайда ${index + 1}.`);
       await writeFile(sound, Buffer.from(await audio.arrayBuffer()));
-      const clean = join(dir, `a${index}.wav`);
-      await run(ffmpeg, cleanAudioArgs(sound, clean), { timeout: 20_000 });
-      await run(ffmpeg, segmentArgs(image, clean, segment, await audioSeconds(ffmpeg, clean)), { timeout: 35_000 });
+      const clean = await cleanNarration(ffmpeg, sound, join(dir, `a${index}`));
+      if (clean.trimmed) {
+        trimmed += clean.trimmed;
+        console.warn(`deck video: long pause trimmed, deck ${id} slide ${index + 1}, ${clean.trimmed.toFixed(1)} s`);
+      }
+      await run(ffmpeg, segmentArgs(image, clean.file, segment, clean.seconds), { timeout: 35_000 });
       segments.push(segment);
     }
-    return concatenate(ffmpeg, dir, segments);
+    return { file: await concatenate(ffmpeg, dir, segments), trimmed };
   } finally {
     await task.destroy();
   }
@@ -107,17 +111,36 @@ async function brandIntro(family: string, ffmpeg: string, dir: string): Promise<
   }
 }
 
+const stderrOf = (ffmpeg: string, args: string[]) => run(ffmpeg, args, { timeout: 20_000, maxBuffer: 8 * 1024 * 1024 })
+  .then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? "");
+
 /** Length of an audio file: `ffmpeg -i` prints it and exits with an error (no output named). */
-async function audioSeconds(ffmpeg: string, file: string) {
-  const log = await run(ffmpeg, ["-hide_banner", "-i", file], { timeout: 10_000 })
-    .then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? "");
-  const seconds = parseDuration(log);
+export async function audioSeconds(ffmpeg: string, file: string) {
+  const seconds = parseDuration(await stderrOf(ffmpeg, ["-hide_banner", "-i", file]));
   if (!seconds) throw new Error("Не вдалося визначити тривалість озвучки слайда.");
   return seconds;
 }
 
+/**
+ * A slide's narration ready for the video: long digital silences shortened (SILENCE_FILTER), then any
+ * pause that is only quiet hiss or breath, measured against this voice's own loudness, cut to a short
+ * breath (D-245, Alex 2026-12-20 «глухі паузи секунд по 10»). Also used by the Shorts.
+ * `base` is a path without extension; returns the WAV, its length and the seconds cut by pass two.
+ */
+export async function cleanNarration(ffmpeg: string, mp3: string, base: string) {
+  const first = `${base}.wav`;
+  await run(ffmpeg, cleanAudioArgs(mp3, first), { timeout: 20_000 });
+  const seconds = await audioSeconds(ffmpeg, first);
+  const threshold = quietThreshold(parseMeanVolume(await stderrOf(ffmpeg, volumeArgs(first))));
+  const cuts = pauseCuts(quietPauses(parseLevels(await stderrOf(ffmpeg, levelsArgs(first))), threshold), seconds);
+  if (!cuts.length) return { file: first, seconds, trimmed: 0 };
+  const file = `${base}-cut.wav`;
+  await run(ffmpeg, cutPausesArgs(first, file, cuts), { timeout: 20_000 });
+  return { file, seconds: await audioSeconds(ffmpeg, file), trimmed: cutSeconds(cuts) };
+}
+
 /** One bounded job renders up to three slides, then the next job resumes from the saved part. */
-export async function renderDeckVideoStep(family: string, id: string, deck: NarratedDeck, progress: VideoProgress): Promise<{ rendered: number } | { bytes: number; paths: string[]; intro?: number }> {
+export async function renderDeckVideoStep(family: string, id: string, deck: NarratedDeck, progress: VideoProgress): Promise<{ rendered: number; trimmed: number } | { bytes: number; paths: string[]; intro?: number }> {
   const ffmpeg = ffmpegBinary();
   if (!ffmpeg) throw new VideoToolMissing();
   const bucket = createServiceClient().storage.from(VIDEO_BUCKET);
@@ -125,10 +148,10 @@ export async function renderDeckVideoStep(family: string, id: string, deck: Narr
   try {
     if (progress.rendered < deck.slides.length) {
       const end = Math.min(progress.rendered + VIDEO_SLIDES_PER_PART, deck.slides.length);
-      const file = await renderPart(family, id, deck, progress.rendered, end, ffmpeg, dir);
+      const { file, trimmed } = await renderPart(family, id, deck, progress.rendered, end, ffmpeg, dir);
       const saved = await bucket.upload(partPath(family, id, progress.runId, progress.rendered), await readFile(file), { contentType: "video/mp4", upsert: true });
       if (saved.error) throw new Error("Не вдалося зберегти частину відео.");
-      return { rendered: end };
+      return { rendered: end, trimmed };
     }
     const starts = partStarts(deck.slides.length);
     const paths = starts.map(start => partPath(family, id, progress.runId, start));

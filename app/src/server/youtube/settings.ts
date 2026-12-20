@@ -67,6 +67,8 @@ export interface YouTubeSettings {
   autoShorts?: boolean;
   /** D-214: version of the one-off pick of the first Shorts from lessons already on the channel. */
   shortsBackfill?: number;
+  /** D-245: the PAUSE_RECHECK_VERSION whose re-check of older lesson videos is finished. */
+  pauseRecheck?: number;
   /** D-228 (adult channel): course studio project id -> its playlist and the modules still to upload, in order. */
   courses?: Record<string, { title: string; playlistId?: string; queue: string[] }>;
   /** D-232 (adult channel): About, keywords and watermark set in this ADULT_CHANNEL_SETUP_VERSION; the trailer video. */
