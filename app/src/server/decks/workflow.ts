@@ -7,6 +7,7 @@ import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
+import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
 import { voiceCheckedNarration } from "./voice-check";
@@ -77,6 +78,12 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
     if (error instanceof VideoToolMissing) throw new Error("Сервер збірки MP4 не має доступу до відеокодера.");
     throw error;
   }
+}
+
+async function storedPdf(bucket: ReturnType<ReturnType<typeof createServiceClient>["storage"]["from"]>, path: string) {
+  const stored = await bucket.download(path);
+  if (stored.error || !stored.data) throw new Error("Не вдалося прочитати перевірені слайди.");
+  return new Uint8Array(await stored.data.arrayBuffer());
 }
 
 async function prepareSlide(family: string, id: string, targeted: boolean, exhausted: boolean) {
@@ -167,7 +174,29 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       const bytes = await buildLessonPptx(deck.title, generated.plan, pictures, { subject, ...(course ? { course: { ...course, module: true } } : {}) });
       const saved = await destination.upload(pptxPath(family, id), bytes, { contentType: PPTX_MIME, upsert: true });
       if (saved.error) throw storageFailure("Збереження PowerPoint", saved.error);
-      await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET, layoutChecked: true }, retry: null });
+      await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: true, pptxBucket: PPTX_BUCKET, layoutChecked: true, slideCheck: undefined }, retry: null });
+      return { requeue: true as const };
+    }
+    // D-246: the finished slides are looked at, a few pages per step, before the voice is recorded.
+    const check = generated?.plan && generated.pptxReady ? generated.slideCheck : undefined;
+    if (generated?.plan && check && !check.done) {
+      const { issues, pages } = await checkSlidePages(family, id, await storedPdf(bucket, path), check.next, generated.plan);
+      const next = Math.min(pages, check.next + SLIDE_CHECK_PAGES), found = [...check.issues, ...issues];
+      if (next < pages) {
+        await updateDeck(family, id, deck, { generated: { ...generated, slideCheck: { next, pages, issues: found } }, retry: null });
+        return { requeue: true as const };
+      }
+      if (!generated.checkRound && found.some(issue => FIXABLE_KINDS.has(issue.kind))) {
+        const plan = await fitSlideTexts(family, id, generated.plan, found);
+        if (plan !== generated.plan) {
+          // One automatic fix: the PPTX is laid out again with the shorter text and checked once more.
+          console.warn(`deck slide check: ${found.length} issue(s), on-screen text shortened`);
+          await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, retry: null });
+          return { requeue: true as const };
+        }
+      }
+      if (found.length) console.warn(`deck slide check: ${found.length} issue(s) left: ${found.map(issue => `${issue.slide} ${issue.kind}`).join(", ")}`);
+      await updateDeck(family, id, deck, { generated: { ...generated, checkRound: undefined, slideCheck: { next, pages, issues: found, done: true } }, retry: null });
       return { requeue: true as const };
     }
     const token = await getUserAccessToken(family);
@@ -180,11 +209,19 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       original = new Uint8Array(await stored.data.arrayBuffer());
     } else original = await downloadFile(deck.driveId, token);
     const notes = speakerNotes(original);
-    const pdf = await renderDeckPdf(original, token);
+    // D-246: after the check the stored PDF is the one of this very PPTX (a new PPTX resets the check).
+    const checked = generated?.plan && check?.done;
+    const pdf = checked ? await storedPdf(bucket, path) : await renderDeckPdf(original, token);
     const doc = await PDFDocument.load(pdf);
     if (doc.getPageCount() !== notes.length || (generated?.layoutOnly && deck.slides.length !== notes.length)) throw new Error("Після перетворення кількість слайдів змінилася. Публікацію зупинено.");
-    const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true, cacheControl: "60" });
-    if (saved.error) throw storageFailure("Збереження PDF для перегляду", saved.error);
+    if (!checked) {
+      const saved = await bucket.upload(path, Buffer.from(pdf), { contentType: "application/pdf", upsert: true, cacheControl: "60" });
+      if (saved.error) throw storageFailure("Збереження PDF для перегляду", saved.error);
+      if (generated?.plan) {
+        await updateDeck(family, id, deck, { generated: { ...generated, slideCheck: { next: 0, pages: doc.getPageCount(), issues: [] } }, retry: null });
+        return { requeue: true as const };
+      }
+    }
     if (generated?.layoutOnly) {
       // D-173: slides whose voice text was cleaned (the title slide) are voiced first; the video follows.
       const revoice = deck.slides.some(s => !s.ready);
