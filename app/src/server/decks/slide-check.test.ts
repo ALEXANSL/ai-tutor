@@ -62,7 +62,7 @@ it("asks for shorter text only for overflowing or broken slides", async () => {
     { slide: 1, kind: "overflow", problem: "takeaway не вміщується", fix: "" },
     { slide: 3, kind: "contrast", problem: "блідий текст", fix: "" },
   ]);
-  expect(JSON.parse(f.structured.mock.calls[0]![1].prompt).slides.map((s: { slide: number }) => s.slide)).toEqual([1]);
+  expect(JSON.parse(f.structured.mock.calls[0]![1].prompt).slides.map((s: { slide: number; narration: string }) => [s.slide, s.narration])).toEqual([[1, "Голос"]]);
   expect(fitted.slides[0]).toMatchObject({ heading: "Вода йде в небо", takeaway: "Сонце робить з води пару", caption: base.caption });
   await expect(fitSlideTexts("family", "deck", plan, [{ slide: 3, kind: "contrast", problem: "блідий", fix: "" }])).resolves.toBe(plan);
 });
