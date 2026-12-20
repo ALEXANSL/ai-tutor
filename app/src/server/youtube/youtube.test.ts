@@ -82,3 +82,11 @@ describe("course playlists (non-school content)", () => {
     expect(coursePlaylistIds(slots, new Set(["ai-course", "ai-course-2"]))).toEqual(["PL2"]);
   });
 });
+
+describe("quotaWaitText (D-245)", () => {
+  it("names the channel's upload limit apart from the API quota", async () => {
+    const { quotaWaitText } = await import("./client");
+    expect(quotaWaitText(new Error("YouTube API 400 uploadLimitExceeded: The user has exceeded the number of videos they may upload."))).toMatch(/ліміту завантажень/);
+    expect(quotaWaitText(new Error("YouTube API 403 quotaExceeded: quota"))).toMatch(/^Денний ліміт YouTube/);
+  });
+});

@@ -27,7 +27,7 @@ import { cleanNarration, ffmpegBinary, VIDEO_BUCKET } from "@/server/decks/video
 import { concatList, shortSegmentArgs } from "@/server/decks/video-args";
 import { mascotPng } from "@/server/decks/mascot";
 import { DESCRIPTION_ROLE } from "./describe";
-import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { quotaWaitText, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings } from "./settings";
 import { fitTitle, fonts, outlined, roundRect, thumbColor } from "./thumbnail";
 
@@ -321,7 +321,7 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     const failures = (y.failures ?? 0) + 1;
     const e = error instanceof YouTubeError ? error : null;
     if (e?.code === "quota" && failures <= 8) {
-      await saveShort(family, id, { youtube: { ...y, state: "pending", failures, error: "Денний ліміт YouTube вичерпано. Автоматична спроба через 3 години." } }, short.at);
+      await saveShort(family, id, { youtube: { ...y, state: "pending", failures, error: quotaWaitText(error) } }, short.at);
       return { requeue: true as const, delaySeconds: QUOTA_RETRY_SECONDS };
     }
     if (!(e?.code === "revoked" || e?.code === "not_configured") && failures <= 3 && !(error as Error).message.startsWith("Не викладено")) {

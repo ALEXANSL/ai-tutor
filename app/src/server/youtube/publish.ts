@@ -12,7 +12,7 @@ import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
-import { addToPlaylist, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { addToPlaylist, quotaWaitText, removeFromPlaylist, setVideoPrivacy, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { dailyUploads, uploadWaitMs, waitNote, withUpload } from "@/lib/youtube-pacing";
 import { playlistSlot, relinkDecks, subjectPlaylist } from "./channel";
@@ -87,7 +87,7 @@ function failure(error: unknown, y: DeckYouTube): { youtube: DeckYouTube; delay?
     return { youtube: { ...y, state: "error", failures, error: "YouTube відключено або дозвіл відкликано. Підключіть канал знову в Майстерні YouTube." } };
   }
   if (e?.code === "quota" && failures <= 8) {
-    return { youtube: { ...y, failures, error: "Денний ліміт YouTube вичерпано. Автоматична спроба через 3 години." }, delay: QUOTA_RETRY_SECONDS };
+    return { youtube: { ...y, failures, error: quotaWaitText(error) }, delay: QUOTA_RETRY_SECONDS };
   }
   if (failures <= 3) return { youtube: { ...y, failures, error: "Не вдалося викласти на YouTube. Автоматична спроба через 10 хвилин." }, delay: RETRY_SECONDS };
   return { youtube: { ...y, state: "error", failures, error: `Не вдалося викласти на YouTube. ${(error as Error).message}`.slice(0, 300) } };
