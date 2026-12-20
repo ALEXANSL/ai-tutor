@@ -75,3 +75,44 @@ it("D-211: Short parts (voiced slide and silent end card) join into one vertical
   expect(probe).toMatch(/1080x1920/);
   expect(probe).toMatch(/Audio: aac/);
 });
+
+it("D-245: finds long quiet runs by loudness, keeps short gaps and clicks, and cuts each to a breath", async () => {
+  const { quietThreshold, quietPauses, pauseCuts, cutSeconds, parseLevels, parseMeanVolume, cutPausesArgs, LONG_PAUSE_SECONDS } = await import("./video-args");
+  expect(quietThreshold(-22)).toBe(-40);
+  expect(quietThreshold(-5)).toBe(-30);
+  expect(quietThreshold(-40)).toBe(-50);
+  expect(quietThreshold(null)).toBe(-50);
+  expect(parseMeanVolume("[Parsed_volumedetect_0 @ 0x1] mean_volume: -23.4 dB")).toBe(-23.4);
+  expect(parseLevels("lavfi.astats.Overall.RMS_level=-20.5\nlavfi.astats.Overall.RMS_level=-inf\n")).toEqual([-20.5, -120]);
+  const speech = Array(40).fill(-20), gap = (n: number) => Array(n).fill(-48);
+  // A 0.5 s gap between sentences stays; a 10 s gap with one click inside is one pause.
+  const levels = [...speech, ...gap(10), ...speech, ...gap(100), -25, ...gap(99), ...speech];
+  const pauses = quietPauses(levels, -40);
+  expect(pauses).toHaveLength(1);
+  expect(pauses[0]!.end - pauses[0]!.start).toBeCloseTo(10, 1);
+  expect(quietPauses([...speech, ...gap(Math.round(LONG_PAUSE_SECONDS / 0.05) - 1), ...speech], -40)).toEqual([]);
+  const total = levels.length * 0.05, cuts = pauseCuts(pauses, total);
+  expect(cutSeconds(cuts)).toBeCloseTo(9.5, 1);
+  // A pause running to the end of the file is cut to the end.
+  expect(pauseCuts([{ start: 5, end: total }], total)[0]!.end).toBe(total);
+  expect(cutPausesArgs("/t/a.wav", "/t/b.wav", cuts).join(" ")).toContain("aselect='not(between(t,");
+
+  // With the real ffmpeg: a voice-like tone, 8 s of quiet hiss (louder than the −50 dB first pass), tone.
+  const { existsSync, mkdtempSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const ffmpeg = (await import("ffmpeg-static")).default as unknown as string | null;
+  if (!ffmpeg || !existsSync(ffmpeg)) return;
+  const { cleanAudioArgs, levelsArgs, parseDuration, volumeArgs } = await import("./video-args");
+  const dir = mkdtempSync(`${tmpdir()}/pause-`), f = (n: string) => `${dir}/${n}`;
+  const err = (args: string[]) => spawnSync(ffmpeg, args, { encoding: "utf8" }).stderr;
+  err(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=4", "-f", "lavfi", "-i", "anoisesrc=d=8:c=pink:a=0.025:r=44100", "-f", "lavfi", "-i", "sine=f=330:d=4",
+    "-filter_complex", "[0:a]volume=2.5[a];[2:a]volume=2.5[c];[a][1:a][c]concat=n=3:v=0:a=1", "-ar", "44100", f("in.mp3")]);
+  err(cleanAudioArgs(f("in.mp3"), f("a.wav")));
+  const length = parseDuration(err(["-hide_banner", "-i", f("a.wav")]))!;
+  expect(length).toBeGreaterThan(15); // the first pass leaves the hiss
+  const found = pauseCuts(quietPauses(parseLevels(err(levelsArgs(f("a.wav")))), quietThreshold(parseMeanVolume(err(volumeArgs(f("a.wav")))))), length);
+  expect(cutSeconds(found)).toBeGreaterThan(7);
+  err(cutPausesArgs(f("a.wav"), f("b.wav"), found));
+  expect(parseDuration(err(["-hide_banner", "-i", f("b.wav")]))!).toBeLessThan(length - 7);
+});

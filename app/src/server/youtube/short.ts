@@ -23,8 +23,8 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
 import { getDeck, pdfPath, updateDeck } from "@/server/decks/store";
-import { ffmpegBinary, VIDEO_BUCKET } from "@/server/decks/video";
-import { cleanAudioArgs, concatList, parseDuration, shortSegmentArgs } from "@/server/decks/video-args";
+import { cleanNarration, ffmpegBinary, VIDEO_BUCKET } from "@/server/decks/video";
+import { concatList, shortSegmentArgs } from "@/server/decks/video-args";
 import { mascotPng } from "@/server/decks/mascot";
 import { DESCRIPTION_ROLE } from "./describe";
 import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
@@ -221,13 +221,6 @@ export async function drawShortFrame(input: { subject: string | null; grade: num
   return canvas.encode("png");
 }
 
-async function seconds(ffmpeg: string, file: string) {
-  const log = await run(ffmpeg, ["-hide_banner", "-i", file], { timeout: 10_000 }).then(r => r.stderr, (e: { stderr?: string }) => e.stderr ?? "");
-  const s = parseDuration(log);
-  if (!s) throw new Error("Не вдалося визначити тривалість озвучки слайда.");
-  return s;
-}
-
 async function renderShort(family: string, id: string, deck: NarratedDeck) {
   const short = deck.short!;
   const ffmpeg = ffmpegBinary();
@@ -247,10 +240,11 @@ async function renderShort(family: string, id: string, deck: NarratedDeck) {
       const audio = await fetch(await signedAudioUrl(family, id, audioHash(slide.narration)), { signal: AbortSignal.timeout(20_000) });
       if (!audio.ok) throw new Error(`Не вдалося прочитати озвучку слайда ${index + 1}. Спершу натисніть «Переозвучити» в уроці.`);
       await writeFile(sound, Buffer.from(await audio.arrayBuffer()));
-      await run(ffmpeg, cleanAudioArgs(sound, clean), { timeout: 20_000 });
-      const length = await seconds(ffmpeg, clean);
+      // D-245: the same cleaning as the lesson video, so a Short never keeps a long quiet gap.
+      const cleaned = await cleanNarration(ffmpeg, sound, clean.replace(/\.wav$/, ""));
+      const length = cleaned.seconds;
       total += length;
-      await run(ffmpeg, shortSegmentArgs(frame, clean, part, length, SHORT_FPS), { timeout: 60_000 });
+      await run(ffmpeg, shortSegmentArgs(frame, cleaned.file, part, length, SHORT_FPS), { timeout: 60_000 });
       parts.push(part);
     }
     const endFrame = join(dir, "end.png"), endPart = join(dir, "end.mp4");

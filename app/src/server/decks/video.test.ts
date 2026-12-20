@@ -39,7 +39,7 @@ it.skipIf(!ffmpegBinary())("builds a real MP4 from multiple saved slide batches"
     const state = { runId: "test", rendered: 0 };
     for (let start = 0; start < slideCount; start += 3) {
       const rendered = Math.min(start + 3, slideCount);
-      await expect(renderDeckVideoStep("family", "deck", deck, state)).resolves.toEqual({ rendered });
+      await expect(renderDeckVideoStep("family", "deck", deck, state)).resolves.toEqual({ rendered, trimmed: 0 });
       state.rendered = rendered;
       expect(files.has(videoPath("family", "deck"))).toBe(false);
     }

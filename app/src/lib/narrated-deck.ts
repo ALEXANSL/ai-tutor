@@ -58,7 +58,14 @@ export interface NarratedDeck {
   voiceNote?: { left: number; needed: number; at: string } | null;
   /** Server-rendered MP4 (ADR-049): queued automatically once every slide is narrated. */
   /** `intro`: seconds of the channel's brand intro in front of the slides (D-176). */
-  video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string; runId?: string; rendered?: number; intro?: number } | null;
+  video?: { state: "pending" | "ready" | "error"; error?: string; bytes?: number; at?: string; runId?: string; rendered?: number; intro?: number;
+    /** D-245: seconds of long quiet pauses cut from the narration while rendering this MP4. */
+    trimmed?: number;
+    /** D-245: a re-render to look for long pauses; `at` of the MP4 it re-checks. When none is found the
+     * video keeps this `at`, so the YouTube copy is not replaced. */
+    recheckOf?: string;
+    /** D-245: the PAUSE_RECHECK_VERSION this MP4 was re-checked in. */
+    rechecked?: number } | null;
   /** ADR-054: this lesson on the family's YouTube channel. */
   youtube?: DeckYouTube | null;
   /** D-162: a «Від автора» video about new lessons on the channel, not a lesson (never shown to the child). */
