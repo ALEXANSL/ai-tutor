@@ -307,6 +307,7 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
       // Not made for kids: comments open, the adult channel's own audience.
       forKids: false,
       language: en ? "en" : "uk",
+      aiCourse: true,
     } : {
       title: short.title,
       description: shortDescription({ hook: short.hook, lessonTitle: deck.title, subject: subject.name, grade, lessonVideoId,

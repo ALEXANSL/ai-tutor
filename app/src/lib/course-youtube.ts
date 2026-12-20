@@ -94,7 +94,7 @@ export function modulePrompts(slides: ModuleSlide[]): string[] {
     if (/^(Ви|Я|ШІ|ChatGPT|You|I|AI)\s*:/u.test(text) || /\s(ШІ|ChatGPT|AI)\s*:/u.test(text) || /\bА\)\s.*\bБ\)\s/u.test(text) || /\bA\)\s.*\bB\)\s/u.test(text)) continue;
     if (/^(Було|Стало|Before|After)\s*:|^\d+\)/u.test(text)) continue;
     if (!WHOLE.test(example.language?.trim() ?? "") && !ASKS.test(text)) continue;
-    if (text.length < 25 || text.length > 320 || publicTextProblem(text)) continue;
+    if (text.length < 25 || text.length > 320 || publicTextProblem(text, "description", [], true)) continue;
     if (out.some(t => t === text)) continue;
     out.push(text);
     if (out.length === 8) break;
@@ -109,7 +109,7 @@ export const ADULT_FOOTER_EN = "AI Tutor Edu: short practical courses on artific
 
 /** The description of a module video (chapters are added by the caller, they need the audio lengths). */
 export function moduleDescription(input: { title: string; course: string; slides: ModuleSlide[]; en?: boolean }): string {
-  const all = [...new Set(input.slides.map(s => s.takeaway?.replace(/\s+/g, " ").trim() ?? "").filter(t => t && !publicTextProblem(t)))];
+  const all = [...new Set(input.slides.map(s => s.takeaway?.replace(/\s+/g, " ").trim() ?? "").filter(t => t && !publicTextProblem(t, "description", [], true)))];
   // Six points spread over the whole module, not just its opening.
   const takeaways = all.length <= 6 ? all : Array.from({ length: 6 }, (_, i) => all[Math.round(i * (all.length - 1) / 5)]!);
   const prompts = modulePrompts(input.slides);
@@ -135,7 +135,7 @@ export function moduleTags(title: string, course: string, en = false): string[] 
     ? ["artificial intelligence", "ChatGPT", "AI for beginners", "ChatGPT course", "how to use ChatGPT", "ChatGPT tutorial", "AI Tutor Edu"]
     : ["штучний інтелект", "ChatGPT", "ШІ для початківців", "курс ChatGPT українською", "як користуватися ChatGPT", "AI Tutor Edu"];
   const words = `${course} ${title.replace(/^\s*(Модуль|Module)\s*\d+\.\s*/iu, "")}`.split(/[:,.«»—]+/u).map(w => w.trim()).filter(w => w.length > 3 && w.length < 40);
-  const tags = [...new Set([...base, ...words])].filter(t => !publicTextProblem(t, "tag"));
+  const tags = [...new Set([...base, ...words])].filter(t => !publicTextProblem(t, "tag", [], true));
   const out: string[] = [];
   for (const t of tags) if ([...out, t].join(",").length <= 450) out.push(t);
   return out;

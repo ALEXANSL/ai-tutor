@@ -15,11 +15,18 @@ const INTERNAL: [RegExp, string][] = [
   [/сценар(ій|ії|іїв|ію)\b/iu, "слово «сценарій» (службовий текст Майстерні)"],
   [/генераці\p{L}*\s+(має|повинна)/iu, "вимога до генерації"],
   [/мова\s+зрозуміла\s+дітям/iu, "вимога до тексту з завдання"],
-  [/\b(prompt|промпт\p{L}*|visual\s*prompt|system\s*message)\b/iu, "промпт"],
   [/^\s*(картинка|кадр|сцена \d+|scene \d+)\s*:/imu, "нотатка для картинки"],
   [/\{\{|\}\}|\[\[|<\/?[a-z]+[^>]*>/i, "розмітка або шаблон"],
   [/\b(TODO|FIXME|lorem ipsum|undefined|null|NaN)\b/u, "технічне сміття"],
 ];
+const PROMPT: [RegExp, string] = [/\b(prompt|промпт\p{L}*|visual\s*prompt|system\s*message)\b/iu, "промпт"];
+/**
+ * D-243 (EN ChatGPT course, 2026-12-20): in a course about AI «prompt» is the subject itself (the EN
+ * module 1 description was refused for its own heading «Prompts from the video…» and for chapters
+ * such as «A good prompt»). In adult AI-course texts the bare word passes; «visual prompt», «system
+ * message/prompt» and every other rule still block.
+ */
+const PROMPT_AI_COURSE: [RegExp, string] = [/\b(visual\s*prompt|image\s*prompt|system\s*(message|prompt))\b/iu, "промпт"];
 const RULES: [RegExp, string][] = [
   [/за\s+програмою\s+нуш/iu, "«за програмою НУШ» (Алекс не вчитель, D-154)"],
   [/(^|\s)урок\s*№?\s*\d+/iu, "номер уроку («Урок N»)"],
@@ -33,7 +40,7 @@ const SPAM: [RegExp, string][] = [
 ];
 
 /** The first reason this text must not go public, or null. `kind` tunes length limits YouTube enforces. */
-export function publicTextProblem(text: string, kind: "title" | "description" | "tag" | "playlist-title" = "description", allowedLinks: string[] = []): string | null {
+export function publicTextProblem(text: string, kind: "title" | "description" | "tag" | "playlist-title" = "description", allowedLinks: string[] = [], aiCourse = false): string | null {
   // D-237: a news video names its primary sources; only those exact links pass, any other link still blocks.
   let value = text ?? "";
   for (const link of allowedLinks) if (/^https:\/\/\S+$/.test(link)) value = value.split(link).join(" ");
@@ -44,21 +51,21 @@ export function publicTextProblem(text: string, kind: "title" | "description" | 
   }
   if (kind === "description" && value.length > 5000) return "задовгий опис";
   for (const email of value.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? []) if (email.toLowerCase().replace(/\.+$/, "") !== FEEDBACK_EMAIL) return `стороння адреса пошти (${email})`;
-  for (const [re, why] of [...INTERNAL, ...RULES, ...SPAM]) if (re.test(value)) return why;
+  for (const [re, why] of [...INTERNAL, aiCourse ? PROMPT_AI_COURSE : PROMPT, ...RULES, ...SPAM]) if (re.test(value)) return why;
   return null;
 }
 
 export class UnsafePublicText extends Error {}
 
 /** Throws before publishing when any piece is not fit for viewers. */
-export function assertPublicText(parts: { title?: string; description?: string; tags?: string[]; playlistTitle?: string; allowedLinks?: string[] }) {
+export function assertPublicText(parts: { title?: string; description?: string; tags?: string[]; playlistTitle?: string; allowedLinks?: string[]; aiCourse?: boolean }) {
   const checks: [string | undefined, Parameters<typeof publicTextProblem>[1], string][] = [
     [parts.title, "title", "назва"], [parts.playlistTitle, "playlist-title", "назва плейлиста"], [parts.description, "description", "опис"],
     ...(parts.tags ?? []).map(t => [t, "tag", "тег"] as [string, "tag", string]),
   ];
   for (const [value, kind, label] of checks) {
     if (value === undefined) continue;
-    const problem = publicTextProblem(value, kind, kind === "description" ? parts.allowedLinks : []);
+    const problem = publicTextProblem(value, kind, kind === "description" ? parts.allowedLinks : [], parts.aiCourse);
     if (problem) throw new UnsafePublicText(`Не викладено: ${label} не пройшла перевірку безпеки — ${problem}.`);
   }
   if ((parts.tags ?? []).join(",").length > 480) throw new UnsafePublicText("Не викладено: забагато тегів.");

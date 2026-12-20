@@ -144,11 +144,11 @@ export async function setVideoPrivacy(access: string, videoId: string, privacy: 
 }
 
 /** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */
-export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en"; /** D-237: the primary sources a news video links to (the only outside links allowed). */ allowedLinks?: string[] }
+export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en"; /** D-237: the primary sources a news video links to (the only outside links allowed). */ allowedLinks?: string[]; /** D-243: an adult AI-course module, where the word «prompt» is the subject. */ aiCourse?: boolean }
 
 /** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
 export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
-  assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags, allowedLinks: meta.allowedLinks });
+  assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags, allowedLinks: meta.allowedLinks, aiCourse: meta.aiCourse });
   const start = await fetchImpl(`${UPLOAD}?uploadType=resumable&part=snippet,status`, {
     method: "POST",
     headers: {
@@ -181,8 +181,8 @@ export async function renamePlaylist(access: string, playlistId: string, title: 
 }
 
 /** Playlist title and description together (the update replaces the whole snippet). */
-export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch, language = "uk") {
-  assertPublicText({ playlistTitle: title, description });
+export async function describePlaylist(access: string, playlistId: string, title: string, description: string, fetchImpl: typeof fetch = fetch, language = "uk", aiCourse = false) {
+  assertPublicText({ playlistTitle: title, description, aiCourse });
   await call(access, "PUT", "playlists?part=snippet", { id: playlistId, snippet: { title, description, defaultLanguage: language } }, fetchImpl);
 }
 

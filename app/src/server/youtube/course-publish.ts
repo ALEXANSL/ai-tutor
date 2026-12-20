@@ -185,6 +185,7 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
       privacy: settings.privacy,
       forKids: false,
       language: en ? "en" : "uk",
+      aiCourse: true,
     });
     // D-232: the module's own cover (best effort; YouTube allows covers only on a verified channel).
     await courseCover(access, uploaded.videoId, deck, courseTitle).catch(e => console.error(`course cover failed: ${(e as Error).message}`));
@@ -217,7 +218,7 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
       const project = projectId === NEWS_COURSE_KEY ? null : await readStudioProject(family, projectId).catch(() => null);
       // D-232: never the plan's overview (it holds the team's notes on method): the title and module titles only.
       const about = projectId === NEWS_COURSE_KEY ? NEWS_PLAYLIST_ABOUT : coursePlaylistAbout(course.title, project?.plan?.lessons.map(l => l.title) ?? [], en);
-      await describePlaylist(access, playlistId, course.title, about, fetch, en ? "en" : "uk").catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
+      await describePlaylist(access, playlistId, course.title, about, fetch, en ? "en" : "uk", true).catch(e => console.error(`course playlist description failed: ${(e as Error).message}`));
       const fresh = await getYouTubeSettings(family, "adult");
       const current = fresh?.courses?.[projectId] ?? course;
       await updateYouTubeSettings(family, { courses: { ...(fresh?.courses ?? {}), [projectId]: { ...current, playlistId } } }, "adult");
