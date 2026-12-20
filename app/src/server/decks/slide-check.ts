@@ -126,7 +126,8 @@ export async function fitSlideTexts(familyId: string, deckId: string, plan: Less
     const answer = await callStructured(SLIDE_CHECK_ROLE, {
       system: deckPromptSection("slide_fit"),
       prompt: JSON.stringify({
-        slides: flagged.map(n => ({ slide: n, ...screenText(plan.slides[n - 1]), diagram: plan.slides[n - 1]!.diagram?.items ?? [] })),
+        // The voice is not changed: it is sent read-only, so words it refers to stay on screen.
+        slides: flagged.map(n => ({ slide: n, ...screenText(plan.slides[n - 1]), diagram: plan.slides[n - 1]!.diagram?.items ?? [], narration: plan.slides[n - 1]!.narration })),
         issues: issues.filter(issue => flagged.includes(issue.slide)),
       }),
       schema: slideFitSchema,
