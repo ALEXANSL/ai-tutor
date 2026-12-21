@@ -179,4 +179,30 @@ describe("navigation audio boundary", () => {
     act(() => window.dispatchEvent(new Event(event)));
     expect(audio.pause).toHaveBeenCalledOnce();
   });
+
+  it("lets only one page sound play: starting a video pauses an <audio> React already removed (Alex 2026-12-21)", () => {
+    act(() => root!.render(<><AudioNavigationBoundary /><audio data-testid="slide" /><video key="mp4" /></>));
+    const slide = container.querySelector("audio")!, video = container.querySelector("video")!;
+    const paused: Element[] = [];
+    vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) { paused.push(this); });
+    act(() => { slide.dispatchEvent(new Event("play")); });
+    act(() => root!.render(<><AudioNavigationBoundary /><video key="mp4" /></>));
+    expect(video.isConnected).toBe(true);
+    expect(slide.isConnected).toBe(false);
+    paused.length = 0;
+    act(() => { video.dispatchEvent(new Event("play")); });
+    expect(paused).toContain(slide);
+    expect(paused).not.toContain(video);
+  });
+
+  it("does not stop the narration player whose own element is starting", () => {
+    act(() => root!.render(<><AudioNavigationBoundary /><audio /></>));
+    const el = container.querySelector("audio")!;
+    const onStopped = vi.fn();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    playSingleAudio(el, onStopped);
+    act(() => { el.dispatchEvent(new Event("play")); });
+    expect(onStopped).not.toHaveBeenCalled();
+    expect(isCurrentlyPlaying(el)).toBe(true);
+  });
 });
