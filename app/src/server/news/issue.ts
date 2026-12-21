@@ -4,8 +4,9 @@ import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { seededRoute, type Model } from "@/server/ai/seeded-route";
 import { retrieveOpenAiWebAnswer, startOpenAiBackground } from "@/server/ai/providers/openai";
-import { estimateCostUsd } from "@/server/ai/policy";
-import { loadPrice, recordCall } from "@/server/ai/store";
+import { estimateCostUsd, selectModel } from "@/server/ai/policy";
+import { getBudgetState, loadPrice, recordCall } from "@/server/ai/store";
+import { BudgetBlockedError } from "@/server/ai/types";
 import type { ModelRoute } from "@/server/ai/types";
 import { promptSection } from "@/server/prompt-sections";
 import { ownerRules } from "@/server/quality/rules";
@@ -61,6 +62,10 @@ type GatherStep = { pending: true; call: { id: string; at: string } } | { pendin
 async function gather(family: string, id: string, issue: NewsIssue, deps: NewsGatherDeps = defaultGatherDeps): Promise<GatherStep> {
   const route = await webRoute(family, "news.gather", GPT, OPUS, GATHER_SEARCHES, 14000);
   if (!issue.gatherCall) {
+    // The same budget rule as every routed call: a family at its limit starts no new paid search
+    // (an already started one is still collected below).
+    const choice = selectModel(route, await deps.budgetState(family), {});
+    if (!choice.ok) throw new BudgetBlockedError(choice.reason, "news.gather");
     const responseId = await deps.start({
       model: route.primary_provider === "openai" ? route.primary_model : GPT.model,
       system: `${promptSection("ai_news.md", "gather")}\n\n${await ownerRules(family, ["youtube"])}`,
@@ -71,6 +76,7 @@ async function gather(family: string, id: string, issue: NewsIssue, deps: NewsGa
   }
   const call = issue.gatherCall;
   const answer = await deps.retrieve(call.id, newsGatherSchema);
+  if ("ended" in answer) throw new GatherRestart(`Пошук новин завершився без відповіді (${answer.ended}) — запускаю його знову.`);
   if ("pending" in answer) {
     if (Date.now() - Date.parse(call.at) > GATHER_WAIT) throw new GatherRestart("Пошук новин не завершився за 40 хвилин — запускаю його знову.");
     return { pending: true, call };
@@ -89,8 +95,9 @@ export interface NewsGatherDeps {
   retrieve: typeof retrieveOpenAiWebAnswer;
   loadPrice: typeof loadPrice;
   recordCall: typeof recordCall;
+  budgetState: typeof getBudgetState;
 }
-const defaultGatherDeps: NewsGatherDeps = { start: (req) => startOpenAiBackground(req), retrieve: (id, schema) => retrieveOpenAiWebAnswer(id, schema), loadPrice, recordCall };
+const defaultGatherDeps: NewsGatherDeps = { start: (req) => startOpenAiBackground(req), retrieve: (id, schema) => retrieveOpenAiWebAnswer(id, schema), loadPrice, recordCall, budgetState: getBudgetState };
 
 /** The visible text of the source page, or null when the site does not let our server read it. */
 export async function fetchSourcePage(url: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {

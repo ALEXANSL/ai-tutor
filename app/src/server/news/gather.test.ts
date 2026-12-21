@@ -23,7 +23,7 @@ import type { NewsIssue } from "./store";
 const week = { start: "2026-12-14", end: "2026-12-20", label: "14–20 грудня 2026" };
 const issue = (): NewsIssue => ({ version: 1, week, title: "t", state: "gathering", createdAt: "2026-12-21T07:00:00Z", updatedAt: "2026-12-21T07:00:00Z", verified: [], dropped: [], costUsd: 0 });
 const items = [1, 2, 3].map(n => ({ headline: `Новина номер ${n} про моделі`, what: "Компанія випустила нову модель для розробників.", why: "Це важливо.", category: "release", company: "OpenAI", date: "2026-12-16", sourceUrl: `https://openai.com/index/news-${n}`, sourceName: "OpenAI", sourceKind: "official" }));
-const deps = (retrieve: NewsGatherDeps["retrieve"]): NewsGatherDeps => ({ start: vi.fn(async () => "resp_abc"), retrieve, loadPrice: vi.fn(async () => null), recordCall: vi.fn(async () => {}) });
+const deps = (retrieve: NewsGatherDeps["retrieve"]): NewsGatherDeps => ({ start: vi.fn(async () => "resp_abc"), retrieve, loadPrice: vi.fn(async () => null), recordCall: vi.fn(async () => {}), budgetState: vi.fn(async () => "normal" as const) });
 
 describe("weekly news search in OpenAI background mode (2026-12-21)", () => {
   it("starts the search, waits while it runs, then keeps the found news", async () => {
@@ -54,6 +54,20 @@ describe("weekly news search in OpenAI background mode (2026-12-21)", () => {
   it("a search stuck for over 40 minutes is started again", async () => {
     saved.c = { ...issue(), gatherCall: { id: "resp_abc", at: new Date(Date.now() - 41 * 60_000).toISOString() } };
     const state = await runNewsStep("f", "c", Date.now() + 270_000, deps(vi.fn(async () => ({ pending: "queued" })) as NewsGatherDeps["retrieve"]));
+    expect(state?.gatherCall).toBeUndefined();
+    expect(state?.state).toBe("gathering");
+  });
+  it("a family at its budget limit starts no new search", async () => {
+    saved.d = issue();
+    const d = { ...deps(vi.fn() as unknown as NewsGatherDeps["retrieve"]), budgetState: vi.fn(async () => "hard_stop" as const) };
+    const state = await runNewsStep("f", "d", Date.now() + 270_000, d);
+    expect(d.start).not.toHaveBeenCalled();
+    expect(state?.state).toBe("gathering");
+    expect(state?.error).toMatch(/budget/);
+  });
+  it("a search that ended without an answer is started again", async () => {
+    saved.e = { ...issue(), gatherCall: { id: "resp_abc", at: new Date().toISOString() } };
+    const state = await runNewsStep("f", "e", Date.now() + 270_000, deps(vi.fn(async () => ({ ended: "failed" })) as NewsGatherDeps["retrieve"]));
     expect(state?.gatherCall).toBeUndefined();
     expect(state?.state).toBe("gathering");
   });

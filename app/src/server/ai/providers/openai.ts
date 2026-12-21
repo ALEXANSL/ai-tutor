@@ -241,7 +241,7 @@ export async function startOpenAiBackground<S extends z.ZodType>(req: OpenAiStru
 }
 
 /** D-237: the background answer started above — still pending, or its JSON, usage and web sources. */
-export async function retrieveOpenAiWebAnswer(id: string, schema: z.ZodType, fetchImpl: typeof fetch = fetch): Promise<{ pending: string } | (OpenAiStructuredResult<OpenAiCapturedResult> & { sources: WebSource[] })> {
+export async function retrieveOpenAiWebAnswer(id: string, schema: z.ZodType, fetchImpl: typeof fetch = fetch): Promise<{ pending: string } | { ended: string } | (OpenAiStructuredResult<OpenAiCapturedResult> & { sources: WebSource[] })> {
   if (!/^resp_[a-zA-Z0-9_-]+$/.test(id)) throw new Error("openai response id is invalid");
   const key = getServerSecret("OPENAI_API_KEY");
   if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
@@ -254,6 +254,8 @@ export async function retrieveOpenAiWebAnswer(id: string, schema: z.ZodType, fet
   try { body = await response.json(); } catch { throw new ProviderError("OpenAI retrieval interrupted", "openai", null, true, "network"); }
   if (body.id !== id) throw new Error("openai response id mismatch");
   if (body.status === "queued" || body.status === "in_progress") return { pending: body.status };
+  // A response that ended without an answer and without usage (failed, cancelled) can only be started again.
+  if (["failed", "cancelled", "expired"].includes(body.status ?? "") && typeof body.usage?.input_tokens !== "number") return { ended: body.status! };
   const captured = captureStructuredBody(body, response.status, schema);
   const searches = (body.output ?? []).filter((o) => o.type === "web_search_call").length;
   return { ...captured, usage: { ...captured.usage, ...(searches ? { webSearches: searches } : {}) }, sources: openAiWebSources(body) };
