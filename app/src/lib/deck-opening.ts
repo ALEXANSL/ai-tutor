@@ -24,7 +24,7 @@ function joined(items: string[]) {
 }
 
 /** D-203: who a course module speaks to (absent: a child's lesson in Ukrainian). */
-export interface DeckVoiceOptions { audience?: "adult"; language?: "en" }
+export interface DeckVoiceOptions { audience?: "adult"; language?: "en"; news?: unknown }
 
 /** What the voice says on the title slide (about 8–12 seconds). */
 export function coverNarration(title: string, promise: string[] = [], course: DeckVoiceOptions = {}) {
@@ -47,7 +47,12 @@ export const channelHandle = (course: DeckVoiceOptions = {}) => course.audience 
 /** The last slide: an invitation to watch the subject's other lessons one after another
  * (D-203: for a course module, the next module of the course). */
 export function outroSlide(course: DeckVoiceOptions = {}) {
-  const text = course.language === "en"
+  // D-237 (2026-12-21): the weekly news issue is not a course module; its fact check rightly
+  // failed the first issue for an ending about «the next modules of this course» and checklists.
+  const text = course.news
+    ? { heading: OUTRO_HEADING, takeaway: "Новини ШІ щотижня — у плейлисті на каналі AI-TUTOR-EDU",
+      narration: "Головні новини штучного інтелекту виходять щопонеділка в плейлисті «Новини ШІ щотижня» на каналі Ей-Ай Тьютор Еду. Посилання на всі джерела — в описі під відео. До зустрічі в наступному випуску." }
+    : course.language === "en"
     ? { heading: "What’s next?", takeaway: "The next modules of this course are in the playlist on the AI-TUTOR-EDU channel",
       narration: "Want to go further? The next modules of this course are in one playlist on the A I Tutor Edu channel. Watch them in order and put each checklist into practice. See you in the next module." }
     : course.audience === "adult"

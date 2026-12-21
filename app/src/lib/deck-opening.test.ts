@@ -32,3 +32,13 @@ describe("D-176 lesson opening and playlist invitation", () => {
     expect(withPlaylistLink("я".repeat(2399), "PL1", "Історія")).toBe("я".repeat(2399));
   });
 });
+
+describe("news issue ending (D-237, 2026-12-21)", () => {
+  it("invites to the weekly news playlist, never to course modules", async () => {
+    const { outroSlide } = await import("./deck-opening");
+    const slide = outroSlide({ audience: "adult", news: { issueId: "x" } });
+    expect(slide.narration).toContain("Новини ШІ щотижня");
+    expect(slide.narration).not.toMatch(/модул|курс|чек-лист/u);
+    expect(outroSlide({ audience: "adult" }).narration).toContain("модулі");
+  });
+});

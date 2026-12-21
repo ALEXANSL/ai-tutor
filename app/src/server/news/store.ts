@@ -34,6 +34,8 @@ export interface NewsIssue {
   final?: NewsFinal & { at: string; model: string; round: number };
   /** The deck was written again once after the final check found problems. */
   remade?: boolean;
+  /** How many times the deck was rewritten after a failed final check. */
+  remakes?: number;
   videoId?: string;
   error?: string;
   costUsd: number;
