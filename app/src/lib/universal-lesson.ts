@@ -19,7 +19,7 @@ const MENTION = new RegExp(`${PARAGRAPH}|${PAGE}|${LESSON}`, "iu");
 const HOMEWORK_TAIL = /\s*(?:\+|&|[,;]|\s(?:та|і|й))\s+[^+&]*?домашн\p{L}*\s+завдан.*$/iu;
 /** "Інструктаж з БЖД. Блог. Відеоблог" (Alex 2026-12-21): the school's safety briefing is a diary
  * label of that day, not the lesson's topic, so it never goes into the title or the title slide. */
-const BRIEFING = String.raw`(?:(?:первинн|повторн|вступн|цільов|позапланов)\p{L}*\s+)?інструктаж\p{L}*\s+(?:з|із|зі)\s+(?:БЖД|ТБ|ОП|безпек\p{L}*\s+життєдіяльності|охорон\p{L}*\s+праці|технік\p{L}*\s+безпеки|правил\p{L}*\s+(?:техніки\s+)?безпек\p{L}*)(?:\s+(?:в|у|на)\s+[^.:;,()]{1,40})?`;
+const BRIEFING = String.raw`(?:(?:первинн|повторн|вступн|цільов|позапланов)\p{L}*\s+)?інструктаж\p{L}*\s+(?:з|із|зі)\s+(?:БЖД|ТБ|ОП|безпек\p{L}*\s+життєдіяльності|охорон\p{L}*\s+праці|технік\p{L}*\s+безпеки|правил\p{L}*\s+(?:техніки\s+)?безпек\p{L}*)(?:\s+(?:в|у|на)\s+(?:(?!\s(?:та|і|й)\s)[^.:;,()]){1,40}?)?`;
 const LEADING_BRIEFING = new RegExp(String.raw`^\s*${BRIEFING}\s*(?:[.:;,+&–—-]+\s*|\s+(?:та|і|й)\s+)`, "iu");
 const TRAILING_BRIEFING = new RegExp(String.raw`\s*(?:[.:;,+&–—-]+|\s(?:та|і|й))\s*${BRIEFING}\s*[.]?\s*$`, "iu");
 
