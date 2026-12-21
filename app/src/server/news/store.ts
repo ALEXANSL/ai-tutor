@@ -96,7 +96,9 @@ export async function saveNewsSettings(family: string, enabled: boolean, autoPub
 
 /** True while a news issue of the family waits to go on the channel: it goes before other Shorts (Alex 2026-12-21). */
 export async function newsUploadWaiting(family: string): Promise<boolean> {
-  const { data, error } = await forFamily(family).select("jobs", "id").eq("type", NEWS_ISSUE).eq("payload->>state", "uploading").limit(1);
+  const { data, error } = await forFamily(family).select("jobs", "id").eq("type", NEWS_ISSUE).eq("payload->>state", "uploading")
+    // Only issues the supervisor still drives (it looks back 14 days), so an abandoned one never holds Shorts forever.
+    .gte("created_at", new Date(Date.now() - 14 * 24 * 3600_000).toISOString()).limit(1);
   if (error) return false;
   return (data ?? []).length > 0;
 }
