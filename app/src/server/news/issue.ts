@@ -10,15 +10,17 @@ import { BudgetBlockedError } from "@/server/ai/types";
 import type { ModelRoute } from "@/server/ai/types";
 import { promptSection } from "@/server/prompt-sections";
 import { ownerRules } from "@/server/quality/rules";
-import { ensureCourse } from "@/server/studio/course";
-import { queueLessonDeck, scheduleDeck } from "@/server/decks/lesson-deck";
+import { scheduleDeck } from "@/server/decks/lesson-deck";
 import { getDeck, updateDeck } from "@/server/decks/store";
 import { saveDeckBackup } from "@/server/decks/backup";
 import { queueNewsOnYouTube } from "@/server/youtube/course-publish";
 import {
-  acceptVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, newsFactSheet, newsFinalSchema, newsGatherSchema, newsVerifySchema, pageText, safeSourceUrl, weeklyIssueDue,
+  acceptVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, newsFinalSchema, newsGatherSchema, newsVerifySchema, pageText, safeSourceUrl, weeklyIssueDue,
   NEWS_MAX_ITEMS, NEWS_MIN_ITEMS, type NewsCandidate, type NewsWeek,
 } from "@/lib/ai-news";
+import { kickReelRender, reelsToRender, reelsToWrite, writeReelRound } from "./reel";
+import { uploadIssueReels } from "./reel-publish";
+import { REEL_LANGS } from "@/lib/news-reel";
 import { createNewsIssue, listNewsIssues, NEWS_ISSUE, newsIssueId, readNewsIssue, readNewsSettings, saveNewsIssue, type NewsIssue } from "./store";
 
 /**
@@ -41,6 +43,8 @@ const DECK_GIVE_UP = 36 * 60 * MINUTE;
 const MAX_FAILURES = 4;
 /** Rewrites after a failed final fact check before the issue is held (2026-12-21: one was not enough). */
 const MAX_REMAKES = 2;
+/** A render that has not reported for this long is asked again (one render takes 2–4 minutes). */
+const RENDER_NUDGE = 12 * MINUTE;
 export const NEWS_SUBJECT_CODE = "ai_news";
 
 async function webRoute(family: string, role: string, primary: Model, fallback: Model, searches: number, maxTokens = 12000): Promise<ModelRoute> {
@@ -180,23 +184,8 @@ const chosen = (issue: NewsIssue) => {
   const order = new Map((issue.candidates ?? []).map((c, i) => [c.sourceUrl, i]));
   return [...issue.verified].sort((a, b) => (order.get(a.sourceUrl) ?? 99) - (order.get(b.sourceUrl) ?? 99)).slice(0, NEWS_MAX_ITEMS);
 };
-
-async function writeDeck(family: string, id: string, issue: NewsIssue) {
-  const items = chosen(issue);
-  const subjectId = await ensureCourse(family, NEWS_SUBJECT_CODE, "Новини ШІ");
-  const deckId = await queueLessonDeck(family, {
-    key: ["ai-news", family, id], subjectId, topicId: null, title: issue.title, href: "", standaloneCourse: true,
-    source: newsFactSheet(issue.title, issue.week, items),
-    course: { audience: "adult", news: { issueId: id } },
-    wishes: [
-      "Формат: щотижневий відеоогляд новин штучного інтелекту для дорослих (канал AI-TUTOR EDU), 6–10 хвилин.",
-      `Період: ${issue.week.label}. Новин у випуску: ${items.length}. Розкажи кожну, у порядку цікавості для звичайного користувача.`,
-      "Розповідай цікавою живою мовою, але лише факти з матеріалу; джерело кожної новини назви голосом. Посилання на джерела будуть в описі відео.",
-      "Титульний слайд додає застосунок. Починай із гачка: 2–3 найцікавіші новини тижня одним реченням.",
-    ].join("\n"),
-  });
-  return saveNewsIssue(family, id, issue, { state: "deck", deckId, deckAt: new Date().toISOString(), verified: items });
-}
+/** D-250: a 60–80 second video carries the week's top five at most. */
+const REEL_MAX_ITEMS = 5;
 
 /** The finished deck against the checked material (Claude; GPT reserve), every slide. */
 async function finalCheck(family: string, id: string, issue: NewsIssue) {
@@ -252,7 +241,26 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
           : { state: "writing" });
       }
     }
-    if (issue.state === "writing") issue = await writeDeck(family, id, issue);
+    // D-250: the issue is a vertical video with the presenter, in Ukrainian and English.
+    if (issue.state === "writing") {
+      if (!issue.reels) issue = await saveNewsIssue(family, id, issue, { verified: chosen(issue).slice(0, REEL_MAX_ITEMS), reels: {} });
+      for (const lang of reelsToWrite(issue)) {
+        if (Date.now() > deadline - 150_000) break;
+        await writeReelRound(family, id, issue, lang);
+        issue = (await readNewsIssue(family, id))!;
+        if (reelsToWrite(issue).includes(lang)) break; // one round per pass: the next pass rewrites with the notes
+      }
+      if (!reelsToWrite(issue).length) {
+        issue = reelsToRender(issue).length
+          ? await saveNewsIssue(family, id, issue, { state: "rendering", error: undefined })
+          : await saveNewsIssue(family, id, issue, { state: "held", error: `Сценарій не пройшов перевірку фактів: ${REEL_LANGS.map(l => issue!.reels?.[l]?.error).filter(Boolean).join(" ")}`.slice(0, 800) });
+        if (issue.state === "rendering") await kickReelRender(family, id, issue.updatedAt);
+      }
+    }
+    // The render function reports back on the issue; a render that went quiet is asked again.
+    if (issue.state === "rendering" && Date.now() - Date.parse(issue.updatedAt) > RENDER_NUDGE) await kickReelRender(family, id, `${issue.updatedAt}-${Math.floor(Date.now() / RENDER_NUDGE)}`);
+    if (issue.state === "review" && (issue.approvedAt || (await readNewsSettings(family)).autoPublish)) issue = await saveNewsIssue(family, id, issue, { state: "uploading" });
+    if (issue.state === "uploading") issue = (await uploadIssueReels(family, id)) ?? issue;
     if (issue.state === "deck" && issue.deckId) {
       const deck = await getDeck(family, issue.deckId);
       const ready = deck?.state === "ready" && deck.slides.length > 0 && deck.slides.every(s => s.ready);
@@ -286,7 +294,7 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
     // A paid call that failed (no money, a provider down) is tried again by the next supervisor pass;
     // money and keys may take hours, anything else stops after a few tries with the reason on the panel.
     const failures = (issue.failures ?? 0) + 1;
-    const money = /кошт|баланс|quota|credit|ліміт|budget/iu.test(message);
+    const money = /кошт|баланс|quota|credit|ліміт|budget|uploadLimit|rateLimit/iu.test(message);
     issue = await saveNewsIssue(family, id, issue, { error: message.slice(0, 500), failures, ...(error instanceof GatherRestart ? { gatherCall: undefined } : {}), ...(!money && failures >= MAX_FAILURES ? { state: "failed" as const } : {}) }).catch(() => issue!);
   }
   return saveNewsIssue(family, id, issue, { stepAt: undefined }).catch(() => issue);
@@ -322,7 +330,7 @@ export async function superviseNews(now = Date.now(), deadline = now + 270_000) 
   }
   const since = new Date(now - 14 * 24 * 60 * MINUTE).toISOString();
   const { data: issues } = await db.from("jobs").select("id,family_id,state:payload->>state").eq("type", NEWS_ISSUE).gte("created_at", since)
-    .in("payload->>state", ["gathering", "verifying", "writing", "deck", "checking", "queued"]).limit(10).returns<{ id: string; family_id: string; state: string }[]>();
+    .in("payload->>state", ["gathering", "verifying", "writing", "deck", "checking", "queued", "rendering", "review", "uploading"]).limit(10).returns<{ id: string; family_id: string; state: string }[]>();
   let stepped = 0;
   for (const row of issues ?? []) {
     if (Date.now() > deadline - 60_000) break;

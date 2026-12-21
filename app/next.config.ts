@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
     "/**": ["./prompts/**/*", "./assets/fonts/**/*", "./node_modules/pdfjs-dist/cmaps/**/*", "./node_modules/pdfjs-dist/standard_fonts/**/*"],
     // ADR-049: ffmpeg + canvas (~110 MB) only where deck jobs are driven, not in every function.
     "/api/queue/presentation-narration": ["./node_modules/ffmpeg-static/ffmpeg", "./node_modules/@napi-rs/**/*", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    // D-250: the weekly news video (presenter clips, music bed, ffmpeg with libass, canvas).
+    "/api/queue/news-reel": ["./node_modules/ffmpeg-static/ffmpeg", "./node_modules/@napi-rs/**/*", "./assets/news/**/*"],
   },
   async headers() {
     return [

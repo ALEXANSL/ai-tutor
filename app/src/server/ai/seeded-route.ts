@@ -8,6 +8,8 @@ export type Model = { provider: "anthropic" | "openai" | "gemini"; model: string
 const PRICES = [
   { provider: "openai", model: "gpt-5.4", input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 <=272K tokens; docs/03." },
   { provider: "anthropic", model: "claude-opus-5-5", input_usd_per_mtok: 4, output_usd_per_mtok: 20, cache_read_usd_per_mtok: 0.2, notes: "docs/03 2.1" },
+  // D-250 (Alex 2026-12-21): the newest top model writes the news video; developers.openai.com/docs/models/gpt-6-astra.
+  { provider: "openai", model: "gpt-6-astra", input_usd_per_mtok: 10, output_usd_per_mtok: 50, cache_read_usd_per_mtok: 1, notes: "GPT-6 Astra <=272K tokens, D-250." },
   { provider: "gemini", model: "gemini-3.1-flash-lite", input_usd_per_mtok: 0.25, output_usd_per_mtok: 1.5, notes: "Workshop source and design, docs/03." },
 ];
 

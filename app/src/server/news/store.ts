@@ -1,6 +1,8 @@
 import "server-only";
 import { forFamily } from "@/server/db/family-scope";
 import { documentId } from "@/server/audiobooks/store";
+import type { IssueReel } from "./reel";
+import type { ReelLang } from "@/lib/news-reel";
 import type { DroppedNews, NewsCandidate, NewsFinal, NewsIssueState, NewsWeek, VerifiedNews } from "@/lib/ai-news";
 
 /** D-237: one weekly AI news issue (a jobs row; its narrated deck is a separate presentation row). */
@@ -37,11 +39,15 @@ export interface NewsIssue {
   /** How many times the deck was rewritten after a failed final check. */
   remakes?: number;
   videoId?: string;
+  /** D-250: the vertical videos with the presenter, per language (Ukrainian and English). */
+  reels?: Partial<Record<ReelLang, IssueReel>>;
+  /** D-250: Alex pressed «Опублікувати» on the finished videos (while the format is new). */
+  approvedAt?: string;
   error?: string;
   costUsd: number;
   models?: Record<string, string>;
 }
-export interface NewsSettings { enabled: boolean; at: string }
+export interface NewsSettings { enabled: boolean; at: string; /** D-250: publish finished videos without waiting for «Опублікувати». */ autoPublish?: boolean }
 
 export const newsIssueId = (family: string, week: NewsWeek) => documentId(JSON.stringify([NEWS_ISSUE, family, week.start, week.end]));
 const settingsId = (family: string) => documentId(JSON.stringify([NEWS_SETTINGS, family]));
@@ -75,10 +81,11 @@ export async function listNewsIssues(family: string, limit = 8): Promise<(NewsIs
 
 export async function readNewsSettings(family: string): Promise<NewsSettings> {
   const { data } = await forFamily(family).select("jobs", "payload").eq("id", settingsId(family)).eq("type", NEWS_SETTINGS).maybeSingle<{ payload: NewsSettings }>();
-  return { enabled: data?.payload?.enabled === true, at: data?.payload?.at ?? "" };
+  return { enabled: data?.payload?.enabled === true, at: data?.payload?.at ?? "", autoPublish: data?.payload?.autoPublish === true };
 }
 
-export async function saveNewsSettings(family: string, enabled: boolean) {
-  const { error } = await forFamily(family).upsert("jobs", { id: settingsId(family), type: NEWS_SETTINGS, status: "done", payload: { enabled, at: new Date().toISOString() } }, "id");
+export async function saveNewsSettings(family: string, enabled: boolean, autoPublish?: boolean) {
+  const keep = autoPublish ?? (await readNewsSettings(family)).autoPublish;
+  const { error } = await forFamily(family).upsert("jobs", { id: settingsId(family), type: NEWS_SETTINGS, status: "done", payload: { enabled, at: new Date().toISOString(), ...(keep ? { autoPublish: true } : {}) } }, "id");
   if (error) throw new Error("Не вдалося зберегти налаштування новин.");
 }
