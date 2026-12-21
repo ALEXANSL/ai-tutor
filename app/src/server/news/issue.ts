@@ -3,7 +3,11 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { seededRoute, type Model } from "@/server/ai/seeded-route";
-import type { ModelRoute, WebSource } from "@/server/ai/types";
+import { retrieveOpenAiWebAnswer, startOpenAiBackground } from "@/server/ai/providers/openai";
+import { estimateCostUsd, selectModel } from "@/server/ai/policy";
+import { getBudgetState, loadPrice, recordCall } from "@/server/ai/store";
+import { BudgetBlockedError } from "@/server/ai/types";
+import type { ModelRoute } from "@/server/ai/types";
 import { promptSection } from "@/server/prompt-sections";
 import { ownerRules } from "@/server/quality/rules";
 import { ensureCourse } from "@/server/studio/course";
@@ -44,17 +48,56 @@ async function webRoute(family: string, role: string, primary: Model, fallback: 
 const plainRoute = (family: string, role: string, primary: Model, fallback: Model, maxTokens = 8000) => seededRoute(family, role, { primary, fallback, maxTokens });
 const withRoute = (route: ModelRoute) => ({ ...defaultRouterDeps, loadRoute: async () => route });
 
-/** The week's candidates from primary sources; only pages the search really returned are kept. */
-async function gather(family: string, id: string, issue: NewsIssue) {
+/** The search may run this long in OpenAI background mode before it is started again. */
+const GATHER_WAIT = 40 * MINUTE;
+type GatherStep = { pending: true; call: { id: string; at: string } } | { pending: false; candidates: NewsCandidate[]; notes: string; costUsd: number; model: string; searches: number };
+
+/**
+ * The week's candidates from primary sources; only pages the search really returned are kept.
+ * 2026-12-21: the first real issue showed a 20-search answer takes longer than one function run
+ * (OpenAI timed out after 170 s) and the reserve model has no web search, so it honestly found
+ * nothing. Now the search runs in OpenAI background mode: one pass starts it, later passes collect it.
+ * There is no reserve without web search: without OpenAI the step waits and is tried again.
+ */
+async function gather(family: string, id: string, issue: NewsIssue, deps: NewsGatherDeps = defaultGatherDeps): Promise<GatherStep> {
   const route = await webRoute(family, "news.gather", GPT, OPUS, GATHER_SEARCHES, 14000);
-  const answer = await callStructured("news.gather", {
-    system: `${promptSection("ai_news.md", "gather")}\n\n${await ownerRules(family, ["youtube"])}`,
-    prompt: JSON.stringify({ period: { start: issue.week.start, end: issue.week.end, label: issue.week.label }, today: new Date().toISOString().slice(0, 10) }),
-    schema: newsGatherSchema,
-  }, { familyId: family, ref: { table: "jobs", id } }, withRoute(route));
-  const found: WebSource[] | undefined = answer.sources;
-  return { candidates: keepFoundCandidates(answer.result.items, found), notes: answer.result.notes, costUsd: answer.costUsd, model: `${answer.model.provider}/${answer.model.model}` };
+  if (!issue.gatherCall) {
+    // The same budget rule as every routed call: a family at its limit starts no new paid search
+    // (an already started one is still collected below).
+    const choice = selectModel(route, await deps.budgetState(family), {});
+    if (!choice.ok) throw new BudgetBlockedError(choice.reason, "news.gather");
+    const responseId = await deps.start({
+      model: route.primary_provider === "openai" ? route.primary_model : GPT.model,
+      system: `${promptSection("ai_news.md", "gather")}\n\n${await ownerRules(family, ["youtube"])}`,
+      prompt: JSON.stringify({ period: { start: issue.week.start, end: issue.week.end, label: issue.week.label }, today: new Date().toISOString().slice(0, 10) }),
+      schema: newsGatherSchema, params: route.params,
+    });
+    return { pending: true, call: { id: responseId, at: new Date().toISOString() } };
+  }
+  const call = issue.gatherCall;
+  const answer = await deps.retrieve(call.id, newsGatherSchema);
+  if ("ended" in answer) throw new GatherRestart(`Пошук новин завершився без відповіді (${answer.ended}) — запускаю його знову.`);
+  if ("pending" in answer) {
+    if (Date.now() - Date.parse(call.at) > GATHER_WAIT) throw new GatherRestart("Пошук новин не завершився за 40 хвилин — запускаю його знову.");
+    return { pending: true, call };
+  }
+  const model = route.primary_provider === "openai" ? route.primary_model : GPT.model;
+  const costUsd = estimateCostUsd(await deps.loadPrice("openai", model), answer.usage);
+  await deps.recordCall(family, { role: "news.gather", provider: "openai", model, status: answer.data.failure ? "error" : "ok", input_tokens: answer.usage.inputTokens, output_tokens: answer.usage.outputTokens, cached_input_tokens: answer.usage.cachedInputTokens ?? 0, cache_write_tokens: 0, cost_usd: costUsd, latency_ms: Date.now() - Date.parse(call.at), fallback_used: false, ref_table: "jobs", ref_id: id, ...(answer.data.failure ? { error: answer.data.failure.code } : {}) });
+  if (answer.data.failure) throw new GatherRestart(`Пошук новин повернув неповну відповідь (${answer.data.failure.code}) — запускаю його знову.`);
+  const result = answer.data.result as { items: NewsCandidate[]; notes: string };
+  return { pending: false, candidates: keepFoundCandidates(result.items, answer.sources), notes: result.notes, costUsd, model: `openai/${model}`, searches: answer.usage.webSearches ?? 0 };
 }
+/** A search to run again from the start (counts as a failed try). */
+class GatherRestart extends Error {}
+export interface NewsGatherDeps {
+  start: typeof startOpenAiBackground;
+  retrieve: typeof retrieveOpenAiWebAnswer;
+  loadPrice: typeof loadPrice;
+  recordCall: typeof recordCall;
+  budgetState: typeof getBudgetState;
+}
+const defaultGatherDeps: NewsGatherDeps = { start: (req) => startOpenAiBackground(req), retrieve: (id, schema) => retrieveOpenAiWebAnswer(id, schema), loadPrice, recordCall, budgetState: getBudgetState };
 
 /** The visible text of the source page, or null when the site does not let our server read it. */
 export async function fetchSourcePage(url: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
@@ -183,16 +226,19 @@ async function remakeDeck(family: string, deckId: string, notes: string) {
 }
 
 /** Runs the issue's current step (and the next ones while time allows). Never throws: a failure is written on the issue. */
-export async function runNewsStep(family: string, id: string, deadline = Date.now() + 270_000) {
+export async function runNewsStep(family: string, id: string, deadline = Date.now() + 270_000, gatherDeps: NewsGatherDeps = defaultGatherDeps) {
   let issue = await readNewsIssue(family, id);
   if (!issue || ["published", "held", "failed"].includes(issue.state)) return issue;
   if (issue.stepAt && Date.now() - Date.parse(issue.stepAt) < STEP_LOCK) return issue;
   issue = await saveNewsIssue(family, id, issue, { stepAt: new Date().toISOString() });
   try {
     if (issue.state === "gathering") {
-      const found = await gather(family, id, issue);
+      const found = await gather(family, id, issue, gatherDeps);
+      if (found.pending) return await saveNewsIssue(family, id, issue, { gatherCall: found.call, stepAt: undefined });
+      // A search that did not search the web found nothing true: try again rather than give up the week.
+      if (found.searches === 0 && found.candidates.length === 0) throw new GatherRestart("Пошук новин не відкрив жодної сторінки — запускаю його знову.");
       issue = await saveNewsIssue(family, id, issue, {
-        candidates: found.candidates, searchNotes: found.notes, checked: 0, costUsd: issue.costUsd + found.costUsd, models: { ...issue.models, gather: found.model },
+        gatherCall: undefined, candidates: found.candidates, searchNotes: found.notes, checked: 0, costUsd: issue.costUsd + found.costUsd, models: { ...issue.models, gather: found.model },
         ...(found.candidates.length < NEWS_MIN_ITEMS ? { state: "held", error: `Пошук знайшов лише ${found.candidates.length} новин із першоджерелами — замало для випуску.` } : { state: "verifying" }),
       });
     }
@@ -239,7 +285,7 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
     // money and keys may take hours, anything else stops after a few tries with the reason on the panel.
     const failures = (issue.failures ?? 0) + 1;
     const money = /кошт|баланс|quota|credit|ліміт|budget/iu.test(message);
-    issue = await saveNewsIssue(family, id, issue, { error: message.slice(0, 500), failures, ...(!money && failures >= MAX_FAILURES ? { state: "failed" as const } : {}) }).catch(() => issue!);
+    issue = await saveNewsIssue(family, id, issue, { error: message.slice(0, 500), failures, ...(error instanceof GatherRestart ? { gatherCall: undefined } : {}), ...(!money && failures >= MAX_FAILURES ? { state: "failed" as const } : {}) }).catch(() => issue!);
   }
   return saveNewsIssue(family, id, issue, { stepAt: undefined }).catch(() => issue);
 }

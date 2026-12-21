@@ -230,6 +230,37 @@ export async function openaiStructuredCaptured<S extends z.ZodType>(req: OpenAiS
   return captureStructuredBody(body, status, req.schema);
 }
 
+/**
+ * D-237 (2026-12-21): a long web-search answer (the weekly AI news search) runs in OpenAI background
+ * mode, so it never hits our function's time limit: this starts it and returns the response id.
+ */
+export async function startOpenAiBackground<S extends z.ZodType>(req: OpenAiStructuredRequest<S>, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const { body } = await requestOpenAiStructured({ ...req, params: { ...req.params, timeout_ms: 60_000 } }, fetchImpl, true);
+  if (/^resp_[a-zA-Z0-9_-]+$/.test(body.id ?? "")) return body.id!;
+  throw new ProviderError("openai background response had no id", "openai", null, true, "response_body");
+}
+
+/** D-237: the background answer started above — still pending, or its JSON, usage and web sources. */
+export async function retrieveOpenAiWebAnswer(id: string, schema: z.ZodType, fetchImpl: typeof fetch = fetch): Promise<{ pending: string } | { ended: string } | (OpenAiStructuredResult<OpenAiCapturedResult> & { sources: WebSource[] })> {
+  if (!/^resp_[a-zA-Z0-9_-]+$/.test(id)) throw new Error("openai response id is invalid");
+  const key = getServerSecret("OPENAI_API_KEY");
+  if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
+  let response: Response;
+  try {
+    response = await fetchImpl(RESPONSES_ENDPOINT + "/" + id, { headers: { authorization: "Bearer " + key }, signal: AbortSignal.timeout(20000), cache: "no-store" });
+  } catch { throw new ProviderError("OpenAI retrieval interrupted", "openai", null, true, "network"); }
+  if (!response.ok) throw new ProviderError(`OpenAI retrieval failed ${response.status}`, "openai", response.status, response.status === 429 || response.status >= 500, "http");
+  let body: OpenAiResponseBody;
+  try { body = await response.json(); } catch { throw new ProviderError("OpenAI retrieval interrupted", "openai", null, true, "network"); }
+  if (body.id !== id) throw new Error("openai response id mismatch");
+  if (body.status === "queued" || body.status === "in_progress") return { pending: body.status };
+  // A response that ended without an answer and without usage (failed, cancelled) can only be started again.
+  if (["failed", "cancelled", "expired"].includes(body.status ?? "") && typeof body.usage?.input_tokens !== "number") return { ended: body.status! };
+  const captured = captureStructuredBody(body, response.status, schema);
+  const searches = (body.output ?? []).filter((o) => o.type === "web_search_call").length;
+  return { ...captured, usage: { ...captured.usage, ...(searches ? { webSearches: searches } : {}) }, sources: openAiWebSources(body) };
+}
+
 export async function retrieveStudioResponse(id: string, schema: z.ZodType, fetchImpl: typeof fetch = fetch) {
   if (!/^resp_[a-zA-Z0-9_-]+$/.test(id)) throw new Error("STUDIO-RESULT-CONTEXT");
   const key = getServerSecret("OPENAI_API_KEY");

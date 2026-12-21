@@ -18,6 +18,8 @@ export interface NewsIssue {
   manual?: boolean;
   /** A step is running since this time (the supervisor leaves it alone for a few minutes). */
   stepAt?: string;
+  /** D-237 (2026-12-21): the news search running in OpenAI background mode (id, started at). */
+  gatherCall?: { id: string; at: string };
   candidates?: NewsCandidate[];
   searchNotes?: string;
   /** How many candidates were checked against their source pages so far. */
