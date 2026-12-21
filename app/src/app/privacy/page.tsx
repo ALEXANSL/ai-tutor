@@ -47,7 +47,8 @@ export default function PrivacyPage() {
         advertising, profiling or any other purpose, and we do not sell or share it with third parties, except the service
         providers that run the app: Supabase (database and file storage), Vercel (hosting) and paid AI providers
         (OpenAI, Anthropic, Google Gemini, ElevenLabs) that receive lesson topics and texts to write and narrate lessons.
-        No YouTube data and no child&apos;s name is sent to AI providers.
+        No child&apos;s name is sent to AI providers. The only YouTube data they may receive is the title of one of our own
+        videos, when the app asks an AI to write a description for that video.
       </p>
 
       <h2>Children</h2>
@@ -65,10 +66,11 @@ export default function PrivacyPage() {
       <h2>How long we keep data and how to delete it</h2>
       <p>
         Data is kept while the family uses the app. The channel owner can disconnect YouTube at any time in the app
-        (Settings → YouTube); this deletes the stored token. Access can also be revoked on the Google security settings
-        page: <a href="https://security.google.com/settings/security/permissions">https://security.google.com/settings/security/permissions</a>.
-        After access is revoked or the channel is disconnected, stored YouTube data is deleted within 30 days.
-        To ask for deletion of any data, write to the e-mail below.
+        (Settings → YouTube); this immediately deletes the stored token and channel settings. Access can also be revoked on
+        the Google security settings page: <a href="https://security.google.com/settings/security/permissions">https://security.google.com/settings/security/permissions</a>;
+        after that the app can no longer call YouTube for that channel. The app keeps the IDs of our own uploaded videos
+        next to the lessons they belong to, so the lesson page can link to the video.
+        To ask for deletion of any remaining data, including those video IDs, write to the e-mail below; we delete it within 30 days.
       </p>
 
       <h2>Українською коротко</h2>
@@ -76,8 +78,8 @@ export default function PrivacyPage() {
         AI-TUTOR — некомерційний сімейний проєкт. Застосунок закритий (лише для родини власника). Через YouTube API він
         працює тільки з власними каналами @AI-TUTOR-UA та @AI-TUTOR-EDU: завантажує уроки, оновлює назви, описи, обкладинки,
         субтитри й плейлисти. Ми не продаємо й не передаємо дані, не показуємо рекламу. Ключ доступу до YouTube зберігається
-        зашифрованим; відключити YouTube можна в налаштуваннях застосунку або на сторінці безпеки Google — тоді дані
-        видаляються протягом 30 днів.
+        зашифрованим; відключення YouTube у налаштуваннях застосунку одразу видаляє ключ і налаштування каналу. Доступ можна
+        відкликати й на сторінці безпеки Google. Решту даних видалимо протягом 30 днів на запит електронною поштою.
       </p>
     </LegalPage>
   );
