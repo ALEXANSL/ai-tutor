@@ -39,6 +39,8 @@ const PAGE_MAX_CHARS = 40_000;
 /** A deck that is still not ready after this long is reported, not waited for forever. */
 const DECK_GIVE_UP = 36 * 60 * MINUTE;
 const MAX_FAILURES = 4;
+/** Rewrites after a failed final fact check before the issue is held (2026-12-21: one was not enough). */
+const MAX_REMAKES = 2;
 export const NEWS_SUBJECT_CODE = "ai_news";
 
 async function webRoute(family: string, role: string, primary: Model, fallback: Model, searches: number, maxTokens = 12000): Promise<ModelRoute> {
@@ -265,10 +267,10 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
       if (final.verdict === "pass") {
         await queueNewsOnYouTube(family, issue.deckId!);
         issue = await saveNewsIssue(family, id, issue, { state: "queued", error: undefined });
-      } else if (!issue.remade) {
+      } else if ((issue.remakes ?? (issue.remade ? 1 : 0)) < MAX_REMAKES) {
         const notes = ["Фінальна перевірка фактів знайшла проблеми. Виправ їх: скажи лише те, що є в матеріалі випуску.", ...final.problems.map(p => `Слайд ${p.slide}: «${p.claim}» — ${p.why}`)].join("\n");
         await remakeDeck(family, issue.deckId!, notes);
-        issue = await saveNewsIssue(family, id, issue, { state: "deck", remade: true, deckAt: new Date().toISOString() });
+        issue = await saveNewsIssue(family, id, issue, { state: "deck", remade: true, remakes: (issue.remakes ?? (issue.remade ? 1 : 0)) + 1, deckAt: new Date().toISOString() });
       } else {
         issue = await saveNewsIssue(family, id, issue, { state: "held", error: `Фінальна перевірка фактів не пройдена й після переписування: ${final.report}`.slice(0, 800) });
       }
