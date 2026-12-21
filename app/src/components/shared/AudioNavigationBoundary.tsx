@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { stopCurrentlyPlaying } from "./singleAudioPlayback";
+import { isCurrentlyPlaying, stopCurrentlyPlaying } from "./singleAudioPlayback";
 
 /** Every page media element that has started playing in this tab, kept even after React removes
  * it from the page: a removed element can go on sounding and no page query finds it any more. */
@@ -16,7 +16,8 @@ const started = new Set<HTMLMediaElement>();
 export function onlyThisPlays(event: Event) {
   const media = event.target;
   if (!(media instanceof HTMLMediaElement)) return;
-  stopCurrentlyPlaying();
+  // A narration player that registered this very element is the one starting: leave it alone.
+  if (!isCurrentlyPlaying(media as HTMLAudioElement)) stopCurrentlyPlaying();
   for (const other of started) {
     if (other === media) continue;
     try { other.pause(); } catch { /* a removed element may have lost its media backend */ }

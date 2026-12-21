@@ -194,4 +194,15 @@ describe("navigation audio boundary", () => {
     expect(paused).toContain(slide);
     expect(paused).not.toContain(video);
   });
+
+  it("does not stop the narration player whose own element is starting", () => {
+    act(() => root!.render(<><AudioNavigationBoundary /><audio /></>));
+    const el = container.querySelector("audio")!;
+    const onStopped = vi.fn();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    playSingleAudio(el, onStopped);
+    act(() => { el.dispatchEvent(new Event("play")); });
+    expect(onStopped).not.toHaveBeenCalled();
+    expect(isCurrentlyPlaying(el)).toBe(true);
+  });
 });

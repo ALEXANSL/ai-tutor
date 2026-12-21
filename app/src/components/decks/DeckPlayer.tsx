@@ -59,7 +59,8 @@ export function DeckPlayer({ id, scripts, preview = false, version }: { id: stri
   // the page) is silenced and unloaded, so it can never keep sounding or start late in the background.
   useEffect(() => {
     const el = audio.current;
-    return () => { if (el) { el.pause(); el.removeAttribute("src"); el.load(); } };
+    // Only an element React really took off the page (StrictMode re-runs effects on a mounted one).
+    return () => { if (el && !el.isConnected) { el.pause(); el.removeAttribute("src"); el.load(); } };
   }, [index]);
   const renderTaskRef = useRef<PdfRenderTaskLike | null>(null), prevPageRef = useRef<PdfPageProxyLike | null>(null);
   const base = `/api/presentations/${id}/`, suffix = preview ? "?preview=1" : "";
