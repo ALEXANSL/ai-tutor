@@ -17,6 +17,11 @@ const LEADING_LESSON = new RegExp(String.raw`^\s*${LESSON}\s*[.:,\-–—)]*\s*`
 const MENTION = new RegExp(`${PARAGRAPH}|${PAGE}|${LESSON}`, "iu");
 /** "Тема + як виконати домашнє завдання …": the homework is a block inside the lesson, not its topic (D-172). */
 const HOMEWORK_TAIL = /\s*(?:\+|&|[,;]|\s(?:та|і|й))\s+[^+&]*?домашн\p{L}*\s+завдан.*$/iu;
+/** "Інструктаж з БЖД. Блог. Відеоблог" (Alex 2026-12-21): the school's safety briefing is a diary
+ * label of that day, not the lesson's topic, so it never goes into the title or the title slide. */
+const BRIEFING = String.raw`(?:(?:первинн|повторн|вступн|цільов|позапланов)\p{L}*\s+)?інструктаж\p{L}*\s+(?:з|із|зі)\s+(?:БЖД|ТБ|ОП|безпек\p{L}*\s+життєдіяльності|охорон\p{L}*\s+праці|технік\p{L}*\s+безпеки|правил\p{L}*\s+(?:техніки\s+)?безпек\p{L}*)(?:\s+(?:в|у|на)\s+[^.:;,()]{1,40})?`;
+const LEADING_BRIEFING = new RegExp(String.raw`^\s*${BRIEFING}\s*(?:[.:;,+&–—-]+\s*|\s+(?:та|і|й)\s+)`, "iu");
+const TRAILING_BRIEFING = new RegExp(String.raw`\s*(?:[.:;,+&–—-]+|\s(?:та|і|й))\s*${BRIEFING}\s*[.]?\s*$`, "iu");
 
 function tidy(text: string) {
   return text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,:;!?…»)])/g, "$1").replace(/([«(])\s+/g, "$1")
@@ -25,7 +30,9 @@ function tidy(text: string) {
 
 /** A lesson or deck title without "Урок N.", § and page labels; first letter capitalised. */
 export function universalTitle(title: string) {
-  const bare = title.replace(LEADING_LESSON, "");
+  const lesson = title.replace(LEADING_LESSON, "");
+  const unbriefed = lesson.replace(LEADING_BRIEFING, "").replace(TRAILING_BRIEFING, "");
+  const bare = unbriefed.trim().length >= 4 ? unbriefed : lesson;
   const topic = bare.replace(HOMEWORK_TAIL, "");
   const text = universalText(topic.trim().length >= 8 ? topic : bare);
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : title.trim();
