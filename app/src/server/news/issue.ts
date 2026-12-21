@@ -20,6 +20,7 @@ import {
 } from "@/lib/ai-news";
 import { kickReelRender, reelsToRender, reelsToWrite, writeReelRound } from "./reel";
 import { uploadIssueReels } from "./reel-publish";
+import { quotaWaitText, YouTubeError } from "@/server/youtube/client";
 import { REEL_LANGS } from "@/lib/news-reel";
 import { createNewsIssue, listNewsIssues, NEWS_ISSUE, newsIssueId, readNewsIssue, readNewsSettings, saveNewsIssue, type NewsIssue } from "./store";
 
@@ -44,6 +45,7 @@ const MAX_FAILURES = 4;
 /** Rewrites after a failed final fact check before the issue is held (2026-12-21: one was not enough). */
 const MAX_REMAKES = 2;
 /** A render that has not reported for this long is asked again (one render takes 2–4 minutes). */
+const UPLOAD_RETRY = 90 * MINUTE;
 const RENDER_NUDGE = 12 * MINUTE;
 export const NEWS_SUBJECT_CODE = "ai_news";
 
@@ -263,7 +265,17 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
       await kickReelRender(family, id, `nudge-${issue.renderAt}`);
     }
     if (issue.state === "review" && (issue.approvedAt || (await readNewsSettings(family)).autoPublish)) issue = await saveNewsIssue(family, id, issue, { state: "uploading" });
-    if (issue.state === "uploading") issue = (await uploadIssueReels(family, id)) ?? issue;
+    if (issue.state === "uploading" && !(issue.uploadAfter && Date.now() < Date.parse(issue.uploadAfter))) {
+      try {
+        issue = (await uploadIssueReels(family, id)) ?? issue;
+        if (issue.uploadAfter) issue = await saveNewsIssue(family, id, issue, { uploadAfter: undefined });
+      } catch (error) {
+        // YouTube's daily channel limit or API quota: try again later instead of every 5 minutes (each try spends API units).
+        if (!(error instanceof YouTubeError && error.code === "quota")) throw error;
+        const after = new Date(Date.now() + UPLOAD_RETRY).toISOString();
+        issue = await saveNewsIssue(family, id, issue, { uploadAfter: after, error: quotaWaitText(error).replace("через 3 години", "через півтори години") });
+      }
+    }
     if (issue.state === "deck" && issue.deckId) {
       const deck = await getDeck(family, issue.deckId);
       const ready = deck?.state === "ready" && deck.slides.length > 0 && deck.slides.every(s => s.ready);
