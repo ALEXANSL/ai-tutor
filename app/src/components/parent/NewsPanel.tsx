@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { makeNewsIssueNow, saveNewsOptions } from "@/app/actions/youtube";
+import { approveNewsIssue, makeNewsIssueNow, saveNewsOptions } from "@/app/actions/youtube";
 import { parentButton } from "@/app/parent/ui";
 import { PendingButton } from "@/components/parent/PendingButton";
 import { NEWS_ISSUE_ESTIMATE_USD, newsCategoryLabels, newsStateLabels } from "@/lib/ai-news";
@@ -10,13 +10,16 @@ import type { NewsIssue } from "@/server/news/store";
  * Every issue shows what was found, which items passed the check on their primary source (with the
  * links) and which were dropped and why, so the parent can see that nothing was invented.
  */
-export function NewsPanel({ enabled, issues, channelReady, when }: {
-  enabled: boolean; issues: (NewsIssue & { id: string })[]; channelReady: boolean; when: (iso: string) => string;
+export function NewsPanel({ enabled, autoPublish, issues, videos, channelReady, when }: {
+  enabled: boolean; autoPublish: boolean; issues: (NewsIssue & { id: string })[]; channelReady: boolean; when: (iso: string) => string;
+  /** D-250: signed links to each issue's finished videos, by issue id and language. */
+  videos: Record<string, Partial<Record<"uk" | "en", string>>>;
 }) {
   return <div id="ai-news" className="flex scroll-mt-4 flex-col gap-4 text-sm">
-    <p className="text-[13px] leading-relaxed text-p-muted">Щопонеділка ШІ сам шукає топ новин штучного інтелекту за минулий тиждень (нові моделі й версії, функції, плагіни, наукові досягнення) лише в першоджерелах. Інша модель перевіряє кожну новину на сторінці джерела: без дослівної цитати з неї новина відкидається. Озвучений огляд розповідає лише перевірене, а перед викладанням його ще раз звіряють із джерелами. Відео йде на AI-TUTOR EDU у плейлист «Новини ШІ щотижня», посилання на джерела — в описі. Орієнтовно ${NEWS_ISSUE_ESTIMATE_USD} за випуск.</p>
+    <p className="text-[13px] leading-relaxed text-p-muted">Щопонеділка ШІ сам шукає топ новин штучного інтелекту за минулий тиждень (нові моделі й версії, функції, плагіни, наукові досягнення) лише в першоджерелах. Інша модель перевіряє кожну новину на сторінці джерела: без дослівної цитати з неї новина відкидається. Озвучений огляд розповідає лише перевірене, а перед викладанням його ще раз звіряють із джерелами. Сценарій і розкадровку пише найсильніша модель (GPT-6 Astra), інша модель звіряє кожне слово з джерелами. Відео — вертикальне, 60–90 секунд, з дикторкою, українською й англійською; йде на AI-TUTOR EDU у плейлисти «Новини ШІ щотижня» та «AI News Weekly», посилання на джерела — в описі. Орієнтовно ${NEWS_ISSUE_ESTIMATE_USD} за випуск.</p>
     <form action={saveNewsOptions} className="flex flex-wrap items-center gap-3">
       <label className="flex items-center gap-2 font-bold"><input type="checkbox" name="enabled" defaultChecked={enabled} className="h-5 w-5" /> Робити випуск щотижня</label>
+      <label className="flex items-center gap-2"><input type="checkbox" name="autoPublish" defaultChecked={autoPublish} className="h-5 w-5" /> Викладати без мого «Опублікувати»</label>
       <PendingButton className="rounded-xl border-2 border-p-primary px-4 py-2 text-[14px] font-bold text-p-primary" pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
     </form>
     <form action={makeNewsIssueNow}><PendingButton className={`${parentButton} self-start`} pending="Запускаю…">Зробити випуск зараз (останні 7 днів)</PendingButton></form>
@@ -28,6 +31,13 @@ export function NewsPanel({ enabled, issues, channelReady, when }: {
       </div>
       <p className="mt-1 text-[13px] text-p-muted">Почато {when(issue.createdAt)}{issue.manual ? " вручну" : ""} · знайдено {issue.candidates?.length ?? 0}, перевірено {issue.checked ?? 0}, підтверджено {issue.verified.length} · ${issue.costUsd.toFixed(2)}</p>
       {issue.error && <p className="mt-1 text-[13px]">{issue.error}</p>}
+      {Object.keys(videos[issue.id] ?? {}).length > 0 && <div className="mt-3 flex flex-wrap gap-4">
+        {(["uk", "en"] as const).map(lang => videos[issue.id]?.[lang] && <figure key={lang} className="flex flex-col gap-1">
+          <video src={videos[issue.id]![lang]} controls preload="metadata" playsInline className="h-[420px] w-[236px] rounded-xl bg-black" />
+          <figcaption className="text-[12px] text-p-muted">{lang === "uk" ? "Українською" : "Англійською"} · {issue.reels?.[lang]?.video?.seconds ?? "?"} с{issue.reels?.[lang]?.videoId ? <> · <a href={`https://youtu.be/${issue.reels[lang]!.videoId}`} target="_blank" rel="noreferrer" className="font-bold text-p-primary">YouTube ↗</a></> : null}</figcaption>
+        </figure>)}
+      </div>}
+      {issue.state === "review" && <form action={approveNewsIssue} className="mt-3"><input type="hidden" name="id" value={issue.id} /><PendingButton className={parentButton} pending="Викладаю…">Опублікувати на YouTube</PendingButton></form>}
       {issue.final && <p className="mt-1 text-[13px]">Фінальна перевірка ({issue.final.round}): {issue.final.verdict === "pass" ? "пройдена" : "знайшла проблеми"}. {issue.final.report}</p>}
       <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
         {issue.deckId && <Link href={`/parent/studio/presentations/${issue.deckId}`} className="font-bold text-p-primary">Відкрити презентацію випуску</Link>}

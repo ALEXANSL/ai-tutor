@@ -270,9 +270,10 @@ export const NEWS_PLAYLIST_ABOUT = [
 ].join("\n\n");
 
 /** How the issue stands, for the parent's panel. */
-export type NewsIssueState = "gathering" | "verifying" | "writing" | "deck" | "checking" | "queued" | "published" | "held" | "failed";
+export type NewsIssueState = "gathering" | "verifying" | "writing" | "deck" | "checking" | "queued" | "rendering" | "review" | "uploading" | "published" | "held" | "failed";
 export const newsStateLabels: Record<NewsIssueState, string> = {
-  gathering: "шукаю новини тижня", verifying: "перевіряю кожну новину за джерелом", writing: "передаю в підготовку презентації",
+  gathering: "шукаю новини тижня", verifying: "перевіряю кожну новину за джерелом", writing: "пишеться сценарій і перевіряються факти",
   deck: "готується озвучена презентація", checking: "фінальна перевірка фактів у готовому відео", queued: "в черзі на канал",
+  rendering: "збирається відео з дикторкою", review: "відео готове — чекає твого «Опублікувати»", uploading: "викладається на канал",
   published: "на каналі", held: "зупинено перевіркою — не викладено", failed: "не вдалося",
 };
