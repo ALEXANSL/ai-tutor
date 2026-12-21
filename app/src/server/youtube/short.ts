@@ -28,6 +28,7 @@ import { concatList, shortSegmentArgs } from "@/server/decks/video-args";
 import { mascotPng } from "@/server/decks/mascot";
 import { DESCRIPTION_ROLE } from "./describe";
 import { quotaWaitText, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
+import { newsUploadWaiting } from "@/server/news/store";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings } from "./settings";
 import { fitTitle, fonts, outlined, roundRect, thumbColor } from "./thumbnail";
 
@@ -279,6 +280,11 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     if (!settings || (adult && settings.channelId !== ADULT_CHANNEL_ID)) throw new YouTubeError("YouTube is not connected", "not_configured");
     const refresh = openToken(settings.token);
     if (!refresh) throw new YouTubeError("YouTube token cannot be read", "revoked");
+    // Alex 2026-12-21: a news issue waiting for the channel's upload limit goes first; adult Shorts wait for it.
+    if (adult && await newsUploadWaiting(family)) {
+      await saveShort(family, id, { youtube: { ...y, state: "pending", error: "Чекає, поки на канал вийде випуск новин." } }, short.at);
+      return { requeue: true as const, delaySeconds: 3600 };
+    }
     // D-214: a Short spends the same daily YouTube upload units as a lesson, so it waits in the same queue.
     const cap = dailyUploads(settings.dailyUploads);
     const wait = uploadWaitMs(settings.uploads, Date.now(), cap);

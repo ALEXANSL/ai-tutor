@@ -45,6 +45,8 @@ export interface NewsIssue {
   approvedAt?: string;
   /** D-250: when the render last started or moved on (the step lock rewrites updatedAt, so it can't be used). */
   renderAt?: string;
+  /** YouTube refused the upload (channel limit or API quota): the next try waits until this time. */
+  uploadAfter?: string;
   error?: string;
   costUsd: number;
   models?: Record<string, string>;
@@ -90,4 +92,13 @@ export async function saveNewsSettings(family: string, enabled: boolean, autoPub
   const keep = autoPublish ?? (await readNewsSettings(family)).autoPublish;
   const { error } = await forFamily(family).upsert("jobs", { id: settingsId(family), type: NEWS_SETTINGS, status: "done", payload: { enabled, at: new Date().toISOString(), ...(keep ? { autoPublish: true } : {}) } }, "id");
   if (error) throw new Error("Не вдалося зберегти налаштування новин.");
+}
+
+/** True while a news issue of the family waits to go on the channel: it goes before other Shorts (Alex 2026-12-21). */
+export async function newsUploadWaiting(family: string): Promise<boolean> {
+  const { data, error } = await forFamily(family).select("jobs", "id").eq("type", NEWS_ISSUE).eq("payload->>state", "uploading")
+    // Only issues the supervisor still drives (it looks back 14 days), so an abandoned one never holds Shorts forever.
+    .gte("created_at", new Date(Date.now() - 14 * 24 * 3600_000).toISOString()).limit(1);
+  if (error) return false;
+  return (data ?? []).length > 0;
 }
