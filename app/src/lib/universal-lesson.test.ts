@@ -8,6 +8,15 @@ describe("universal lessons (D-173)", () => {
     expect(universalTitle("§ 24. Пропорції")).toBe("Пропорції");
     expect(universalTitle("Профілактика інфекцій (підручник §12, зошит с. 23)")).toBe("Профілактика інфекцій (підручник, зошит)");
   });
+  it("drops the school's safety-briefing label from titles (Alex 2026-12-21)", () => {
+    expect(universalTitle("Інструктаж з БЖД. Блог. Відеоблог")).toBe("Блог. Відеоблог");
+    expect(universalTitle("Урок 5. Повторний інструктаж з безпеки життєдіяльності: Алгоритми")).toBe("Алгоритми");
+    expect(universalTitle("Інструктаж з БЖД та створення презентацій")).toBe("Створення презентацій");
+    expect(universalTitle("Таблиці в текстовому документі. Інструктаж з ТБ")).toBe("Таблиці в текстовому документі");
+    expect(universalTitle("Інструктаж з правил безпеки в комп'ютерному класі. Файли і папки")).toBe("Файли і папки");
+    expect(universalTitle("Інструктаж з БЖД")).toBe("Інструктаж з БЖД");
+    expect(universalTitle("Безпека в інтернеті")).toBe("Безпека в інтернеті");
+  });
   it("keeps ordinary text untouched", () => {
     expect(universalTitle("Сонце — теж зоря")).toBe("Сонце — теж зоря");
     expect(universalTitle("Розвиток підлітка: які зміни є нормальними і як дбати про себе + як виконати творче домашнє завдання про профілактику інфекцій"))
