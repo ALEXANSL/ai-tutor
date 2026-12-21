@@ -134,7 +134,11 @@ export function Landing() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span>{t.footer}</span>
-          <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-4">{CONTACT_EMAIL}</a>
+          <span className="flex flex-wrap gap-4">
+            <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-4">{CONTACT_EMAIL}</a>
+            <Link href="/privacy" className="underline underline-offset-4">{t.privacy}</Link>
+            <Link href="/terms" className="underline underline-offset-4">{t.terms}</Link>
+          </span>
         </div>
       </footer>
     </div>
