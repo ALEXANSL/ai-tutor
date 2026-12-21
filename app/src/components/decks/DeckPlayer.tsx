@@ -55,6 +55,12 @@ export function DeckPlayer({ id, scripts, preview = false, version }: { id: stri
   // D-147: a short breath between slides, so a sentence does not seem cut off by the next slide.
   const nextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (nextTimer.current) clearTimeout(nextTimer.current); }, []);
+  // Alex 2026-12-21 (voice heard twice): a slide's <audio> that React removes (next slide, leaving
+  // the page) is silenced and unloaded, so it can never keep sounding or start late in the background.
+  useEffect(() => {
+    const el = audio.current;
+    return () => { if (el) { el.pause(); el.removeAttribute("src"); el.load(); } };
+  }, [index]);
   const renderTaskRef = useRef<PdfRenderTaskLike | null>(null), prevPageRef = useRef<PdfPageProxyLike | null>(null);
   const base = `/api/presentations/${id}/`, suffix = preview ? "?preview=1" : "";
   const audioSrc = base + (index + 1) + ".mp3" + (audioTry ? `?try=${audioTry}${preview ? "&preview=1" : ""}` : suffix);
