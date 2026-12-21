@@ -252,13 +252,16 @@ export async function runNewsStep(family: string, id: string, deadline = Date.no
       }
       if (!reelsToWrite(issue).length) {
         issue = reelsToRender(issue).length
-          ? await saveNewsIssue(family, id, issue, { state: "rendering", error: undefined })
+          ? await saveNewsIssue(family, id, issue, { state: "rendering", renderAt: new Date().toISOString(), error: undefined })
           : await saveNewsIssue(family, id, issue, { state: "held", error: `Сценарій не пройшов перевірку фактів: ${REEL_LANGS.map(l => issue!.reels?.[l]?.error).filter(Boolean).join(" ")}`.slice(0, 800) });
         if (issue.state === "rendering") await kickReelRender(family, id, issue.updatedAt);
       }
     }
     // The render function reports back on the issue; a render that went quiet is asked again.
-    if (issue.state === "rendering" && Date.now() - Date.parse(issue.updatedAt) > RENDER_NUDGE) await kickReelRender(family, id, `${issue.updatedAt}-${Math.floor(Date.now() / RENDER_NUDGE)}`);
+    if (issue.state === "rendering" && Date.now() - Date.parse(issue.renderAt ?? issue.createdAt) > RENDER_NUDGE) {
+      issue = await saveNewsIssue(family, id, issue, { renderAt: new Date().toISOString() });
+      await kickReelRender(family, id, `nudge-${issue.renderAt}`);
+    }
     if (issue.state === "review" && (issue.approvedAt || (await readNewsSettings(family)).autoPublish)) issue = await saveNewsIssue(family, id, issue, { state: "uploading" });
     if (issue.state === "uploading") issue = (await uploadIssueReels(family, id)) ?? issue;
     if (issue.state === "deck" && issue.deckId) {

@@ -178,7 +178,7 @@ export async function renderNextReel(family: string, id: string): Promise<boolea
     const fresh = (await readNewsIssue(family, id))!;
     const reels = { ...(fresh.reels ?? {}), [lang]: { ...reel, state: "ready" as const, video: { path, seconds: Math.round(out.seconds * 10) / 10, at: new Date().toISOString() }, error: undefined } };
     const left = REEL_LANGS.some(l => reels[l]?.state === "render");
-    await saveNewsIssue(family, id, fresh, { reels, ...(left ? {} : { state: "review" as const }) });
+    await saveNewsIssue(family, id, fresh, { reels, renderAt: new Date().toISOString(), ...(left ? {} : { state: "review" as const }) });
     return left;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);

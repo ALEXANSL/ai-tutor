@@ -43,6 +43,8 @@ export interface NewsIssue {
   reels?: Partial<Record<ReelLang, IssueReel>>;
   /** D-250: Alex pressed «Опублікувати» on the finished videos (while the format is new). */
   approvedAt?: string;
+  /** D-250: when the render last started or moved on (the step lock rewrites updatedAt, so it can't be used). */
+  renderAt?: string;
   error?: string;
   costUsd: number;
   models?: Record<string, string>;

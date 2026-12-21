@@ -59,16 +59,22 @@ export async function uploadIssueReels(family: string, id: string): Promise<News
     title: t.title, description: t.description, tags: t.tags, allowedLinks: t.links,
     privacy: settings.privacy, forKids: false, language: lang, aiCourse: true,
   });
-  // The language's own playlist (made once, described once).
-  const { key, title } = REEL_PLAYLIST[lang];
-  const fresh = await getYouTubeSettings(family, "adult");
-  let playlistId = fresh?.courses?.[key]?.playlistId;
-  if (!playlistId) {
-    playlistId = await createPlaylist(access, title, settings.privacy, fetch, lang);
-    await describePlaylist(access, playlistId, title, lang === "en" ? PLAYLIST_ABOUT_EN : NEWS_PLAYLIST_ABOUT, fetch, lang, true).catch(e => console.error(`news playlist description failed: ${(e as Error).message}`));
-    await updateYouTubeSettings(family, { courses: { ...(fresh?.courses ?? {}), [key]: { title, playlistId, queue: fresh?.courses?.[key]?.queue ?? [] } } }, "adult");
-  }
-  await addToPlaylist(access, playlistId, uploaded.videoId).catch(e => console.error(`news playlist add failed: ${(e as Error).message}`));
+  // Saved at once: a failure below must never upload the same video again.
   issue = (await readNewsIssue(family, id))!;
-  return saveNewsIssue(family, id, issue, { reels: { ...issue.reels, [lang]: { ...reel, videoId: uploaded.videoId } }, error: undefined });
+  issue = await saveNewsIssue(family, id, issue, { reels: { ...issue.reels, [lang]: { ...reel, videoId: uploaded.videoId } }, error: undefined });
+  // The language's own playlist (made once, described once); a failure here only skips the playlist.
+  try {
+    const { key, title } = REEL_PLAYLIST[lang];
+    const fresh = await getYouTubeSettings(family, "adult");
+    let playlistId = fresh?.courses?.[key]?.playlistId;
+    if (!playlistId) {
+      playlistId = await createPlaylist(access, title, settings.privacy, fetch, lang);
+      await updateYouTubeSettings(family, { courses: { ...(fresh?.courses ?? {}), [key]: { title, playlistId, queue: fresh?.courses?.[key]?.queue ?? [] } } }, "adult");
+      await describePlaylist(access, playlistId, title, lang === "en" ? PLAYLIST_ABOUT_EN : NEWS_PLAYLIST_ABOUT, fetch, lang, true).catch(e => console.error(`news playlist description failed: ${(e as Error).message}`));
+    }
+    await addToPlaylist(access, playlistId, uploaded.videoId);
+  } catch (e) {
+    console.error(`news playlist step failed (${lang}): ${(e as Error).message}`);
+  }
+  return issue;
 }
