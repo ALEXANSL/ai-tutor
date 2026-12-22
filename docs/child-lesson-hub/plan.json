@@ -11,7 +11,8 @@
     "Read docs/child-lesson-hub/tasks.md and follow docs/pair-work.md.",
     "Own tasks only. Dependencies must be merged into main. One branch and PR per task.",
     "T1 is independent. T24 and T25 are optional pilots.",
-    "No private data, paid calls or deployment without approval."
+    "No private data, paid calls or deployment without approval.",
+    "Use the assigned owner's existing subscription only. No paid fallback, metered overage or automatic paid reviews. Stop at quota. Report only blockers and a short handoff."
   ],
   "tasks": [
     {
@@ -116,7 +117,7 @@
     {
       "id": "T7",
       "title": "Прогрес озвученої презентації",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Реалізувати інтервали, відновлення й сумісність із новою публікацією",
       "area": [
         "app/src/server/child-hub/playback",
@@ -133,7 +134,7 @@
     {
       "id": "T8",
       "title": "Публікація раундів і серверна оцінка",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Під’єднати перевірені окремі раунди до публікацій, приватний ключ і транзакційний запис нагород",
       "area": [
         "app/src/server/child-hub/practice",
@@ -253,7 +254,7 @@
     {
       "id": "T15",
       "title": "Завдання Єдиної школи і ручний ввід",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Зіставити завдання, забезпечити ручне уточнення і ревізії",
       "area": [
         "app/src/server/child-hub/assignments"
@@ -304,7 +305,7 @@
     {
       "id": "T18",
       "title": "Збірка getHub і прапорці",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Зібрати легкий DTO, безпечні причини й незалежні прапорці",
       "area": [
         "app/src/server/child-hub/hub",
@@ -412,7 +413,7 @@
     {
       "id": "T24",
       "title": "Пілот паузи між слайдами",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Оцінити інтеграцію через callback T10. За малої зміни зробити пілот, інакше подати окрему оцінку",
       "area": [
         "app/src/components/child-hub/checkpoint",
@@ -448,7 +449,7 @@
     {
       "id": "T26",
       "title": "Наскрізні тести й відкат",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Перевірити основний шлях на двох профілях і збої, додати сценарії окремо для ввімкнених опцій",
       "area": [
         "app/tests/e2e/child-hub",
