@@ -44,23 +44,27 @@ async function catalogRows<T>(familyId: string, table: string, columns: string) 
 }
 export async function libraryCatalog(familyId: string, query = "", parent = false): Promise<LibraryBook[]> {
   const [materials, settingsRows, sections] = await Promise.all([
-    catalogRows<LibrarySource & { id: string; page_count: number | null; drive_md5: string | null; source_subpath: string; mime: string }>(familyId, "materials", "id,title,name,format,page_count,kind,grade,drive_md5,source_subpath,mime,subject:subjects!subject_id(name_uk)"),
+    catalogRows<LibrarySource & { id: string; page_count: number | null; drive_md5: string | null; source_subpath: string; mime: string; status: string }>(familyId, "materials", "id,title,name,format,page_count,kind,grade,drive_md5,source_subpath,mime,status,subject:subjects!subject_id(name_uk)"),
     catalogRows<{ id: string; payload: LibrarySettings }>(familyId, "jobs", "id,payload"),
     catalogRows<{ id: string; material_id: string; title: string; page_from: number | null; page_to: number | null; sort_order: number }>(familyId, "material_sections", "id,material_id,title,page_from,page_to,sort_order"),
   ]);
   const settingsById = new Map(settingsRows.map(row => [row.id, row.payload]));
   const sectionsByBook = new Map<string, LibrarySettings["chapters"]>();
   for (const row of sections.sort((a, b) => a.sort_order - b.sort_order)) if (row.page_from && row.page_to) { const list = sectionsByBook.get(row.material_id) ?? []; list.push({ title: row.title, from: row.page_from, to: row.page_to }); sectionsByBook.set(row.material_id, list); }
-  const seen = new Set<string>();
+  // Exact reuploads share one tile: the healthiest copy, not whichever id sorts first.
+  // ZIP chapters and copies with their own parent settings stay separate.
+  const health = (status: string) => status === "ready" ? 0 : status === "ready_partial" ? 1 : 2;
+  const best = new Map<string, (typeof materials)[number]>();
+  const copyKey = (row: (typeof materials)[number]) => !row.drive_md5 || settingsById.has(documentId(`${familyId}:library:${row.id}`))
+    ? row.id : JSON.stringify([row.drive_md5, row.source_subpath, row.subject, row.grade, row.kind]);
+  for (const row of materials) {
+    const kept = best.get(copyKey(row));
+    if (!kept || health(row.status) < health(kept.status)) best.set(copyKey(row), row);
+  }
   const books = materials.filter(row => {
     if (parent) return true;
     if (row.mime === "text/markdown" || /\.md$/iu.test(row.name)) return false;
-    // Only collapse exact reuploads. Keep separate ZIP chapters and custom editions.
-    if (!row.drive_md5 || settingsById.has(documentId(familyId + ":library:" + row.id))) return true;
-    const key = JSON.stringify([row.drive_md5, row.source_subpath, row.subject, row.grade, row.kind]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+    return best.get(copyKey(row)) === row;
   }).map(row => { const settings = settingsById.get(documentId(`${familyId}:library:${row.id}`)) ?? defaultLibrarySettings; return { id: row.id, ...libraryLabel(row, settings), ...(parent ? { originalName: row.name } : {}), format: row.format, pages: row.page_count, author: settings.author, settings, chapters: settings.chaptersOverride || settings.chapters.length ? settings.chapters : sectionsByBook.get(row.id) ?? [] }; });
   const q = query.trim().toLocaleLowerCase("uk"); return books.filter(b => !q || q.split(/\s+/).every(term => [searchLabel(b), b.originalName].join(" ").toLocaleLowerCase("uk").includes(term)));
 }
