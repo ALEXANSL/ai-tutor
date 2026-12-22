@@ -12,6 +12,7 @@ import { LessonHub, type LessonHubProps } from "./LessonHub";
 let root: Root, box: HTMLDivElement;
 const question = { id: "q1", displayMd: "Скільки?", narration: "", maxPoints: 1, options: [{ id: "a", displayMd: "Один" }, { id: "b", displayMd: "Два" }] };
 const props: LessonHubProps = {
+  storage: { progressKey: "scoped", contentVersion: "content", quizRevision: "quiz" },
   id: "deck", version: 1, title: "Дроби", subject: { id: "s", name: "Математика" },
   slides: [{ narration: "1", heading: "Вступ" }, { narration: "2", heading: "Скорочення" }],
   data: { lesson: { href: "/text", title: "Дроби" }, questions: [question], dialogue: { target: { kind: "chapter", lessonId: "l", stepId: "s" }, subjectId: "s", topicId: "t" }, homework: { ownHref: "/homework?target=x", items: [] } },
@@ -44,7 +45,7 @@ it("silences the lesson when a tile opens", async () => {
   window.removeEventListener("lesson-navigation", quiet);
 });
 it("continues from the last slide, asks about it and suggests the next step at the end", () => {
-  localStorage.setItem("lesson-hub:deck", JSON.stringify({ slide: 1, seen: 2 }));
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 1, seen: 2 }));
   render("lesson");
   expect(f.player?.start).toBe(1);
   render("chat");
@@ -52,7 +53,7 @@ it("continues from the last slide, asks about it and suggests the next step at t
   render("lesson");
   act(() => f.player!.onFinished());
   expect(box.textContent).toContain("Урок переглянуто!");
-  expect(JSON.parse(localStorage.getItem("lesson-hub:deck")!)).toMatchObject({ slide: 0, seen: 2 });
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, seen: 2 });
 });
 it("gives a hint, a second try, then the result, and lets her skip", async () => {
   f.answer.mockResolvedValueOnce({ status: "ok", correct: false, hint: "Полічи" }).mockResolvedValueOnce({ status: "ok", correct: true, correctOptionId: "a", explanation: "Один і є" });
@@ -61,7 +62,7 @@ it("gives a hint, a second try, then the result, and lets her skip", async () =>
   await press("Два"); expect(box.textContent).toContain("Полічи"); expect(f.answer).toHaveBeenLastCalledWith({ questionId: "q1", optionId: "b", lastTry: false });
   await press("Один"); expect(box.textContent).toContain("Один і є"); expect(f.answer).toHaveBeenLastCalledWith({ questionId: "q1", optionId: "a", lastTry: true });
   await press("Завершити"); expect(box.textContent).toContain("Правильно 1 з 1");
-  expect(JSON.parse(localStorage.getItem("lesson-hub:deck")!).mission).toEqual({ right: 1, total: 1 });
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!).mission).toEqual({ right: 1, total: 1 });
 });
 it("marks what is finished in words, moves focus into a part and back to its tile", () => {
   localStorage.setItem("lesson-hub:deck", JSON.stringify({ slide: 0, seen: 2, mission: { right: 1, total: 1 } }));
