@@ -6,7 +6,7 @@ import { listSubjectTopicsForVideoAction } from "@/app/actions/video-lessons";
 import { withBusySignal } from "@/lib/busy-signal";
 import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
 import { UploadBar } from "@/components/parent/UploadBar";
-import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
+import { MAX_VIDEO_LESSON_BYTES, MAX_VIDEO_LESSON_LABEL } from "@/lib/upload-limits";
 import type { SubjectOption } from "@/server/books/queries";
 import type { TopicOption } from "@/server/subjects/queries";
 import { uk } from "@/i18n/uk";
@@ -66,7 +66,7 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
     if (wholeRole && !videoTitle.trim()) { setMessage("Напиши назву відео: так дитина знайде його у Відеотеці."); return; }
     const target = wholeRole ? { subjectId, role: wholeRole, title: videoTitle.trim() } : { topicId };
     if (!file.size || file.size > MAX_VIDEO_LESSON_BYTES) {
-      setMessage(t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024));
+      setMessage(t.tooLarge(MAX_VIDEO_LESSON_LABEL));
       return;
     }
     lock.current = true;
@@ -84,7 +84,7 @@ export function VideoLessonUploadPanel({ subjects }: { subjects: SubjectOption[]
         });
         if (!init.ok) {
           const body = (await init.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
+          throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_LABEL) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
         }
         const upload = (await init.json()) as { path: string; token: string };
         // Long Cache-Control on the stored object — see the same call in

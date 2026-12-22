@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { withBusySignal } from "@/lib/busy-signal";
 import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
-import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
+import { MAX_VIDEO_LESSON_BYTES, MAX_VIDEO_LESSON_LABEL } from "@/lib/upload-limits";
 import { parentButton } from "@/app/parent/ui";
 import { UploadBar } from "@/components/parent/UploadBar";
 
@@ -15,7 +15,7 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
   const [progress, setProgress] = useState<UploadProgress | null>(null);
-  const tooBig = `Файл завеликий: до ${Math.round(MAX_VIDEO_LESSON_BYTES / 1024 / 1024)} МБ.`;
+  const tooBig = `Файл завеликий: до ${MAX_VIDEO_LESSON_LABEL}.`;
 
   const call = async (body: object) => {
     const res = await fetch("/api/parent/scenario-studio/episode-file", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seriesId, index, ...body }) });

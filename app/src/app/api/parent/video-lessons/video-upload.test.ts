@@ -49,8 +49,12 @@ describe("video upload server boundary", () => {
     expect(mock.replace).not.toHaveBeenCalled();
     expect((await complete(request({ ...body(), replaceVideoId: "invalid" }))).status).toBe(400);
   });
+  it("opens an upload for a 537 MB episode (D-254)", async () => {
+    expect((await init(request({ topicId: topic, size: 537 * 1024 * 1024, mimeType: "video/mp4" }))).status).toBe(200);
+    mock.sign.mockClear();
+  });
   it("rejects zero/absent/oversized declarations and unsupported file types", async () => {
-    for (const size of [0, -1, 600 * 1024 * 1024]) expect((await init(request({ topicId: topic, size, mimeType: "video/mp4" }))).status).toBeGreaterThanOrEqual(400);
+    for (const size of [0, -1, 2 * 1024 * 1024 * 1024 + 1]) expect((await init(request({ topicId: topic, size, mimeType: "video/mp4" }))).status).toBeGreaterThanOrEqual(400);
     expect((await init(request({ topicId: topic, size: 100, mimeType: "text/html" }))).status).toBe(415); expect(mock.sign).not.toHaveBeenCalled();
   });
 });
