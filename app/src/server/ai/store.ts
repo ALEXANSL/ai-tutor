@@ -2,6 +2,7 @@ import "server-only";
 import { forFamily } from "../db/family-scope";
 import { notifyParent } from "../notifications";
 import { createServiceClient } from "../supabase/clients";
+import { knownPrice, upgradeRoute } from "./model-upgrades";
 import type { BudgetState, CallRecord, ModelPrice, ModelRoute } from "./types";
 
 /**
@@ -25,7 +26,7 @@ export async function loadRoute(familyId: string, role: string): Promise<ModelRo
     .eq("role", role)
     .maybeSingle<ModelRoute>();
   if (error) throw new Error(`loadRoute failed: ${error.message}`);
-  const route = data ? { ...data, params: data.params ?? {} } : null;
+  const route = data ? upgradeRoute({ ...data, params: data.params ?? {} }) : null;
   routeCache.set(key, { at: Date.now(), route });
   return route;
 }
@@ -48,7 +49,7 @@ export async function loadPrice(provider: string, model: string): Promise<ModelP
         cache_read_usd_per_mtok: num(data.cache_read_usd_per_mtok),
         cache_write_usd_per_mtok: num(data.cache_write_usd_per_mtok),
       }
-    : null;
+    : knownPrice(provider, model);
   priceCache.set(key, { at: Date.now(), price });
   return price;
 }

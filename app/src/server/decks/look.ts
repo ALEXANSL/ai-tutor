@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { LIGHT_MODEL, upgradeRoute } from "@/server/ai/model-upgrades";
 import { callVisionStructured, defaultRouterDeps } from "@/server/ai/router";
 import { AiNotConfiguredError, type ModelRoute } from "@/server/ai/types";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -17,7 +18,7 @@ import { loadDeckImage } from "./visuals";
  */
 export const DECK_LOOK_ROLE = "deck.look";
 export const DECK_LOOKS_PER_STEP = 4;
-const MODEL = "gpt-4.1-mini";
+const MODEL = LIGHT_MODEL;
 
 export const lookSchema = z.object({
   /** What is really in the picture, in one or two Ukrainian sentences (kept for the review log). */
@@ -29,16 +30,16 @@ export const lookSchema = z.object({
 
 async function lookRoute(familyId: string): Promise<ModelRoute> {
   const db = createServiceClient();
-  const price = await db.from("model_prices").upsert({ provider: "openai", model: MODEL, input_usd_per_mtok: 0.4, output_usd_per_mtok: 1.6, cache_read_usd_per_mtok: 0.1, notes: "GPT-4.1 mini; deck picture check (D-147)." }, { onConflict: "provider,model", ignoreDuplicates: true });
+  const price = await db.from("model_prices").upsert({ provider: "openai", model: MODEL, input_usd_per_mtok: 0.1, output_usd_per_mtok: 0.5, cache_read_usd_per_mtok: 0.01, notes: "GPT-6 Luna list price checked 2026-12-22; deck picture check (D-147)." }, { onConflict: "provider,model", ignoreDuplicates: true });
   const seeded = await db.from("model_routes").upsert({
     family_id: familyId, role: DECK_LOOK_ROLE, primary_provider: "openai", primary_model: MODEL,
     fallback_provider: "anthropic", fallback_model: "claude-sonnet-5",
-    params: { max_tokens: 2000, timeout_ms: 60_000, budget_policy: "primary" },
+    params: { max_tokens: 2000, effort: "none", timeout_ms: 60_000, budget_policy: "primary" },
   }, { onConflict: "family_id,role", ignoreDuplicates: true });
   if (price.error || seeded.error) throw new AiNotConfiguredError("deck_look_route");
   const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", DECK_LOOK_ROLE).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("deck_look_route_read");
-  return data;
+  return upgradeRoute({ ...data, params: data.params ?? {} });
 }
 
 /** Accepts a corrected narration only when it is a light edit, not a rewrite or a cut. */

@@ -346,72 +346,6 @@ export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
   return [...found.values()];
 }
 
-const TTS_ENDPOINT = "https://api.openai.com/v1/audio/speech";
-
-export interface OpenAiTtsRequest {
-  model: string;
-  text: string;
-  voiceId?: string;
-  instructions?: string;
-  params: RouteParams;
-}
-
-/**
- * Passive narration (role `passive_narration`, ADR-025): reads already-
- * generated step text aloud ("почитай мені параграф") — never the tutor's
- * own live-voice persona (ADR-006, `tts` role). `gpt-4o-mini-tts` supports a
- * tone `instructions` string; ADR-025 §Рішення asks for "тепло й спокійно,
- * як аудіокнига". The endpoint streams raw audio bytes with no usage in the
- * response — `router.ts`'s `callAudio` fills in `usage.inputTokens` from
- * `text.length` for the cost estimate (see the S5 seed migration comment on
- * `model_prices` for why that column is priced per character, not token).
- */
-export async function openaiTts(req: OpenAiTtsRequest, fetchImpl: typeof fetch = fetch): Promise<{ data: AudioResult; usage: Usage }> {
-  const key = getServerSecret("OPENAI_API_KEY");
-  if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
-  if (!req.text.trim()) throw new ProviderError("openai tts: empty text", "openai", null, false);
-
-  let res: Response;
-  try {
-    res = await fetchImpl(TTS_ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: req.model,
-        input: req.text,
-        // An ElevenLabs voice id (20 characters) means OpenAI is only the fallback: use its own voice.
-        voice: req.voiceId && !/^[A-Za-z0-9]{20}$/.test(req.voiceId) ? req.voiceId : "alloy",
-        ...(req.model.startsWith("gpt-") ? { instructions: req.instructions ?? "Читай тепло й спокійно, українською, як аудіокнигу — не як озвучений слайд." } : {}),
-        response_format: "mp3",
-        // D-111 п.5: PO reported narration felt too slow and asked for
-        // ~10-15% faster; the API supports 0.25-4.0 (default 1.0) but this
-        // was never passed. ADR-025 has no existing guidance on `speed`, so
-        // this picks 1.1 (10% faster), the low end of the PO's own range —
-        // the client-side `playbackRate` control (`NarrationPlayer`) lets
-        // each listener go faster still on top of this baseline.
-        speed: 1.1,
-      }),
-      signal: AbortSignal.timeout(req.params.timeout_ms ?? 30_000),
-    });
-  } catch (e) {
-    throw new ProviderError(`openai network error: ${(e as Error).name}`, "openai", null, true);
-  }
-  if (!res.ok) {
-    const failure = await openaiFailure(res);
-    if (failure.quota) throw new ProviderError(`openai tts error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
-    const retryable = res.status === 429 || res.status >= 500;
-    throw new ProviderError(`openai tts error ${res.status}${failure.code ? `: ${failure.code}` : ""}`, "openai", res.status, retryable);
-  }
-  const bytes = Buffer.from(await res.arrayBuffer());
-  return {
-    data: { audioBase64: bytes.toString("base64"), mimeType: "audio/mpeg" },
-    // No usage in this endpoint's response — approximated by the caller
-    // (`callAudio`) from character count; left at 0 here so a direct unit
-    // test of this function alone doesn't imply a false usage number.
-    usage: { inputTokens: 0, outputTokens: 0 },
-  };
-}
-
 /**
  * 2026-12-09: OpenAI answers HTTP 429 both for "too many requests" (wait a minute) and for
  * "no money left" (insufficient_quota / billing limit) — the second never heals by itself.
@@ -425,15 +359,18 @@ export async function openaiFailure(res: Response): Promise<{ code: string; quot
   return { code, quota: /insufficient_quota|billing_hard_limit|billing_not_active|quota_exceeded/.test(code) };
 }
 
-/** Whisper verbose JSON reports duration: billed audio seconds, not guessed token counts. */
+/**
+ * Speech to text. `gpt-transcribe` (D-252, replaces whisper-1) answers in plain `json` with the billed
+ * duration in `usage`, and takes `languages[]` instead of `language`.
+ */
 export async function openaiTranscribe(req: { model: string; audio: File; params: RouteParams }, fetchImpl: typeof fetch = fetch): Promise<{ data: string; usage: Usage }> {
   const key = getServerSecret("OPENAI_API_KEY");
   if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
   const form = new FormData();
   form.set("file", req.audio);
   form.set("model", req.model);
-  form.set("response_format", "verbose_json");
-  form.set("language", "uk");
+  form.set("response_format", "json");
+  form.append("languages[]", "uk");
   let res: Response;
   try {
     res = await fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
@@ -446,7 +383,10 @@ export async function openaiTranscribe(req: { model: string; audio: File; params
     if (failure.quota) throw new ProviderError(`openai transcription error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
     throw new ProviderError(`openai transcription error ${res.status}`, "openai", res.status, res.status === 429 || res.status >= 500);
   }
-  const parsed = z.object({ text: z.string(), duration: z.number().finite().nonnegative() }).parse(await res.json());
+  const parsed = z.object({
+    text: z.string(),
+    usage: z.object({ type: z.literal("duration"), seconds: z.number().finite().nonnegative() }),
+  }).parse(await res.json());
   // Never put provider output or audio into logs. The router records the real billed duration.
-  return { data: parsed.text.trim(), usage: { inputTokens: Math.ceil(parsed.duration), outputTokens: 0 } };
+  return { data: parsed.text.trim(), usage: { inputTokens: Math.ceil(parsed.usage.seconds), outputTokens: 0 } };
 }

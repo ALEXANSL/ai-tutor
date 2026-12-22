@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { LIGHT_MODEL } from "@/server/ai/model-upgrades";
 import { callStructured } from "@/server/ai/router";
 import { AiNotConfiguredError } from "@/server/ai/types";
 import { scenarioErrorText } from "./errors";
@@ -16,7 +17,7 @@ export const SCENARIO_SERIES = "scenario.series";
 export const SCENARIO_WORK = "scenario.write";
 /** Cheap independent check of each script (GPT-4.1 mini). */
 const CHECK_ROLE = "scenario_script";
-const CHECK_MODEL = "gpt-4.1-mini";
+const CHECK_MODEL = LIGHT_MODEL;
 /** Alex 2026-12-08: GPT-4.1 mini wrote little-kid fairy tales and invented «legends»; plans and scripts now use GPT-5.4. */
 const ROLE = "scenario_writer";
 const MODEL = "gpt-5.4";
@@ -80,13 +81,13 @@ async function sharedRules(familyId: string) {
 async function ensureConfig(familyId: string) {
   const client = createServiceClient();
   const prices = await client.from("model_prices").upsert([
-    { provider: "openai", model: CHECK_MODEL, input_usd_per_mtok: 0.4, output_usd_per_mtok: 1.6, cache_read_usd_per_mtok: 0.1, notes: "Initial GPT-4.1 mini public list-price estimate ($/1M tokens); preserve existing prices. Verify against provider billing." },
+    { provider: "openai", model: CHECK_MODEL, input_usd_per_mtok: 0.1, output_usd_per_mtok: 0.5, cache_read_usd_per_mtok: 0.01, notes: "GPT-6 Luna list price checked 2026-12-22 ($/1M tokens)." },
     { provider: "openai", model: MODEL, input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "Existing verified GPT-5.4 price; preserve owner overrides." },
     { provider: "anthropic", model: WRITER_FALLBACK, input_usd_per_mtok: 4, output_usd_per_mtok: 20, cache_read_usd_per_mtok: 0.2, notes: "docs/03 2.1" },
   ], { onConflict: "provider,model", ignoreDuplicates: true });
   if (prices.error) throw new AiNotConfiguredError("scenario_price_setup");
   const { error } = await client.from("model_routes").upsert([
-    { family_id: familyId, role: CHECK_ROLE, primary_provider: "openai", primary_model: CHECK_MODEL, params: { max_tokens: 4_000, timeout_ms: 90_000, budget_policy: "defer" } },
+    { family_id: familyId, role: CHECK_ROLE, primary_provider: "openai", primary_model: CHECK_MODEL, params: { max_tokens: 4_000, effort: "none", timeout_ms: 90_000, budget_policy: "defer" } },
     { family_id: familyId, role: ROLE, primary_provider: "openai", primary_model: MODEL, params: { max_tokens: 16_000, effort: "low", timeout_ms: WRITER_TIMEOUT_MS, budget_policy: "defer" } },
   ], { onConflict: "family_id,role", ignoreDuplicates: true });
   if (error) throw new AiNotConfiguredError("scenario_route_setup");

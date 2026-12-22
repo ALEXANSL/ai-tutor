@@ -4,6 +4,9 @@ import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
 import { askTopicChat, getOrCreateTopicChat } from "@/server/lessons/chat";
 import { askFriendChat } from "@/server/lessons/friendChat";
+import { TUTOR_VOICE } from "@/lib/tutor-voice";
+import { isElevenLabsVoiceId } from "@/server/ai/providers/elevenlabs";
+import { narrationDeps } from "@/server/lessons/narration";
 import { callAudio, transcribeAudio } from "@/server/ai/router";
 import { getBudgetState } from "@/server/ai/store";
 import { getServerSecret } from "@/server/env";
@@ -45,10 +48,10 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     await budgetAllowed(actor.familyId);
     await ensureLessonVoiceConfig(actor.familyId);
     const gender = await getTutorGender(actor.familyId, actor.child);
-    let voiceId = gender === "m" ? "onyx" : "shimmer";
+    let voiceId: string = TUTOR_VOICE[gender];
     if (actor.child.tutor_voice_id) {
       const { data } = await scope.select("tutor_voices", "provider,provider_voice_id").eq("id", actor.child.tutor_voice_id).maybeSingle<{ provider: string; provider_voice_id: string }>();
-      if (data?.provider === "openai" && ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse", "marin", "cedar"].includes(data.provider_voice_id)) voiceId = data.provider_voice_id;
+      if (data?.provider === "elevenlabs" && isElevenLabsVoiceId(data.provider_voice_id)) voiceId = data.provider_voice_id;
     }
     // S46: a friend-chat target already names the (ownership-checked by
     // `contextFor` above) chat it belongs to — several now exist per child,
@@ -126,7 +129,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
     catch { return { text, message, audio: null, endConversation: true, endReason: safetyEnd ? "safety" : "inactive" }; }
     let speech = null;
     try {
-      speech = (await callAudio("voice_reply", { text: message.content, voiceId: String(lease.target.voiceId ?? "shimmer"), instructions: "Говори тепло й природно українською, як уважний репетитор. Не додавай слів до наданого тексту." }, ctx)).result;
+      speech = (await callAudio("voice_reply", { text: message.content, voiceId: String(lease.target.voiceId ?? TUTOR_VOICE.m) }, ctx, narrationDeps())).result;
     } catch { /* The moderated answer remains in the text transcript. */ }
     // TTS may finish after a stop, navigation, archival or budget change.
     // Never return audio from a turn that no longer has authorization.

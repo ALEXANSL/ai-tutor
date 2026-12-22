@@ -2,8 +2,9 @@ import "server-only";
 import type { z } from "zod";
 import { estimateCostUsd, fallbackOf, selectModel } from "./policy";
 import { anthropicStructured, anthropicVisionStructured } from "./providers/anthropic";
-import { openaiEmbed, openaiStructured, openaiTts, openaiTranscribe } from "./providers/openai";
+import { openaiEmbed, openaiStructured, openaiTranscribe } from "./providers/openai";
 import { elevenlabsTts } from "./providers/elevenlabs";
+import { geminiTts } from "./providers/gemini-tts";
 import * as store from "./store";
 import {
   AiNotConfiguredError,
@@ -88,11 +89,8 @@ export const defaultRouterDeps: RouterDeps = {
     structured: { anthropic: (req) => anthropicStructured(req), openai: (req) => openaiStructured(req) },
     embed: { openai: (req) => openaiEmbed(req) },
     vision: { anthropic: (req) => anthropicVisionStructured(req), openai: (req) => openaiStructured(req) },
-    // No `gemini` adapter yet (ADR-025's alternative/fallback provider) — the
-    // `passive_narration` route's fallback stays inert until one is added
-    // (documented in the seed migration), same caveat pattern already used
-    // elsewhere for an unconfirmed reserve provider.
-    audio: { openai: (req) => openaiTts(req), elevenlabs: (req) => elevenlabsTts(req) },
+    // D-252: OpenAI's Speech API closes on 2027-01-06, so it is no longer an audio provider.
+    audio: { elevenlabs: (req) => elevenlabsTts(req), gemini: (req) => geminiTts(req) },
     transcription: { openai: (req) => openaiTranscribe(req) },
   },
   now: () => Date.now(),

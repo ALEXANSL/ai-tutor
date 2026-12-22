@@ -53,7 +53,7 @@ describe("narrationDeps (ADR-049: ElevenLabs first, family route as fallback)", 
     expect(narrationDeps(() => null)).toBeUndefined();
   });
 
-  it("puts ElevenLabs first and keeps OpenAI as the fallback when the key is set", async () => {
+  it("puts ElevenLabs first and keeps the family route as the fallback when the key is set", async () => {
     const deps = narrationDeps((name) => (name === "ELEVENLABS_API_KEY" ? "k" : null), base)!;
     const route = await deps.loadRoute("f", "passive_narration");
     expect(route).toMatchObject({ primary_provider: "elevenlabs", primary_model: "eleven_multilingual_v2", fallback_provider: "openai", fallback_model: "gpt-4o-mini-tts", economy_model: null });
