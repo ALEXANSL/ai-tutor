@@ -3,8 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { VoiceTarget, VoiceTurn } from "@/lib/voice";
-const f = vi.hoisted(() => ({ ask: vi.fn(), voice: null as null | { onTurn: (turn: VoiceTurn) => void; onActiveChange?: (active: boolean) => void } }));
+const f = vi.hoisted(() => ({ ask: vi.fn(), history: vi.fn(), voice: null as null | { onTurn: (turn: VoiceTurn) => void; onActiveChange?: (active: boolean) => void } }));
 vi.mock("@/app/actions/lesson", () => ({ askTopicChatAction: f.ask }));
+vi.mock("@/app/actions/lesson-hub", () => ({ lessonHistoryAction: f.history }));
 vi.mock("./VoiceConversation", () => ({ VoiceConversation: (props: typeof f.voice) => { f.voice = props; return <button type="button" onClick={() => props?.onActiveChange?.(true)}>Поговорити голосом</button>; } }));
 vi.mock("@/components/shared/MathText", () => ({ MathText: ({ text }: { text: string }) => <span>{text}</span> }));
 import { LessonVoicePanel } from "./LessonVoicePanel";
@@ -78,4 +79,14 @@ it("attaches at most two printed page selectors and keeps them on an API failure
   expect(f.ask).toHaveBeenCalledWith(null, "literature", "topic", question, target, { printedPages: [10, 20] });
   expect(container.querySelector("textarea")?.value).toBe(question);
   expect(container.textContent).toContain("Сторінка недоступна");
+});
+
+it("on the lesson screen shows earlier turns and puts a ready question into the field without sending it", async () => {
+  f.history.mockResolvedValue([{ text: "Хто автор?", message: { ...message, id: "earlier", content: "Вороний." }, audio: null }]);
+  await act(async () => root.render(<LessonVoicePanel target={target} textChat={{ subjectId: "literature", topicId: "topic" }} hub={{ starters: ["Поясни простіше"] }} />));
+  expect(container.textContent).toContain("Вороний.");
+  expect(container.textContent).not.toContain("Домашнє завдання");
+  act(() => { [...container.querySelectorAll("button")].find(button => button.textContent === "Поясни простіше")!.click(); });
+  expect(container.querySelector("textarea")?.value).toBe("Поясни простіше");
+  expect(f.ask).not.toHaveBeenCalled();
 });
