@@ -7,7 +7,7 @@ vi.mock("@/server/drive/google", () => ({ isValidDriveId: () => true, downloadFi
 vi.mock("@/server/drive/service", () => ({ getDriveToken: async () => async () => "test" }));
 vi.mock("./store", () => ({ readLibrarySettings: f.settings, SETTINGS_TYPE: "audiobook.book", documentId: (v: string) => v, defaultLibrarySettings: { author: "", printedOffset: 0, printedConfirmed: false, chapters: [] } }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: f.scope }));
-import { physicalRange, originalBookText, loadAudioSource, selectedAudioParagraph, libraryBook } from "./library";
+import { physicalRange, originalBookText, loadAudioSource, selectedAudioParagraph, libraryBook, libraryCatalog } from "./library";
 beforeEach(() => { vi.clearAllMocks(); f.meta.mockResolvedValue({ id: materialId, driveFileId: "file", title: "Тестова книга", name: "test.epub", format: "epub", pageCount: 2 }); f.settings.mockResolvedValue(bookFixture.settings); const builder = { eq: () => builder, order: () => builder, limit: () => builder, returns: async () => ({ data: [], error: null }) }; f.scope.mockReturnValue({ select: () => builder }); });
 it("maps print pages only with verified offset and rejects invalid bounds or EPUB print requests", () => {
   expect(physicalRange({ from: 23, to: 45, numbering: "printed" }, bookFixture)).toEqual({ from: 27, to: 49 });
@@ -52,4 +52,17 @@ it("prepares all selected source text with a visible review note when the paragr
   f.scope.mockReturnValue({ select: (table: string) => { const chain = { eq: () => chain, order: () => chain, limit: () => chain, returns: async () => ({ data: table === "topics" ? [{ id: "paragraph", title: "§16. Інше формулювання теми", page_from: 1, page_to: 1 }] : [], error: null }) }; return chain; } });
   const result = await loadAudioSource(familyId, { ...requestFixture, from: 1, to: 1, paragraphId: "paragraph" });
   expect(result.paragraphs.map(p=>p.text).join(" ")).toContain("Every supplied line must remain"); expect(result.notes).toContain("ВЕСЬ текст");
+});
+
+it("keeps technical files and duplicates in the parent catalog without hiding distinct ZIP chapters", async () => {
+  const base = { name: "Матеріал.pdf", format: "pdf", drive_md5: "same", source_subpath: "" };
+  const materials = [{ ...base, id: "a" }, { ...base, id: "b" }, { ...base, id: "c", source_subpath: "part2" },
+    { id: "d", name: "README.md", format: "manual" }];
+  f.scope.mockReturnValue({ select: (table: string) => {
+    const chain = { is: () => chain, neq: () => chain, eq: () => chain, order: () => chain,
+      range: () => chain, returns: async () => ({ data: table === "materials" ? materials : [] }) };
+    return chain;
+  } });
+  expect((await libraryCatalog(familyId)).map(book => book.id)).toEqual(["a", "c"]);
+  expect(await libraryCatalog(familyId, "", true)).toHaveLength(4);
 });

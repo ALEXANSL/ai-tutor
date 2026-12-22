@@ -35,12 +35,12 @@ export async function commandAudioPartAction(raw: unknown) {
 }
 export async function saveLibrarySettingsAction(rawId: string, raw: unknown) {
   const { familyId } = await requireParentAccess();
-  try { const id = uuid.parse(rawId); const settings = librarySettingsSchema.parse(raw); const book = await libraryBook(familyId, id); if (!book) throw new Error("Книгу не знайдено."); if (book.format === "epub" && settings.printedConfirmed) throw new Error("EPUB не має сталої нумерації друкованих сторінок."); if (book.pages && settings.chapters.some(c => c.to > book.pages!)) throw new Error("Розділ виходить за межі книги."); await saveLibrarySettings(familyId, id, { ...settings, chaptersOverride: true }); revalidatePath(`/parent/library/books/${id}`); revalidatePath("/library", "layout"); return { status: "ok" as const }; }
+  try { const id = uuid.parse(rawId); const settings = librarySettingsSchema.parse(raw); const book = await libraryBook(familyId, id); if (!book) throw new Error("Книгу не знайдено."); if (book.format === "epub" && settings.printedConfirmed) throw new Error("EPUB не має сталої нумерації друкованих сторінок."); if (book.pages && settings.chapters.some(c => c.to > book.pages!)) throw new Error("Розділ виходить за межі книги."); await saveLibrarySettings(familyId, id, { ...settings, chaptersOverride: true }); revalidatePath("/parent/library"); revalidatePath(`/parent/library/books/${id}`); revalidatePath("/library", "layout"); return { status: "ok" as const }; }
   catch (error) { return { status: "error" as const, message: safeError(error) }; }
 }
 export async function refreshEpubOutlineAction(rawId: string) {
   const { familyId } = await requireParentAccess();
-  try { const id = uuid.parse(rawId); const book = await libraryBook(familyId, id); if (!book || book.format !== "epub") throw new Error("Ця дія доступна для EPUB."); const extraction = await originalBookText(familyId, id); const chapters = extraction.units.map(u => ({ title: u.locator || `Розділ ${u.page}`, from: u.page, to: u.page })); await saveLibrarySettings(familyId, id, librarySettingsSchema.parse({ ...book.settings, chaptersOverride: true, chapters })); revalidatePath(`/parent/library/books/${id}`); return { status: "ok" as const, chapters }; }
+  try { const id = uuid.parse(rawId); const book = await libraryBook(familyId, id); if (!book || book.format !== "epub") throw new Error("Ця дія доступна для EPUB."); const extraction = await originalBookText(familyId, id); const chapters = extraction.units.map(u => ({ title: u.locator || `Розділ ${u.page}`, from: u.page, to: u.page })); await saveLibrarySettings(familyId, id, librarySettingsSchema.parse({ ...book.settings, chaptersOverride: true, chapters })); revalidatePath("/parent/library"); revalidatePath(`/parent/library/books/${id}`); return { status: "ok" as const, chapters }; }
   catch (error) { return { status: "error" as const, message: safeError(error) }; }
 }
 const point = z.object({ segment: z.number().int().min(0).max(100), seconds: z.number().min(0).max(3600) });
@@ -56,11 +56,11 @@ export async function libraryTextSearchAction(raw: string) {
   const { familyId } = await requireLessonAccess(); const query = z.string().trim().min(2).max(200).parse(raw);
   const { forFamily } = await import("@/server/db/family-scope"); const { buildTsQuery } = await import("@/server/search/query");
   const tsquery = buildTsQuery(query);
-  let search = forFamily(familyId).select("chunks", "material_id,page,locator,text,materials!inner(title,name,owner_family_id,removed_at)").eq("materials.owner_family_id", familyId).is("materials.removed_at", null);
+  let search = forFamily(familyId).select("chunks", "material_id,page,locator,text,materials!inner(owner_family_id,removed_at)").eq("materials.owner_family_id", familyId).is("materials.removed_at", null);
   search = tsquery ? search.textSearch("tsv", tsquery, { config: "simple" }) : search.ilike("text", `%${query.replace(/[\\%_]/g, "\\$&")}%`);
-  const { data, error } = await search.order("ordinal").limit(12).returns<{ material_id: string; page: number | null; locator: string | null; text: string; materials: { title: string | null; name: string } }[]>();
+  const { data, error } = await search.order("ordinal").limit(12).returns<{ material_id: string; page: number | null; locator: string | null; text: string }[]>();
   if (error) throw new Error("Пошук тимчасово недоступний.");
-  return (data ?? []).map(r => ({ materialId: r.material_id, title: r.materials.title || r.materials.name, page: r.page, locator: r.locator, snippet: r.text.slice(0, 500) }));
+  return (data ?? []).map(r => ({ materialId: r.material_id, title: "Матеріал", page: r.page, locator: r.locator, snippet: r.text.slice(0, 500) }));
 }
 
 export async function audioLessonOptionsAction(rawId: string) {

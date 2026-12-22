@@ -1,4 +1,5 @@
 import "server-only";
+import { libraryLabel, searchLabel, type LibrarySource } from "@/lib/library-shelves";
 import { unzipSync } from "fflate";
 import { forFamily } from "@/server/db/family-scope";
 import { getBookMaterialMeta } from "@/server/books/reader";
@@ -26,7 +27,7 @@ export async function libraryBook(familyId: string, id: string): Promise<Library
     const to = meta.format === "pdf" && next?.page_from && next.page_from >= topic.page_from! && next.page_from <= topic.page_to! + 1 ? next.page_from : topic.page_to!;
     return { id: topic.id, title: topic.title, from: topic.page_from!, to };
   });
-  return { id, title: meta.title || meta.name, author: settings.author, format: meta.format, pages: meta.pageCount, settings, paragraphs, chapters: settings.chaptersOverride || settings.chapters.length ? settings.chapters : (sections.data ?? []).filter(s => s.page_from && s.page_to).map(s => ({ title: s.title, from: s.page_from!, to: s.page_to! })) };
+  return { id, ...libraryLabel(meta, settings), author: settings.author, format: meta.format, pages: meta.pageCount, settings, paragraphs, chapters: settings.chaptersOverride || settings.chapters.length ? settings.chapters : (sections.data ?? []).filter(s => s.page_from && s.page_to).map(s => ({ title: s.title, from: s.page_from!, to: s.page_to! })) };
 
 }
 async function catalogRows<T>(familyId: string, table: string, columns: string) {
@@ -41,17 +42,27 @@ async function catalogRows<T>(familyId: string, table: string, columns: string) 
   }
   throw new Error("Бібліотека завелика для цього перегляду.");
 }
-export async function libraryCatalog(familyId: string, query = ""): Promise<LibraryBook[]> {
+export async function libraryCatalog(familyId: string, query = "", parent = false): Promise<LibraryBook[]> {
   const [materials, settingsRows, sections] = await Promise.all([
-    catalogRows<{ id: string; title: string | null; name: string; format: string; page_count: number | null }>(familyId, "materials", "id,title,name,format,page_count"),
+    catalogRows<LibrarySource & { id: string; page_count: number | null; drive_md5: string | null; source_subpath: string; mime: string }>(familyId, "materials", "id,title,name,format,page_count,kind,grade,drive_md5,source_subpath,mime,subject:subjects!subject_id(name_uk)"),
     catalogRows<{ id: string; payload: LibrarySettings }>(familyId, "jobs", "id,payload"),
     catalogRows<{ id: string; material_id: string; title: string; page_from: number | null; page_to: number | null; sort_order: number }>(familyId, "material_sections", "id,material_id,title,page_from,page_to,sort_order"),
   ]);
   const settingsById = new Map(settingsRows.map(row => [row.id, row.payload]));
   const sectionsByBook = new Map<string, LibrarySettings["chapters"]>();
   for (const row of sections.sort((a, b) => a.sort_order - b.sort_order)) if (row.page_from && row.page_to) { const list = sectionsByBook.get(row.material_id) ?? []; list.push({ title: row.title, from: row.page_from, to: row.page_to }); sectionsByBook.set(row.material_id, list); }
-  const books = materials.map(row => { const settings = settingsById.get(documentId(`${familyId}:library:${row.id}`)) ?? defaultLibrarySettings; return { id: row.id, title: row.title || row.name, format: row.format, pages: row.page_count, author: settings.author, settings, chapters: settings.chaptersOverride || settings.chapters.length ? settings.chapters : sectionsByBook.get(row.id) ?? [] }; });
-  const q = query.trim().toLocaleLowerCase("uk"); return books.filter(b => !q || [b.title, b.author, ...b.chapters.map(c => c.title)].join(" ").toLocaleLowerCase("uk").includes(q));
+  const seen = new Set<string>();
+  const books = materials.filter(row => {
+    if (parent) return true;
+    if (row.mime === "text/markdown" || /\.md$/iu.test(row.name)) return false;
+    // Only collapse exact reuploads. Keep separate ZIP chapters and custom editions.
+    if (!row.drive_md5 || settingsById.has(documentId(familyId + ":library:" + row.id))) return true;
+    const key = JSON.stringify([row.drive_md5, row.source_subpath, row.subject, row.grade, row.kind]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(row => { const settings = settingsById.get(documentId(`${familyId}:library:${row.id}`)) ?? defaultLibrarySettings; return { id: row.id, ...libraryLabel(row, settings), ...(parent ? { originalName: row.name } : {}), format: row.format, pages: row.page_count, author: settings.author, settings, chapters: settings.chaptersOverride || settings.chapters.length ? settings.chapters : sectionsByBook.get(row.id) ?? [] }; });
+  const q = query.trim().toLocaleLowerCase("uk"); return books.filter(b => !q || q.split(/\s+/).every(term => [searchLabel(b), b.originalName].join(" ").toLocaleLowerCase("uk").includes(term)));
 }
 export async function originalBookText(familyId: string, id: string, range?: { from: number; to: number }): Promise<Extraction> {
   const meta = await getBookMaterialMeta(familyId, id);
