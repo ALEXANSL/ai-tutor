@@ -154,3 +154,18 @@ it("shows a loading cover instead of a bare black box while the slide is on its 
     vi.unstubAllGlobals();
   }
 });
+
+it("opens at the saved slide, reports slides and tells when the last one was heard", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const container = document.createElement("div"), root = createRoot(container), onSlide = vi.fn(), onFinished = vi.fn();
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["А", "Б", "В"]} start={1} onSlide={onSlide} onFinished={onFinished} />));
+    expect(container.querySelector("canvas")?.getAttribute("aria-label")).toBe("Слайд 2");
+    await act(async () => container.querySelectorAll<HTMLButtonElement>("nav button")[1]!.click());
+    expect(onSlide.mock.calls).toEqual([[1], [2]]);
+    expect(onFinished).not.toHaveBeenCalled();
+    await act(async () => container.querySelector("audio")!.dispatchEvent(new Event("ended")));
+    expect(onFinished).toHaveBeenCalledOnce();
+  } finally { act(() => root.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});

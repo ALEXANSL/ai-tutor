@@ -17,8 +17,9 @@ function savedSound(): Sound | null {
 }
 export const SLIDE_BREATH_MS = 700;
 
-export function DeckPlayer({ id, scripts, preview = false, version }: { id: string; scripts: string[]; preview?: boolean; version?: number }) {
-  const [index, setIndex] = useState(0), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
+/** `start`: the slide to open first; `onSlide`: every slide shown; `onFinished`: the last slide was heard to the end. */
+export function DeckPlayer({ id, scripts, preview = false, version, start = 0, onSlide, onFinished }: { id: string; scripts: string[]; preview?: boolean; version?: number; start?: number; onSlide?: (index: number) => void; onFinished?: () => void }) {
+  const [index, setIndex] = useState(start), [drawn, setDrawn] = useState(-1), [error, setError] = useState("");
   const [explanations, setExplanations] = useState<Record<number, { text?: string; error?: string }>>({});
   const [openExplanation, setOpenExplanation] = useState<number | null>(null);
   const explaining = useRef(new Set<number>());
@@ -53,6 +54,9 @@ export function DeckPlayer({ id, scripts, preview = false, version }: { id: stri
     try { localStorage.setItem(SOUND_KEY, JSON.stringify(sound.current)); } catch { /* private mode: keep it for this visit */ }
   }
   // D-147: a short breath between slides, so a sentence does not seem cut off by the next slide.
+  const slideShown = useRef(onSlide);
+  useEffect(() => { slideShown.current = onSlide; }, [onSlide]);
+  useEffect(() => { slideShown.current?.(index); }, [index]);
   const nextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (nextTimer.current) clearTimeout(nextTimer.current); }, []);
   // Alex 2026-12-21 (voice heard twice): a slide's <audio> that React removes (next slide, leaving
@@ -212,7 +216,7 @@ export function DeckPlayer({ id, scripts, preview = false, version }: { id: stri
     </div>
     <audio key={`voice-${index}`} ref={attachAudio} onVolumeChange={onVolumeChange} preload="metadata" className="hidden" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onDurationChange={e => setDur(e.currentTarget.duration || 0)}
-      onEnded={() => { setPlaying(false); if (auto && index + 1 < scripts.length) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
+      onEnded={() => { setPlaying(false); if (index + 1 === scripts.length) onFinished?.(); else if (auto) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}
     {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;
