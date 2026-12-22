@@ -217,7 +217,7 @@ it("shows parent feedback and old slide references to all roles including the re
 });
 
 describe("maths modules (D-159)", () => {
-  const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }];
+  const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }, { note: "Відповідь: 4000 грн", tex: "" }];
   const noSketch = { svg: "", labels: [] };
   const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "", sketch: noSketch };
   beforeEach(() => {
@@ -232,6 +232,7 @@ describe("maths modules (D-159)", () => {
     expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
     expect(f.call.mock.calls[2]![1].system).toContain("Формат «Розв’язування задач»");
     expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
+    expect(JSON.parse(f.call.mock.calls[2]![1].prompt).workedExamples).toBe(deck.generated!.source);
     expect(JSON.parse(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
     const team = deck.generated!.team!;
     expect(team.script!.slides[0]!.board).toEqual(board);
@@ -242,6 +243,17 @@ describe("maths modules (D-159)", () => {
       // D-165: a problem without a drawing is sent back too (slide 2 shows the textbook figure).
       expect.objectContaining({ slide: 1, problem: expect.stringContaining("без рисунка") }),
     ]);
+    expect(deck.generated!.plan).toBeUndefined();
+  });
+
+  it("does not accept an editor pass that removes all worked calculations (#414)", async () => {
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    answers["deck.editor"] = { slides: deck.generated!.team!.draft!.slides.map(s => ({ ...(s as object), board: [], sketch: noSketch })) };
+    await step();
+    expect(deck.generated!.team!.review!.fixes[0]!.problem).toContain("розв’язання");
+    expect(deck.generated!.plan).toBeUndefined();
+    await expect(step()).rejects.toThrow(/розв’язання/);
     expect(deck.generated!.plan).toBeUndefined();
   });
 

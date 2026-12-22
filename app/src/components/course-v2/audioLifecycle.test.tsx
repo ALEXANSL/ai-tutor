@@ -4,8 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 
-const actions = vi.hoisted(() => ({ math: vi.fn(), literature: vi.fn(), literatureV3: vi.fn(), explainMath: vi.fn(), explainLiterature: vi.fn(), ask: vi.fn() }));
-vi.mock("@/app/actions/math-course-v2", () => ({ narrateMathCourseV2Action: actions.math, explainMathCourseV2Action: actions.explainMath, revealExerciseSolutionAction: vi.fn() }));
+const actions = vi.hoisted(() => ({ solution: vi.fn(), math: vi.fn(), literature: vi.fn(), literatureV3: vi.fn(), explainMath: vi.fn(), explainLiterature: vi.fn(), ask: vi.fn() }));
+vi.mock("@/app/actions/math-course-v2", () => ({ narrateMathCourseV2Action: actions.math, explainMathCourseV2Action: actions.explainMath, revealExerciseSolutionAction: actions.solution }));
 vi.mock("@/app/actions/literature-course-v2", () => ({ narrateLiteratureV2Action: actions.literature, explainLiteratureV2Action: actions.explainLiterature, revealLiteratureV2TaskHelpAction: vi.fn() }));
 vi.mock("@/app/actions/literature-v3", () => ({ narrateLiteratureV3Action: actions.literatureV3, saveReadingPositionAction: vi.fn() }));
 vi.mock("@/app/actions/lesson", () => ({ askTopicChatAction: actions.ask }));
@@ -60,10 +60,10 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
 });
-function render(kind: Kind, longText?: string) {
+function render(kind: Kind, longText?: string, withExercise = false) {
   const common = { id: "lesson", subjectId: "subject", topicId: "topic", title: "Урок", packageTitle: "Підручник", objectives: [], kind: "lesson", status: "ready", exercises: [], quizQuestions: [], definitions: [], tasks: [] };
   if (kind === "math") {
-    const lesson = { ...common, screens: [1, 2].map((id) => ({ id: `step-${id}`, title: `Крок ${id}`, displayMd: `Текст ${id}`, narration: `Озвучка ${id}` })) };
+    const lesson = { ...common, exercises: withExercise ? [{ id: "ex", exerciseKey: "ex", originalNumber: "5", assets: [], displayMd: "Чверть від 40", narration: "Задача" }] : [], screens: [1, 2].map((id) => ({ id: `step-${id}`, title: `Крок ${id}`, displayMd: `Текст ${id}`, narration: `Озвучка ${id}` })) };
     act(() => root!.render(<MathCourseV2LessonScreen lesson={lesson as unknown as ComponentProps<typeof MathCourseV2LessonScreen>["lesson"]} packageLessons={[]} />));
   } else if (kind === "literature") {
     const lesson = { ...common, screens: [1, 2].map((id) => ({ id: `step-${id}`, assets: [], content: { display: `Текст ${id}`, tts: { text: `Озвучка ${id}` } } })) };
@@ -175,4 +175,50 @@ it("uses separate cache fields for long V3 narration and reads its tail",async()
  expect(actions.literatureV3.mock.calls[0]![0].field).toBe("tts:part:0");
  for(let index=0;index<audios.length;index++)await act(async()=>audios[index]!.dispatchEvent(new Event("ended")));
  expect(actions.literatureV3.mock.calls.map(call=>call[0].text).join("")).toBe(text);expect(actions.literatureV3.mock.calls.at(-1)![0].field).not.toBe("tts:part:0");
+});
+
+describe("Math V2 worked examples (#414)", () => {
+  const solution = { status: "ok", result: { hint: "Поділи на чотири", parts: [
+    { label: "а", stepsMd: ["40 : 4 = 10", "10 × 4 = 40"], answerMd: "10 яблук" },
+  ] } };
+  it("offers the solution immediately but only loads it on request", async () => {
+    actions.solution.mockResolvedValue(solution);
+    render("math", undefined, true);
+    expect(actions.solution).not.toHaveBeenCalled();
+    await click("Показати розв'язання");
+    expect(actions.solution).toHaveBeenCalledWith({ exerciseId: "ex" });
+    expect(container.textContent).toContain("40 : 4 = 10");
+    expect(container.textContent).toContain("10 × 4 = 40");
+    expect(container.textContent).toContain("10 яблук");
+    await click("Сховати розв'язання");
+    expect(container.textContent).not.toContain("10 яблук");
+    await click("Показати розв'язання");
+    expect(actions.solution).toHaveBeenCalledOnce();
+  });
+  it("does not reveal the answer for a missing hint", async () => {
+    actions.solution.mockResolvedValueOnce({ ...solution, result: { ...solution.result, hint: "" } });
+    render("math", undefined, true);
+    await click("💡 Підказка");
+    expect(container.textContent).toContain("немає підказки");
+    expect(container.textContent).not.toContain("10 яблук");
+  });
+  it("allows a retry after a failed request", async () => {
+    actions.solution.mockResolvedValueOnce({ status: "error", message: "Спробуй ще раз" }).mockResolvedValueOnce(solution);
+    render("math", undefined, true);
+    await click("Показати розв'язання");
+    expect(container.textContent).toContain("Спробуй ще раз");
+    await click("Показати розв'язання");
+    expect(container.textContent).toContain("10 яблук");
+    expect(container.textContent).not.toContain("Спробуй ще раз");
+  });
+  it("still lets the child choose only a hint before revealing the steps", async () => {
+    actions.solution.mockResolvedValue(solution);
+    render("math", undefined, true);
+    await click("💡 Підказка");
+    expect(container.textContent).toContain("Поділи на чотири");
+    expect(container.textContent).not.toContain("10 яблук");
+    await click("Показати розв'язання");
+    expect(container.textContent).toContain("10 яблук");
+    expect(actions.solution).toHaveBeenCalledOnce();
+  });
 });

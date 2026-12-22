@@ -317,20 +317,27 @@ function ExerciseCard({
   onFocusTarget: (target: VoiceTarget) => void;
 }) {
   const [revealed, setRevealed] = useState<{ hint: string; parts: { label: string; stepsMd: string[]; answerMd: string }[]; sourceIssueWarning: string | null } | null>(null);
-  // D-180 task_rules (Alex 2026-12-09, soft): the hint comes first, the full solution only after it.
-  // Never a lock: the child can open the solution right after the hint or skip the task.
+  // #414: keep the hint first, but make both actions discoverable before loading.
   const [showSolution, setShowSolution] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function reveal() {
+  async function reveal(full: boolean) {
     setBusy(true);
     setError(null);
     try {
       const res = await revealExerciseSolutionAction({ exerciseId: exercise.id });
       if (res.status === "ok") {
+        if (!full && !res.result.hint.trim()) {
+          setError("Для цієї вправи немає підказки. Можеш відкрити розв’язання.");
+          return;
+        }
+        if (!res.result.parts.length) {
+          setError("Розбір цієї вправи ще не готовий.");
+          return;
+        }
         setRevealed(res.result);
-        if (!res.result.hint.trim()) setShowSolution(true);
+        setShowSolution(full);
       }
       else setError(res.message);
     } catch (e) {
@@ -359,15 +366,15 @@ function ExerciseCard({
         <ListenButton refTable="course_v2_exercises" refId={exercise.id} field="narration" text={exercise.narration} />
         <ExplainButton subjectId={subjectId} topicId={topicId} stepText={exercise.displayMd} refTable="course_v2_exercises" refId={exercise.id} />
         {!revealed && (
-          <button type="button" onClick={reveal} disabled={busy} className="min-h-9 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold disabled:opacity-60">
+          <button type="button" onClick={() => reveal(false)} disabled={busy} className="min-h-12 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold disabled:opacity-60">
             {busy ? "…" : "💡 Підказка"}
           </button>
         )}
-        {revealed && !showSolution && (
-          <button type="button" onClick={() => setShowSolution(true)} className="min-h-9 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold">
-            Показати розв&apos;язання
-          </button>
-        )}
+        <button type="button" disabled={busy} aria-expanded={showSolution}
+          onClick={() => revealed ? setShowSolution(!showSolution) : void reveal(true)}
+          className="min-h-12 rounded-full border-2 border-line bg-surface px-4 text-sm font-bold disabled:opacity-60">
+          {showSolution ? "Сховати розв'язання" : "Показати розв'язання"}
+        </button>
         {textbook && (
           <OpenTextbookPageButton materialId={textbook.materialId} title={textbook.title} pageCount={textbook.pageCount} page={exercise.printedPage} numberKeywordHint="вправа" />
         )}
@@ -377,7 +384,7 @@ function ExerciseCard({
           {error}
         </p>
       )}
-      {revealed && !showSolution && (
+      {revealed && !showSolution && revealed.hint.trim() && (
         <div className="mt-2 rounded-xl border border-line bg-surface-alt p-2.5 text-sm">
           <p className="font-bold">💡 Підказка</p>
           <MathText text={revealed.hint} />
@@ -391,13 +398,13 @@ function ExerciseCard({
           {revealed.parts.map((p, i) => (
             <div key={i} className="mb-2">
               {p.label && <p className="font-bold">{p.label})</p>}
-              <ul className="list-disc pl-5">
+              <ol className="list-decimal pl-5">
                 {p.stepsMd.map((s, j) => (
                   <li key={j}>
                     <MathText text={s} />
                   </li>
                 ))}
-              </ul>
+              </ol>
               <p className="font-bold">
                 Відповідь: <MathText text={p.answerMd} />
               </p>
