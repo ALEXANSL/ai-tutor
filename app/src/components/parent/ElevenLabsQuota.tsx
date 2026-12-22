@@ -12,6 +12,6 @@ export async function ElevenLabsQuota({ compact = false }: { compact?: boolean }
   if (compact && !low) return null;
   return <p role={low ? "alert" : "status"} className={`text-sm ${low ? "font-bold text-p-danger" : ""}`}>
     Голос ElevenLabs: залишилось {thousands(quota.left)} із {thousands(quota.limit)} символів цього місяця (≈ {lessons} {lessons === 1 ? "урок" : lessons >= 2 && lessons <= 4 ? "уроки" : "уроків"}){reset ? `, оновиться ${reset}` : ""}.
-    {low ? " Коли символів не вистачить на урок, його озвучить запасний голос OpenAI, а на сторінці уроку з’явиться попередження і кнопка переозвучити голосом ElevenLabs після поповнення." : ""}
+    {low ? " Коли символів не вистачить на урок, його озвучить запасний голос Gemini, а на сторінці уроку з’явиться попередження і кнопка переозвучити голосом ElevenLabs після поповнення." : ""}
   </p>;
 }

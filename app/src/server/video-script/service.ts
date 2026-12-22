@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { LIGHT_MODEL, upgradeRoute } from "@/server/ai/model-upgrades";
 import { callStructured } from "@/server/ai/router";
 import { loadPrice } from "@/server/ai/store";
 import { AiNotConfiguredError } from "@/server/ai/types";
@@ -10,7 +11,7 @@ import type { ModelRoute } from "@/server/ai/types";
 import type { VideoLessonSource } from "./source";
 
 const ROLE = "lesson_video_script";
-const MODEL = "gpt-4.1-mini";
+const MODEL = LIGHT_MODEL;
 const BUCKET = "lesson_video_scripts";
 export const videoOptionsSchema = z.object({ minutes: z.number().int().min(2).max(12), notes: z.string().trim().max(1200) });
 export const SYSTEM = `Ти готуєш точний український сценарій відеоуроку для школяра, який дорослий перенесе у Pictory.
@@ -23,17 +24,18 @@ export const SYSTEM = `Ти готуєш точний український с�
 export async function ensureVideoScriptConfig(familyId: string): Promise<void> {
   const client = createServiceClient();
   const { error: priceError } = await client.from("model_prices").upsert({
-    provider: "openai", model: MODEL, input_usd_per_mtok: 0.4, output_usd_per_mtok: 1.6,
-    cache_read_usd_per_mtok: 0.1,
-    notes: "Initial GPT-4.1 mini public list-price estimate ($/1M tokens); preserve existing prices. Verify against provider billing.",
+    provider: "openai", model: MODEL, input_usd_per_mtok: 0.1, output_usd_per_mtok: 0.5,
+    cache_read_usd_per_mtok: 0.01,
+    notes: "GPT-6 Luna list price checked 2026-12-22 ($/1M tokens); preserve existing prices.",
   }, { onConflict: "provider,model", ignoreDuplicates: true });
   if (priceError) throw new AiNotConfiguredError("video_script_price_setup");
   const { error } = await client.from("model_routes").upsert({
     family_id: familyId, role: ROLE, primary_provider: "openai", primary_model: MODEL,
-    params: { max_tokens: 10_000, timeout_ms: 120_000, budget_policy: "defer" },
+    params: { max_tokens: 10_000, effort: "none", timeout_ms: 120_000, budget_policy: "defer" },
   }, { onConflict: "family_id,role", ignoreDuplicates: true });
   if (error) throw new AiNotConfiguredError("video_script_route_setup");
-  const { data: route, error: readError } = await forFamily(familyId).select("model_routes", "*").eq("role", ROLE).maybeSingle<ModelRoute>();
+  const { data: row, error: readError } = await forFamily(familyId).select("model_routes", "*").eq("role", ROLE).maybeSingle<ModelRoute>();
+  const route = row && upgradeRoute({ ...row, params: row.params ?? {} });
   // A parent override is preserved, but must not silently send the task to Claude.
   if (readError || !route || route.primary_provider !== "openai" || [route.fallback_provider, route.economy_provider, route.escalation_provider].some(provider => provider && provider !== "openai")) throw new AiNotConfiguredError("video_script_requires_openai");
   for (const model of [route.primary_model, route.fallback_model, route.economy_model]) {

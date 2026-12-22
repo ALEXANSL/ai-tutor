@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTOR_VOICE } from "@/lib/tutor-voice";
 import type { ChildProfileRow } from "@/server/db/types";
 import { URGENT_REPLY_UK } from "@/server/safety/urgentReplyUk";
 const m = vi.hoisted(() => ({ budget: vi.fn(), access: vi.fn(), context: vi.fn(), gender: vi.fn(), seed: vi.fn(), create: vi.fn(), read: vi.fn(), renew: vi.fn(), stop: vi.fn(), claim: vi.fn(), release: vi.fn(), stt: vi.fn(), tts: vi.fn(), chat: vi.fn(), topicChat: vi.fn(), friendChat: vi.fn() }));
@@ -7,6 +8,7 @@ vi.mock("@/server/voice/lessonAccess", () => ({ assertLessonVoiceAccess: m.acces
 vi.mock("@/server/voice/leases", () => ({ createLease: m.create, readLease: m.read, renewLease: m.renew, stopLease: m.stop, claimLease: m.claim, releaseLease: m.release }));
 vi.mock("@/server/voice/config", () => ({ ensureLessonVoiceConfig: m.seed }));
 vi.mock("@/server/ai/router", () => ({ transcribeAudio: m.stt, callAudio: m.tts }));
+vi.mock("@/server/lessons/narration", () => ({ narrationDeps: () => "elevenlabs-first" }));
 vi.mock("@/server/ai/store", () => ({ getBudgetState: m.budget }));
 vi.mock("@/server/env", () => ({ getServerSecret: () => "test-key" }));
 vi.mock("@/server/persona/queries", () => ({ getTutorGender: m.gender }));
@@ -19,7 +21,7 @@ const { manageVoice, voiceTurn } = await import("./service");
 const id = "10000000-0000-4000-8000-000000000001";
 const actor = { familyId: "family", child: { id: "child", nickname: "Зірочка", tutor_name: "Ліра", tutor_name_gender: "f" } as ChildProfileRow };
 const target = { kind: "chapter" as const, lessonId: id, stepId: "screen" };
-const lease = { id, target: { ...target, voiceId: "shimmer" }, expires_at: "2030-01-01T00:00:00.000Z", claim: "claim" };
+const lease = { id, target: { ...target, voiceId: TUTOR_VOICE.f }, expires_at: "2030-01-01T00:00:00.000Z", claim: "claim" };
 const context = { subjectId: "geography", topicId: "earth", context: "Полярний радіус менший за екваторіальний" };
 const audio = new File(["audio"], "voice.webm", { type: "audio/webm" });
 const answer = { id: "message", author: "ai", content: "Земля сплюснута біля полюсів.", createdAt: "2026-10-21T00:00:00Z" };
@@ -34,7 +36,7 @@ describe("lesson voice orchestration", () => {
   it("starts only with trusted context, allowed budget and configured routes", async () => {
     expect(await manageVoice(actor, { target })).toEqual({ id, expiresAt: lease.expires_at });
     expect(m.context).toHaveBeenCalledWith("family", "child", target); expect(m.seed).toHaveBeenCalledWith("family");
-    expect(m.create.mock.calls[0]!.slice(1)).toEqual(["child", "chat", { ...target, voiceId: "shimmer" }]);
+    expect(m.create.mock.calls[0]!.slice(1)).toEqual(["child", "chat", { ...target, voiceId: TUTOR_VOICE.f }]);
   });
   it("rejects forged context and new starts after budget exhaustion", async () => {
     await expect(manageVoice(actor, { target: { ...target, context: "forged" } })).rejects.toThrow();
@@ -49,7 +51,7 @@ describe("lesson voice orchestration", () => {
   it("transcribes then speaks the moderated answer using server lesson context", async () => {
     expect(await voiceTurn(actor, id, audio)).toMatchObject({ text: "Чому до полюса ближче?", message: answer, audio: { audioBase64: "AAAA" }, endConversation: false });
     expect(m.chat.mock.calls[0]!.slice(-2)).toEqual([undefined, { voice: true, stepContext: context.context }]);
-    expect(m.tts).toHaveBeenCalledWith("voice_reply", expect.objectContaining({ text: answer.content, voiceId: "shimmer" }), expect.objectContaining({ familyId: "family", ref: { table: "messages", id } }));
+    expect(m.tts).toHaveBeenCalledWith("voice_reply", expect.objectContaining({ text: answer.content, voiceId: TUTOR_VOICE.f }), expect.objectContaining({ familyId: "family", ref: { table: "messages", id } }), "elevenlabs-first");
     expect(m.release.mock.calls[0]!.slice(1)).toEqual(["child", id, "claim"]);
     expect(m.context).toHaveBeenCalledTimes(1);
     expect(m.access).toHaveBeenCalledTimes(5);
@@ -82,7 +84,7 @@ describe("friend-chat voice (US-8.5/S46)", () => {
   const friendChatId = "20000000-0000-4000-8000-000000000001";
   const friendTarget = { kind: "friend" as const, chatId: friendChatId };
   const friendContext = { context: "Вільна розмова з дитиною поза уроком (ШІ-друг)." };
-  const friendLease = { id, target: { ...friendTarget, voiceId: "shimmer" }, expires_at: lease.expires_at, claim: "claim" };
+  const friendLease = { id, target: { ...friendTarget, voiceId: TUTOR_VOICE.f }, expires_at: lease.expires_at, claim: "claim" };
   beforeEach(() => {
     m.context.mockResolvedValue(friendContext);
     m.access.mockResolvedValue({});
@@ -91,7 +93,7 @@ describe("friend-chat voice (US-8.5/S46)", () => {
   it("starts a session directly in the target's own named friend chat, never a topic chat", async () => {
     expect(await manageVoice(actor, { target: friendTarget })).toEqual({ id, expiresAt: lease.expires_at });
     expect(m.topicChat).not.toHaveBeenCalled();
-    expect(m.create.mock.calls[0]!.slice(1)).toEqual(["child", friendChatId, { ...friendTarget, voiceId: "shimmer" }]);
+    expect(m.create.mock.calls[0]!.slice(1)).toEqual(["child", friendChatId, { ...friendTarget, voiceId: TUTOR_VOICE.f }]);
   });
   it("answers via the free-topic friend chat, not the subject/topic-bound one", async () => {
     expect(await voiceTurn(actor, id, audio)).toMatchObject({ message: answer, audio: { audioBase64: "AAAA" } });

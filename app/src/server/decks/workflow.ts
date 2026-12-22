@@ -256,7 +256,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   } else {
     // D-148: before the first recording, decide the voice for the whole deck. If ElevenLabs has
     // fewer characters left this month than the remaining slides need, the lesson is voiced by
-    // OpenAI from the start (no stop, no mixed voices). A quota error mid-deck still falls back per call.
+    // the reserve voice (deck.voice "openai"; Gemini since D-251) from the start (no stop, no mixed voices). A quota error mid-deck still falls back per call.
     if (!deck.voice) {
       const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration).length, 0);
       const left = getServerSecret("ELEVENLABS_API_KEY") ? await elevenLabsCharactersLeft() : null;
@@ -298,9 +298,9 @@ export function registerDeckJobs() {
         const deck = await getDeck(job.family_id, id);
         if (deck?.state === "ready" && deck.video?.state === "pending") throw error;
         if (!deck || deck.state !== "processing") return;
-        // 2026-12-09: OpenAI money ran out while ElevenLabs has enough characters for the rest
+        // 2026-12-09: the reserve voice's money ran out while ElevenLabs has enough characters for the rest
         // (e.g. after its monthly reset) — switch this lesson to ElevenLabs instead of waiting.
-        if (error instanceof ProviderError && error.code === "quota" && error.provider === "openai" && deck.voice === "openai" && getServerSecret("ELEVENLABS_API_KEY")) {
+        if (error instanceof ProviderError && error.code === "quota" && error.provider !== "elevenlabs" && deck.voice === "openai" && getServerSecret("ELEVENLABS_API_KEY")) {
           const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration ?? "").length, 0);
           const left = await elevenLabsCharactersLeft();
           if (left !== null && needed > 0 && left >= needed) {

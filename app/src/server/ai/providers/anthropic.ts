@@ -107,7 +107,7 @@ async function runStructured<S extends z.ZodType>(
           messages: [{ role: "user", content }],
           output_config: {
             format: zodOutputFormat(schema),
-            ...(params.effort ? { effort: params.effort } : {}),
+            ...(params.effort && params.effort !== "none" ? { effort: params.effort } : {}),
           },
         },
         { timeout: params.timeout_ms ?? 120_000 },

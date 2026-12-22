@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
+    "@breezystack/lamejs": "^1.2.7",
     "@napi-rs/canvas": "^1.2.1",
     "@node-rs/argon2": "^2.2.1",
     "@serwist/next": "^9.5.12",

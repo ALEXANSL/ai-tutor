@@ -12,7 +12,8 @@ export interface ModelRef {
 export interface RouteParams {
   max_tokens?: number;
   timeout_ms?: number;
-  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** "none" (no reasoning) is OpenAI-only; Claude ignores it. */
+  effort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
   dimensions?: number;
   batch_size?: number;
   /** What to do in budget mode when no economy model is set (ADR-012). */

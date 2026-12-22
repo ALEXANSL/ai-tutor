@@ -91,7 +91,7 @@ export const ELEVENLABS_PRICE: ModelPrice = { input_usd_per_mtok: 80, output_usd
 
 /**
  * ElevenLabs becomes the primary narration voice while the family's own
- * route (OpenAI) stays as the fallback, so an exhausted quota, a wrong key or
+ * route (Gemini since D-251) stays as the fallback, so an exhausted quota, a wrong key or
  * an outage silently falls back to the voice that worked before.
  */
 export function withElevenLabsPrimary(route: ModelRoute, model: string): ModelRoute {
