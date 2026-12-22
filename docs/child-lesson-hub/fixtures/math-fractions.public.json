@@ -1,0 +1,366 @@
+{
+  "roundId": "round-math-fractions",
+  "lessonRevision": "synthetic-math-fractions-r1",
+  "objectives": [
+    {
+      "objectiveId": "mf-meaning",
+      "text": "Розуміти, що означають чисельник і знаменник дробу"
+    },
+    {
+      "objectiveId": "mf-equal",
+      "text": "Розпізнавати рівні дроби"
+    },
+    {
+      "objectiveId": "mf-reduce",
+      "text": "Скорочувати дріб до нескоротного"
+    }
+  ],
+  "slots": [
+    {
+      "slotId": "mf-s1",
+      "objectiveId": "mf-meaning",
+      "anchorSlideId": "slide-2",
+      "question": {
+        "questionId": "mf-q1",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Яку частину круга зафарбовано?",
+        "graphic": {
+          "kind": "parts",
+          "shape": "circle",
+          "total": 5,
+          "filled": 2,
+          "alt": "Круг. Рівних частин: 5. Зафарбовано: 2."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{2}{3}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{2}{5}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{3}{5}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{5}{2}$"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "mf-q1s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Яку частину смужки зафарбовано?",
+        "graphic": {
+          "kind": "parts",
+          "shape": "bar",
+          "total": 8,
+          "filled": 3,
+          "alt": "Смужка. Рівних частин: 8. Зафарбовано: 3."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{5}{8}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{3}{5}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{8}{3}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{3}{8}$"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "mf-s2",
+      "objectiveId": "mf-meaning",
+      "anchorSlideId": "slide-3",
+      "question": {
+        "questionId": "mf-q2",
+        "revision": 1,
+        "type": "image_choice",
+        "prompt": "На якому малюнку зафарбовано $\\frac{3}{4}$ круга?",
+        "options": [
+          {
+            "id": "a",
+            "text": "А",
+            "graphic": {
+              "kind": "parts",
+              "shape": "circle",
+              "total": 4,
+              "filled": 1,
+              "alt": "Круг. Рівних частин: 4. Зафарбовано: 1."
+            }
+          },
+          {
+            "id": "b",
+            "text": "Б",
+            "graphic": {
+              "kind": "parts",
+              "shape": "circle",
+              "total": 7,
+              "filled": 3,
+              "alt": "Круг. Рівних частин: 7. Зафарбовано: 3."
+            }
+          },
+          {
+            "id": "c",
+            "text": "В",
+            "graphic": {
+              "kind": "parts",
+              "shape": "circle",
+              "total": 4,
+              "filled": 3,
+              "alt": "Круг. Рівних частин: 4. Зафарбовано: 3."
+            }
+          },
+          {
+            "id": "d",
+            "text": "Г",
+            "graphic": {
+              "kind": "parts",
+              "shape": "circle",
+              "total": 8,
+              "filled": 3,
+              "alt": "Круг. Рівних частин: 8. Зафарбовано: 3."
+            }
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "mf-q2s",
+        "revision": 1,
+        "type": "image_choice",
+        "prompt": "На якому малюнку зафарбовано $\\frac{2}{3}$ смужки?",
+        "options": [
+          {
+            "id": "a",
+            "text": "А",
+            "graphic": {
+              "kind": "parts",
+              "shape": "bar",
+              "total": 3,
+              "filled": 2,
+              "alt": "Смужка. Рівних частин: 3. Зафарбовано: 2."
+            }
+          },
+          {
+            "id": "b",
+            "text": "Б",
+            "graphic": {
+              "kind": "parts",
+              "shape": "bar",
+              "total": 3,
+              "filled": 1,
+              "alt": "Смужка. Рівних частин: 3. Зафарбовано: 1."
+            }
+          },
+          {
+            "id": "c",
+            "text": "В",
+            "graphic": {
+              "kind": "parts",
+              "shape": "bar",
+              "total": 5,
+              "filled": 2,
+              "alt": "Смужка. Рівних частин: 5. Зафарбовано: 2."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "mf-s3",
+      "objectiveId": "mf-equal",
+      "anchorSlideId": "slide-5",
+      "question": {
+        "questionId": "mf-q3",
+        "revision": 1,
+        "type": "true_false",
+        "prompt": "На смужці зафарбовано $\\frac{3}{6}$. Чи правда, що це те саме, що $\\frac{1}{2}$?",
+        "graphic": {
+          "kind": "parts",
+          "shape": "bar",
+          "total": 6,
+          "filled": 3,
+          "alt": "Смужка. Рівних частин: 6. Зафарбовано: 3."
+        },
+        "options": [
+          {
+            "id": "yes",
+            "text": "Так"
+          },
+          {
+            "id": "no",
+            "text": "Ні"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "mf-q3s",
+        "revision": 1,
+        "type": "true_false",
+        "prompt": "Чи правда, що $\\frac{2}{3}$ = $\\frac{3}{4}$?",
+        "graphic": {
+          "kind": "numberLine",
+          "from": 0,
+          "to": 1,
+          "divisions": 12,
+          "points": [
+            {
+              "at": 8,
+              "label": "А"
+            },
+            {
+              "at": 9,
+              "label": "Б"
+            }
+          ],
+          "alt": "Пряма від 0 до 1, поділена на 12 рівних частин. Точка А стоїть на 8-й поділці, точка Б на 9-й."
+        },
+        "options": [
+          {
+            "id": "yes",
+            "text": "Так"
+          },
+          {
+            "id": "no",
+            "text": "Ні"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "mf-s4",
+      "objectiveId": "mf-equal",
+      "anchorSlideId": "slide-6",
+      "question": {
+        "questionId": "mf-q4",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Який дріб дорівнює $\\frac{2}{3}$?",
+        "graphic": {
+          "kind": "parts",
+          "shape": "bar",
+          "total": 3,
+          "filled": 2,
+          "alt": "Смужка. Рівних частин: 3. Зафарбовано: 2."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{4}{5}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{3}{4}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{4}{6}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{2}{6}$"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "mf-q4s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Який дріб дорівнює $\\frac{3}{5}$?",
+        "graphic": {
+          "kind": "parts",
+          "shape": "bar",
+          "total": 5,
+          "filled": 3,
+          "alt": "Смужка. Рівних частин: 5. Зафарбовано: 3."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{9}{15}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{6}{8}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{5}{7}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{3}{10}$"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "mf-s5",
+      "objectiveId": "mf-reduce",
+      "anchorSlideId": "slide-8",
+      "question": {
+        "questionId": "mf-q5",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Скороти дріб $\\frac{12}{18}$ до нескоротного. Що вийде?",
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{4}{9}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{2}{3}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{6}{12}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{2}{6}$"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "mf-q5s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Скороти дріб $\\frac{15}{25}$ до нескоротного. Що вийде?",
+        "options": [
+          {
+            "id": "a",
+            "text": "$\\frac{5}{15}$"
+          },
+          {
+            "id": "b",
+            "text": "$\\frac{3}{25}$"
+          },
+          {
+            "id": "c",
+            "text": "$\\frac{15}{5}$"
+          },
+          {
+            "id": "d",
+            "text": "$\\frac{3}{5}$"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,483 @@
+{
+  "roundId": "round-geography-map",
+  "lessonRevision": "synthetic-geography-map-r1",
+  "objectives": [
+    {
+      "objectiveId": "gm-directions",
+      "text": "Визначати сторони горизонту на плані й карті"
+    },
+    {
+      "objectiveId": "gm-scale",
+      "text": "Знаходити відстань на місцевості за масштабом"
+    },
+    {
+      "objectiveId": "gm-relief",
+      "text": "Читати рельєф за горизонталями"
+    }
+  ],
+  "slots": [
+    {
+      "slotId": "gm-s1",
+      "objectiveId": "gm-directions",
+      "anchorSlideId": "slide-2",
+      "question": {
+        "questionId": "gm-q1",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "На плані північ угорі. У якому напрямку від школи розташований парк?",
+        "graphic": {
+          "kind": "compass",
+          "center": "Школа",
+          "points": [
+            {
+              "label": "Парк",
+              "direction": "e"
+            }
+          ],
+          "alt": "План. Школа в центрі, парк праворуч від неї. Північ угорі."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "Захід"
+          },
+          {
+            "id": "b",
+            "text": "Північ"
+          },
+          {
+            "id": "c",
+            "text": "Схід"
+          },
+          {
+            "id": "d",
+            "text": "Південь"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "gm-q1s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "На плані північ угорі. У якому напрямку від табору розташоване озеро?",
+        "graphic": {
+          "kind": "compass",
+          "center": "Табір",
+          "points": [
+            {
+              "label": "Озеро",
+              "direction": "sw"
+            }
+          ],
+          "alt": "План. Табір у центрі, озеро ліворуч і нижче від нього. Північ угорі."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "Південний захід"
+          },
+          {
+            "id": "b",
+            "text": "Північний схід"
+          },
+          {
+            "id": "c",
+            "text": "Південний схід"
+          },
+          {
+            "id": "d",
+            "text": "Північний захід"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "gm-s2",
+      "objectiveId": "gm-directions",
+      "anchorSlideId": "slide-3",
+      "question": {
+        "questionId": "gm-q2",
+        "revision": 1,
+        "type": "image_choice",
+        "prompt": "Північ угорі. На якому малюнку стрілка показує на південний схід?",
+        "options": [
+          {
+            "id": "a",
+            "text": "А",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "ne",
+              "alt": "Стрілка з центру спрямована угору праворуч. Північ угорі."
+            }
+          },
+          {
+            "id": "b",
+            "text": "Б",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "sw",
+              "alt": "Стрілка з центру спрямована униз ліворуч. Північ угорі."
+            }
+          },
+          {
+            "id": "c",
+            "text": "В",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "nw",
+              "alt": "Стрілка з центру спрямована угору ліворуч. Північ угорі."
+            }
+          },
+          {
+            "id": "d",
+            "text": "Г",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "se",
+              "alt": "Стрілка з центру спрямована униз праворуч. Північ угорі."
+            }
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "gm-q2s",
+        "revision": 1,
+        "type": "image_choice",
+        "prompt": "Північ угорі. На якому малюнку стрілка показує на захід?",
+        "options": [
+          {
+            "id": "a",
+            "text": "А",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "e",
+              "alt": "Стрілка з центру спрямована праворуч. Північ угорі."
+            }
+          },
+          {
+            "id": "b",
+            "text": "Б",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "w",
+              "alt": "Стрілка з центру спрямована ліворуч. Північ угорі."
+            }
+          },
+          {
+            "id": "c",
+            "text": "В",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "n",
+              "alt": "Стрілка з центру спрямована угору. Північ угорі."
+            }
+          },
+          {
+            "id": "d",
+            "text": "Г",
+            "graphic": {
+              "kind": "compass",
+              "arrow": "s",
+              "alt": "Стрілка з центру спрямована униз. Північ угорі."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "gm-s3",
+      "objectiveId": "gm-scale",
+      "anchorSlideId": "slide-5",
+      "question": {
+        "questionId": "gm-q3",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Масштаб карти: в 1 см 100 м. Від мосту до школи на карті 4 см по прямій. Яка це відстань на місцевості?",
+        "graphic": {
+          "kind": "scaleBar",
+          "segments": 2,
+          "segmentCm": 1,
+          "valuePerSegment": 100,
+          "unit": "м",
+          "alt": "Лінійний масштаб. Два відрізки по 1 см з позначками 0, 100 м і 200 м."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "4 м"
+          },
+          {
+            "id": "b",
+            "text": "40 м"
+          },
+          {
+            "id": "c",
+            "text": "400 м"
+          },
+          {
+            "id": "d",
+            "text": "4 км"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "gm-q3s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Масштаб карти: в 1 см 5 км. Між двома селами на карті 3 см по прямій. Яка це відстань на місцевості?",
+        "graphic": {
+          "kind": "scaleBar",
+          "segments": 2,
+          "segmentCm": 1,
+          "valuePerSegment": 5,
+          "unit": "км",
+          "alt": "Лінійний масштаб. Два відрізки по 1 см з позначками 0, 5 км і 10 км."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "15 км"
+          },
+          {
+            "id": "b",
+            "text": "8 км"
+          },
+          {
+            "id": "c",
+            "text": "3 км"
+          },
+          {
+            "id": "d",
+            "text": "5 км"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "gm-s4",
+      "objectiveId": "gm-relief",
+      "anchorSlideId": "slide-7",
+      "question": {
+        "questionId": "gm-q4",
+        "revision": 1,
+        "type": "true_false",
+        "prompt": "Чи правда, що біля точки А схил крутіший, ніж біля точки Б?",
+        "graphic": {
+          "kind": "contours",
+          "rings": [
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 45,
+              "ry": 35
+            },
+            {
+              "cx": 40,
+              "cy": 50,
+              "rx": 30,
+              "ry": 25
+            },
+            {
+              "cx": 30,
+              "cy": 50,
+              "rx": 15,
+              "ry": 13
+            }
+          ],
+          "points": [
+            {
+              "label": "А",
+              "x": 8,
+              "y": 50
+            },
+            {
+              "label": "Б",
+              "x": 82,
+              "y": 50
+            }
+          ],
+          "alt": "Замкнені горизонталі пагорба, одна всередині іншої. Біля точки А лінії проходять близько одна до одної, біля точки Б далеко."
+        },
+        "options": [
+          {
+            "id": "yes",
+            "text": "Так"
+          },
+          {
+            "id": "no",
+            "text": "Ні"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "gm-q4s",
+        "revision": 1,
+        "type": "true_false",
+        "prompt": "Чи правда, що біля точки В схил крутіший, ніж біля точки Г?",
+        "graphic": {
+          "kind": "contours",
+          "rings": [
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 45,
+              "ry": 35
+            },
+            {
+              "cx": 60,
+              "cy": 50,
+              "rx": 30,
+              "ry": 25
+            },
+            {
+              "cx": 70,
+              "cy": 50,
+              "rx": 15,
+              "ry": 13
+            }
+          ],
+          "points": [
+            {
+              "label": "В",
+              "x": 18,
+              "y": 50
+            },
+            {
+              "label": "Г",
+              "x": 92,
+              "y": 50
+            }
+          ],
+          "alt": "Замкнені горизонталі пагорба, одна всередині іншої. Біля точки В лінії проходять далеко одна від одної, біля точки Г близько."
+        },
+        "options": [
+          {
+            "id": "yes",
+            "text": "Так"
+          },
+          {
+            "id": "no",
+            "text": "Ні"
+          }
+        ]
+      }
+    },
+    {
+      "slotId": "gm-s5",
+      "objectiveId": "gm-relief",
+      "anchorSlideId": "slide-8",
+      "question": {
+        "questionId": "gm-q5",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Це пагорб. Горизонталі проведені через кожні 10 м висоти. На якій висоті точка А?",
+        "graphic": {
+          "kind": "contours",
+          "rings": [
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 45,
+              "ry": 35,
+              "label": "100 м"
+            },
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 30,
+              "ry": 23
+            },
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 15,
+              "ry": 12
+            }
+          ],
+          "points": [
+            {
+              "label": "А",
+              "x": 65,
+              "y": 50
+            }
+          ],
+          "alt": "Три замкнені горизонталі одна всередині іншої. Зовнішня підписана 100 м, точка А лежить на внутрішній."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "102 м"
+          },
+          {
+            "id": "b",
+            "text": "120 м"
+          },
+          {
+            "id": "c",
+            "text": "100 м"
+          },
+          {
+            "id": "d",
+            "text": "130 м"
+          }
+        ]
+      },
+      "spare": {
+        "questionId": "gm-q5s",
+        "revision": 1,
+        "type": "single_choice",
+        "prompt": "Це пагорб. Горизонталі проведені через кожні 20 м висоти. На якій висоті точка К?",
+        "graphic": {
+          "kind": "contours",
+          "rings": [
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 45,
+              "ry": 35,
+              "label": "200 м"
+            },
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 30,
+              "ry": 23
+            },
+            {
+              "cx": 50,
+              "cy": 50,
+              "rx": 15,
+              "ry": 12
+            }
+          ],
+          "points": [
+            {
+              "label": "К",
+              "x": 80,
+              "y": 50
+            }
+          ],
+          "alt": "Три замкнені горизонталі одна всередині іншої. Зовнішня підписана 200 м, точка К лежить на середній."
+        },
+        "options": [
+          {
+            "id": "a",
+            "text": "240 м"
+          },
+          {
+            "id": "b",
+            "text": "200 м"
+          },
+          {
+            "id": "c",
+            "text": "201 м"
+          },
+          {
+            "id": "d",
+            "text": "220 м"
+          }
+        ]
+      }
+    }
+  ]
+}
