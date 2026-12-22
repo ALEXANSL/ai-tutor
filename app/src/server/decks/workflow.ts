@@ -300,7 +300,7 @@ export function registerDeckJobs() {
         if (!deck || deck.state !== "processing") return;
         // 2026-12-09: the reserve voice's money ran out while ElevenLabs has enough characters for the rest
         // (e.g. after its monthly reset) — switch this lesson to ElevenLabs instead of waiting.
-        if (error instanceof ProviderError && error.code === "quota" && error.provider !== "elevenlabs" && deck.voice === "openai" && getServerSecret("ELEVENLABS_API_KEY")) {
+        if (error instanceof ProviderError && error.code === "quota" && error.provider === "gemini" && deck.voice === "openai" && getServerSecret("ELEVENLABS_API_KEY")) {
           const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration ?? "").length, 0);
           const left = await elevenLabsCharactersLeft();
           if (left !== null && needed > 0 && left >= needed) {
