@@ -76,8 +76,8 @@ export function summary(slots: readonly RoundSlot[], states: SlotStates) {
   };
 }
 
-/** Whole numbers only. A skip is not an attempt, and an empty round is never passed. */
+/** Whole numbers only. A skipped slot is still open, even after a wrong try, and an empty round is never passed. */
 export function passed(slots: readonly RoundSlot[], states: SlotStates, percent: number) {
-  const { total, attempted, mastered } = summary(slots, states);
-  return total > 0 && attempted === total && mastered * 100 >= percent * total;
+  const { total, attempted, mastered, skipped } = summary(slots, states);
+  return total > 0 && attempted === total && skipped.length === 0 && mastered * 100 >= percent * total;
 }

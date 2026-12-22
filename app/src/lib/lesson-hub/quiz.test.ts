@@ -54,6 +54,7 @@ describe("practice round", () => {
     expect(passed(four, states, 80)).toBe(false);
     expect(summary(four, states)).toMatchObject({ total: 4, attempted: 4, mastered: 3, review: [four[3]!.slotId] });
     expect(passed(four, { ...states, [four[3]!.slotId]: skip(newSlot) }, 70)).toBe(false);
+    expect(passed(four, { ...states, [four[3]!.slotId]: skip(missed) }, 70)).toBe(false);
     expect(passed([], {}, 0)).toBe(false);
   });
 
