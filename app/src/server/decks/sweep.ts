@@ -35,14 +35,21 @@ export async function recoverDeckQueue() {
  * the Short's state lives in the full payload and not in deck_card. */
 export async function recoverWaitingShorts() {
   const db = createServiceClient();
-  const { data, error } = await db.from("jobs").select("id,family_id")
-    .eq("type", DECK_TYPE).eq("deck_card->>state", "ready").eq("payload->short->>state", "ready")
-    .eq("payload->short->youtube->>state", "pending").limit(50).returns<{ id: string; family_id: string }[]>();
-  if (error) throw new Error("Short recovery lookup failed");
-  for (const row of data) {
-    try {
-      const deck = await getDeck(row.family_id, row.id);
-      if (deck) await reconcileDeck(row.family_id, row.id, deck);
-    } catch { console.warn("Short reconciliation deferred", row.id); }
+  let cursor: string | undefined;
+  for (;;) {
+    let query = db.from("jobs").select("id,family_id")
+      .eq("type", DECK_TYPE).eq("deck_card->>state", "ready").eq("payload->short->>state", "ready")
+      .eq("payload->short->youtube->>state", "pending").order("id").limit(50);
+    if (cursor) query = query.gt("id", cursor);
+    const { data, error } = await query.returns<{ id: string; family_id: string }[]>();
+    if (error) throw new Error("Short recovery lookup failed");
+    for (const row of data) {
+      try {
+        const deck = await getDeck(row.family_id, row.id);
+        if (deck) await reconcileDeck(row.family_id, row.id, deck);
+      } catch { console.warn("Short reconciliation deferred", row.id); }
+    }
+    if (data.length < 50) return;
+    cursor = data[data.length - 1]!.id;
   }
 }
