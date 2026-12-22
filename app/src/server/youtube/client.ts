@@ -2,6 +2,7 @@ import "server-only";
 import { getServerSecret } from "@/server/env";
 import type { YouTubePrivacy } from "@/lib/youtube-metadata";
 import { assertPublicText } from "@/lib/youtube-public-text";
+import type { VideoSource } from "./video-source";
 
 /**
  * ADR-054: YouTube Data API v3 for the family's own channel. Free (daily quota),
@@ -156,14 +157,63 @@ export async function setVideoPrivacy(access: string, videoId: string, privacy: 
 /** `forKids: false` only for the parent's own videos for families (D-162 «Від автора»): comments allowed there. */
 export interface VideoMeta { title: string; description: string; tags: string[]; privacy: YouTubePrivacy; forKids?: boolean; language?: "uk" | "en"; /** D-237: the primary sources a news video links to (the only outside links allowed). */ allowedLinks?: string[]; /** D-243: an adult AI-course module, where the word «prompt» is the subject. */ aiCourse?: boolean }
 
-/** Resumable upload in one PUT (the lesson MP4 is held in memory, tens of MB). */
-export async function uploadVideo(access: string, bytes: Uint8Array, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
+/** YouTube takes pieces in multiples of 256 KB. */
+const PIECE = 16 * 1024 * 1024;
+
+/** D-254: sends a big video in 16 MB pieces, the next one read while the current one goes up. After a broken
+ * connection YouTube is asked how much it already has, so nothing is sent twice and no second video appears. */
+export async function putInPieces(location: string, video: VideoSource, fetchImpl: typeof fetch = fetch, piece = PIECE, pauseMs = 1000): Promise<Response> {
+  const send = (range: string, body?: Uint8Array) => fetchImpl(location, {
+    method: "PUT", redirect: "manual", headers: { "content-type": "video/mp4", "content-range": range },
+    body: (body ?? new Uint8Array(0)) as unknown as BodyInit, signal: AbortSignal.timeout(120_000),
+  });
+  const read = (from: number) => {
+    const bytes = video.read(from, Math.min(from + piece, video.size));
+    bytes.catch(() => undefined); // awaited below; must not count as unhandled when the upload fails first
+    return { from, bytes };
+  };
+  let at = 0;
+  let failures = 0;
+  let current = read(0);
+  let ask = false;
+  while (true) {
+    let res: Response | null = null;
+    let next: ReturnType<typeof read> | null = null;
+    if (ask) res = await send(`bytes */${video.size}`).catch(() => null);
+    else {
+      if (current.from !== at) current = read(at);
+      const bytes = await current.bytes;
+      const end = at + bytes.length;
+      next = end < video.size ? read(end) : null;
+      res = await send(`bytes ${at}-${end - 1}/${video.size}`, bytes).catch(() => null);
+    }
+    if (res?.status === 308) {
+      const got = /-(\d+)$/.exec(res.headers.get("range") ?? "");
+      const has = got ? Number(got[1]) + 1 : 0;
+      await res.body?.cancel().catch(() => undefined);
+      if (has > at) failures = 0;
+      else if (!ask && ++failures > 5) throw new YouTubeError("YouTube stopped taking the video", "failed");
+      at = has;
+      ask = false;
+      if (next) current = next;
+      continue;
+    }
+    if (res && res.status < 500) return res; // done (the video), or a final refusal
+    if (++failures > 5) { if (res) return res; throw new YouTubeError("YouTube did not answer while the video was going up", "failed"); }
+    await res?.body?.cancel().catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, pauseMs * 2 ** (failures - 1)));
+    ask = true;
+  }
+}
+
+/** Resumable upload: a lesson MP4 (tens of MB, in memory) in one PUT, a big stored video in pieces. */
+export async function uploadVideo(access: string, video: Uint8Array | VideoSource, meta: VideoMeta, fetchImpl: typeof fetch = fetch) {
   assertPublicText({ title: meta.title, description: meta.description, tags: meta.tags, allowedLinks: meta.allowedLinks, aiCourse: meta.aiCourse });
   const start = await fetchImpl(`${UPLOAD}?uploadType=resumable&part=snippet,status`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${access}`, "content-type": "application/json; charset=UTF-8",
-      "x-upload-content-type": "video/mp4", "x-upload-content-length": String(bytes.length),
+      "x-upload-content-type": "video/mp4", "x-upload-content-length": String(video instanceof Uint8Array ? video.length : video.size),
     },
     body: JSON.stringify({
       snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: EDUCATION_CATEGORY, defaultLanguage: meta.language ?? "uk", defaultAudioLanguage: meta.language ?? "uk" },
@@ -175,10 +225,10 @@ export async function uploadVideo(access: string, bytes: Uint8Array, meta: Video
   if (!start.ok) throw apiError(start.status, ((await start.json().catch(() => ({}))) as { error?: { message?: string; errors?: { reason?: string }[] } }).error);
   const location = start.headers.get("location");
   if (!location) throw new YouTubeError("YouTube did not return an upload address", "failed");
-  const put = await fetchImpl(location, {
-    method: "PUT", headers: { "content-type": "video/mp4", "content-length": String(bytes.length) },
-    body: bytes as unknown as BodyInit, signal: AbortSignal.timeout(240_000),
-  });
+  const put = video instanceof Uint8Array ? await fetchImpl(location, {
+    method: "PUT", headers: { "content-type": "video/mp4", "content-length": String(video.length) },
+    body: video as unknown as BodyInit, signal: AbortSignal.timeout(240_000),
+  }) : await putInPieces(location, video, fetchImpl);
   const json = await put.json().catch(() => ({})) as { id?: string; status?: { privacyStatus?: YouTubePrivacy; uploadStatus?: string }; error?: { message?: string; errors?: { reason?: string }[] } };
   if (!put.ok || !json.id) throw apiError(put.status, json.error);
   return { videoId: json.id, privacy: json.status?.privacyStatus ?? meta.privacy };
