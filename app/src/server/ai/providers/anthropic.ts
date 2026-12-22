@@ -81,6 +81,9 @@ function toAnthropicContent(prompt: PromptContent): string | Anthropic.ContentBl
   return prompt.map((b) => ({ type: "text", text: b.text, ...(b.cache_control ? { cache_control: b.cache_control } : {}) }));
 }
 
+/** Haiku 4.5 answers 400 to any `effort`; every child-safety check failed on it and ran on the reserve only. */
+const NO_EFFORT = /^claude-haiku-4-5/;
+
 /**
  * One structured (JSON-schema) call to a Claude model, optionally with
  * page images/PDF attached (D-54 OCR). Current models (e.g. Opus 5.5) run
@@ -107,7 +110,7 @@ async function runStructured<S extends z.ZodType>(
           messages: [{ role: "user", content }],
           output_config: {
             format: zodOutputFormat(schema),
-            ...(params.effort && params.effort !== "none" ? { effort: params.effort } : {}),
+            ...(params.effort && params.effort !== "none" && !NO_EFFORT.test(model) ? { effort: params.effort } : {}),
           },
         },
         { timeout: params.timeout_ms ?? 120_000 },
