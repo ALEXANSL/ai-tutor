@@ -1027,7 +1027,7 @@ export const uk = {
         pickTopicFirst: "Спочатку оберіть, куди додати відео.",
         uploadButton: "Завантажити відео",
         uploading: "Завантажую відео…",
-        tooLarge: (mb: number) => `Файл має бути не більшим за ${mb} МБ.`,
+        tooLarge: (limit: string) => `Файл має бути не більшим за ${limit}.`,
         unsupportedType: "Підтримуються лише файли MP4, WebM або MOV.",
         notConfigured: "Завантаження тимчасово недоступне.",
         failed: "Не вдалося завантажити відео. Спробуйте ще раз.",

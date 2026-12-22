@@ -8,7 +8,7 @@ import { deleteVideoLessonAction } from "@/app/actions/video-lessons";
 import { withBusySignal } from "@/lib/busy-signal";
 import { guardUnload, uploadToSignedUrlWithProgress, UploadStalledError, type UploadProgress } from "@/lib/signed-upload";
 import { UploadBar } from "@/components/parent/UploadBar";
-import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
+import { MAX_VIDEO_LESSON_BYTES, MAX_VIDEO_LESSON_LABEL } from "@/lib/upload-limits";
 import { uk } from "@/i18n/uk";
 import type { VideoLessonRow } from "@/server/lessons/videoLessons";
 
@@ -45,7 +45,7 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
     if (lock.current) return;
     if (!topicId) { setMessage(t.pickTopicFirst); return; }
     if (!file.size || file.size > MAX_VIDEO_LESSON_BYTES) {
-      setMessage(t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024));
+      setMessage(t.tooLarge(MAX_VIDEO_LESSON_LABEL));
       return;
     }
     lock.current = true;
@@ -63,7 +63,7 @@ export function VideoLessonsPanel({ topics, initialVideos, initialTopicId = "" }
         });
         if (!init.ok) {
           const body = (await init.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_BYTES / 1024 / 1024) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
+          throw new Error(body?.error === "too_large" ? t.tooLarge(MAX_VIDEO_LESSON_LABEL) : body?.error === "unsupported_type" ? t.unsupportedType : t.failed);
         }
         const upload = (await init.json()) as { path: string; token: string };
         // Long Cache-Control on the stored object (S47 follow-up, Алекс:
