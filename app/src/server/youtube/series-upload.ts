@@ -5,6 +5,7 @@ import type { ScenarioSeries } from "@/lib/scenario-studio";
 import { episodeLengthProblem, episodeSource, FILE_SOURCE, isYouTubeLink, youtubeId, looksLikeVideo, mp4Seconds, seriesVideoDescription, seriesVideoTitle, type SeriesRef } from "@/lib/youtube-series";
 import { uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { syncSeriesPlaylist } from "./series";
+import { rangeSource, sourceSeconds, type VideoSource } from "./video-source";
 import { getYouTubeSettings, openToken, type YouTubeSettings } from "./settings";
 import { createServiceClient } from "@/server/supabase/clients";
 import { VIDEO_BUCKET } from "@/server/decks/video";
@@ -92,16 +93,16 @@ export async function fetchVideo(url: string, fetchImpl: typeof fetch = fetch): 
   return bytes;
 }
 
-/** The MP4 the parent uploaded from the computer (private storage). */
-async function storedVideo(path: string): Promise<Uint8Array> {
-  // One copy in memory (a signed link read straight into bytes), not a Blob plus its copy: episodes are 200–350 MB.
-  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).createSignedUrl(path, 600);
+/** The MP4 the parent uploaded from the computer (private storage), read piece by piece: up to 2 GB (D-254). */
+async function storedVideo(path: string): Promise<VideoSource> {
+  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET).createSignedUrl(path, 3600);
   if (error || !data) throw new Error("Не знайшов завантажений файл серії. Завантаж відео ще раз.");
-  const res = await fetch(data.signedUrl, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error("Не знайшов завантажений файл серії. Завантаж відео ще раз.");
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!looksLikeVideo(bytes)) throw new Error("Завантажений файл не схожий на відео MP4. Завантаж готове відео з Pictory ще раз.");
-  return bytes;
+  const source = await rangeSource(data.signedUrl).catch(e => {
+    console.error(`stored episode unreadable: ${(e as Error).message}`);
+    throw new Error("Не вдалося прочитати завантажений файл серії. Спробую ще раз; якщо не допоможе, завантаж відео знову.");
+  });
+  if (!looksLikeVideo(await source.read(0, 64 * 1024))) throw new Error("Завантажений файл не схожий на відео MP4. Завантаж готове відео з Pictory ще раз.");
+  return source;
 }
 
 /** Puts waiting episodes on the channel, one after another, until the time budget is used. */
@@ -136,12 +137,12 @@ export async function uploadSeriesVideos(familyId: string, opts: { access?: stri
     const ref = toRef(item.id, item.series);
     if (!await claimEpisodeUpload(familyId, item.id, item.index, item.url, BUSY_MS).catch(() => false)) continue;
     try {
-      const bytes = item.url.startsWith(FILE_SOURCE) ? await storedVideo(item.url.slice(FILE_SOURCE.length)) : await fetchVideo(item.url);
-      const seconds = mp4Seconds(bytes);
+      const video = item.url.startsWith(FILE_SOURCE) ? await storedVideo(item.url.slice(FILE_SOURCE.length)) : await fetchVideo(item.url);
+      const seconds = video instanceof Uint8Array ? mp4Seconds(video) : await sourceSeconds(video);
       const problem = episodeLengthProblem(seconds, item.series.request);
       if (problem) throw new Error(problem);
       const title = seriesVideoTitle(ref, item.index);
-      const uploaded = await uploadVideo(access, bytes, {
+      const uploaded = await uploadVideo(access, video, {
         title, description: seriesVideoDescription(ref, item.index),
         tags: [ref.title, item.series.episodes[item.index]!.title, ref.kind === "cartoon" ? "мультики українською" : "пізнавальні відео українською", "для дітей", "українською"].map(t => t.slice(0, 60)),
         privacy: settings.privacy, forKids: ref.audience === "kids",
