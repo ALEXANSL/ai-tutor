@@ -29,3 +29,12 @@ it("offers only this subject's current homework, nearest first, and opens existi
   const list = hubHomework([view("later", "2026-12-25", "math"), view("soon", "2026-12-23", "math", "/homework?id=1"), view("old", "2026-12-01", "math"), view("other", "2026-12-23", "history")], "math", "/homework?target=x", "2026-12-22");
   expect(list.map(item => [item.id, item.text, item.href])).toEqual([["soon", "Вправа soon", "/homework?id=1"], ["later", "Вправа later", "/homework?target=x&assignment=later"]]);
 });
+
+it("drops only the stale mission and ignores old unscoped progress", () => {
+  const progress = { slide: 2, seen: 3, mission: { right: 1, total: 2 } };
+  saveHubProgress("deck", progress);
+  expect(readHubProgress("scoped", 5, "v1")).toEqual({ slide: 0, seen: 0 });
+  saveHubProgress("scoped", progress, "v1");
+  expect(readHubProgress("scoped", 5, "v1")).toEqual(progress);
+  expect(readHubProgress("scoped", 5, "v2")).toEqual({ slide: 2, seen: 3 });
+});

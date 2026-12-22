@@ -6,6 +6,8 @@ import { Vohnyk } from "@/components/brand/Vohnyk";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { LessonVoicePanel } from "@/components/voice/LessonVoicePanel";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
+import type { HubStorage } from "@/lib/lesson-hub/contracts";
+import { hubAvailability } from "@/lib/lesson-hub/policy";
 import { hubView, readHubProgress, saveHubProgress, type HubProgress, type HubView } from "@/lib/lesson-hub";
 import { subjectBrand } from "@/lib/subject-brand";
 import type { LessonHubData } from "@/server/lesson-hub/load";
@@ -30,25 +32,25 @@ const dayLabel = (day: string) => new Intl.DateTimeFormat("uk-UA", { day: "numer
 export interface LessonHubProps {
   id: string; version: number; title: string; subject: { id: string; name: string };
   slides: { narration: string; heading: string | null }[];
-  data: LessonHubData;
+  data: LessonHubData; storage: HubStorage;
 }
-export function LessonHub({ id, version, title, subject, slides, data }: LessonHubProps) {
+export function LessonHub({ id, version, title, subject, slides, data, storage }: LessonHubProps) {
   const requested = hubView(useSearchParams().get("view"));
-  const available: Record<HubView, boolean> = { lesson: true, mission: data.questions.length > 0, chat: !!data.dialogue, homework: !!data.homework };
+  const available = hubAvailability(data);
   const tiles = (Object.keys(TITLES) as HubView[]).filter(view => available[view]);
   // With nothing beside the presentation a screen of one tile would only be an extra click.
   const single = tiles.length === 1;
   const view: HubView | null = single ? "lesson" : requested && available[requested] ? requested : null;
   // localStorage exists only in the browser: the server render shows a lesson that has not been started.
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
-  const saved = useMemo(() => inBrowser ? readHubProgress(id, slides.length) : null, [inBrowser, id, slides.length]);
+  const saved = useMemo(() => inBrowser ? readHubProgress(storage.progressKey, slides.length, storage.quizRevision) : null, [inBrowser, storage, slides.length]);
   const [changed, setProgress] = useState<HubProgress | null>(null);
   const progress = changed ?? saved;
   const [finished, setFinished] = useState(false);
   const cameFromTiles = useRef(false);
   useEffect(() => { window.scrollTo?.(0, 0); }, [view]);
   function update(change: (current: HubProgress) => HubProgress) {
-    setProgress(current => { const next = change(current ?? readHubProgress(id, slides.length)); saveHubProgress(id, next); return next; });
+    setProgress(current => { const next = change(current ?? readHubProgress(storage.progressKey, slides.length, storage.quizRevision)); saveHubProgress(storage.progressKey, next, storage.quizRevision); return next; });
   }
   function open(next: HubView) {
     silence(); setFinished(false);

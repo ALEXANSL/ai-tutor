@@ -23,17 +23,17 @@ export function hubHomework(entries: readonly SchoolEntryView[], subjectId: stri
 /** Where the child stopped, kept on this device. */
 export interface HubProgress { slide: number; seen: number; mission?: { right: number; total: number } }
 const key = (id: string) => `lesson-hub:${id}`;
-export function readHubProgress(id: string, slides: number): HubProgress {
+export function readHubProgress(id: string, slides: number, quizRevision?: string): HubProgress {
   const empty = { slide: 0, seen: 0 };
   try {
-    const value = JSON.parse(localStorage.getItem(key(id)) ?? "null") as Partial<HubProgress> | null;
+    const value = JSON.parse(localStorage.getItem(key(id)) ?? "null") as (Partial<HubProgress> & { quizRevision?: string }) | null;
     if (!value) return empty;
     const whole = (n: unknown, max: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 ? Math.min(n, max) : 0;
-    const mission = value.mission && value.mission.total > 0 ? { right: whole(value.mission.right, value.mission.total), total: value.mission.total } : undefined;
+    const mission = value.quizRevision === quizRevision && value.mission && Number.isSafeInteger(value.mission.total) && value.mission.total > 0 ? { right: whole(value.mission.right, value.mission.total), total: value.mission.total } : undefined;
     // A re-made lesson can be shorter than the one she started.
     return { slide: whole(value.slide, Math.max(0, slides - 1)), seen: whole(value.seen, slides), ...(mission ? { mission } : {}) };
   } catch { return empty; }
 }
-export function saveHubProgress(id: string, value: HubProgress) {
-  try { localStorage.setItem(key(id), JSON.stringify(value)); } catch { /* private mode: keep it for this visit */ }
+export function saveHubProgress(id: string, value: HubProgress, quizRevision?: string) {
+  try { localStorage.setItem(key(id), JSON.stringify({ ...value, quizRevision })); } catch { /* private mode: keep it for this visit */ }
 }
