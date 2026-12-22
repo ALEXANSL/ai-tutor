@@ -10,7 +10,9 @@ interface Subject { id: string; name_uk: string; kind: string; group_id: string 
 
 // D-191. Publication and subject visibility stay live. Cache only the audience
 // of a specific revision, in small batches. Never put a deck payload in memory.
-const childIds = ttlCache<Set<string>>(5 * 60_000, 64);
+// The key holds updated_at, which a trigger moves on every write, so an entry cannot go
+// stale; the lookup reads whole payloads (about 1.6 s), so keep it for a day.
+const childIds = ttlCache<Set<string>>(24 * 60 * 60_000, 64);
 async function eligible(family: string, rows: Row[]) {
   const ids = new Set<string>();
   const sorted = [...rows].sort((a, b) => a.id.localeCompare(b.id));

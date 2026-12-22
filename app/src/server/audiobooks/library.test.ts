@@ -55,14 +55,14 @@ it("prepares all selected source text with a visible review note when the paragr
 });
 
 it("keeps technical files and duplicates in the parent catalog without hiding distinct ZIP chapters", async () => {
-  const base = { name: "Матеріал.pdf", format: "pdf", drive_md5: "same", source_subpath: "" };
-  const materials = [{ ...base, id: "a" }, { ...base, id: "b" }, { ...base, id: "c", source_subpath: "part2" },
+  const base = { name: "Матеріал.pdf", format: "pdf", drive_md5: "same", source_subpath: "", status: "ready" };
+  const materials = [{ ...base, id: "a", status: "error" }, { ...base, id: "a2", status: "ready_partial" }, { ...base, id: "b" }, { ...base, id: "b2" }, { ...base, id: "c", source_subpath: "part2" },
     { id: "d", name: "README.md", format: "manual" }];
   f.scope.mockReturnValue({ select: (table: string) => {
     const chain = { is: () => chain, neq: () => chain, eq: () => chain, order: () => chain,
       range: () => chain, returns: async () => ({ data: table === "materials" ? materials : [] }) };
     return chain;
   } });
-  expect((await libraryCatalog(familyId)).map(book => book.id)).toEqual(["a", "c"]);
-  expect(await libraryCatalog(familyId, "", true)).toHaveLength(4);
+  expect((await libraryCatalog(familyId)).map(book => book.id)).toEqual(["b", "c"]);
+  expect(await libraryCatalog(familyId, "", true)).toHaveLength(6);
 });
