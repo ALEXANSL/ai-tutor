@@ -38,6 +38,13 @@ describe("anthropicStructured (mocked SDK)", () => {
     expect(body).not.toHaveProperty("thinking");
   });
 
+  it("sends no effort to Haiku 4.5, which rejects it", async () => {
+    const parse = streamOf({ stop_reason: "end_turn", parsed_output: { title: "Т" }, usage });
+    await anthropicStructured({ model: "claude-haiku-4-5", system: "s", prompt: "p", schema, params: { effort: "low" } }, { messages: { stream: parse } } as never);
+    const [body] = parse.mock.calls[0]! as unknown as [{ output_config: object }];
+    expect(body.output_config).not.toHaveProperty("effort");
+  });
+
   it("captures cache read/write token counts from the SDK response (ADR-033)", async () => {
     const usageWithCache = { input_tokens: 300, output_tokens: 50, cache_read_input_tokens: 9000, cache_creation_input_tokens: 1500 };
     const parse = streamOf({ stop_reason: "end_turn", parsed_output: { title: "Т" }, usage: usageWithCache });
