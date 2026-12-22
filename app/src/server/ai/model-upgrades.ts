@@ -29,11 +29,15 @@ const PRICES: Record<string, ModelPrice> = {
 
 export const knownPrice = (provider: string, model: string): ModelPrice | null => PRICES[`${provider}/${model}`] ?? null;
 
-export function upgradeRoute(route: ModelRoute): ModelRoute {
-  const next: ModelRoute = { ...route, params: { ...route.params } };
+type RouteModels = Partial<Omit<ModelRoute, "economy_provider" | "fallback_provider">> & {
+  primary_provider: string; primary_model: string; economy_provider?: string | null; fallback_provider?: string | null;
+};
+/** Works on a whole route and on the few columns the «Бюджет і моделі» page reads. */
+export function upgradeRoute<T extends RouteModels>(route: T): T {
+  const next = { ...route, params: { ...route.params } } as unknown as ModelRoute;
   let changed = false;
   for (const slot of ["primary", "fallback", "escalation", "economy"] as const) {
-    const replacement = REPLACED[`${route[`${slot}_provider`]}/${route[`${slot}_model`]}`];
+    const replacement = REPLACED[`${next[`${slot}_provider`]}/${next[`${slot}_model`]}`];
     if (!replacement) continue;
     changed = true;
     next[`${slot}_provider`] = replacement.provider;
@@ -44,5 +48,5 @@ export function upgradeRoute(route: ModelRoute): ModelRoute {
   if (next.fallback_provider === next.primary_provider && next.fallback_model === next.primary_model) next.fallback_provider = next.fallback_model = null;
   // gpt-4.1-mini did not reason; luna's default effort would eat the small output limits of these roles.
   if (next.primary_model === LIGHT_MODEL) next.params.effort ??= "none";
-  return next;
+  return next as unknown as T;
 }

@@ -13,3 +13,7 @@ it("distinguishes unavailable diagnostics from an empty successful result", asyn
   f.failed = true;
   expect(await loadModelDiagnostics("family")).toEqual({ routes: null, calls: null });
 });
+it("shows the model the next call really uses when the stored one is retired (D-252)", async () => {
+  f.rows.model_routes = [{ role: "stt", primary_provider: "openai", primary_model: "whisper-1", fallback_provider: null, fallback_model: null }];
+  expect((await loadModelDiagnostics("family")).routes?.[0]).toMatchObject({ role: "stt", primary_provider: "openai", primary_model: "gpt-transcribe" });
+});
