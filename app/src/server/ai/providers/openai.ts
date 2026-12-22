@@ -157,10 +157,34 @@ function toStrictJsonSchema(node: unknown): unknown {
  * like `openaiEmbed` above — no OpenAI SDK dependency needed for one call
  * shape, and it keeps this adapter mockable the same way in tests.
  */
+/**
+ * D-253: with `service_tier: "flex"` the call costs half as much but may be slow or refused when the
+ * tier is busy. A refusal (not billed) is repeated at once on the standard tier. A timeout is not:
+ * the time budget is spent, so the caller's ordinary retry decides.
+ */
 async function requestOpenAiStructured<S extends z.ZodType>(
   req: OpenAiStructuredRequest<S>,
   fetchImpl: typeof fetch = fetch,
   background = false,
+): Promise<{ body: OpenAiResponseBody; status: number }> {
+  if (req.params.service_tier !== "flex" || background) return sendOpenAiStructured(req, fetchImpl, background, false);
+  const started = Date.now();
+  try {
+    return await sendOpenAiStructured(req, fetchImpl, false, true);
+  } catch (e) {
+    const refused = e instanceof ProviderError && e.status !== null && e.code === "http" && (e.status === 429 || e.status === 400 || e.status >= 500);
+    const left = (req.params.timeout_ms ?? 120_000) - (Date.now() - started);
+    if (!refused || left < 30_000) throw e;
+    console.warn(`openai flex tier refused (${(e as ProviderError).status}), using the standard tier`);
+    return sendOpenAiStructured({ ...req, params: { ...req.params, timeout_ms: left } }, fetchImpl, false, false);
+  }
+}
+
+async function sendOpenAiStructured<S extends z.ZodType>(
+  req: OpenAiStructuredRequest<S>,
+  fetchImpl: typeof fetch,
+  background: boolean,
+  flex: boolean,
 ): Promise<{ body: OpenAiResponseBody; status: number }> {
   const key = getServerSecret("OPENAI_API_KEY");
   if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
@@ -175,6 +199,7 @@ async function requestOpenAiStructured<S extends z.ZodType>(
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
       body: JSON.stringify({
         ...(background ? {background: true, store: true} : {}),
+        ...(flex ? { service_tier: "flex" } : {}),
         model: req.model,
         instructions: req.system,
         input: req.documents?.length ? [{ role: "user", content: [
@@ -211,6 +236,8 @@ async function requestOpenAiStructured<S extends z.ZodType>(
 export interface OpenAiResponseBody {
   id?: string;
   status?: string;
+  /** The tier that really served the call; the price follows it, not the request. */
+  service_tier?: string;
   output_text?: string;
   output?: {
     type?: string;
@@ -325,6 +352,7 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
       outputTokens: body.usage?.output_tokens ?? 0,
       cachedInputTokens: body.usage?.input_tokens_details?.cached_tokens ?? 0,
       ...(searches ? { webSearches: searches } : {}),
+      ...(body.service_tier === "flex" ? { halfPrice: true } : {}),
     },
     ...(req.params.web_search ? { sources: openAiWebSources(body) } : {}),
   };

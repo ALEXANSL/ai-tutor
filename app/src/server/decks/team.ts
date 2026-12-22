@@ -6,7 +6,7 @@ import { promptSection } from "@/server/prompt-sections";
 import { seededRoute, type Model } from "@/server/ai/seeded-route";
 import type { z } from "zod";
 import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/server/ai/router";
-import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/ai/types";
+import { AiNotConfiguredError, ProviderError, type ModelRoute, type PromptContent } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
 import { NO_EXAMPLE, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideExample } from "@/lib/lesson-slide-plan";
@@ -17,7 +17,7 @@ import { cleanSketchSvg } from "./math/sketch";
 import type { Sketch } from "@/lib/lesson-slide-plan";
 import {
   deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
-  type DeckTeamRole, type DeckTeamState,
+  type DeckReview, type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
 import { ownMediaKey } from "@/lib/course-media";
@@ -52,7 +52,7 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
   editor: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
 };
 /** D-145/D-147: a full lesson is 15–20 minutes of short linked micro-slides. The teacher and the
- * editor write it in parts of this many slides, so one call stays well inside the worker's time limit. */
+ * editor write at most this many slides per call, so one call stays well inside the worker's time limit. */
 export const DECK_PART_SLIDES = 8;
 /** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them. */
 export const DECK_MAX_SLIDES = 56;
@@ -131,12 +131,17 @@ const gemini: ProviderAdapters["structured"][string] = async req => {
   return { data: data.result, usage };
 };
 
+/** D-253: the flex tier is slower; a step still ends inside the worker's 300 s. */
+const FLEX_TIMEOUT_MS = 250_000;
+
 /** One role, one model: the route's primary, or its reserve after the primary failed (no
  * in-call fallback, so a step never runs two long calls inside one worker). */
 export async function callDeckTeam<S extends z.ZodType>(
   familyId: string, deckId: string, role: DeckTeamRole, reserve: boolean,
-  request: { system: string; prompt: string; schema: S },
+  request: { system: string; prompt: PromptContent; schema: S },
   webSearches = 0,
+  /** D-253: GPT on OpenAI's half-price flex tier; off for a retry, so a slow tier never costs two attempts. */
+  flex = false,
 ) {
   const route = await teamRoute(familyId, role);
   const pick = reserve && route.fallback_provider && route.fallback_model
@@ -144,8 +149,10 @@ export async function callDeckTeam<S extends z.ZodType>(
     : { provider: route.primary_provider, model: route.primary_model };
   if (!["anthropic", "openai", "gemini"].includes(pick.provider)) throw new AiNotConfiguredError(`deck_team_provider_${pick.provider}`);
   const single: ModelRoute = { ...route, primary_provider: pick.provider, primary_model: pick.model, fallback_provider: null, fallback_model: null, escalation_provider: null, escalation_model: null,
-    // D-175: the reviewer may check doubtful facts on the web (OpenAI only; Claude as reserve reviews without it).
-    ...(webSearches > 0 ? { params: { ...route.params, web_search: { max_calls: webSearches } } } : {}) };
+    params: { ...route.params,
+      // D-175: the reviewer may check doubtful facts on the web (OpenAI only; Claude as reserve reviews without it).
+      ...(webSearches > 0 ? { web_search: { max_calls: webSearches } } : {}),
+      ...(flex && pick.provider === "openai" ? { service_tier: "flex" as const, timeout_ms: Math.max(Number(route.params?.timeout_ms) || 0, FLEX_TIMEOUT_MS) } : {}) } };
   const answer = await callStructured(route.role, request, { familyId, ref: { table: "jobs", id: deckId } }, {
     ...defaultRouterDeps,
     loadRoute: async () => single,
@@ -180,12 +187,17 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
   const recheck = role === "review" && !!team.review && !!team.edited;
   const subject = role === "analyst" ? null : await deckSubjectName(family, deck.subjectId);
   const reserve = !!team.fallback?.includes(role);
-  const call = <S extends z.ZodType>(prompt: object, schema: S, webSearches = 0) => {
+  // D-253: `stable` is the part that repeats word for word in every call of this role (brief, facts,
+  // research). It goes first with a cache breakpoint, so Claude bills the repeats at 5 % of the price.
+  const call = <S extends z.ZodType>(prompt: object, schema: S, webSearches = 0, stable?: object) => {
     const revision = generated.revisionNotes ? { parentFeedback: generated.revisionNotes, previousOutline: generated.previousOutline } : {};
     return callDeckTeam(family, id, role, reserve, {
       system: deckTeamSystem(role, course) + rules + (math ? mathTeamAddendum(role, math.format) : "") + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, subject)) + courseTeamAddendum(role, course) + "\nТекст на екрані має бути стислим: короткі заголовки, одна думка на слайд і короткі підписи до схем. Перевіряй довгі слова, рядки й підписи. Якщо надано parentFeedback, застосуй зауваження тата і використай попередні номери слайдів для орієнтації.",
-      prompt: JSON.stringify({ ...prompt, ...revision }), schema,
-    }, webSearches);
+      prompt: stable
+        ? [{ type: "text", text: JSON.stringify({ ...stable, ...revision }), cache_control: { type: "ephemeral" } }, { type: "text", text: JSON.stringify(prompt) }]
+        : JSON.stringify({ ...prompt, ...revision }),
+      schema,
+    }, webSearches, !deck.retry?.failures);
   };
   const save = (patch: DeckTeamState, plan?: Generated["plan"]) =>
     updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) } });
@@ -223,8 +235,9 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
       const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
       const readings = readingsForDeck(team.readings ?? [], course).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
-      const prompt = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}), part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
-      const result = math ? (await call(prompt, mathScriptSchema)) : (await call(prompt, scriptSchema));
+      const stable = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}) };
+      const prompt = { part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
+      const result = math ? (await call(prompt, mathScriptSchema, 0, stable)) : (await call(prompt, scriptSchema, 0, stable));
       const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
       const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
         ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) } : { example: cleanExample(s.example) ?? NO_EXAMPLE }) }));
@@ -266,19 +279,20 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     } else {
       const all = team.draft!.slides;
       const done = team.editedParts ?? [];
-      const from = done.flat().length, to = Math.min(all.length, from + DECK_PART_SLIDES);
+      const from = done.flat().length;
+      // D-253: only the slides the reviewer named are rewritten; the rest keep their text and cost nothing.
+      const { to, numbers } = editorPart(team.review!, all.length, from, !!team.numbersFixed);
       const chunk = all.slice(from, to);
-      const fixes = team.review!.fixes.filter(fix => fix.slide > from && fix.slide <= to);
-      // D-180: the extra pass for wrong numbers touches only the slides with those numbers.
-      const lowScores = !team.numbersFixed && REVIEW_CRITERIA.some(key => team.review!.scores[key] <= 3);
       let edited: unknown[] = chunk, model = team.models?.editor;
-      // Slides without fixes keep their text when no criterion was scored low: no paid call.
-      if (fixes.length || lowScores || team.review!.verdict === "revise" && !team.review!.fixes.length) {
-        const prompt = { title: deck.title, brief: team.brief, factSheet: team.factSheet, review: { ...team.review, fixes }, part: { from: from + 1, to, total: all.length }, slides: chunk, ...verbatimNote(team, from, to) };
-        const answer = math ? await call(prompt, mathOutlineSchema) : await call(prompt, outlineSchema);
+      if (numbers.length) {
+        const review = { ...team.review, fixes: team.review!.fixes.filter(fix => numbers.includes(fix.slide)) };
+        const prompt = { review, part: { slideNumbers: numbers, total: all.length }, slides: numbers.map(n => all[n - 1]), neighbours: neighbourSlides(all, numbers), ...verbatimNote(team, numbers) };
+        const stable = { title: deck.title, brief: team.brief, factSheet: team.factSheet };
+        const answer = math ? await call(prompt, mathOutlineSchema, 0, stable) : await call(prompt, outlineSchema, 0, stable);
         const slides = answer.result.slides;
-        if (slides.length !== chunk.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
-        edited = slides; model = answer.model;
+        if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
+        edited = chunk.map((slide, i) => { const at = numbers.indexOf(from + i + 1); return at < 0 ? slide : slides[at]; });
+        model = answer.model;
       }
       const next = [...done, edited];
       const finished = to >= all.length;
@@ -320,11 +334,38 @@ export function ukrainianTextFixes(slides: unknown[]) {
   });
 }
 
+/**
+ * D-253: the editor's next part, from slide index `from` up to `to`: at most DECK_PART_SLIDES slides to
+ * rewrite (`numbers`, from 1), however far apart they are. A low score or "revise" without a single
+ * fix on a real slide means the whole deck needs work, so then every slide is rewritten.
+ */
+export function editorPart(review: DeckReview, total: number, from: number, onlyFixes = false): { to: number; numbers: number[] } {
+  const named = new Set(review.fixes.map(fix => fix.slide).filter(n => Number.isInteger(n) && n >= 1 && n <= total));
+  const whole = !named.size && !onlyFixes && (review.verdict === "revise" || REVIEW_CRITERIA.some(key => review.scores[key] <= 3));
+  const numbers: number[] = [];
+  let to = from;
+  for (; to < total; to++) {
+    if (!whole && !named.has(to + 1)) continue;
+    if (numbers.length === DECK_PART_SLIDES) break;
+    numbers.push(to + 1);
+  }
+  return { to, numbers };
+}
+
+/** D-253: the slides right before and after the rewritten ones, for links between slides (read only). */
+function neighbourSlides(all: unknown[], numbers: number[]) {
+  const near = new Set(numbers.flatMap(n => [n - 1, n + 1]).filter(n => n >= 1 && n <= all.length && !numbers.includes(n)));
+  return [...near].sort((a, b) => a - b).map(n => {
+    const slide = all[n - 1] as { heading?: string; narration?: string };
+    return { slide: n, heading: slide.heading ?? "", narration: slide.narration ?? "" };
+  });
+}
+
 const NO_DIAGRAM = { layout: "cards" as const, items: [] };
 
 /** D-158: tells the reviewer/editor which slides hold the author's verbatim text (numbers from 1). */
-function verbatimNote(team: DeckTeamState, from = 0, to = Infinity) {
-  const slides = (team.verbatim ?? []).flatMap((flag, i) => flag && i >= from && i < to ? [i + 1] : []);
+function verbatimNote(team: DeckTeamState, only?: number[]) {
+  const slides = (team.verbatim ?? []).flatMap((flag, i) => flag && (!only || only.includes(i + 1)) ? [i + 1] : []);
   return slides.length ? { verbatimSlides: { slides, rule: "Ці слайди — дослівний текст твору: narration не змінюй і не скорочуй; можна змінювати лише heading, takeaway, caption і зображення." } } : {};
 }
 
