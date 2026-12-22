@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { BookReader } from "@/components/child/BookReader";
 import { uk } from "@/i18n/uk";
 import { requireChild } from "@/server/auth/guards";
+import { libraryLabel } from "@/lib/library-shelves";
+import { readLibrarySettings } from "@/server/audiobooks/store";
 import { getBookMaterialMeta } from "@/server/books/reader";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,7 +24,7 @@ export default async function ChildBookReaderPage({ params, searchParams }: { pa
   const meta = await getBookMaterialMeta(ctx.familyId, materialId);
   if (!meta) notFound();
 
-  const title = meta.title ?? meta.name;
+  const { title } = libraryLabel(meta, await readLibrarySettings(ctx.familyId, materialId).catch(() => ({})));
   if (meta.format !== "pdf") {
     return (
       <main className="px-6 pt-4">

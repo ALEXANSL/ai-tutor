@@ -25,3 +25,13 @@ it("separates EPUBs, files and presentations and avoids scan ids", () => {
   expect(libraryLabel({ ...source, name: "Океани.pptx", format: "manual" }, {}).shelf).toBe("presentation");
   expect(cleanLabel("Аліса у Дивокраї (2).epub")).toBe("Аліса у Дивокраї");
 });
+
+it("removes technical labels without classifying every school PDF as a textbook", () => {
+  expect(cleanLabel("README.md")).toBe("");
+  expect(cleanLabel("Назва.indd")).toBe("Назва");
+  expect(cleanLabel("upload-123456-123.pptx")).toBe("");
+  const school = { format: "pdf", subject: { name_uk: "Географія" }, grade: 6, name: "копія.pdf", title: "Урок 1" };
+  expect(libraryLabel({ ...school, kind: "textbook" }, {}).title).toBe("Географія · 6 клас");
+  expect(libraryLabel({ ...school, kind: "other" }, {}).shelf).toBe("file");
+  expect(libraryLabel({ ...school, kind: "other", name: "Підручник.pdf" }, {}).shelf).toBe("textbook");
+});

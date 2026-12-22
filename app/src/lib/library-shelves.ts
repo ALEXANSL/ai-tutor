@@ -22,9 +22,9 @@ const aliases = [
 const gradePattern = /(?:^|\s)(1[0-2]|[1-9])\s*(?:klas{1,2}|клас)(?=\s|$)/iu;
 
 export function cleanLabel(value: string) {
-  const clean = value.trim().replace(/\.(pdf|epub|pptx?|docx?|xlsx?|txt|odp)(?=$|\s+—)/giu, "")
+  const clean = value.trim().replace(/\.(pdf|epub|pptx?|docx?|xlsx?|txt|md|indd|odp|png|jpe?g)(?=$|\s+—)/giu, "")
     .replace(/\s*\(\d+\)\s*$/u, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
-  if (!clean || /^(?:scan|file|документ|image|img|untitled|document|microsoft word)?[\s\d().-]*$/iu.test(clean)
+  if (!clean || /^(?:readme|upload|scan|file|документ|image|img|untitled|document|microsoft word)?[\s\d().-]*$/iu.test(clean)
     || /^[a-f0-9-]{16,}$/iu.test(clean)) return "";
   return clean.charAt(0).toLocaleUpperCase("uk") + clean.slice(1);
 }
@@ -37,8 +37,8 @@ export function libraryLabel(row: LibrarySource, settings: Pick<LibrarySettings,
   const shelf: Shelf = settings.shelf || (row.kind === "textbook" ? "textbook"
     : ["literary_work", "popular_science", "reference"].includes(row.kind ?? "") || row.format === "epub" ? "book"
     : /^(pptx?|odp)$/i.test(row.format) || /\.(?:pptx?|odp)$/i.test(row.name) || /презентаці[яї]/iu.test(words) ? "presentation"
-    : grade && subject && !/зошит|вправ|тест|контрольн/iu.test(words) && row.kind !== "test_fragment" ? "textbook" : "file");
-  const title = cleanLabel(raw);
+    : grade && subject && (!row.kind || /підручник|(?:^|\s)klas{1,2}(?:\s|$)/iu.test(words)) && !/зошит|вправ|тест|контрольн/iu.test(words) && row.kind !== "test_fragment" ? "textbook" : "file");
+  const title = shelf === "textbook" && /^урок\s*№?\s*\d+\.?$/iu.test(cleanLabel(raw)) ? "" : cleanLabel(raw);
   const fromFile = !title || /[_]|klas|\.pdf$|(?:^|-)\d+-клас/iu.test(raw);
   const part = /(?:частина|chastyna|part)\s*(\d+)/iu.exec(words)?.[1];
   const year = /(?:^|\s)((?:19|20)\d{2})(?=\s|$)/u.exec(words)?.[1];
