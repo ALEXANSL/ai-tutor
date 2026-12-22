@@ -12,10 +12,12 @@ vi.mock("@/server/quality/rules", () => ({ qualitySettings: f.settings, ownerRul
 vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes } from "./team";
-import { ProviderError } from "@/server/ai/types";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes, editorPart } from "./team";
+import { ProviderError, type PromptContent } from "@/server/ai/types";
 import { seededRoute } from "@/server/ai/seeded-route";
 
+/** The whole question a role was asked, whether it was sent as one text or as cached + changing parts. */
+const asked = (prompt: PromptContent) => typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map(b => JSON.parse(b.text)));
 let deck: NarratedDeck;
 const step = () => runDeckTeamStep("family", "deck", deck, deck.generated!);
 const route = (role: string) => {
@@ -68,11 +70,11 @@ describe("research and the second review round (D-175)", () => {
     await step();
     expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.art", "deck.review", "deck.editor", "deck.review"]);
     expect(f.research).toHaveBeenCalledOnce();
-    expect(JSON.parse(f.call.mock.calls[1]![1].prompt).research.must).toEqual(["Олімп"]);
+    expect(asked(f.call.mock.calls[1]![1].prompt).research.must).toEqual(["Олімп"]);
     expect(f.call.mock.calls[1]![1].system).toContain("Правила Алекса: тест");
     // The reviewer may search the web; the second round sees the editor's slides and the earlier fixes.
     expect((await f.call.mock.calls[4]![3].loadRoute()).params.web_search).toEqual({ max_calls: 5 });
-    const second = JSON.parse(f.call.mock.calls[6]![1].prompt);
+    const second = asked(f.call.mock.calls[6]![1].prompt);
     expect(second.round).toBe(2);
     expect(second.slides[0].narration).toBe("А як думаєш?");
     expect(deck.generated?.team?.rounds?.map(r => r.round)).toEqual([1, 2]);
@@ -96,7 +98,7 @@ describe("lesson team (ADR-052)", () => {
     expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.art", "deck.review"]);
     expect(deck.generated?.team?.models).toEqual({ analyst: "gemini/gemini-3.1-flash-lite", council: "anthropic/claude-opus-5-5", teacher: "anthropic/claude-opus-5-5", art: "openai/gpt-5.4", review: "openai/gpt-5.4" });
     // The reviewer sees the whole lesson, not only the analyst's summary.
-    expect(JSON.parse(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
+    expect(asked(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
     expect(f.call.mock.calls[4]![1].system).toContain("незалежний рецензент");
     expect(deck.generated?.plan?.slides).toEqual([
       // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
@@ -105,7 +107,7 @@ describe("lesson team (ADR-052)", () => {
       expect.objectContaining({ outro: true, heading: "Що далі?" }),
     ]);
     // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).
-    expect(JSON.parse(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
+    expect(asked(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
     expect(deck.generated?.team?.edited).toBeUndefined();
   });
 
@@ -116,7 +118,7 @@ describe("lesson team (ADR-052)", () => {
     expect(deck.generated?.plan).toBeUndefined();
     await step();
     expect(f.call.mock.calls.at(-1)![0]).toBe("deck.editor");
-    expect(JSON.parse(f.call.mock.calls.at(-1)![1].prompt).review.fixes).toHaveLength(1);
+    expect(asked(f.call.mock.calls.at(-1)![1].prompt).review.fixes).toHaveLength(1);
     expect(deck.generated?.team?.edited).toBe(true);
     expect(deck.generated?.plan?.slides[1]).toMatchObject({ narration: "А як думаєш?", visualType: "photo", places: [] });
   });
@@ -146,9 +148,9 @@ describe("lesson team (ADR-052)", () => {
     const plan = Array.from({ length: 20 }, (_, i) => ({ purpose: "пояснення", idea: `Думка ${i + 1}`, image: "x" }));
     answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: plan };
     const teacherCalls: { from: number; to: number; previous: number }[] = [];
-    f.call.mockImplementation(async (role: string, req: { prompt: string }, _ctx, deps) => {
+    f.call.mockImplementation(async (role: string, req: { prompt: PromptContent }, _ctx, deps) => {
       const r = await deps.loadRoute();
-      const prompt = JSON.parse(req.prompt);
+      const prompt = asked(req.prompt);
       let result = answers[role];
       if (role === "deck.teacher") {
         teacherCalls.push({ from: prompt.part.from, to: prompt.part.to, previous: prompt.part.previousSlides.length });
@@ -159,13 +161,18 @@ describe("lesson team (ADR-052)", () => {
       return { result, model: { provider: r.primary_provider, model: r.primary_model } };
     });
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 12, problem: "Сухо", fix: "Додай приклад" }] });
-    for (let i = 0; i < 12; i++) await step();
+    for (let i = 0; i < 8; i++) await step();
     // D-212: parts of 8 slides, so one call never runs into the time or output limit.
     expect(teacherCalls).toEqual([{ from: 1, to: 8, previous: 0 }, { from: 9, to: 16, previous: 8 }, { from: 17, to: 20, previous: 16 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
     const slides = deck.generated?.plan?.slides.slice(1, -1) ?? [];
     expect(slides).toHaveLength(20);
-    // Only the part with slide 12 went to the editor; the other parts kept their text.
+    // D-253: only slide 12 went to the editor, with its neighbours to read; all other slides kept their text.
+    const sent = asked(f.call.mock.calls.find(c => c[0] === "deck.editor")![1].prompt);
+    expect(sent.slides).toHaveLength(1);
+    expect(sent.part.slideNumbers).toEqual([12]);
+    expect(sent.neighbours.map((n: { slide: number }) => n.slide)).toEqual([11, 13]);
+    expect(slides.filter(s => s.narration === "Виправлено")).toHaveLength(1);
     expect(f.call.mock.calls.filter(c => c[0] === "deck.editor")).toHaveLength(1);
     expect(slides[11]!.narration).toBe("Виправлено");
     expect(slides[0]!.narration).toBe(slide.narration);
@@ -204,7 +211,7 @@ it("uses saved lesson materials directly for a presentation without a text lesso
   deck.generated = { href: "", wishes: "", source: "Витяг із підручника про мультимедіа" };
   await step();
   expect(f.material).not.toHaveBeenCalled();
-  expect(JSON.parse(f.call.mock.calls[0]![1].prompt).lesson).toContain("Витяг із підручника");
+  expect(asked(f.call.mock.calls[0]![1].prompt).lesson).toContain("Витяг із підручника");
 });
 
 it("shows parent feedback and old slide references to all roles including the reviewer", async () => {
@@ -212,7 +219,7 @@ it("shows parent feedback and old slide references to all roles including the re
   answers["deck.review"] = review();
   for (let i = 0; i < 5; i++) await step();
   for (const [_role, request] of f.call.mock.calls) {
-    expect(JSON.parse(request.prompt)).toMatchObject({ parentFeedback: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" });
+    expect(asked(request.prompt)).toMatchObject({ parentFeedback: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" });
   }
 });
 
@@ -232,7 +239,7 @@ describe("maths modules (D-159)", () => {
     expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
     expect(f.call.mock.calls[2]![1].system).toContain("Формат «Розв’язування задач»");
     expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
-    expect(JSON.parse(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
+    expect(asked(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
     const team = deck.generated!.team!;
     expect(team.script!.slides[0]!.board).toEqual(board);
     // 7 · 8 = 54 is computed by code: the review gets a fix for slide 3 and the editor runs.
@@ -249,14 +256,16 @@ describe("maths modules (D-159)", () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     const draft = (deck.generated!.team!.draft!.slides as { heading: string; board: { note: string; tex: string }[] }[]).map(s => ({ ...s, sketch: noSketch }));
-    answers["deck.editor"] = { slides: draft };
+    // D-253: the editor gets and returns only the slides with remarks.
+    const flagged = draft.filter((_, i) => deck.generated!.team!.review!.fixes.some(x => x.slide === i + 1));
+    answers["deck.editor"] = { slides: flagged };
     await step();
     let team = deck.generated!.team!;
     expect(team.numbersFixed).toBe(true);
     expect(team.edited).toBe(false);
     expect(team.review!.fixes).toEqual([expect.objectContaining({ slide: 3, problem: expect.stringContaining("7\\cdot 8=54") })]);
     expect(deck.generated!.plan).toBeUndefined();
-    answers["deck.editor"] = { slides: draft.map(s => s.heading === "Неправильно" ? { ...s, board: [{ note: "", tex: "7\\cdot 8=56" }] } : s) };
+    answers["deck.editor"] = { slides: draft.filter(s => s.heading === "Неправильно").map(s => s.heading === "Неправильно" ? { ...s, board: [{ note: "", tex: "7\\cdot 8=56" }] } : s) };
     await step();
     team = deck.generated!.team!;
     expect(team.edited).toBe(true);
@@ -272,6 +281,37 @@ describe("maths modules (D-159)", () => {
     const [, first, second] = deck.generated!.plan!.slides;
     expect(first).toEqual(expect.objectContaining({ board, sketch, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
     expect(second).toEqual(expect.objectContaining({ figure: "figure_03", visualType: "photo", visual: { kind: "photo", path: "fam/f.webp", credit: "Рисунок з підручника" }, caption: "Малюнок 3" }));
+  });
+});
+
+describe("cheaper calls (D-253)", () => {
+  const low = { facts: 5, coverage: 5, age: 5, pedagogy: 3, voice: 2, visuals: 5 };
+  const fix = (slide: number) => ({ slide, problem: "p", fix: "f" });
+  it("rewrites only the named slides even with low scores, up to 8 per call", () => {
+    expect(editorPart(review({ verdict: "revise", scores: low, fixes: [fix(3), fix(30), fix(3)] }), 44, 0)).toEqual({ to: 44, numbers: [3, 30] });
+    const many = review({ verdict: "revise", fixes: Array.from({ length: 10 }, (_, i) => fix(i * 2 + 1)) });
+    expect(editorPart(many, 44, 0)).toEqual({ to: 16, numbers: [1, 3, 5, 7, 9, 11, 13, 15] });
+    expect(editorPart(many, 44, 16)).toEqual({ to: 44, numbers: [17, 19] });
+  });
+  it("rewrites the whole deck when the review names no real slide", () => {
+    expect(editorPart(review({ scores: low, fixes: [fix(0)] }), 10, 0)).toEqual({ to: 8, numbers: [1, 2, 3, 4, 5, 6, 7, 8] });
+    expect(editorPart(review({ scores: low, fixes: [fix(0)] }), 10, 8)).toEqual({ to: 10, numbers: [9, 10] });
+    expect(editorPart(review({ scores: low, fixes: [fix(0)] }), 10, 0, true)).toEqual({ to: 10, numbers: [] });
+    expect(editorPart(review(), 10, 0)).toEqual({ to: 10, numbers: [] });
+  });
+  it("caches the teacher's unchanging material and asks GPT for the half-price tier, but not on a retry", async () => {
+    answers["deck.review"] = review();
+    for (let i = 0; i < 4; i++) await step();
+    const prompt = f.call.mock.calls[2]![1].prompt;
+    expect(prompt[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(JSON.parse(prompt[0].text)).toHaveProperty("brief");
+    expect(prompt[1].cache_control).toBeUndefined();
+    expect(JSON.parse(prompt[1].text).part.from).toBe(1);
+    expect((await f.call.mock.calls[2]![3].loadRoute()).params.service_tier).toBeUndefined();
+    expect((await f.call.mock.calls[3]![3].loadRoute()).params).toMatchObject({ service_tier: "flex", timeout_ms: 250_000 });
+    deck = { ...deck, retry: { failures: 1, reason: "", at: "" } };
+    await step();
+    expect((await f.call.mock.calls[4]![3].loadRoute()).params.service_tier).toBeUndefined();
   });
 });
 

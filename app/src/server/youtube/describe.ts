@@ -43,7 +43,7 @@ export async function writeVideoDescription(family: string, lesson: { title: str
     system: `${deckPromptSection("youtube_description")}\n\n${await ownerRules(family, ["youtube"])}`,
     prompt: JSON.stringify({ title: lesson.title, subject: lesson.subject, grade: lesson.grade, slides: slides.slice(0, 60) }).slice(0, 90000),
     schema,
-  }, { familyId: family, ...(lesson.ref ? { ref: { table: "jobs", id: lesson.ref } } : {}) }, { ...defaultRouterDeps, loadRoute: async () => route });
+  }, { familyId: family, ...(lesson.ref ? { ref: { table: "jobs", id: lesson.ref } } : {}) }, { ...defaultRouterDeps, loadRoute: async () => ({ ...route, params: { ...route.params, service_tier: "flex" } }) });
   const written: WrittenDescription = schema.parse(answer.result);
   const tags = [...new Set(written.tags.map(t => t.replace(/[<>,]/g, "").trim()).filter(t => t && t.length <= 60))];
   // The public title names the real topic (Alex 2026-12-04), not "Урок 19" or "діагностична №4".

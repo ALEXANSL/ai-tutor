@@ -5,8 +5,10 @@ export const imageProviderSchema = z.enum(["gemini", "openai"]);
 export type ImageProvider = z.infer<typeof imageProviderSchema>;
 export const IMAGE_RESERVE_USD = 0.15;
 // OpenAI shut gpt-image-1 down on 2026-10-23; gpt-image-2.5-sunburst is its official successor on the same endpoint ($5/M text in, $30/M image out).
-// Google publishes the Nano Banana 2 model as "-preview"; the bare id returned 4xx on production (2026-11-27).
-export const IMAGE_MODELS = { gemini: process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image-preview", openai: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.5-sunburst" } as const;
+// D-253: Nano Banana 2.1 replaced gemini-3.1-flash-image-preview: a newer model at half the price of a 1K picture ($0.034 instead of $0.067).
+export const IMAGE_MODELS = { gemini: process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1", openai: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.5-sunburst" } as const;
+/** USD per 1M tokens (text in, picture out, text and thinking out); cloud.google.com pricing, 2026-12-22. */
+const GEMINI_IMAGE_PRICE = IMAGE_MODELS.gemini.startsWith("gemini-3.1-flash-image") ? { input: 0.5, image: 60, text: 3 } : { input: 1.5, image: 30, text: 7.5 };
 function providerKey(provider: ImageProvider) { return provider === "openai" ? getServerSecret("OPENAI_API_KEY") : getServerSecret("GOOGLE_GENERATIVE_AI_API_KEY") ?? getServerSecret("GEMINI_API_KEY") ?? getServerSecret("GOOGLE_API_KEY"); }
 export function imageProviders() { return imageProviderSchema.options.map(provider => ({ provider, model: IMAGE_MODELS[provider], available: !!providerKey(provider) })); }
 export class ImageProviderError extends Error { constructor(message: string, readonly uncertain: boolean, readonly costUsd = 0, readonly status?: number, readonly detail?: string) { super(message); } }
@@ -47,7 +49,7 @@ export async function generateLessonImage(provider: ImageProvider, prompt: strin
     const outputTokens = provider === "openai" ? count(usage?.output_tokens) : count(usage?.candidatesTokenCount) + count(usage?.thoughtsTokenCount);
     const imageTokens = provider === "openai" ? outputTokens : Math.min(outputTokens, (usage?.candidatesTokensDetails ?? []).filter((detail: { modality?: string }) => detail.modality === "IMAGE").reduce((sum: number, detail: { tokenCount?: number }) => sum + count(detail.tokenCount), 0));
     const estimated = !inputTokens || !outputTokens;
-    const costUsd = estimated ? IMAGE_RESERVE_USD : provider === "openai" ? (inputTokens * 5 + outputTokens * 30) / 1e6 : (inputTokens * 1.5 + (imageTokens || outputTokens) * 30 + (imageTokens ? outputTokens - imageTokens : 0) * 7.5) / 1e6;
+    const costUsd = estimated ? IMAGE_RESERVE_USD : provider === "openai" ? (inputTokens * 5 + outputTokens * 30) / 1e6 : (inputTokens * GEMINI_IMAGE_PRICE.input + (imageTokens || outputTokens) * GEMINI_IMAGE_PRICE.image + (imageTokens ? outputTokens - imageTokens : 0) * GEMINI_IMAGE_PRICE.text) / 1e6;
     return { bytes: Buffer.from(base64, "base64"), inputTokens, outputTokens, costUsd, estimated };
   } catch (error) { if (error instanceof ImageProviderError) throw error; throw new ImageProviderError("Відповідь сервісу не вдалося прочитати. Списання можливе; автоматичного повтору немає.", true, IMAGE_RESERVE_USD); }
 }

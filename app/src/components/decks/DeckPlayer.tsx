@@ -76,9 +76,10 @@ export function DeckPlayer({ id, scripts, preview = false, version, start = 0, o
   }, []);
   useEffect(() => {
     if (!full || document.fullscreenElement) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Taken before the page around the player sees it: this Escape only leaves the full screen.
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setFull(false); } };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [full]);
   useEffect(() => {
     let active = true;

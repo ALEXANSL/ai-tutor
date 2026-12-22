@@ -45,6 +45,6 @@ export async function checkLessonQuality(family: string, id: string, deck: Narra
       research: research && !("skipped" in research) ? briefForAuthor(research) : null,
     }),
     schema: lessonQualitySchema,
-  }, { familyId: family, ref: { table: "jobs", id } }, { ...defaultRouterDeps, loadRoute: async () => route });
+  }, { familyId: family, ref: { table: "jobs", id } }, { ...defaultRouterDeps, loadRoute: async () => ({ ...route, params: { ...route.params, service_tier: "flex" } }) });
   return { quality: lessonQualitySchema.parse(answer.result), model: `${answer.model.provider}/${answer.model.model}` };
 }

@@ -79,6 +79,10 @@ it("leaves a part on Escape, but not while she is typing", () => {
   const field = document.createElement("textarea"); box.append(field);
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(replace).not.toHaveBeenCalled();
+  // The player's own full screen has already used this Escape.
+  const used = new KeyboardEvent("keydown", { key: "Escape", cancelable: true }); used.preventDefault();
+  document.dispatchEvent(used);
+  expect(replace).not.toHaveBeenCalled();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(String(replace.mock.calls.at(-1)?.[2])).not.toContain("view=");
   field.remove();
