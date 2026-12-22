@@ -20,6 +20,8 @@ export interface RouteParams {
   budget_policy?: "defer" | "primary";
   /** D-175: the model may search the web (OpenAI `web_search` / Claude `web_search` tool), at most this many searches per call. */
   web_search?: { max_calls: number };
+  /** D-253: OpenAI's flex tier (half price, slower) for background work; a busy tier falls back to the standard one. */
+  service_tier?: "flex";
 }
 
 /** D-175: a web page the model actually found or cited during a call with `web_search`. */
@@ -64,6 +66,8 @@ export interface Usage {
   cacheWriteTokens?: number;
   /** D-175: web searches run during the call (OpenAI and Claude both bill $10 per 1,000). */
   webSearches?: number;
+  /** D-253: the provider served the call at half the token price (OpenAI `service_tier: "flex"`). */
+  halfPrice?: boolean;
 }
 
 /**

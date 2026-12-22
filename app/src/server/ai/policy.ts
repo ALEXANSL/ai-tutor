@@ -64,5 +64,6 @@ export function estimateCostUsd(price: ModelPrice | null, usage: Usage): number 
     cached * cacheRead +
     written * cacheWrite +
     usage.outputTokens * price.output_usd_per_mtok;
-  return Math.round((usd / 1_000_000 + searches) * 1e6) / 1e6;
+  // D-253: OpenAI flex halves every token price; web searches keep their price.
+  return Math.round(((usd * (usage.halfPrice ? 0.5 : 1)) / 1_000_000 + searches) * 1e6) / 1e6;
 }
