@@ -22,5 +22,6 @@ it("separates EPUBs, files and presentations and avoids scan ids", () => {
   expect(libraryLabel({ ...source, name: "робінзон_крузо.epub", format: "epub" }, {})).toMatchObject({ shelf: "book", title: "Робінзон крузо" });
   expect(libraryLabel({ ...source, name: "Презентація_Київ.pdf" }, {}).shelf).toBe("presentation");
   expect(libraryLabel({ ...source, name: "scan_20260101.pdf" }, {})).toMatchObject({ title: "Навчальний матеріал", shelf: "file" });
+  expect(libraryLabel({ ...source, name: "Океани.pptx", format: "manual" }, {}).shelf).toBe("presentation");
   expect(cleanLabel("Аліса у Дивокраї (2).epub")).toBe("Аліса у Дивокраї");
 });

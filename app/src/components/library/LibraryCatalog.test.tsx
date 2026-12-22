@@ -23,3 +23,28 @@ it("opens a shelf without typing, preserves destinations and keeps filenames par
     expect(box.textContent).toContain("private_filename.epub");
   } finally { act(() => root.unmount()); vi.unstubAllGlobals(); }
 });
+
+it("loads only nearby tiles and keeps a clickable illustrated fallback on failure", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const show: (() => void)[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) { show.push(() => cb([{ isIntersecting: true }])); }
+    observe() {}
+    disconnect() {}
+  });
+  const box = document.createElement("div"), root = createRoot(box);
+  try {
+    act(() => root.render(<LibraryCatalog books={[{ ...bookFixture, shelf: "textbook" }]} parent={false}
+      decks={[{ id: "lesson", title: "Тема", subject: "Історія" }]} />));
+    expect(box.querySelector("img")).toBeNull();
+    act(() => show[0]!());
+    const cover = box.querySelector("img")!;
+    expect(new URL(cover.src).pathname).toBe("/api/library/preview/book/" + bookFixture.id);
+    expect(cover.closest("a")?.getAttribute("href")).toBe("/library/" + bookFixture.id);
+    act(() => { cover.dispatchEvent(new Event("error")); });
+    expect(box.querySelector("a [data-auto-cover]")).toBeTruthy();
+    expect(box.querySelector("img")).toBeNull();
+    act(() => show[1]!());
+    expect(new URL(box.querySelector("img")!.src).pathname).toBe("/api/library/preview/deck/lesson");
+  } finally { act(() => root.unmount()); vi.unstubAllGlobals(); }
+});

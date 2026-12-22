@@ -36,7 +36,7 @@ export function libraryLabel(row: LibrarySource, settings: Pick<LibrarySettings,
   const subject = row.subject?.name_uk || aliases.find(([, forms]) => new RegExp("(?:^|\\s)(?:" + forms + ")(?=\\s|$)", "iu").test(words))?.[0] || "";
   const shelf: Shelf = settings.shelf || (row.kind === "textbook" ? "textbook"
     : ["literary_work", "popular_science", "reference"].includes(row.kind ?? "") || row.format === "epub" ? "book"
-    : /^(pptx?|odp)$/i.test(row.format) || /презентаці[яї]/iu.test(words) ? "presentation"
+    : /^(pptx?|odp)$/i.test(row.format) || /\.(?:pptx?|odp)$/i.test(row.name) || /презентаці[яї]/iu.test(words) ? "presentation"
     : grade && subject && !/зошит|вправ|тест|контрольн/iu.test(words) && row.kind !== "test_fragment" ? "textbook" : "file");
   const title = cleanLabel(raw);
   const fromFile = !title || /[_]|klas|\.pdf$|(?:^|-)\d+-клас/iu.test(raw);
