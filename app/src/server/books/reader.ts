@@ -12,6 +12,7 @@ import type { SearchableChunk } from "./search";
 export interface BookMaterialMeta {
   id: string;
   driveFileId: string;
+  kind?: string; grade?: number | null; subject?: { name_uk: string } | null;
   title: string | null;
   name: string;
   format: string;
@@ -22,6 +23,7 @@ export interface BookMaterialMeta {
 interface MaterialRow {
   id: string;
   drive_file_id: string;
+  kind?: string; grade?: number | null; subject?: { name_uk: string } | null;
   title: string | null;
   name: string;
   format: string;
@@ -39,7 +41,7 @@ interface MaterialRow {
 export async function getBookMaterialMeta(familyId: string, materialId: string): Promise<BookMaterialMeta | null> {
   const scope = forFamily(familyId);
   const { data } = await scope
-    .select("materials", "id, drive_file_id, title, name, format, status, page_count")
+    .select("materials", "id, drive_file_id, title, name, format, status, page_count, kind, grade, subject:subjects!subject_id(name_uk)")
     .eq("id", materialId)
     .is("removed_at", null)
     .maybeSingle<MaterialRow>();
@@ -47,7 +49,7 @@ export async function getBookMaterialMeta(familyId: string, materialId: string):
   return {
     id: data.id,
     driveFileId: data.drive_file_id,
-    title: data.title,
+    title: data.title, kind: data.kind, grade: data.grade, subject: data.subject,
     name: data.name,
     format: data.format,
     status: data.status,
