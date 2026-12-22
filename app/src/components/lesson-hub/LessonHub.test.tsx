@@ -63,3 +63,34 @@ it("gives a hint, a second try, then the result, and lets her skip", async () =>
   await press("Завершити"); expect(box.textContent).toContain("Правильно 1 з 1");
   expect(JSON.parse(localStorage.getItem("lesson-hub:deck")!).mission).toEqual({ right: 1, total: 1 });
 });
+it("marks what is finished in words, moves focus into a part and back to its tile", () => {
+  localStorage.setItem("lesson-hub:deck", JSON.stringify({ slide: 0, seen: 2, mission: { right: 1, total: 1 } }));
+  render();
+  expect([...box.querySelectorAll("[data-tile]")].map(tile => tile.getAttribute("data-state"))).toEqual(["done", "done", "new", "new"]);
+  expect(box.querySelector("[data-tile=lesson]")?.textContent).toContain("Готово");
+  render("homework");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Домашня робота");
+  render();
+  expect(document.activeElement?.getAttribute("data-tile")).toBe("homework");
+});
+it("leaves a part on Escape, but not while she is typing", () => {
+  const replace = vi.spyOn(window.history, "replaceState");
+  render("homework");
+  const field = document.createElement("textarea"); box.append(field);
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(replace).not.toHaveBeenCalled();
+  // The player's own full screen has already used this Escape.
+  const used = new KeyboardEvent("keydown", { key: "Escape", cancelable: true }); used.preventDefault();
+  document.dispatchEvent(used);
+  expect(replace).not.toHaveBeenCalled();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(String(replace.mock.calls.at(-1)?.[2])).not.toContain("view=");
+  field.remove();
+});
+it("keeps the alarm and the way back when one part breaks", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  render("mission", { ...props, data: { ...props.data, questions: [null as never] } });
+  expect(box.textContent).toContain("Ця частина уроку зараз не відкрилася");
+  expect(box.querySelector("[data-lesson-alarm]")).not.toBeNull();
+  expect(box.textContent).toContain("До плиток");
+});

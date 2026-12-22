@@ -843,3 +843,9 @@ body:has([data-step-nav]) [data-parent-icon] { display: inline; }
 [data-topic-filter="video"] [data-has]:not([data-has~="video"]),
 [data-topic-filter="audio"] [data-has]:not([data-has~="audio"]),
 [data-topic-filter="extended"] [data-has]:not([data-has~="extended"]) { display: none; }
+
+/* Lesson screen (D-251): one short entrance and one greeting; the reduced-motion rule above stops both. */
+@keyframes hub-enter { from { opacity: 0; transform: translateY(8px); } }
+@keyframes hub-hello { 50% { transform: translateY(-6px) rotate(-4deg); } }
+.hub-enter { animation: hub-enter 220ms ease-out; }
+.hub-hello { animation: hub-hello 600ms ease-out 200ms 1; }
