@@ -3,7 +3,7 @@ import { GEMINI_TTS_MODEL, TRANSCRIBE_MODEL } from "@/server/ai/model-upgrades";
 import { createServiceClient } from "@/server/supabase/clients";
 
 /** Add routes as ordinary configuration rows, preserving parent overrides.
- * `voice_reply` names the reserve voice: ElevenLabs goes first in code (narrationDeps, D-251).
+ * `voice_reply` names the reserve voice: ElevenLabs goes first in code (narrationDeps, D-252).
  * Existing tables already support arbitrary roles; no DDL or new credentials. */
 export async function ensureLessonVoiceConfig(familyId: string) {
   const client = createServiceClient();

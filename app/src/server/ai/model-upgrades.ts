@@ -1,7 +1,7 @@
 import type { ModelPrice, ModelRef, ModelRoute } from "./types";
 
 /**
- * D-251 (2026-12-22): OpenAI switches off models that `model_routes` rows still name:
+ * D-252 (2026-12-22): OpenAI switches off models that `model_routes` rows still name:
  * every Speech API model on 2027-01-06, gpt-4.1-mini on 2027-01-14, whisper-1 on 2027-02-26
  * (dates: docs/03, taken from the official `openai` SDK). Rows are upgraded when they are read, so
  * rows seeded earlier, by SQL or by the parent keep working without a data migration.

@@ -5,7 +5,7 @@ import { getServerSecret } from "@/server/env";
 import { AiNotConfiguredError, ProviderError, type AudioResult, type RouteParams, type Usage } from "../types";
 
 /**
- * Gemini text-to-speech (D-251): the reserve voice after OpenAI closes its Speech API, and the
+ * Gemini text-to-speech (D-252): the reserve voice after OpenAI closes its Speech API, and the
  * audiobook voice. Gemini answers with WAV or raw PCM only, while storage, the player and the video
  * builder expect MP3, so the sound is encoded here.
  */

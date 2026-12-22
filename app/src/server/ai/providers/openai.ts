@@ -360,7 +360,7 @@ export async function openaiFailure(res: Response): Promise<{ code: string; quot
 }
 
 /**
- * Speech to text. `gpt-transcribe` (D-251, replaces whisper-1) answers in plain `json` with the billed
+ * Speech to text. `gpt-transcribe` (D-252, replaces whisper-1) answers in plain `json` with the billed
  * duration in `usage`, and takes `languages[]` instead of `language`.
  */
 export async function openaiTranscribe(req: { model: string; audio: File; params: RouteParams }, fetchImpl: typeof fetch = fetch): Promise<{ data: string; usage: Usage }> {

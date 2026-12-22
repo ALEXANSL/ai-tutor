@@ -256,7 +256,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   } else {
     // D-148: before the first recording, decide the voice for the whole deck. If ElevenLabs has
     // fewer characters left this month than the remaining slides need, the lesson is voiced by
-    // the reserve voice (deck.voice "openai"; Gemini since D-251) from the start (no stop, no mixed voices). A quota error mid-deck still falls back per call.
+    // the reserve voice (deck.voice "openai"; Gemini since D-252) from the start (no stop, no mixed voices). A quota error mid-deck still falls back per call.
     if (!deck.voice) {
       const needed = deck.slides.filter(s => !s.ready).reduce((n, s) => n + speechText(s.narration).length, 0);
       const left = getServerSecret("ELEVENLABS_API_KEY") ? await elevenLabsCharactersLeft() : null;

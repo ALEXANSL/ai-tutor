@@ -89,7 +89,7 @@ export const defaultRouterDeps: RouterDeps = {
     structured: { anthropic: (req) => anthropicStructured(req), openai: (req) => openaiStructured(req) },
     embed: { openai: (req) => openaiEmbed(req) },
     vision: { anthropic: (req) => anthropicVisionStructured(req), openai: (req) => openaiStructured(req) },
-    // D-251: OpenAI's Speech API closes on 2027-01-06, so it is no longer an audio provider.
+    // D-252: OpenAI's Speech API closes on 2027-01-06, so it is no longer an audio provider.
     audio: { elevenlabs: (req) => elevenlabsTts(req), gemini: (req) => geminiTts(req) },
     transcription: { openai: (req) => openaiTranscribe(req) },
   },
