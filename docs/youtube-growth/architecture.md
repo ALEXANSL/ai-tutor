@@ -1,0 +1,49 @@
+# Проєкт реалізації
+
+Next.js, TypeScript, Supabase й чинний механізм завдань. Нижче запропоновані контракти. Не створювати паралельну систему користувачів, окремі Google-проєкти для обходу квот чи дублікати публікацій.
+
+## Дані
+
+Усі приватні записи мають family_id, kind, channel_id, created_at, updated_at. Унікальні ключі та зовнішні зв’язки включають цей контекст. kind ∈ kids, adult. Власник з сесії, channel_id з підтвердженої конфігурації. В API не довіряти family_id клієнта. Відеоідентифікатори регістрозалежні.
+
+| Логічна сутність | Дані, обмеження |
+|---|---|
+| growth_connection | Версія прив’язки, стан, grants, посилання на зашифрований секрет, verified_at. Один активний зв’язок на роль. Заборонений однаковий канал у двох ролях сім’ї |
+| growth_video | video_id, published_at, тривалість, формат і спосіб визначення, мова, lesson/deck/course/module/short/parent_video_id, render_revision. Унікальний video_id в контексті |
+| growth_batch | source, profile, requested_range, coverage, checksum, revision, status, expires_at, warnings, active. Атомарне перемикання видимої версії |
+| growth_fact | batch_id, grain, date_from/to, dimension_key, metric, decimal_value nullable, unit, quality. Унікально за batch + grain + межі + нормалізовані виміри + metric. Порожній вимір — явний sentinel |
+| growth_curve | batch, video, elapsed_ratio у [0,1], metric, value. Унікальна точка в профілі. Індекс video + вікно + ratio |
+| growth_timeline | video, render_revision, slide_index, start_ms, end_ms, duration_ms, provenance. Незмінний знімок конкретної публікації |
+| growth_run | run_id, kind, connection_version, profile, window, cursor, attempts, lock_until, heartbeat, state, safe_error, next_run. Один активний lease на ключ |
+| growth_action / variant | video, trigger, owner, status, hypothesis, due_at, version, evidence_ref, variant_ref, reason. Часткова унікальність відкритого trigger на відео |
+| growth_event | actor, action, target, before_ref, after_ref, occurred_at, request_id. Без секретів. Видалення посилань при очищенні |
+| growth_digest | week, version, source_refs, coverage, state, generated_at. Одне поточне видання за тиждень на канал |
+
+Індекси з префіксом сім’я + роль + канал для списків, дат і фільтрів. Міграції адитивні, RLS default deny, доступ через батьківську серверну перевірку й forFamily. Для service role обов’язкові явна перевірка власника й складені FK. Перевірити прямий SQL, URL, кеш, підписані файли та чергу на перехресний доступ. Не кешувати приватні сторінки в CDN або офлайн PWA.
+
+## Контракт маршрутів
+
+Префікс /api/parent/youtube-growth/{kind}. Пропонована сторінка /parent/youtube-growth. Серверні адаптери в app/src/server/youtube-growth, спільні типи в app/src/lib/youtube-growth. Імена маршрутів звірити з локальними конвенціями у T1.
+
+| Метод і ресурс | Вхід | Результат |
+|---|---|---|
+| GET capabilities | роль | безпечний статус, дозволені профілі, обмеження, доступні інтервали |
+| POST connect, GET callback | одноразовий state, сесія, role, TTL, PKCE за підтримки | перевірена прив’язка або відмова без перезапису |
+| POST disconnect | version, підтвердження | 202 та receipt очищення |
+| POST imports/preview, POST imports/commit | приватне посилання або файл, previewId, scope, revision | попередження, контрольні суми, підтверджена ревізія. Preview прив’язане до сесії й TTL |
+| POST sync, GET runs/{id} | профіль, період, Idempotency-Key | 202 з runId або попередній запуск |
+| GET overview, videos, videos/{id}, videos/{id}/retention | from, to, source, format, subject, language, course, cursor, limit до 100 | дані, профіль, фактичні межі, nextCursor, warnings |
+| POST actions, PATCH actions/{id}, POST actions/{id}/variants | target, reason, If-Match, ключ повтору | стан, revision, eventId |
+| GET history, digests, costs, research | фільтри й курсор | тільки дозволені рядки та джерела |
+| POST research, topics, digests | авторські дані або тиждень | чернетка з внутрішнім посиланням |
+
+Успіх має data та meta з source, coverage, fetchedAt, completeness, warnings, requestId. Помилка має code, безпечний message, retryable, requestId. 400 неправильні дати, 401 немає сесії, 403 немає прав, 404 чужий ресурс без підтвердження існування, 409 конфлікт версії чи каналу, 413 завеликий файл, 422 схема, 429 ліміт із Retry-After, 503 тимчасова недоступність. CSRF/Origin для змін. Валідація runtime, allowlist сортів, екранування недовіреного тексту. Зовнішні URL не завантажувати автоматично. Перед комітом worker повторно звіряє version і відкликання.
+
+## Синхронізація та експлуатація
+
+- Стан queued → running → staged → committed. Виходи partial, retry_wait, needs_auth, cancelled, failed. Проміжна ревізія невидима. Незалежні профілі, канали й курсори. Відсутня серія не видаляє попередній успішний звіт. Кожен успішний профіль має власну свіжість.
+- Перший запит до 28 завершених днів. Добовий збір повторно запитує останні 7 днів для виправлень, щотижневий — доступні 28. Довші періоди лише за потреби й у межах політики. Догрузка інтервалами з курсором. Не обіцяти звіт за неповний день. Досяжні межі з відповіді, не з годинника.
+- Спиратися на [чинний розклад](../../app/vercel.json). На tick лише коротка постановка в чергу під прапорцем, без блокування youtube=1, окремий бюджет і пріоритет публікації. Вхід планувальника захищений серверним секретом. Не створювати додатковий cron без перевірки тарифу.
+- Lease із heartbeat, відновлення простроченого запуску через останній курсор. Два одночасні запити дають один активний запуск. 401 — одне оновлення, invalid_grant → needs_auth. 403 відрізнити quota, insufficientPermissions, wrong_channel. 429/5xx — Retry-After або затримки 1, 5, 20, 60 хв із jitter, потім ручний повтор. При quota зупинити цей адаптер до відновлення бюджету. Не ховати помилки в нулях.
+- Спостереження за кількістю запитів, тривалістю, обсягом, віком останнього успіху, чергою очищення й кодами відмов без сирих відповідей. Сигнал власнику після двох невдалих циклів або 48 год без успішного збору, окремий сигнал про ризик прострочення стирання. Повторні сигнали об’єднати.
+- Перемикачі growth_ui, growth_import, growth_read, growth_reporting, growth_timeline, growth_editorial, growth_derived, growth_external. Усі вимкнені за замовчуванням. Перевірка на сервері й у worker. Вимкнення не зупиняє стирання. Дозвіл на похідні операції вузький за операцією, джерелом і строком, самого прапорця недостатньо.
