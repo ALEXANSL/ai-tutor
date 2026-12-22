@@ -17,7 +17,16 @@ export async function reconcileDeck(family: string, id: string, deck: NarratedDe
   if (deck.state === "ready") {
     // ADR-049: decks finished before server video existed get one automatically (no AI cost).
     // ADR-054: a queued YouTube upload is recovered the same way as the video.
-    if (deck.video && deck.video.state !== "pending" && deck.youtube?.state !== "pending") return deck;
+    if (deck.video && deck.video.state !== "pending" && deck.youtube?.state !== "pending") {
+      // D-246: a Short waiting for YouTube gets a new job only when nothing is queued for it; an
+      // existing job is only re-delivered (kickDeck keeps its run_after, so a retry time is never cut short).
+      if (deck.short?.state !== "ready" || deck.short.youtube?.state !== "pending") return deck;
+      const { data: job } = await forFamily(family).select("jobs", "status")
+        .eq("type", WORK_TYPE).eq("dedupe_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle<{ status: string }>();
+      if (!job || (job.status !== "queued" && job.status !== "running")) await enqueueJob(family, WORK_TYPE, { deckId: id }, { dedupeKey: key, maxAttempts: 2 });
+      await kickDeck(family, id);
+      return deck;
+    }
     if (!deck.video) deck = await updateDeck(family, id, deck, { video: { state: "pending" } });
     await enqueueJob(family, WORK_TYPE, { deckId: id }, { dedupeKey: key, maxAttempts: 2 });
     await kickDeck(family, id);

@@ -58,3 +58,18 @@ it("adopts a saved layout failure and never restarts unchecked or newly rejected
   expect(await reconcileDeck("family", "deck", fitted)).toMatchObject({ state: "processing", error: "" });
   expect(f.enqueue).toHaveBeenCalledTimes(2);
 });
+
+it("wakes a finished deck's waiting Short and re-delivers a queued one without a new job (D-246)", async () => {
+  const ready = { ...draft, state: "ready" as const, video: { state: "ready" as const }, youtube: { state: "ready" as const },
+    short: { state: "ready", youtube: { state: "pending" } } } as unknown as NarratedDeck;
+  f.row.mockResolvedValue({ data: { status: "done" }, error: null });
+  await reconcileDeck("family", "deck", ready);
+  expect(f.enqueue).toHaveBeenCalledOnce(); expect(f.kick).toHaveBeenCalledOnce();
+  vi.clearAllMocks();
+  f.row.mockResolvedValue({ data: { status: "queued" }, error: null });
+  await reconcileDeck("family", "deck", ready);
+  expect(f.enqueue).not.toHaveBeenCalled(); expect(f.kick).toHaveBeenCalledOnce();
+  vi.clearAllMocks();
+  await reconcileDeck("family", "deck", { ...ready, short: { state: "ready", youtube: { state: "ready" } } } as unknown as NarratedDeck);
+  expect(f.enqueue).not.toHaveBeenCalled(); expect(f.kick).not.toHaveBeenCalled();
+});
