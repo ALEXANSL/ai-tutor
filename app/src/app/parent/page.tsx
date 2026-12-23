@@ -83,6 +83,9 @@ export default async function ParentDashboard() {
 
       {/* Alex 2026-12-15 (D-199): the cabinet home is a set of section cards, like the subject
           tiles on the child's home — each with its colour, icon and the one thing that matters now. */}
+      <Link href="/parent/jarvis" className="mb-4 flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-2xl border border-p-line bg-p-surface px-5 py-3 font-bold text-p-primary">
+        <span>JARVIS · Спільна робота</span><span className="text-sm">Обговорення й бюджет →</span>
+      </Link>
       <SectionCards cards={sections} />
 
       {homework && homework.open.length > 0 && (
