@@ -30,6 +30,7 @@ class MockSource {
   stop = vi.fn();
 }
 class MockAudioContext {
+  state = "running";
   destination = {};
   resume = vi.fn().mockResolvedValue(undefined);
   close = vi.fn().mockResolvedValue(undefined);
@@ -150,6 +151,24 @@ async function utterance() {
 }
 
 describe("VoiceConversation microphone and session lifecycle", () => {
+  it("times playback of the reply only, including the silence detector delay", async () => {
+    vi.stubGlobal("sessionStorage", { getItem: () => "phone" });
+    const table = vi.spyOn(console, "table").mockImplementation(() => {});
+    try {
+      const pending = deferred<Response>();
+      fetchMock.mockImplementation((url: string) => url === "/api/voice/turn" ? pending.promise : Promise.resolve(response(lease)));
+      await start();
+      await enableWaitingSound();
+      await utterance();
+      await act(async () => { vi.advanceTimersByTime(1400); });
+      expect(waitFeedback.play).toHaveBeenCalledOnce();
+      expect(table).not.toHaveBeenCalled();
+      await act(async () => { pending.resolve(response(answer)); });
+      expect(table).toHaveBeenCalledOnce();
+      expect(table.mock.calls[0]![0][0]).toMatchObject({ metric: "toPlayback", last: 2400 });
+    } finally { table.mockRestore(); }
+  });
+
   it("acknowledges a slow answer once, keeps the microphone paused, then stops feedback before the real answer", async () => {
     const pending = deferred<Response>();
     fetchMock.mockImplementation((url: string) => url === "/api/voice/turn" ? pending.promise : Promise.resolve(response(lease)));
