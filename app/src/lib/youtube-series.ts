@@ -98,6 +98,14 @@ export function seriesCoverChip(series: SeriesRef, index: number) {
   return `${series.kind === "cartoon" ? "Мультик" : "Відео"} · серія ${index + 1}`;
 }
 
+/** The picture on the cover: a cartoon scene only for a cartoon; an educational film gets a realistic one. */
+export function seriesCoverScene(series: SeriesRef, index: number) {
+  const e = series.episodes[index]!;
+  return `${e.title}. ${e.logline}. ${series.kind === "cartoon"
+    ? "Яскрава мультяшна сцена для дітей, головний герой крупним планом."
+    : "Реалістична яскрава фотографічна сцена саме про цю тему, як кадр документального фільму, головний предмет або подія крупним планом."}`;
+}
+
 /** A YouTube link (watch, youtu.be, shorts…) — anything else pasted is a file to put on the channel. */
 export const isYouTubeLink = (url: string | undefined) => !!youtubeId(url) && /(^|\.)(youtube\.com|youtu\.be)$/i.test(safeHost(url));
 const safeHost = (url: string | undefined) => { try { return new URL(url ?? "").hostname; } catch { return ""; } };

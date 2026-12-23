@@ -80,7 +80,12 @@ export function coverText(title: string) {
   let t = videoTitle(title.replace(/\s+\|\s+[^|]*$/u, "")).replace(/\s*\([^)]*\)/gu, "").replace(/\s+/g, " ").trim();
   const head = t.split(/:\s+/u)[0]!.trim();
   if (head.split(" ").length >= 2) t = head;
-  if (t.split(" ").length <= 5) return t;
+  // «Куди зникло 31 грудня? Новорічна подорож…»: the question alone; six short words stay whole
+  // («Як святкують Різдво в різних країнах» was cut to «…в різних», 2026-12-23).
+  const question = /^(.+?[?!])\s/u.exec(t)?.[1];
+  if (question && question.split(" ").length >= 3) t = question;
+  const n = t.split(" ").length;
+  if (n <= 5 || (n === 6 && t.length <= 42)) return t;
   // Longer: cut at a comma (a whole list item), else after five words.
   const parts = t.split(/,\s+/u);
   let short = parts[0]!;

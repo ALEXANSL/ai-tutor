@@ -3,10 +3,10 @@ import { forFamily } from "@/server/db/family-scope";
 import { SCENARIO_SERIES, setEpisodeVideo } from "@/server/scenarios/service";
 import { generatedIllustration, loadDeckImage } from "@/server/decks/visuals";
 import type { ScenarioSeries } from "@/lib/scenario-studio";
-import { matchSeriesVideos, youtubeId, seriesCoverChip, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
-import { addToPlaylist, createPlaylist, describePlaylist, myPlaylists, playlistItems, updateVideoSnippet, setThumbnail, YouTubeError, type ChannelVideo } from "./client";
+import { matchSeriesVideos, youtubeId, seriesCoverChip, seriesCoverScene, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
+import { addToPlaylist, createPlaylist, describePlaylist, myPlaylists, playlistItems, updateVideoSnippet, setThumbnail, type ChannelVideo } from "./client";
 import { lessonThumbnail } from "./thumbnail";
-import { COVER_VERSION } from "./covers";
+import { COVER_VERSION, coverDone, coverFailed, coversBlocked } from "./covers";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
 /**
@@ -112,25 +112,20 @@ export async function tidySeries(access: string, family: string, settings: YouTu
 
 async function seriesCover(family: string, access: string, s: SeriesRef, index: number, videoId: string) {
   const settings = await getYouTubeSettings(family).catch(() => null);
-  if (!settings || settings.covers?.blocked) return false;
+  if (!settings || coversBlocked(settings)) return false;
   if (settings.covers?.version === COVER_VERSION && settings.covers.done.includes(videoId)) return false;
   try {
     const episode = s.episodes[index]!;
-    const scene = `${episode.title}. ${episode.logline}. Яскрава мультяшна сцена для дітей, головний герой крупним планом.`;
+    const scene = seriesCoverScene(s, index);
     const visual = await generatedIllustration(family, s.id, s.title, scene).catch(() => undefined);
     const picture = visual?.path ? await loadDeckImage(visual.path).catch(() => undefined) : undefined;
     const jpeg = await lessonThumbnail({ title: episode.title, subject: s.title, grade: null, picture, chip: seriesCoverChip(s, index) });
     await setThumbnail(access, videoId, jpeg);
-    const fresh = await getYouTubeSettings(family);
-    const covers = fresh?.covers?.version === COVER_VERSION ? fresh.covers : { version: COVER_VERSION, done: [] };
-    await updateYouTubeSettings(family, { covers: { ...covers, done: [...new Set([...covers.done, videoId])].slice(-1000) } });
+    await coverDone(family, videoId);
     return true;
   } catch (error) {
     console.error(`series cover failed for ${videoId}: ${(error as Error).message}`);
-    if (error instanceof YouTubeError && error.status === 403) {
-      const fresh = await getYouTubeSettings(family);
-      await updateYouTubeSettings(family, { covers: { version: COVER_VERSION, done: [], ...fresh?.covers, blocked: "YouTube дозволяє власні обкладинки лише підтвердженим каналам: підтвердьте канал на youtube.com/verify." } });
-    }
+    await coverFailed(family, error);
     return false;
   }
 }

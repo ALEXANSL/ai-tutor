@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seriesPlaylistDescription, clockOf, episodeLengthProblem, episodeSource, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
+import { seriesCoverScene, seriesPlaylistDescription, clockOf, episodeLengthProblem, episodeSource, isYouTubeLink, looksLikeVideo, mp4Seconds, episodeNumber, matchSeriesVideos, seriesVideoDescription, seriesVideoTitle, youtubeId, type SeriesRef } from "./youtube-series";
 
 const series: SeriesRef = {
   id: "s1", title: "Міфи народів світу", kind: "cartoon", audience: "kids",
@@ -83,5 +83,13 @@ describe("series videos (D-171)", () => {
     expect(text).not.toMatch(/пробний проект|Я хочу/);
     expect(text).toMatch(/1\. /);
     expect(text).toContain("не є офіційним");
+  });
+});
+
+describe("seriesCoverScene", () => {
+  const base = { id: "s", title: "Свята", audience: "kids" as const, episodes: [{ title: "Різдво", logline: "Звичаї" }] };
+  it("asks for a cartoon picture only for a cartoon", () => {
+    expect(seriesCoverScene({ ...base, kind: "cartoon" }, 0)).toContain("мультяшна");
+    expect(seriesCoverScene({ ...base, kind: "explainer" }, 0)).not.toContain("мультяшна");
   });
 });

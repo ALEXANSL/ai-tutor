@@ -11,9 +11,9 @@ import {
   upsertPlaylistSection, upsertSinglePlaylistSection, YOUTUBE_EDUCATION_CATEGORY, type ChannelVideo,
   brokenUpload,
 } from "./client";
-import { updateYouTubeSettings, type YouTubeSettings } from "./settings";
+import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 import { writeVideoDescription } from "./describe";
-import { applyCover, COVER_VERSION, COVERS_ON_EXISTING, isLiterature, LITERATURE_COVER_VERSION } from "./covers";
+import { applyCover, coversBlocked, COVER_VERSION, COVERS_ON_EXISTING, isLiterature, LITERATURE_COVER_VERSION } from "./covers";
 import { lessonChapters } from "./chapters";
 import { channelSeries, findSeriesVideos, tidySeries, unlinkBrokenEpisodes } from "./series";
 import { distinctTitles } from "./titles";
@@ -357,7 +357,8 @@ export async function tidyChannel(access: string, family: string, settings: YouT
 
   // D-163: the brand cover on videos already on the channel (when Alex chose it), a few per run.
   const coversDone = new Set(settings.covers?.version === COVER_VERSION ? settings.covers.done : []);
-  if (settings.covers?.blocked) report.problem ??= settings.covers.blocked;
+  const blocked = coversBlocked(await getYouTubeSettings(family).catch(() => settings));
+  if (blocked) report.problem ??= blocked;
   else if (COVERS_ON_EXISTING) {
     const litDone = new Set(settings.literatureCovers?.version === LITERATURE_COVER_VERSION ? settings.literatureCovers.done : []);
     const litDue = (v: ChannelVideo) => isLiterature(videoSubject.get(v.id)) && !litDone.has(v.id);

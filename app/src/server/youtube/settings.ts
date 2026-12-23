@@ -43,8 +43,8 @@ export interface YouTubeSettings {
   series?: Record<string, string>;
   /** D-171: series episodes the keeper already made public once (a later hide by hand is respected). */
   seriesPublished?: string[];
-  /** D-163: videos that have the brand cover of this version; `blocked`: the channel may not set covers yet. */
-  covers?: { version: number; done: string[]; blocked?: string };
+  /** D-163: videos that have the brand cover of this version; `blocked`: YouTube refused covers at `blockedAt`; tried again a day later. */
+  covers?: { version: number; done: string[]; blocked?: string; blockedAt?: string };
   /** D-164: videos whose chapters were added (or found impossible) in this CHAPTERS_VERSION. */
   chapters?: { version: number; done: string[] };
   /** D-176: the channel's 2–6 s brand intro (file in the video_lessons bucket), put before every new lesson video. */
