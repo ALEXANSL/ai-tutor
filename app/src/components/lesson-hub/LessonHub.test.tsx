@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ view: null as string | null, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void } }));
+const f = vi.hoisted(() => ({ view: null as string | null, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void }, lastWords: null as object | null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(f.view ? { view: f.view } : {}) }));
 vi.mock("@/app/actions/lesson-hub", () => ({ missionQuestionAction: f.question, missionStepAction: f.step }));
-vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: (props: NonNullable<typeof f.player>) => { f.player = props; return <div>player</div>; } }));
+vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: function DeckPlayer(props: NonNullable<typeof f.player>) { f.player = props; const { onPlayback } = props; useEffect(() => () => { if (f.lastWords) { const words = f.lastWords; f.lastWords = null; onPlayback(words); } }, [onPlayback]); return <div>player</div>; } }));
 vi.mock("@/components/voice/LessonVoicePanel", () => ({ LessonVoicePanel: ({ hub }: { hub: { starters: string[] } }) => <div>chat {hub.starters.join("|")}</div> }));
 vi.mock("@/components/shared/MathText", () => ({ MathText: ({ text }: { text: string }) => <span>{text}</span> }));
 import { LessonHub, type LessonHubProps } from "./LessonHub";
@@ -55,6 +55,26 @@ it("continues from the last slide, asks about it and suggests the next step at t
   act(() => f.player!.onFinished());
   expect(box.textContent).toContain("Урок переглянуто!");
   expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, seen: 2 });
+});
+it("starts again from the first slide on request and keeps what was watched", async () => {
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 1, seen: 2, ms: 9_000 }));
+  render("lesson"); await press("З початку");
+  expect(f.player).toMatchObject({ start: 0, startMs: 0 });
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, ms: 0, seen: 2 });
+  expect(box.textContent).not.toContain("З початку");
+});
+it("keeps the start as the last word when the leaving player still reports what it played", async () => {
+  const bodies: { kind: string; stretches?: { slide: number; toMs: number }[] }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
+    const body = JSON.parse(init.body); bodies.push(body);
+    return { ok: true, status: 200, json: async () => body.kind === "open" ? { status: "open", sessionId: "s", revision: 0 } : { status: "ok", current: true, revision: 1 } };
+  }));
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 1, seen: 2, ms: 9_000 }));
+  render("lesson");
+  f.lastWords = { slide: 1, fromMs: 9_000, toMs: 12_000, rate: 1 };
+  await press("З початку");
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, ms: 0, seen: 2 });
+  expect(bodies.flatMap(body => body.stretches ?? [])).toMatchObject([{ slide: 1, toMs: 12_000 }, { slide: 0, toMs: 0 }]);
 });
 const slot = (status: string, slotId = "q1") => ({ slotId, status });
 const shown = (slots: object[], slotId: string | null = "q1", extra: object = {}) => ({ status: "ok", slots, question: slotId && { slotId, question: { ...question, id: slotId, displayMd: `Питання ${slotId}` }, ...extra } });
