@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { answerSteps, mergeHistory, turnState, withTurn, type DialogueMessage } from "./dialogue";
 const m = (id: string, author: "child" | "ai", content: string, second: number): DialogueMessage => ({ id, author, content, createdAt: `2026-12-23T10:00:${String(second).padStart(2, "0")}Z` });
-const sent = { turnId: "t", text: "Поясни простіше", after: "a1" };
+const sent = { turnId: "t", text: "Поясни простіше", slide: 0, contentVersion: "v1", after: "a1" };
 it("does not take an older identical question for the one just sent", () => {
   const old = [m("c1", "child", "Поясни простіше", 1), m("a1", "ai", "Так", 2)];
   expect(turnState(sent, old)).toBe("absent");

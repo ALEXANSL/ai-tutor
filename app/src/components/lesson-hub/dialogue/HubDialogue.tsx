@@ -42,7 +42,7 @@ function Answer({ message, stepwise }: { message: DialogueMessage; stepwise: boo
 }
 
 function Dialogue({ target, contentVersion, heading, api, draftKey }: HubDialogueProps) {
-  const talk = useDialogue(api, draftKey);
+  const talk = useDialogue(api, draftKey, { slide: target.slide, contentVersion });
   const { messages, phase, sent, status } = talk;
   const [mode, setMode] = useState<"text" | "voice">("text");
   const [voiceActive, setVoiceActive] = useState(false);
@@ -105,7 +105,7 @@ function Dialogue({ target, contentVersion, heading, api, draftKey }: HubDialogu
           </div>;
         })}
         {sent && <div ref={newest} className="space-y-3">
-          <p className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-primary/15 px-4 py-3 break-words whitespace-pre-line"><span className="sr-only">Ти: </span>{sent.text}</p>
+          <p className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-primary/15 px-4 py-3 break-words whitespace-pre-line"><span className="sr-only">Ти: </span>{sent.slide !== target.slide && <span className="block text-sm font-bold text-muted">Про слайд {sent.slide + 1}</span>}{sent.text}</p>
           {busy ? <p className="px-2 font-bold text-muted">{phase === "sending" ? "Вогник обмірковує відповідь…" : "Шукаю відповідь…"}</p>
             : <div className="space-y-3 rounded-2xl bg-sun/25 p-4"><p className="font-bold">{phase === "lost" ? "Запитання дійшло, а відповідь загубилася." : "Запитання не надіслано. Воно збережене."}</p>
               <div className="flex flex-wrap gap-2"><button type="button" onClick={talk.retry} className={main}>{phase === "lost" ? "Запитати ще раз" : "Надіслати ще раз"}</button><button type="button" onClick={() => { talk.takeBack(); choose("text"); }} className={quiet}>Змінити текст</button></div></div>}

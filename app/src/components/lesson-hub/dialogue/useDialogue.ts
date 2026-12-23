@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { VoiceTurn } from "@/lib/voice";
-import { lastKnown, mergeHistory, readDraft, saveDraft, turnState, withTurn, type DialogueApi, type DialogueDraft, type DialogueMessage, type SentTurn } from "@/lib/lesson-hub/dialogue";
+import { lastKnown, mergeHistory, readDraft, saveDraft, turnState, withTurn, type DialogueApi, type DialogueDraft, type DialogueMessage, type Place, type SentTurn } from "@/lib/lesson-hub/dialogue";
 
 /** `changed` and `no_topic` end the conversation on this screen; `unavailable` can be tried again. */
 export type DialogueStatus = "loading" | "ready" | "unavailable" | "changed" | "no_topic";
@@ -9,7 +9,7 @@ export type DialogueStatus = "loading" | "ready" | "unavailable" | "changed" | "
 export type SendPhase = "idle" | "sending" | "checking" | "failed" | "lost";
 const RECHECK_MS = [3_000, 6_000, 12_000];
 
-export function useDialogue(api: DialogueApi, draftKey: string) {
+export function useDialogue(api: DialogueApi, draftKey: string, place: Place) {
   const [status, setStatus] = useState<DialogueStatus>("loading");
   const [messages, setMessages] = useState<DialogueMessage[]>([]);
   /** How much of the conversation was there before this visit. */
@@ -46,6 +46,9 @@ export function useDialogue(api: DialogueApi, draftKey: string) {
   }
   const finish = () => { keep({ sent: null }); setPhase("idle"); };
 
+  /** After an update the slide numbers may differ, so the question is hers to send again. */
+  const stop = (sent: SentTurn, next: "failed" | "lost") => sent.contentVersion === place.contentVersion ? setPhase(next) : takeBack();
+
   /** Looks for the answer in the history instead of asking (and paying) again. */
   async function check(sent: SentTurn, received: boolean) {
     setPhase("checking");
@@ -54,16 +57,16 @@ export function useDialogue(api: DialogueApi, draftKey: string) {
       if (!alive.current || current.current.sent?.turnId !== sent.turnId) return;
       const latest = await read();
       if (!alive.current || current.current.sent?.turnId !== sent.turnId) return;
-      if (!latest) return setPhase("failed");
+      if (!latest) return stop(sent, "failed");
       const state = turnState(sent, latest);
       if (state === "answered") return finish();
-      if (state === "absent" && !received) return setPhase("failed");
+      if (state === "absent" && !received) return stop(sent, "failed");
     }
-    setPhase("lost");
+    stop(sent, "lost");
   }
   async function deliver(sent: SentTurn) {
     setPhase("sending");
-    const reply = await api.ask({ turnId: sent.turnId, text: sent.text }).catch(() => ({ status: "unavailable" }) as const);
+    const reply = await api.ask({ turnId: sent.turnId, text: sent.text, slide: sent.slide }).catch(() => ({ status: "unavailable" }) as const);
     if (!alive.current) return;
     if (reply.status === "ok") {
       show(withTurn(shown.current, sent.text, reply.message));
@@ -78,7 +81,7 @@ export function useDialogue(api: DialogueApi, draftKey: string) {
   function send(text: string, fromField: boolean) {
     const question = text.trim();
     if (!question || status !== "ready" || current.current.sent) return false;
-    const sent = { turnId: crypto.randomUUID(), text: question, after: lastKnown(shown.current) };
+    const sent = { turnId: crypto.randomUUID(), text: question, slide: place.slide, contentVersion: place.contentVersion, after: lastKnown(shown.current) };
     keep({ sent, ...(fromField ? { text: "" } : {}) }); setEnded(false);
     void deliver(sent);
     return true;

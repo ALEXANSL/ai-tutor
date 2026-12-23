@@ -10,12 +10,14 @@ export type HistoryReply = { status: "ok"; messages: DialogueMessage[] } | Refus
 export type AskReply = { status: "ok"; message: DialogueMessage; endConversation?: boolean } | { status: "already_received" } | Refusal;
 export interface DialogueApi {
   history(): Promise<HistoryReply>;
-  /** The same `turnId` again never costs a second answer. */
-  ask(turn: { turnId: string; text: string }): Promise<AskReply>;
+  /** The same `turnId` again never costs a second answer. `slide`: where the question was asked, not where she is now. */
+  ask(turn: { turnId: string; text: string; slide: number }): Promise<AskReply>;
 }
 
+/** What a question is about: "this slide" must mean the same slide when it is sent again later. */
+export interface Place { slide: number; contentVersion: string }
 /** A question on its way. `after`: the last message known when it was sent, so that an older identical question is not taken for it. */
-export interface SentTurn { turnId: string; text: string; after: string | null }
+export interface SentTurn extends Place { turnId: string; text: string; after: string | null }
 export interface DialogueDraft { text: string; sent: SentTurn | null }
 
 const LOCAL = "local:";
@@ -72,9 +74,10 @@ export function readDraft(key: string): DialogueDraft {
   try {
     const raw = JSON.parse(sessionStorage.getItem(storageKey(key)) ?? "null") as Partial<DialogueDraft> | null;
     const sent = raw?.sent;
+    const whole = sent && typeof sent.turnId === "string" && typeof sent.text === "string" && Number.isInteger(sent.slide) && typeof sent.contentVersion === "string";
     return {
       text: typeof raw?.text === "string" ? raw.text : "",
-      sent: sent && typeof sent.turnId === "string" && typeof sent.text === "string" ? { turnId: sent.turnId, text: sent.text, after: typeof sent.after === "string" ? sent.after : null } : null,
+      sent: whole ? { turnId: sent.turnId, text: sent.text, slide: sent.slide, contentVersion: sent.contentVersion, after: typeof sent.after === "string" ? sent.after : null } : null,
     };
   } catch { return EMPTY; }
 }

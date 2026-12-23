@@ -28,7 +28,7 @@ it("names the slide, sends a help card at once and leaves the draft alone", asyn
   await render();
   expect(box.textContent).toContain("слайд 3"); expect(box.textContent).toContain("Скорочення");
   type("Моя чернетка"); await press("Поясни простіше");
-  expect(f.ask).toHaveBeenCalledWith({ turnId: expect.stringMatching(/^[0-9a-f-]{36}$/), text: "Поясни цей слайд простіше" });
+  expect(f.ask).toHaveBeenCalledWith({ turnId: expect.stringMatching(/^[0-9a-f-]{36}$/), text: "Поясни цей слайд простіше", slide: 2 });
   expect(box.textContent).toContain("Ось так."); expect(field().value).toBe("Моя чернетка");
 });
 it("keeps the draft through voice and through leaving the screen; the history is one", async () => {
@@ -51,6 +51,20 @@ it("a lost connection repeats the same turn id, never a new one", async () => {
   await render(); type("Чому?"); await press("Надіслати");
   expect(box.textContent).toContain("Воно збережене"); await press("Надіслати ще раз");
   expect(f.ask.mock.calls[1]![0]).toEqual(f.ask.mock.calls[0]![0]); expect(box.textContent).toContain("Ось так.");
+});
+it("a question left on another slide is repeated about that slide", async () => {
+  f.ask.mockRejectedValueOnce(new Error("offline"));
+  await render(); await press("Поясни простіше");
+  await render({ ...props, target: { ...props.target, slide: 6 } });
+  expect(box.textContent).toContain("слайд 7"); expect(box.textContent).toContain("Про слайд 3");
+  await press("Надіслати ще раз");
+  expect(f.ask.mock.calls[1]![0]).toEqual(f.ask.mock.calls[0]![0]); expect(f.ask.mock.calls[1]![0].slide).toBe(2);
+});
+it("a question left in an older version of the lesson goes back to the field", async () => {
+  f.ask.mockRejectedValueOnce(new Error("offline"));
+  await render(); await press("Поясни простіше");
+  await render({ ...props, contentVersion: "v2" });
+  expect(field().value).toBe("Поясни цей слайд простіше"); expect(find("Надіслати ще раз")).toBeUndefined(); expect(f.ask).toHaveBeenCalledOnce();
 });
 it("finds the answer in the history when the reply was lost on the way", async () => {
   f.ask.mockResolvedValue({ status: "already_received" });
