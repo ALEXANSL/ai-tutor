@@ -1,4 +1,5 @@
 import "server-only";
+import { voiceTiming } from "./timing";
 import { z } from "zod";
 import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
@@ -71,14 +72,14 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
   const lease = await renewLease(scope, actor.child.id, command.id);
   return { id: lease.id, expiresAt: lease.expires_at };
 }
-export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Promise<VoiceTurn | { text: "" }> {
+export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timing = voiceTiming()): Promise<VoiceTurn | { text: "" }> {
   z.string().uuid().parse(id);
   if (!getServerSecret("OPENAI_API_KEY")) throw new Error("voice_unavailable");
   if (!audio.size || audio.size > 1_000_000 || !/^audio\/(webm|mp4|ogg|wav|mpeg)(;|$)/.test(audio.type)) throw new Error("voice_audio");
   const scope = forFamily(actor.familyId);
-  const lease = await claimLease(scope, actor.child.id, id);
+  const lease = await timing.measure("access", () => claimLease(scope, actor.child.id, id));
   let expectedAccess: LessonVoiceAccess | undefined;
-  const active = async () => {
+  const active = () => timing.measure("access", async () => {
     const current = await readLease(scope, actor.child.id, id);
     if (current.claim !== lease.claim) throw new Error("voice_expired");
     const [access] = await Promise.all([
@@ -88,11 +89,11 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
     if (expectedAccess && (access.subjectId !== expectedAccess.subjectId || access.topicId !== expectedAccess.topicId || access.sessionId !== expectedAccess.sessionId)) throw new Error("voice_expired");
     expectedAccess ??= access;
     return access;
-  };
+  });
   try {
     const access = await active();
     const ctx = { familyId: actor.familyId, ...(access.sessionId ? { sessionId: access.sessionId } : { ref: { table: "messages", id } }), sessionStartedBeforeBudget: true };
-    const transcript = await transcribeAudio(audio, ctx);
+    const transcript = await timing.measure("stt", () => transcribeAudio(audio, ctx));
     if (transcript.audioSeconds > 30) {
       await stopLease(scope, actor.child.id, id);
       throw new Error("voice_audio");
@@ -100,7 +101,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
     const text = transcript.result.trim().slice(0, 800);
     if (!text) return { text: "" };
     const currentAccess = await active();
-    const lesson = await contextFor(actor, lease.target);
+    const lesson = await timing.measure("context", () => contextFor(actor, lease.target));
     if (lesson.subjectId !== currentAccess.subjectId || lesson.topicId !== currentAccess.topicId || lesson.sessionId !== currentAccess.sessionId
       || lesson.subjectId !== access.subjectId || lesson.topicId !== access.topicId || lesson.sessionId !== access.sessionId) throw new Error("voice_expired");
     const parsedTarget = targetFor(lease.target);
@@ -110,26 +111,26 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
       // the same free-topic path the text chat already uses, in the same
       // named chat the target selected (already ownership-checked above).
       await active();
-      message = await askFriendChat(actor.familyId, actor.child.id, parsedTarget.chatId, actor.child.nickname ?? "", actor.child.tutor_name ?? "", actor.child.tutor_name_gender, text);
+      message = await timing.measure("reply", () => askFriendChat(actor.familyId, actor.child.id, parsedTarget.chatId, actor.child.nickname ?? "", actor.child.tutor_name ?? "", actor.child.tutor_name_gender, text));
     } else {
-      const [gender, { data: subject }, { data: topic }] = await Promise.all([
+      const [gender, { data: subject }, { data: topic }] = await timing.measure("context", () => Promise.all([
         getTutorGender(actor.familyId, actor.child),
         scope.select("subjects", "name_uk").eq("id", lesson.subjectId!).maybeSingle<{ name_uk: string }>(),
         scope.select("topics", "title").eq("id", lesson.topicId!).maybeSingle<{ title: string }>(),
-      ]);
+      ]));
       if (!subject || !topic) throw new Error("voice_expired");
       // Hydration and metadata reads can outlast a stop/navigation. Recheck
       // immediately before starting the paid tutor response.
       await active();
-      message = await askTopicChat(actor.familyId, actor.child.id, actor.child.nickname ?? "", actor.child.tutor_name ?? "", gender,
-        lesson.subjectId!, subject.name_uk, lesson.topicId!, topic.title, text, lesson.sessionId, { voice: true, stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) });
+      message = await timing.measure("reply", () => askTopicChat(actor.familyId, actor.child.id, actor.child.nickname ?? "", actor.child.tutor_name ?? "", gender,
+        lesson.subjectId!, subject.name_uk, lesson.topicId!, topic.title, text, lesson.sessionId, { voice: true, stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) }));
     }
     const safetyEnd = message.content === URGENT_REPLY_UK;
     try { await active(); }
     catch { return { text, message, audio: null, endConversation: true, endReason: safetyEnd ? "safety" : "inactive" }; }
     let speech = null;
     try {
-      speech = (await callAudio("voice_reply", { text: message.content, voiceId: String(lease.target.voiceId ?? TUTOR_VOICE.m) }, ctx, narrationDeps())).result;
+      speech = (await timing.measure("tts", () => callAudio("voice_reply", { text: message.content, voiceId: String(lease.target.voiceId ?? TUTOR_VOICE.m) }, ctx, narrationDeps()))).result;
     } catch { /* The moderated answer remains in the text transcript. */ }
     // TTS may finish after a stop, navigation, archival or budget change.
     // Never return audio from a turn that no longer has authorization.
@@ -137,6 +138,6 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
     catch { return { text, message, audio: null, endConversation: true, endReason: safetyEnd ? "safety" : "inactive" }; }
     return { text, message, audio: speech, endConversation: safetyEnd || !!message.libraryLink, ...(safetyEnd ? { endReason: "safety" as const } : message.libraryLink ? { endReason: "inactive" as const } : {}) };
   } finally {
-    await releaseLease(scope, actor.child.id, id, lease.claim).catch(() => {});
+    await timing.measure("release", () => releaseLease(scope, actor.child.id, id, lease.claim)).catch(() => {});
   }
 }

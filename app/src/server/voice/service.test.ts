@@ -157,3 +157,13 @@ it("hands off to exact prepared library audio and stops listening before book pl
   const result = await voiceTurn(actor, id, audio); expect(result).toMatchObject({ endConversation: true, endReason: "inactive", message: { libraryLink: { label: "Слухати книгу" } } });
   expect(m.tts.mock.calls[0]![1].text).toBe("Знайшла готове аудіо.");
 });
+
+it("reports per-turn numeric phases even if synthesis fails, without conversation data", async () => {
+  const { voiceTiming } = await import("./timing");
+  let tick = 0;
+  const timing = voiceTiming(() => tick++);
+  m.tts.mockRejectedValueOnce(new Error("private"));
+  expect(await voiceTurn(actor, id, audio, timing)).toMatchObject({ message: answer, audio: null });
+  expect(timing.header()).toBe("access;dur=6.0, stt;dur=1.0, context;dur=2.0, reply;dur=1.0, tts;dur=1.0, release;dur=1.0, total;dur=25.0");
+  expect(voiceTiming(() => 0).header()).toBe("total;dur=0.0");
+});
