@@ -1,21 +1,24 @@
 import { homeworkFeed, schoolEntryDay } from "./homework-feed";
+import { schoolTopicMatches } from "./eschool-topic-focus";
 import { schoolChildDue, schoolToday, type SchoolEntryView } from "./eschool";
 
 export type HubView = "lesson" | "mission" | "chat" | "homework";
 export const HUB_VIEWS: readonly HubView[] = ["lesson", "mission", "chat", "homework"];
 export const hubView = (value: string | null): HubView | null => HUB_VIEWS.find(view => view === value) ?? null;
 
-export interface HubHomework { id: string; text: string; due: string; day: string; href: string }
+export interface HubHomework { id: string; text: string; due: string; day: string; href: string; /** Given for this very lesson. */ own: boolean }
 const MAX_HOMEWORK = 6;
 
-/** The subject's current diary homework for the lesson screen: nearest date first, nothing overdue (D-166). */
-export function hubHomework(entries: readonly SchoolEntryView[], subjectId: string, homeworkHref: string, today = schoolToday()): HubHomework[] {
+/** The subject's current diary homework for the lesson screen: this lesson's first, then by date, nothing overdue (D-166).
+ * The parent's own link decides; otherwise a free match by title, paragraph or pages. Never a guess: the rest stays a choice. */
+export function hubHomework(entries: readonly SchoolEntryView[], subjectId: string, homeworkHref: string, lesson: { topicId: string; topics: Parameters<typeof schoolTopicMatches>[1] }, today = schoolToday()): HubHomework[] {
   const feed = homeworkFeed(entries.filter(view => view.entry.subjectId === subjectId && view.entry.source.text.trim()), today, false);
   return [...feed.today, ...feed.week, ...feed.later]
-    .sort((a, b) => schoolEntryDay(a).localeCompare(schoolEntryDay(b)))
+    .map(view => ({ ...view, own: schoolTopicMatches(view.entry, lesson.topics).includes(lesson.topicId) }))
+    .sort((a, b) => Number(b.own) - Number(a.own) || schoolEntryDay(a).localeCompare(schoolEntryDay(b)))
     .slice(0, MAX_HOMEWORK)
     .map(view => ({
-      id: view.id, text: view.entry.source.text.trim(), due: schoolChildDue(view.entry.source, today) ?? "", day: schoolEntryDay(view),
+      id: view.id, own: view.own, text: view.entry.source.text.trim(), due: schoolChildDue(view.entry.source, today) ?? "", day: schoolEntryDay(view),
       href: view.entry.workHref ?? `${homeworkHref}&assignment=${view.id}`,
     }));
 }

@@ -8,7 +8,7 @@ import { LessonVoicePanel } from "@/components/voice/LessonVoicePanel";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 import type { HubStorage, MissionSlot } from "@/lib/lesson-hub/contracts";
 import { hubAvailability } from "@/lib/lesson-hub/policy";
-import { hubView, latestHubProgress, readHubProgress, saveHubProgress, type HubProgress, type HubView } from "@/lib/lesson-hub";
+import { hubView, latestHubProgress, readHubProgress, saveHubProgress, type HubHomework, type HubProgress, type HubView } from "@/lib/lesson-hub";
 import { subjectBrand } from "@/lib/subject-brand";
 import type { LessonHubData } from "@/server/lesson-hub/load";
 import type { ResumePoint } from "@/server/lesson-hub/playback";
@@ -33,6 +33,17 @@ const plural = (n: number, one: string, few: string, many: string) => n % 10 ===
 const questionsWord = (n: number) => plural(n, "питання", "питання", "питань");
 const dayLabel = (day: string) => new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
+function HomeworkCards({ title, items }: { title: string; items: HubHomework[] }) {
+  if (!items.length) return null;
+  return <section className="space-y-3">
+    <h2 className="text-xl font-bold">{title}</h2>
+    <ul className="grid gap-3 sm:grid-cols-2">{items.map(item => <li key={item.id}><Link href={item.href} className="flex h-full flex-col gap-2 rounded-3xl border-2 border-line bg-surface p-4 transition hover:border-primary">
+      <span className="text-sm font-bold text-muted">{item.due === "На сьогодні" ? item.due : `На ${dayLabel(item.day)}`}</span>
+      <span className="line-clamp-4 grow font-bold break-words whitespace-pre-line">{item.text}</span>
+      <span className="font-extrabold">Виконати <span aria-hidden="true">→</span></span>
+    </Link></li>)}</ul>
+  </section>;
+}
 export interface LessonHubProps {
   id: string; version: number; title: string; subject: { id: string; name: string };
   slides: { narration: string; heading: string | null }[];
@@ -108,13 +119,14 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   const seen = progress?.seen ?? 0, percent = slides.length ? Math.round(seen / slides.length * 100) : 0;
   const whole = seen >= slides.length, slide = progress?.slide ?? 0;
   const right = mission.filter(slot => slot.status === "mastered").length, started = mission.some(slot => slot.status !== "new");
+  const ownTasks = data.homework?.items.filter(item => item.own).length ?? 0;
   const missionDone = mission.length > 0 && mission.every(isClosed);
   const brand = subjectBrand(subject.name);
   const note: Record<HubView, string> = {
     lesson: seen ? `${seen} з ${slides.length} слайдів` : `${slides.length} ${plural(slides.length, "слайд", "слайди", "слайдів")}`,
     mission: started ? `Правильно ${right} з ${mission.length}` : `${mission.length} ${questionsWord(mission.length)}`,
     chat: "Текст і голос",
-    homework: data.homework?.items.length ? `У щоденнику: ${data.homework.items.length}` : "Своє завдання",
+    homework: ownTasks ? `До цього уроку: ${ownTasks}` : data.homework?.items.length ? `У щоденнику: ${data.homework.items.length}` : "Своє завдання",
   };
   const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: missionDone ? "Ще раз" : started ? "Продовжити" : "Почати", chat: "Запитати", homework: "До завдання" };
   const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: missionDone ? "done" : started ? "active" : "new", chat: "new", homework: "new" };
@@ -168,14 +180,8 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
       {view === "chat" && data.dialogue && <LessonVoicePanel target={data.dialogue.target} textChat={{ subjectId: data.dialogue.subjectId, topicId: data.dialogue.topicId }} hub={{ starters }} />}
 
       {view === "homework" && data.homework && <div className="space-y-4">
-        {data.homework.items.length > 0 && <section aria-labelledby="hub-diary" className="space-y-3">
-          <h2 id="hub-diary" className="text-xl font-bold">Завдання зі щоденника</h2>
-          <ul className="grid gap-3 sm:grid-cols-2">{data.homework.items.map(item => <li key={item.id}><Link href={item.href} className="flex h-full flex-col gap-2 rounded-3xl border-2 border-line bg-surface p-4 transition hover:border-primary">
-            <span className="text-sm font-bold text-muted">{item.due === "На сьогодні" ? item.due : `На ${dayLabel(item.day)}`}</span>
-            <span className="line-clamp-4 grow font-bold break-words whitespace-pre-line">{item.text}</span>
-            <span className="font-extrabold">Виконати <span aria-hidden="true">→</span></span>
-          </Link></li>)}</ul>
-        </section>}
+        <HomeworkCards title="До цього уроку" items={data.homework.items.filter(item => item.own)} />
+        <HomeworkCards title={data.homework.items.some(item => item.own) ? "Інші завдання з предмета" : "Завдання з предмета. Обери своє"} items={data.homework.items.filter(item => !item.own)} />
         <section className="flex flex-wrap items-center gap-4 rounded-3xl bg-surface p-5">
           <TileArt view="homework" className="h-20 w-20 flex-none" />
           <div className="min-w-0 flex-1 basis-60"><h2 className="text-xl font-bold">Своє завдання</h2><p>Впиши умову або додай фото. Репетитор уже знає тему уроку.</p></div>
