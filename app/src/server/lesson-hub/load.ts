@@ -18,10 +18,11 @@ export interface LessonHubData {
 
 async function deckLink(familyId: string, deck: NarratedDeck) {
   if (!deck.topicId || isAdultDeck(deck) || isNewsDeck(deck)) return null;
-  const option = (await deckLessonOptions(familyId, deck.subjectId)).find(topic => topic.id === deck.topicId);
+  const topics = await deckLessonOptions(familyId, deck.subjectId);
+  const option = topics.find(topic => topic.id === deck.topicId);
   if (!option) return null;
   const link = await lessonLinkFromHref(familyId, option.href);
-  return { option, link: link?.subjectId === deck.subjectId ? link : null };
+  return { option, topics, link: link?.subjectId === deck.subjectId ? link : null };
 }
 
 /** The ready questions of the presentation's topic, without their keys. Throws when they cannot be read. */
@@ -35,14 +36,14 @@ export async function loadLessonHub(familyId: string, id: string, deck: Narrated
   try {
     const found = await deckLink(familyId, deck);
     if (!found) return empty;
-    const { option, link } = found;
+    const { option, topics, link } = found;
     const lesson = { href: option.href, title: option.title };
     if (!link) return { ...empty, lesson };
     if (!link.topicId) return { ...empty, lesson, questions: link.questions };
     const ownHref = `${homeworkHref(link.target)}&deck=${id}`;
     const items = await voiceActor(familyId)
       .then(actor => listSchoolEntries(familyId, actor.child.id))
-      .then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref))
+      .then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref, { topicId: option.id, topics }))
       .catch(() => []);
     return { lesson, questions: link.questions, dialogue: { target: link.target, subjectId: link.subjectId, topicId: link.topicId }, homework: { ownHref, items } };
   } catch (error) {
