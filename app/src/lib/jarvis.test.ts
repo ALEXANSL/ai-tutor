@@ -29,3 +29,18 @@ it("prioritises paused rooms without leaking archived work or mutating the catal
   expect(result.recent.map(x=>x.id)).toEqual(["c","b","a"]);
   expect(rows[0]?.id).toBe("a");
 });
+
+it("reserves up to two slots for ongoing rooms and fills unused slots", () => {
+  const rooms = (state: string, count: number) => Array.from({ length: count }, (_, i) => ({
+    id: state + i, state, question: state, round: 1, updatedAt: new Date(1000 * i).toISOString(),
+  }));
+  const paused = rooms("paused", 8);
+  const running = rooms("running", 7);
+  const ids = (p: number, r: number) =>
+    priorities([...paused.slice(0, p), ...running.slice(0, r)]).recent.map(s => s.id);
+  expect(ids(8, 7)).toEqual(["paused7", "paused6", "paused5", "paused4", "running6", "running5"]);
+  expect(ids(8, 1)).toEqual(["paused7", "paused6", "paused5", "paused4", "paused3", "running0"]);
+  expect(ids(8, 0)).toHaveLength(6);
+  expect(ids(0, 7)).toHaveLength(6);
+  expect(ids(0, 0)).toEqual([]);
+});

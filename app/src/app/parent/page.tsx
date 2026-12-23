@@ -10,7 +10,7 @@ import { getFolderAccessStatus } from "@/server/drive/service";
 import { loadParentSettings } from "@/server/persona/service";
 import { listSchoolEntries } from "@/server/eschool/store";
 import { getBudget } from "@/server/ai/store";
-import { listSessions } from "@/server/brainstorm/service";
+import { overviewRooms } from "@/server/jarvis/rooms";
 import { priorities } from "@/lib/jarvis";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
@@ -38,7 +38,7 @@ export default async function ParentDashboard() {
     getFolderAccessStatus(familyId),
     voiceActor(familyId).then(({ child }) => listSchoolEntries(familyId, child.id)).then(r => homeworkSummary(r.entries)).catch(() => null),
     getBudget(familyId).catch(() => null),
-    listSessions(familyId).then(priorities).catch(() => null),
+    overviewRooms(familyId).then(priorities).catch(() => null),
     studioCatalog(familyId, { q: "", subject: "", page: 0 }).catch(() => null),
   ]);
   // Read-only: the overview never wakes or resumes Studio work.

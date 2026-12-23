@@ -8,14 +8,20 @@ export function allowance(spent: number, limit: number) {
   return { status, percent, remaining: Math.max(0, limit - spent) };
 }
 
-export function priorities(rows: CatalogItem[]) {
+export type OverviewRoom = Pick<CatalogItem, "id" | "question" | "title" | "state" | "archived" | "round" | "updatedAt">;
+export const overviewLimit = 50;
+
+export function priorities<T extends OverviewRoom>(rows: readonly T[]) {
   const active = rows.filter(item => !isArchived(item));
   const waiting = active.filter(item => item.state === "paused");
-  const newest = (a: CatalogItem, b: CatalogItem) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  const ongoing = active.filter(item => item.state !== "paused");
+  const newest = (a: T, b: T) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  const pausedSlots = 6 - Math.min(2, ongoing.length);
   return {
+    sampled: rows.length,
     waiting: waiting.length,
     active: active.length,
-    recent: [...waiting.sort(newest), ...active.filter(item => item.state !== "paused").sort(newest)].slice(0, 6),
+    recent: [...waiting.sort(newest).slice(0, pausedSlots), ...ongoing.sort(newest)].slice(0, 6),
   };
 }
 

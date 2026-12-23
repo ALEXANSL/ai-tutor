@@ -21,8 +21,8 @@ export function JarvisOverview({ rooms, budget }: {
       <div className="lg:col-span-2">
         <Panel title="Продовжити обговорення">
           {!rooms ? <p role="status">Не вдалося прочитати обговорення. Онови сторінку.</p> : <>
-            <p className="mb-2 text-sm text-p-muted">Поточних серед останніх 500 тем — {rooms.active}. На паузі — {rooms.waiting}.</p>
-            {!rooms.recent.length && <p>Немає поточних обговорень. Відкрий архів або створи нову тему.</p>}
+            <p className="mb-2 text-sm text-p-muted">Серед останніх тем ({rooms.sampled}) поточних — {rooms.active}, із них на паузі — {rooms.waiting}.</p>
+            {!rooms.recent.length && <p>Серед останніх тем немає поточних обговорень.</p>}
             {rooms.recent.map(s => <Link key={s.id} id={"room-" + s.id} href={"/parent/brainstorm/" + s.id + "?origin=jarvis"}
               className="block scroll-mt-20 border-t border-p-line py-4 hover:text-p-primary">
               <strong className="block wrap-anywhere">{displayTitle(s) || "Без назви"}</strong>
@@ -31,6 +31,7 @@ export function JarvisOverview({ rooms, budget }: {
           </>}
           <div className="flex flex-wrap justify-between gap-2">
             <Link href="/parent/brainstorm?new=1#new" className={link}>＋ Нова тема</Link>
+            <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
             <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
           </div>
         </Panel>
@@ -38,7 +39,7 @@ export function JarvisOverview({ rooms, budget }: {
       <div>
         <Panel title="Бюджет AI-Tutor">
           {meter && budget ? <>
-            <p role="status" className={meter.percent >= 75 ? "font-bold text-p-danger" : "font-bold"}>{meter.status}</p>
+            <p role="status" className={meter.percent >= 90 ? "font-bold text-p-danger" : "font-bold"}>{meter.status}</p>
             <p className="my-2 text-2xl font-bold">{dollars(meter.remaining)} залишилось</p>
             <progress className="w-full" aria-label="Використано місячного бюджету" value={meter.percent} max={100} />
             <p className="text-sm">{budget.month} · {dollars(budget.spentUsd)} з {dollars(budget.limitUsd)}</p>

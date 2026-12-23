@@ -27,3 +27,12 @@ it("keeps rooms usable when the budget is missing", () => {
   expect(html).not.toContain("<progress");
   expect(html).toContain("/parent/brainstorm/abc?origin=jarvis");
 });
+
+it("reserves the danger colour for the last 10% of the app budget", () => {
+  const status = (spentUsd: number) => renderToStaticMarkup(
+    <JarvisOverview rooms={priorities([])} budget={{ spentUsd, limitUsd: 100, month: "2026-12" }} />
+  );
+  expect(status(75)).toContain("Залишилося до 25%");
+  expect(status(89)).not.toContain("text-p-danger");
+  expect(status(90)).toContain("text-p-danger");
+});
