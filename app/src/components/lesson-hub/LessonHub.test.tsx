@@ -65,7 +65,7 @@ it("gives a hint, a second try, then the result, and lets her skip", async () =>
   expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!).mission).toEqual({ right: 1, total: 1 });
 });
 it("marks what is finished in words, moves focus into a part and back to its tile", () => {
-  localStorage.setItem("lesson-hub:deck", JSON.stringify({ slide: 0, seen: 2, mission: { right: 1, total: 1 } }));
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ quizRevision: "quiz", slide: 0, seen: 2, mission: { right: 1, total: 1 } }));
   render();
   expect([...box.querySelectorAll("[data-tile]")].map(tile => tile.getAttribute("data-state"))).toEqual(["done", "done", "new", "new"]);
   expect(box.querySelector("[data-tile=lesson]")?.textContent).toContain("Готово");
