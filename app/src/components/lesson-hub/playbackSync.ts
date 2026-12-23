@@ -12,6 +12,8 @@ class Refused extends Error {}
 export function createPlaybackSync(deckId: string, contentVersion: string, onState: (state: SyncState) => void) {
   let sessionId = "", sequence = 0, busy = false, stopped = false, owner = true, revision = 0;
   let queue: PlayedStretch[] = [];
+  /** Her last press here, until the server confirms that this tab has the place. Only the reply tells whether it still had it. */
+  let claim = 0;
 
   async function post(body: object): Promise<PlaybackReply> {
     // keepalive: the last message still leaves when the page is being closed.
@@ -32,11 +34,19 @@ export function createPlaybackSync(deckId: string, contentVersion: string, onSta
           sessionId = reply.sessionId; revision = reply.revision; owner = true;
           continue;
         }
-        const batch = queue.slice(0, BATCH), last = batch[batch.length - 1]!.sequence;
+        // Another tab has the place. What was heard before her press still belongs to the old session.
+        const earlier = !owner && claim ? queue.filter(stretch => stretch.sequence < claim) : queue;
+        if (!earlier.length) { sessionId = ""; continue; }
+        const batch = earlier.slice(0, BATCH), tail = batch[batch.length - 1]!, last = tail.sequence;
         const reply = await post({ kind: "played", sessionId, stretches: batch });
         if (reply.status !== "ok") { sessionId = ""; continue; }
         owner = reply.current; revision = reply.revision;
         queue = queue.filter(stretch => stretch.sequence > last);
+        if (claim && last >= claim) {
+          if (owner) claim = 0;
+          // Her press went to a session that had already lost the place: say it again in a new one, without playing it twice.
+          else queue.unshift({ ...tail, fromMs: tail.toMs });
+        }
       }
       onState({ status: "saved", revision, owner });
     } catch (error) {
@@ -47,9 +57,8 @@ export function createPlaybackSync(deckId: string, contentVersion: string, onSta
   return {
     push({ started, ...heard }: Heard) {
       if (stopped) return;
-      // She did something here after listening in another tab: this tab owns the position again.
-      if (started && !owner) sessionId = "";
       queue.push({ ...heard, sequence: ++sequence });
+      if (started) claim = sequence;
       if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);
       void pump();
     },
