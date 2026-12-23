@@ -50,3 +50,17 @@ it("asks a theory lesson for an example, not for a bare rule", () => {
 it("sends a missing answer to the last slide of that problem", () => {
   expect(solutionFixes([{ heading: "Задача 1", board: [calculation] }, { heading: "Крок 2", board: [calculation] }], { format: "problems" })).toMatchObject([{ slide: 2 }]);
 });
+it.each([
+  ["a bare label before the check", [calculation, { note: "Відповідь:", tex: "" }, { note: "Перевірка:", tex: "10\\cdot 4=40" }]],
+  ["a task instead of the result", [calculation, { note: "Відповідь", tex: "" }, { note: "Сформулюй відповідь самостійно", tex: "" }]],
+])("still misses the answer: %s", (_name, board) => {
+  expect(solutionFixes([{ heading: "Задача 1", board }], { format: "problems" })[0]?.problem).toContain("без видимої відповіді");
+});
+it.each(["a=10", "b=3{,}5\\text{ см}", "\\alpha=60^\\circ", "a=10,\\ b=4", "a=10, b=4"])("does not take the given value %s for an action", tex => {
+  const board = [{ note: "Довжина:", tex }, { note: "Відповідь: 28 см", tex: "" }];
+  const problems = solutionFixes([{ heading: "Задача 1", board }], { format: "problems" }).map(f => f.problem).join();
+  expect(problems).toContain("без обчислень");
+});
+it.each(["P=2\\cdot(10+4)=28", "r=d:2", "x=12:3", "10>4"])("takes %s for an action", tex => {
+  expect(solutionFixes([{ heading: "Задача 1", board: [{ note: "", tex }, answer] }], { format: "problems" })).toEqual([]);
+});

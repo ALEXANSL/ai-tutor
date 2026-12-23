@@ -6,6 +6,11 @@ export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
 }
 
 const RELATION = /[=<>≤≥≈≠⊥∥∈]|\\(?:leq?|geq?|neq?|approx|Rightarrow|vdots|parallel|perp|in|notin|cong|sim)(?![A-Za-z])/u;
+/** A given value (a = 10, r = 3{,}5 \\text{ см}), not an action: one letter equals one plain number. */
+const VALUE = String.raw`(?:\\?[a-z]+|[а-яіїєґ])(?:_\{?\w+\}?)?\s*=\s*[-−]?\d+(?:(?:\{,\}|[.,]|\\,)\d+)*\s*(?:\\?%|\^\{?\\circ\}?|°|(?:\\[,;]\s*)?\\(?:text|mathrm)\{[^}]*\}(?:\^\{?\d\}?)?)?`;
+const GIVEN = new RegExp(`^${VALUE}(?:\\s*[,;]\\s*(?:\\\\(?:q?quad|[ ,;])\\s*)*${VALUE})*\\.?$`, "iu");
+/** Under a bare «Відповідь:» these lines are not the result itself. */
+const NO_RESULT = /^\s*(?:перевірка|перевір|сформулюй|запиши|спробуй|подумай|обчисли|знайди|дано|знайти)(?!\p{L})/iu;
 const EXAMPLE = /приклад|задач/iu;
 /** A calculation with numbers on both sides (40 : 4 = 10), unlike a bare rule (d = 2r, S = πr²). */
 const numeric = (text: string) => text.replace(/\^(?:\{[^}]*\}|\d)|²|³/gu, "")
@@ -27,7 +32,8 @@ export function solutionFixes(slides: MathDraftSlide[], math: MathDeckInfo) {
     fix: "Поверни на дошку дії з поясненням, перевірку і підпис «Відповідь:» з результатом. Узгодь числа з умовою та озвученням.",
   });
   const actions = (s: MathDraftSlide) => cleanBoard(s.board).filter(row =>
-    !/^(?:дано|знайти|відповідь)\s*[:.]/iu.test(row.note) && !/\\(?:x?cancel|bcancel)\b/u.test(row.tex));
+    !/^(?:дано|знайти|відповідь)\s*[:.]/iu.test(row.note) && !/\\(?:x?cancel|bcancel)\b/u.test(row.tex) &&
+    !(GIVEN.test(row.tex) && !RELATION.test(row.note)));
   // A construction or a proof has no equality: a numbered step with words is an action too.
   const worked = (s: MathDraftSlide) => actions(s).some(row =>
     RELATION.test(row.tex + " " + row.note) || /^\d{1,2}\)\s*\p{L}/u.test(row.note));
@@ -39,8 +45,9 @@ export function solutionFixes(slides: MathDraftSlide[], math: MathDeckInfo) {
     const rows = cleanBoard(s.board).map(row => (row.note + " " + row.tex.replace(/\\(?:text|mathrm|textbf)\{([^}]*)\}/gu, "$1")).trim());
     // «Відповідь 12», or «Отже, відповідь: 12» inside a line; the result may stand on the next line.
     const answer = /(?:^\s*відповідь\s*[:.\-—]?|(?<!\p{L})відповідь\s*[:—])\s*(?=[\p{L}\d\\(+−-])/iu;
-    return [s.heading ?? "", rows.join(" "), ...rows].some(value => answer.test(value)) ||
-      (/^\s*відповідь\s*[:.]?\s*$/iu.test(s.heading ?? "") && rows.length > 0);
+    const bare = /^\s*відповідь\s*[:.]?\s*$/iu;
+    const lines = [s.heading ?? "", ...rows];
+    return lines.some((line, i) => answer.test(line) || (bare.test(line) && !!lines[i + 1] && !NO_RESULT.test(lines[i + 1]!)));
   };
   const starts: number[] = [];
   const ids = new Set<string>();
