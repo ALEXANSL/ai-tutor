@@ -1,5 +1,8 @@
 import "server-only";
 import { z } from "zod";
+import { deckTargetSchema } from "@/lib/lesson-hub/contracts";
+import { claimTutorTurn } from "@/server/lesson-hub/tutor/claim";
+import type { LessonVoiceContext } from "./lessonContext";
 import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
 import { askTopicChat, getOrCreateTopicChat } from "@/server/lessons/chat";
@@ -18,8 +21,10 @@ import { createLease, readLease, renewLease, stopLease, claimLease, releaseLease
 import { ensureLessonVoiceConfig } from "./config";
 import type { VoiceTurn } from "@/lib/voice";
 
+const deckSession = deckTargetSchema.extend({ contentVersion: z.string().regex(/^[a-f0-9]{64}$/) });
+const voiceSelector = z.union([lessonVoiceTargetSchema, deckSession]);
 export const voiceSessionCommand = z.union([
-  z.object({ target: lessonVoiceTargetSchema }).strict(),
+  z.object({ target: voiceSelector }).strict(),
   z.object({ id: z.string().uuid(), action: z.enum(["renew", "stop"]) }).strict(),
 ]);
 export type VoiceActor = { familyId: string; child: ChildProfileRow };
@@ -34,10 +39,29 @@ async function budgetAllowed(familyId: string, existing = false) {
 }
 function targetFor(raw: Record<string, unknown>) {
   const selector = { ...raw }; delete selector.voiceId;
-  return lessonVoiceTargetSchema.parse(selector);
+  delete selector.boundTopicId;
+  delete selector.boundSubjectId;
+  return voiceSelector.parse(selector);
 }
-async function contextFor(actor: VoiceActor, raw: Record<string, unknown>) {
-  return resolveLessonVoiceTarget(actor.familyId, actor.child.id, targetFor(raw));
+async function contextFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceContext> {
+  const selector = targetFor(raw);
+  if (selector.kind !== "deck") return resolveLessonVoiceTarget(actor.familyId, actor.child.id, selector);
+  const { contentVersion, ...target } = selector;
+  const { resolveDeckLocation } = await import("@/server/lesson-hub/tutor/context");
+  const found = await resolveDeckLocation({ target, contentVersion }, actor);
+  if (found?.status === "content_changed") throw Error("voice_content_changed");
+  if (!found || found.thread.kind !== "subject_topic") throw Error("voice_expired");
+  const { subjectId, topicId } = found.thread;
+  if (raw.boundTopicId !== undefined && (raw.boundTopicId !== topicId || raw.boundSubjectId !== subjectId)) throw Error("voice_expired");
+  return { subjectId, topicId, context: found.stepContext };
+}
+
+async function accessFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceAccess> {
+  const selector = targetFor(raw);
+  if (selector.kind !== "deck") return assertLessonVoiceAccess(actor.familyId, actor.child.id, selector);
+  if (!raw.boundTopicId || !raw.boundSubjectId) throw Error("voice_expired");
+  const { subjectId, topicId } = await contextFor(actor, raw);
+  return { subjectId, topicId };
 }
 export async function manageVoice(actor: VoiceActor, raw: unknown) {
   const command = voiceSessionCommand.parse(raw);
@@ -59,7 +83,8 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     const chatId = command.target.kind === "friend"
       ? command.target.chatId
       : await getOrCreateTopicChat(actor.familyId, actor.child.id, lesson.subjectId!, lesson.topicId!);
-    const lease = await createLease(scope, actor.child.id, chatId, { ...command.target, voiceId });
+    const binding = command.target.kind === "deck" ? { boundTopicId: lesson.topicId, boundSubjectId: lesson.subjectId } : {};
+    const lease = await createLease(scope, actor.child.id, chatId, { ...command.target, ...binding, voiceId });
     return { id: lease.id, expiresAt: lease.expires_at };
   }
   if (command.action === "stop") {
@@ -67,11 +92,11 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     return { id: lease.id, expiresAt: lease.expires_at };
   }
   const current = await readLease(scope, actor.child.id, command.id);
-  await Promise.all([assertLessonVoiceAccess(actor.familyId, actor.child.id, targetFor(current.target)), budgetAllowed(actor.familyId, true)]);
+  await Promise.all([accessFor(actor, current.target), budgetAllowed(actor.familyId, true)]);
   const lease = await renewLease(scope, actor.child.id, command.id);
   return { id: lease.id, expiresAt: lease.expires_at };
 }
-export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Promise<VoiceTurn | { text: "" }> {
+export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turnId?: string): Promise<VoiceTurn | { text: "" }> {
   z.string().uuid().parse(id);
   if (!getServerSecret("OPENAI_API_KEY")) throw new Error("voice_unavailable");
   if (!audio.size || audio.size > 1_000_000 || !/^audio\/(webm|mp4|ogg|wav|mpeg)(;|$)/.test(audio.type)) throw new Error("voice_audio");
@@ -82,7 +107,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
     const current = await readLease(scope, actor.child.id, id);
     if (current.claim !== lease.claim) throw new Error("voice_expired");
     const [access] = await Promise.all([
-      assertLessonVoiceAccess(actor.familyId, actor.child.id, targetFor(current.target)),
+      accessFor(actor, current.target),
       budgetAllowed(actor.familyId, true),
     ]);
     if (expectedAccess && (access.subjectId !== expectedAccess.subjectId || access.topicId !== expectedAccess.topicId || access.sessionId !== expectedAccess.sessionId)) throw new Error("voice_expired");
@@ -91,6 +116,11 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File): Pro
   };
   try {
     const access = await active();
+    if (lease.target.kind === "deck") {
+      const key = z.uuid().parse(turnId);
+      if (!await claimTutorTurn(scope, actor.child.id, key)) throw Error("voice_duplicate");
+      await active();
+    }
     const ctx = { familyId: actor.familyId, ...(access.sessionId ? { sessionId: access.sessionId } : { ref: { table: "messages", id } }), sessionStartedBeforeBudget: true };
     const transcript = await transcribeAudio(audio, ctx);
     if (transcript.audioSeconds > 30) {

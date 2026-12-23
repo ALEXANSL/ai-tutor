@@ -157,3 +157,42 @@ it("hands off to exact prepared library audio and stops listening before book pl
   const result = await voiceTurn(actor, id, audio); expect(result).toMatchObject({ endConversation: true, endReason: "inactive", message: { libraryLink: { label: "Слухати книгу" } } });
   expect(m.tts.mock.calls[0]![1].text).toBe("Знайшла готове аудіо.");
 });
+
+const deckMocks = vi.hoisted(() => ({ location: vi.fn(), reserve: vi.fn() }));
+vi.mock("@/server/lesson-hub/tutor/context", () => ({ resolveDeckLocation: deckMocks.location }));
+vi.mock("@/server/lesson-hub/tutor/claim", () => ({ claimTutorTurn: deckMocks.reserve }));
+
+describe("T12 · narrated deck voice", () => {
+  const slide = { kind: "deck", deckId: id, slide: 1, contentVersion: "a".repeat(64) };
+  const scoped = { ...lease, target: { ...slide, voiceId: TUTOR_VOICE.f, boundTopicId: "earth", boundSubjectId: "geography" } };
+  beforeEach(() => {
+    m.claim.mockResolvedValue(scoped);
+    m.read.mockResolvedValue(scoped);
+    deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" }, stepContext: "Slide two" });
+    deckMocks.reserve.mockResolvedValue(true);
+  });
+  it("opens the topic thread and passes only server-resolved slide content", async () => {
+    await manageVoice(actor, { target: slide });
+    expect(m.topicChat).toHaveBeenCalledWith("family", "child", "geography", "earth");
+    await voiceTurn(actor, id, audio, id);
+    expect(deckMocks.reserve).toHaveBeenCalledWith(expect.anything(), "child", id);
+    expect(m.chat.mock.calls[0]!.at(-1)).toMatchObject({ voice: true, stepContext: "Slide two" });
+  });
+  it("does not transcribe a duplicate or a request without a turn id", async () => {
+    deckMocks.reserve.mockResolvedValue(false);
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_duplicate");
+    await expect(voiceTurn(actor, id, audio)).rejects.toThrow();
+    expect(m.stt).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledTimes(2);
+  });
+  it("refuses a changed version, lost topic or moved lesson before transcription", async () => {
+    deckMocks.location.mockResolvedValueOnce({ status: "content_changed" })
+      .mockResolvedValueOnce({ status: "ok", thread: { kind: "deck" } })
+      .mockResolvedValueOnce({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "other" } });
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_content_changed");
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+    expect(m.stt).not.toHaveBeenCalled();
+    expect(deckMocks.reserve).not.toHaveBeenCalled();
+  });
+});
