@@ -4,13 +4,14 @@ import { getSubjectDetail } from "@/server/subjects/queries";
 import { importedLessonHref } from "@/lib/imported-lesson-link";
 import { ttlCache } from "@/server/cache/ttl";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { isChildPublication } from "@/lib/lesson-hub/policy";
 import { getDeck } from "./store";
 
 async function childDeck(familyId: string, id: string): Promise<NarratedDeck | null> {
   const deck = await getDeck(familyId, id);
   if (!deck) return null;
   // D-182: a «Від автора» video is for YouTube only, never for the child.
-  if (!deck.published || deck.state !== "ready" || deck.digest) return null;
+  if (!isChildPublication(deck)) return null;
   const subject = await getSubjectDetail(familyId, deck.subjectId);
   if (!subject?.childVisible) return null;
   if (deck.topicId && !subject.topics.some(t => t.id === deck.topicId && importedLessonHref(t))) return null;
@@ -26,11 +27,11 @@ const childDecks = ttlCache<NarratedDeck | null>(60_000);
  * Sign-in is still checked on every request.
  */
 export async function accessibleDeck(id: string, preview: boolean, opts: { cached?: boolean } = {}) {
-  const { familyId } = preview ? await requireParentAccess() : await requireLessonAccess();
+  const { familyId, ctx } = preview ? await requireParentAccess() : await requireLessonAccess();
   if (preview) {
     const deck = await getDeck(familyId, id);
-    return deck ? { familyId, deck } : null;
+    return deck ? { familyId, deck, appUserId: ctx.appUserId } : null;
   }
   const deck = opts.cached ? await childDecks.get(`${familyId}:${id}`, () => childDeck(familyId, id)) : await childDeck(familyId, id);
-  return deck ? { familyId, deck } : null;
+  return deck ? { familyId, deck, appUserId: ctx.appUserId } : null;
 }
