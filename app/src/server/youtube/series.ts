@@ -6,7 +6,7 @@ import type { ScenarioSeries } from "@/lib/scenario-studio";
 import { matchSeriesVideos, youtubeId, seriesCoverChip, seriesCoverScene, seriesPlaylistDescription, seriesVideoDescription, seriesVideoTitle, type SeriesRef, type SeriesVideo } from "@/lib/youtube-series";
 import { addToPlaylist, createPlaylist, describePlaylist, myPlaylists, playlistItems, updateVideoSnippet, setThumbnail, type ChannelVideo } from "./client";
 import { lessonThumbnail } from "./thumbnail";
-import { COVER_VERSION, coverDone, coverFailed, coversBlocked } from "./covers";
+import { COVER_VERSION, coverDone, coverFailed, coversBlocked, seriesCoverWanted } from "./covers";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
 /**
@@ -103,7 +103,7 @@ export async function tidySeries(access: string, family: string, settings: YouTu
         const url = `https://youtu.be/${videoId}`;
         if (await attempt("посилання серії у Відеотеці", video.snippet.title, async () => { await setEpisodeVideo(family, s.id, f.index, url); })) s.episodes[f.index]!.videoUrl = url;
       }
-      if (covered < 4 && Date.now() < deadline + 60_000 && await seriesCover(family, access, s, f.index, videoId)) covered++;
+      if (covered < 4 && seriesCoverWanted(video.snippet.publishedAt) && Date.now() < deadline + 60_000 && await seriesCover(family, access, s, f.index, videoId)) covered++;
     }
   }
   await updateYouTubeSettings(family, { series: slots });

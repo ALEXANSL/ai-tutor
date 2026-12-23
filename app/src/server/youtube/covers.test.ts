@@ -4,7 +4,7 @@ vi.mock("@/server/env", () => ({ getServerSecret: vi.fn() }));
 vi.mock("@/server/decks/visuals", () => ({ loadDeckImage: vi.fn() }));
 vi.mock("./thumbnail", () => ({ lessonThumbnail: vi.fn(async () => new Uint8Array(1)) }));
 vi.mock("./settings", () => ({ getYouTubeSettings: vi.fn(), updateYouTubeSettings: vi.fn() }));
-import { applyCover, COVER_VERSION, coversBlocked } from "./covers";
+import { applyCover, COVER_VERSION, coversBlocked, seriesCoverWanted } from "./covers";
 import * as settings from "./settings";
 
 const lesson = { title: "Т", subject: null, grade: null };
@@ -32,5 +32,13 @@ describe("covers after a refusal (2026-12-23: one refusal stopped them for good)
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
     expect(await applyCover("f", "t", "v", lesson)).toBe(true);
     expect(settings.updateYouTubeSettings).toHaveBeenCalledWith("f", { covers: { version: COVER_VERSION, done: ["a", "v"] } });
+  });
+});
+
+describe("series covers", () => {
+  it("leaves older episodes' own covers alone and draws them for new ones", () => {
+    expect(seriesCoverWanted("2026-12-22T18:56:00Z")).toBe(true);
+    expect(seriesCoverWanted("2026-12-15T10:00:00Z")).toBe(false);
+    expect(seriesCoverWanted(undefined)).toBe(false);
   });
 });

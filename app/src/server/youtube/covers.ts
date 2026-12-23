@@ -25,6 +25,11 @@ export async function lessonPicture(deck: NarratedDeck | undefined) {
   return visual?.path ? loadDeckImage(visual.path).catch(() => undefined) : undefined;
 }
 
+/** Series episodes published before this keep the cover they have: it was picked by hand or by Pictory and shows
+ * the real characters. Newer episodes get ours. */
+const SERIES_COVERS_SINCE = Date.parse("2026-12-22T00:00:00Z");
+export const seriesCoverWanted = (publishedAt: string | undefined) => !!publishedAt && Date.parse(publishedAt) >= SERIES_COVERS_SINCE;
+
 const COVER_RETRY_MS = 20 * 60 * 60 * 1000;
 /** The refusal still in force, or null. It expires: before 2026-12-23 one refusal (even a spent daily quota)
  * stopped every new cover for good, while the channel could set them. */
