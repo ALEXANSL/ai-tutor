@@ -6,14 +6,14 @@ import { Vohnyk } from "@/components/brand/Vohnyk";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
 import { LessonVoicePanel } from "@/components/voice/LessonVoicePanel";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
-import type { HubStorage } from "@/lib/lesson-hub/contracts";
+import type { HubStorage, MissionSlot } from "@/lib/lesson-hub/contracts";
 import { hubAvailability } from "@/lib/lesson-hub/policy";
 import { hubView, latestHubProgress, readHubProgress, saveHubProgress, type HubProgress, type HubView } from "@/lib/lesson-hub";
 import { subjectBrand } from "@/lib/subject-brand";
 import type { LessonHubData } from "@/server/lesson-hub/load";
 import type { ResumePoint } from "@/server/lesson-hub/playback";
 import { createPlaybackSync, type SyncState } from "./playbackSync";
-import { Mission } from "./Mission";
+import { isClosed, Mission } from "./Mission";
 import { HubTile, type TileState } from "./HubTile";
 import { ModuleBoundary } from "./ModuleBoundary";
 import { TileArt } from "./TileArt";
@@ -36,24 +36,27 @@ const dayLabel = (day: string) => new Intl.DateTimeFormat("uk-UA", { day: "numer
 export interface LessonHubProps {
   id: string; version: number; title: string; subject: { id: string; name: string };
   slides: { narration: string; heading: string | null }[];
-  data: LessonHubData; storage: HubStorage;
+  data: Omit<LessonHubData, "questions">; storage: HubStorage;
+  /** What is already done in «Місія Вогника», without the questions. Empty: the lesson has none. */
+  mission: MissionSlot[];
   /** The position saved on the server, null when there is none or it cannot be read. */
   resume?: ResumePoint | null;
 }
-export function LessonHub({ id, version, title, subject, slides, data, storage, resume = null }: LessonHubProps) {
+export function LessonHub({ id, version, title, subject, slides, data, storage, mission: startSlots, resume = null }: LessonHubProps) {
   const requested = hubView(useSearchParams().get("view"));
-  const available = hubAvailability(data);
+  const available = hubAvailability({ ...data, mission: startSlots });
   const tiles = (Object.keys(TITLES) as HubView[]).filter(view => available[view]);
   // With nothing beside the presentation a screen of one tile would only be an extra click.
   const single = tiles.length === 1;
   const view: HubView | null = single ? "lesson" : requested && available[requested] ? requested : null;
   // localStorage exists only in the browser: the server render shows a lesson that has not been started.
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
-  const stored = () => latestHubProgress(readHubProgress(storage.progressKey, slides.length, storage.quizRevision), resume);
+  const stored = () => latestHubProgress(readHubProgress(storage.progressKey, slides.length), resume);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit: later changes come from this screen
   const saved = useMemo(() => inBrowser ? stored() : null, [inBrowser, storage, slides.length]);
   const [changed, setProgress] = useState<HubProgress | null>(null);
   const progress = changed ?? saved;
+  const [mission, setMission] = useState(startSlots);
   const [finished, setFinished] = useState(false);
   const cameFromTiles = useRef(false);
   // Keyboard and screen reader follow the switch: into the opened part, and back to the tile it came from.
@@ -79,7 +82,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
     return () => document.removeEventListener("keydown", onKey);
   }, [view, single]);
   function update(change: (current: HubProgress) => HubProgress) {
-    setProgress(current => { const next = change(current ?? saved ?? stored()); saveHubProgress(storage.progressKey, next, storage.quizRevision); return next; });
+    setProgress(current => { const next = change(current ?? saved ?? stored()); saveHubProgress(storage.progressKey, next); return next; });
   }
   // Child Hub T7: the position and what was played also go to the server, for her other devices.
   const [offline, setOffline] = useState(false);
@@ -104,15 +107,17 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
 
   const seen = progress?.seen ?? 0, percent = slides.length ? Math.round(seen / slides.length * 100) : 0;
   const whole = seen >= slides.length, slide = progress?.slide ?? 0;
+  const right = mission.filter(slot => slot.status === "mastered").length, started = mission.some(slot => slot.status !== "new");
+  const missionDone = mission.length > 0 && mission.every(isClosed);
   const brand = subjectBrand(subject.name);
   const note: Record<HubView, string> = {
     lesson: seen ? `${seen} з ${slides.length} слайдів` : `${slides.length} ${plural(slides.length, "слайд", "слайди", "слайдів")}`,
-    mission: progress?.mission ? `Правильно ${progress.mission.right} з ${progress.mission.total}` : `${data.questions.length} ${questionsWord(data.questions.length)}`,
+    mission: started ? `Правильно ${right} з ${mission.length}` : `${mission.length} ${questionsWord(mission.length)}`,
     chat: "Текст і голос",
     homework: data.homework?.items.length ? `У щоденнику: ${data.homework.items.length}` : "Своє завдання",
   };
-  const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: progress?.mission ? "Ще раз" : "Почати", chat: "Запитати", homework: "До завдання" };
-  const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: progress?.mission ? "done" : "new", chat: "new", homework: "new" };
+  const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: missionDone ? "Ще раз" : started ? "Продовжити" : "Почати", chat: "Запитати", homework: "До завдання" };
+  const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: missionDone ? "done" : started ? "active" : "new", chat: "new", homework: "new" };
   const heading = slides[slide]?.heading;
   const starters = seen
     ? [heading ? `Поясни простіше: «${heading}»` : "Поясни цю тему простіше", heading ? `Наведи приклад із життя: «${heading}»` : "Наведи приклад із життя", "Постав мені запитання за цією темою"]
@@ -158,7 +163,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
           <button type="button" onClick={close} className={chip}>До плиток</button></div>}
       </>}
 
-      {view === "mission" && <Mission questions={data.questions} onResult={mission => update(current => ({ ...current, mission }))} onHomework={available.homework ? () => open("homework") : undefined} />}
+      {view === "mission" && <Mission deckId={id} quizRevision={storage.quizRevision} onSlots={setMission} onHomework={available.homework ? () => open("homework") : undefined} />}
 
       {view === "chat" && data.dialogue && <LessonVoicePanel target={data.dialogue.target} textChat={{ subjectId: data.dialogue.subjectId, topicId: data.dialogue.topicId }} hub={{ starters }} />}
 
