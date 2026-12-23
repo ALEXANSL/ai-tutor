@@ -488,3 +488,29 @@ it("does not offer mute while the connection has not opened a microphone yet", a
   await start(); expect(container.textContent).toContain("Підключаю голос"); expect(button("🔇 Мікрофон на паузу")).toBeUndefined(); expect(button("Завершити голос")).toBeDefined();
   await act(async () => { pending.resolve(response(lease)); }); expect(button("🔇 Мікрофон на паузу")).toBeDefined();
 });
+
+describe("Child Hub T14 · narrated lesson", () => {
+  const deck = { kind: "deck" as const, deckId: "d", slide: 1, contentVersion: "v" };
+  const unfinished = vi.fn();
+  beforeEach(() => unfinished.mockReset());
+  const press = async (text: string) => { await act(async () => { [...container.querySelectorAll("button")].find(b => b.textContent?.includes(text))!.click(); await vi.advanceTimersByTimeAsync(0); }); };
+  async function phrase() { volume = 0.1; await act(async () => { await vi.advanceTimersByTimeAsync(200); }); volume = 0; await act(async () => { await vi.advanceTimersByTimeAsync(1_100); }); }
+  const turns = () => fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn").map(([, init]) => (init as { body: FormData }).body.get("turnId"));
+  it("does not open the microphone before her press and gives each phrase its own id", async () => {
+    act(() => root!.render(<VoiceConversation hub target={deck} onTurn={onTurn} onUnfinished={unfinished} />));
+    expect(microphone).not.toHaveBeenCalled();
+    await press("Почати розмову"); await phrase();
+    act(() => sources[0]!.onended?.()); await phrase();
+    expect(turns()).toHaveLength(2); expect(new Set(turns()).size).toBe(2); expect(turns()[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(unfinished).not.toHaveBeenCalled();
+  });
+  it("reports a phrase whose answer was cut off and a refusal by its code", async () => {
+    act(() => root!.render(<VoiceConversation hub target={deck} onTurn={onTurn} onUnfinished={unfinished} />));
+    fetchMock.mockImplementation(async (url: string) => url === "/api/voice/turn" ? new Promise(() => {}) : response(lease));
+    await press("Почати розмову"); await phrase(); await press("Закінчити");
+    expect(unfinished).toHaveBeenLastCalledWith("interrupted"); expect(track.stop).toHaveBeenCalled();
+    fetchMock.mockImplementation(async (url: string) => url === "/api/voice/turn" ? { ok: false, json: async () => ({ error: "voice_content_changed", message: "Урок оновлено." }) } as Response : response(lease));
+    await press("Почати розмову"); await phrase();
+    expect(unfinished).toHaveBeenLastCalledWith("voice_content_changed"); expect(unfinished).toHaveBeenCalledTimes(2);
+  });
+});
