@@ -3,7 +3,7 @@ import { schoolPageRanges } from "./eschool-topic-focus";
 
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
 /** Words around a reference that say nothing about the condition itself. */
-const GENERIC = /^(?:вправ|завдан|задач|впр|прикл|номер|стор|підруч|параграф|зроб|викон|розв|допомо|письмов|усно|домашн|будь|ласка|мені|треба|потрібн|повтор|вивч|прочит|опрац|правил|для|або)/u;
+const GENERIC = /^(?:вправ|завд(?:ан|$)|задач|впр|прикл|номер|стор|підруч|параграф|зроб|викон|розв|допомо|письмов|усно|домашн|будь|ласка|мені|треба|потрібн|повтор|вивч|прочит|опрац|правил|для|або)/u;
 
 /** «вправа 245, 247», «№ 5–7», «завд. 4»: the numbers of the exercises. */
 export function exerciseNumbers(text: string): string[] {
