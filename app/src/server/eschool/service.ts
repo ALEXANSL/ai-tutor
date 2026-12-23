@@ -1,12 +1,20 @@
 import "server-only";
 import { schoolSubjectCandidates } from "@/lib/eschool-subject-match";
 import { randomUUID } from "node:crypto";
-import { schoolPacketSchema, type SchoolConnection, type SchoolEntry, type SchoolPacket, type SchoolStatus } from "@/lib/eschool";
+import { schoolPacketSchema, type SchoolConnection, type SchoolEntry, type SchoolPacket, type SchoolStatus, type SchoolVersion } from "@/lib/eschool";
 import { forFamily } from "@/server/db/family-scope";
 import { createSchoolDoc, readSchoolConnection, readSchoolDoc, saveSchoolDoc, SCHOOL_CONNECTION, SCHOOL_ENTRY, schoolId } from "./store";
 import { getSubjectDetail } from "@/server/subjects/queries";
 import { importedLessonHref } from "@/lib/imported-lesson-link";
 function sameIdentity(a: SchoolPacket["identity"], b: SchoolPacket["identity"]) { return a.schoolId === b.schoolId && a.pupilId === b.pupilId; }
+const MAX_VERSIONS = 5;
+/** The earlier condition is kept when the school changes it; a new timetable slot is not a new condition. */
+function earlierVersions(entry: SchoolEntry, source: SchoolPacket["entries"][number]): { previous?: SchoolVersion[] } {
+  const version = ({ topic, text, dueDate, attachments }: SchoolPacket["entries"][number]) => ({ topic, text, dueDate, attachments });
+  const before = version(entry.source);
+  if (JSON.stringify(before) === JSON.stringify(version(source))) return {};
+  return { previous: [{ ...before, capturedAt: entry.capturedAt }, ...entry.previous ?? []].slice(0, MAX_VERSIONS) };
+}
 export async function schoolSubjects(familyId: string, activeOnly = false) {
   let query = forFamily(familyId).select("subjects", "id,name:name_uk").eq("kind", "school_subject");
   if (activeOnly) query = query.eq("active", true);
@@ -45,7 +53,7 @@ export async function importSchoolPacket(familyId: string, childId: string, raw:
           if (Date.parse(existing.capturedAt) > Date.parse(packet.capturedAt)) return;
           const meaningful = (value: SchoolPacket["entries"][number]) => JSON.stringify([value.kind, value.subject, value.lessonDate, value.dueDate, value.topic, value.text, value.attachments, value.cancelled]);
           const changed = meaningful(existing.source) !== meaningful(source);
-          try { await saveSchoolDoc(familyId, id, SCHOOL_ENTRY, existing, { source, capturedAt: packet.capturedAt, syncedAt: now, changed: existing.changed || changed }); return; }
+          try { await saveSchoolDoc(familyId, id, SCHOOL_ENTRY, existing, { source, capturedAt: packet.capturedAt, syncedAt: now, changed: existing.changed || changed, ...earlierVersions(existing, source) }); return; }
           catch (error) { if (attempt === 2) throw error; }
         } else {
           const entry: SchoolEntry = { version: 1, revision: 0, childId, identity: packet.identity, source, capturedAt: packet.capturedAt, syncedAt: now, status: "todo", changed: false, subjectId, topicId: null, lessonHref: null, workHref: null };

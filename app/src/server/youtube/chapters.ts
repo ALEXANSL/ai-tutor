@@ -1,9 +1,7 @@
 import "server-only";
 import type { NarratedDeck } from "@/lib/narrated-deck";
-import { mp3Seconds } from "@/lib/mp3-duration";
 import { videoChapters } from "@/lib/youtube-metadata";
-import { signedAudioUrl } from "@/server/audiobooks/storage";
-import { audioHash } from "@/server/audiobooks/text";
+import { narrationSeconds } from "@/server/decks/narration-length";
 import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
 
 /**
@@ -15,13 +13,7 @@ import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
  */
 /** How long each slide is on screen in the video: its narration MP3 plus the pause after it. */
 export async function slideSeconds(family: string, id: string, deck: NarratedDeck): Promise<number[]> {
-  return Promise.all(deck.slides.map(async slide => {
-    const res = await fetch(await signedAudioUrl(family, id, audioHash(slide.narration)), { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`audio ${res.status}`);
-    const length = mp3Seconds(new Uint8Array(await res.arrayBuffer()));
-    if (!length) throw new Error("audio length unknown");
-    return length + SLIDE_PAUSE_SECONDS;
-  }));
+  return (await narrationSeconds(family, id, deck.slides)).map(length => length + SLIDE_PAUSE_SECONDS);
 }
 
 export async function lessonChapters(family: string, id: string, deck: NarratedDeck, known?: number[]): Promise<string> {

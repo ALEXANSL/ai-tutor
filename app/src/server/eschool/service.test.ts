@@ -29,6 +29,7 @@ it("updates teacher content while preserving a completed task and flags the chan
   packet.packetId = "22222222-2222-4222-8222-222222222222"; packet.entries[1]!.text = "Додай приклад безпечного пароля"; packet.capturedAt = new Date(Date.now() + 10).toISOString();
   await importSchoolPacket("family", "child", packet);
   const homework = entries().find(entry => entry.source.kind === "homework")!; expect(homework.status).toBe("done"); expect(homework.changed).toBe(true); expect(homework.source.text).toContain("Додай");
+  expect(homework.previous).toEqual([{ topic: homework.source.topic, text: schoolPacketFixture().entries[1]!.text, dueDate: homework.source.dueDate, attachments: homework.source.attachments, capturedAt: expect.any(String) }]);
 });
 it("refuses another external pupil until explicitly disconnected and never shares records between families", async () => {
   const packet = schoolPacketFixture(); await importSchoolPacket("family", "child", packet); packet.identity.pupilId = 201;
@@ -53,5 +54,5 @@ it("enriches old imports with real schedule metadata without changing completed 
   for (const source of packet.entries) source.schedule = { number: 4, start: "10:55", room: "227" };
   await importSchoolPacket("family", "child", packet);
   const homework = entries().find(entry => entry.source.kind === "homework")!;
-  expect(homework.status).toBe("done"); expect(homework.changed).toBe(false); expect(homework.source.schedule?.start).toBe("10:55");
+  expect(homework.status).toBe("done"); expect(homework.changed).toBe(false); expect(homework.previous).toBeUndefined(); expect(homework.source.schedule?.start).toBe("10:55");
 });
