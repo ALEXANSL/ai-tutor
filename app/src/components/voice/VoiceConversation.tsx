@@ -6,6 +6,7 @@ import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 import { uk } from "@/i18n/uk";
 import type { VoiceTarget, VoiceTurn } from "@/lib/voice";
 import { documentAllowsMicrophone } from "./microphonePolicy";
+import { playbackTiming } from "./playbackTiming";
 import { playWaitingFeedback } from "./waitingFeedback";
 
 type Phase = "idle" | "connecting" | "listening" | "recording" | "thinking" | "speaking" | "muted";
@@ -152,7 +153,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
     };
   }, [stop, t.backgroundStop, t.otherAudio, owner]);
 
-  async function jsonRequest<T>(url: string, body: BodyInit, json: boolean, timeoutMs = 35_000): Promise<T> {
+  async function jsonRequest<T>(url: string, body: BodyInit, json: boolean, timeoutMs = 35_000, timing?: ReturnType<typeof playbackTiming>): Promise<T> {
     const controller = new AbortController();
     const item = { controller, timeout: setTimeout(() => controller.abort(), timeoutMs) };
     requests.current.add(item);
@@ -161,6 +162,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
         method: "POST", headers: json ? { "content-type": "application/json" } : undefined,
         body, signal: controller.signal,
       });
+      timing?.response(response);
       const data: unknown = await response.json().catch(() => { throw new Error(t.unavailable); });
       if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(t.unavailable);
       const problem = data as { error?: unknown; message?: unknown };
@@ -250,6 +252,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
           const began = Date.now();
           let heard = false;
           let lastSound = began;
+          let soundMark = performance.now();
           let discard = false;
           let bytes = 0;
           recording.ondataavailable = (event) => {
@@ -264,7 +267,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
             detector.current = null;
             if (!valid()) return;
             if (discard) { listen(); return; }
-            void sendTurn(new Blob(chunks, { type: mimeType }));
+            void sendTurn(new Blob(chunks, { type: mimeType }), soundMark);
           };
           recording.start(1000);
           detector.current = setInterval(() => {
@@ -277,6 +280,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
                 if (!heard) setPhase("recording");
                 heard = true;
                 lastSound = now;
+                soundMark = performance.now();
                 idleSince = now;
               }
               if (now - idleSince >= 60_000) { stop(t.silenceStop); return; }
@@ -291,7 +295,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
         } catch { if (valid()) stop(t.unavailable); }
       };
 
-      const sendTurn = async (blob: Blob) => {
+      const sendTurn = async (blob: Blob, soundMark: number) => {
         if (!valid() || !session.current) return;
         endWaiting();
         setPhase("thinking");
@@ -310,7 +314,8 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
         form.set("id", session.current.id);
         form.set("audio", blob, mimeType.includes("mp4") ? "voice.mp4" : mimeType.includes("ogg") ? "voice.ogg" : "voice.webm");
         try {
-          const turn = await jsonRequest<VoiceTurn | { text: "" }>("/api/voice/turn", form, false, 120_000);
+          const timing = playbackTiming(soundMark);
+          const turn = await jsonRequest<VoiceTurn | { text: "" }>("/api/voice/turn", form, false, 120_000, timing);
           endWaiting(pending);
           if (!valid()) return;
           if (!("message" in turn)) { setNotice(t.notHeard); idleSince = Date.now(); listen(); return; }
@@ -334,6 +339,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
             else { idleSince = Date.now(); listen(); }
           };
           playback.start();
+          if (audioContext.state === "running") timing?.started();
         } catch (error) {
           endWaiting(pending);
           if (valid()) stop(safetyEnding.current ? t.safetyStop : error instanceof Error && error.name !== "AbortError" ? error.message : t.connectionLost);
