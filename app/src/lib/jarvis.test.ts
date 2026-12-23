@@ -4,7 +4,9 @@ import type { CatalogItem } from "./brainstorm";
 
 it("separates missing data, alert thresholds and overspend", () => {
   for (const n of [NaN, Infinity, -1]) expect(allowance(n, 100)).toBeNull();
-  expect(allowance(0, 0)).toBeNull();
+  expect(allowance(0, 0)).toEqual({ remaining: 0, percent: 100, status: "Ліміт вичерпано" });
+  expect(allowance(5, 0)?.percent).toBe(100);
+  expect(allowance(0, -1)).toBeNull();
   expect(allowance(74, 100)?.status).toBe("У межах бюджету");
   expect(allowance(75, 100)?.status).toContain("25%");
   expect(allowance(90, 100)?.status).toContain("10%");
@@ -16,7 +18,7 @@ it("returns to the same room with safely encoded Ukrainian search or to a known 
   expect(url.searchParams.get("view")).toBe("archive");
   expect(url.searchParams.get("topic")).toBe("money");
   expect(url.hash).toBe("#room-abc");
-  expect(roomBack("abc", {origin:"jarvis"})).toBe("/parent/jarvis#room-abc");
+  expect(roomBack("abc", {origin:"jarvis"})).toBe("/parent#room-abc");
   expect(roomBack("abc", {origin:"//external"})).toBe("/parent/brainstorm");
 });
 it("prioritises paused rooms without leaking archived work or mutating the catalog", () => {

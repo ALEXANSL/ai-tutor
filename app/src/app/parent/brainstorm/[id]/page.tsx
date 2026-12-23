@@ -21,7 +21,7 @@ export default async function BrainstormSessionPage({ params, searchParams }: { 
     <>
       <PageTitle action={
         <span className="flex flex-wrap items-center gap-4">
-          <Link href={back} className="text-sm font-bold text-p-primary">{back.startsWith("/parent/jarvis") ? "← До JARVIS" : "← Усі обговорення"}</Link>
+          <Link href={back} className="text-sm font-bold text-p-primary">{back.startsWith("/parent#room-") ? "← До JARVIS" : "← Усі обговорення"}</Link>
           <Link href="/parent/brainstorm?new=1#new" className="text-sm font-bold text-p-primary">＋ Нове</Link>
         </span>
       }>Мозковий штурм ШІ</PageTitle>

@@ -1,3 +1,4 @@
+import { RoomFocus } from "../RoomFocus";
 import Link from "next/link";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
@@ -53,6 +54,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
 
   return (
     <>
+      <RoomFocus />
       <PageTitle action={showForm ? null : <Link href="/parent/brainstorm?new=1#new" className={parentButton}>＋ Нове обговорення</Link>}>
         Мозковий штурм ШІ
       </PageTitle>
