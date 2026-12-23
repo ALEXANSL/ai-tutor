@@ -109,10 +109,16 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   function restart() {
     silence(); setFinished(false); setRestarts(count => count + 1);
     update(current => ({ ...current, slide: 0, ms: 0, unsaved: true }));
-    sync.push({ slide: 0, fromMs: 0, toMs: 0, rate: 1, started: true });
     // The button goes away with the press; the keyboard stays in the lesson.
     part.current?.focus({ preventScroll: true });
   }
+  // The old player reports its last stretch while it goes away. The new place is said after that, or that report would win.
+  const placeAtStart = useRef(() => {});
+  useEffect(() => { placeAtStart.current = () => {
+    update(current => ({ ...current, slide: 0, ms: 0, unsaved: true }));
+    sync.push({ slide: 0, fromMs: 0, toMs: 0, rate: 1, started: true });
+  }; });
+  useEffect(() => { if (restarts) placeAtStart.current(); }, [restarts]);
   function open(next: HubView) {
     silence(); setFinished(false);
     const url = `${window.location.pathname}?view=${next}`;
