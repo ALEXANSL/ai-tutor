@@ -1,3 +1,4 @@
+import { solutionFixes } from "./math/solution-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { DeckReview } from "@/lib/deck-team";
@@ -224,7 +225,7 @@ it("shows parent feedback and old slide references to all roles including the re
 });
 
 describe("maths modules (D-159)", () => {
-  const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }];
+  const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }, { note: "Відповідь: 4000 грн", tex: "" }];
   const noSketch = { svg: "", labels: [] };
   const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "", sketch: noSketch };
   beforeEach(() => {
@@ -239,6 +240,7 @@ describe("maths modules (D-159)", () => {
     expect(f.call.mock.calls[0]![1].system).toContain("Головне в математиці");
     expect(f.call.mock.calls[2]![1].system).toContain("Формат «Розв’язування задач»");
     expect(f.call.mock.calls[2]![1].system).toContain("сторінка шкільного зошита");
+    expect(asked(f.call.mock.calls[2]![1].prompt).workedExamples).toBe(deck.generated!.source);
     expect(asked(f.call.mock.calls[2]![1].prompt).figures).toEqual([{ key: "figure_03", alt: "Малюнок 3" }]);
     const team = deck.generated!.team!;
     expect(team.script!.slides[0]!.board).toEqual(board);
@@ -250,6 +252,27 @@ describe("maths modules (D-159)", () => {
       expect.objectContaining({ slide: 1, problem: expect.stringContaining("без рисунка") }),
     ]);
     expect(deck.generated!.plan).toBeUndefined();
+  });
+
+  it("asks the editor once more when the worked calculations are gone, then finishes instead of stopping (#414)", async () => {
+    answers["deck.review"] = review();
+    for (let i = 0; i < 5; i++) await step();
+    const emptied = () => {
+      const team = deck.generated!.team!;
+      const flagged = team.draft!.slides.filter((_, i) => team.review!.fixes.some(x => x.slide === i + 1));
+      return { slides: flagged.map(s => ({ ...(s as object), board: [], sketch: noSketch })) };
+    };
+    answers["deck.editor"] = emptied();
+    await step();
+    expect(deck.generated!.team!.numbersFixed).toBe(true);
+    expect(deck.generated!.team!.review!.fixes[0]!.problem).toContain("розв’язання");
+    expect(deck.generated!.plan).toBeUndefined();
+    answers["deck.editor"] = emptied();
+    await step();
+    // The lesson is still finished; publish.ts keeps its video off YouTube.
+    const { plan, math } = deck.generated!;
+    expect(plan!.slides.length).toBeGreaterThan(0);
+    expect(solutionFixes(plan!.slides, math!)).not.toEqual([]);
   });
 
   it("gives the editor one extra pass when its numbers are still wrong, then finishes (D-180)", async () => {

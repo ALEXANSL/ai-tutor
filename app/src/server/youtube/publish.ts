@@ -3,6 +3,7 @@ import { isAdultDeck } from "@/lib/narrated-deck";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
 import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
 import { checkLessonQuality } from "./quality";
+import { solutionFixes } from "@/server/decks/math/solution-check";
 import { checkAnswers } from "@/server/decks/math/check-answers";
 import { writeVideoDescription } from "./describe";
 import { playlistTitle, searchTitle, titleKey, videoDescription, videoTags, withChannelFooter, withChapters } from "@/lib/youtube-metadata";
@@ -130,6 +131,15 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
         const reason = `Програма знайшла неправильні числа (${wrongNumbers.length}): ${wrongNumbers.slice(0, 3).map(w => `слайд ${w.slide}: ${w.problem}`).join("; ")}. Після «Переробити командою» урок перевіриться знову.`.slice(0, 600);
         await save(family, id, { ...y, state: "held", failures: 0, error: undefined,
           quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: wrongNumbers.map(w => ({ slide: w.slide, severity: "critical" as const, problem: w.problem.slice(0, 300) })).slice(0, 20), reasons: [reason], model: "code", at: new Date().toISOString() } });
+        return;
+      }
+      // #414: a maths lesson whose worked solution is still missing after the editor waits here too;
+      // the lesson itself is ready in the app.
+      const unsolved = deck.generated?.math ? solutionFixes(deck.generated.plan?.slides ?? [], deck.generated.math) : [];
+      if (unsolved.length) {
+        const reason = `На дошці бракує повного розв’язання (${unsolved.length}): ${unsolved.slice(0, 3).map(w => `слайд ${w.slide}: ${w.problem}`).join("; ")} Після «Переробити командою» урок перевіриться знову.`.slice(0, 600);
+        await save(family, id, { ...y, state: "held", failures: 0, error: undefined,
+          quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: unsolved.map(w => ({ slide: w.slide, severity: "critical" as const, problem: w.problem.slice(0, 300) })).slice(0, 20), reasons: [reason], model: "code", at: new Date().toISOString() } });
         return;
       }
       if (y.quality?.videoAt !== deck.video.at) {

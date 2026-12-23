@@ -12,6 +12,7 @@ import { geminiStudio } from "@/server/studio/gemini";
 import { NO_EXAMPLE, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideExample } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
+import { cleanBoard, solutionFixes } from "./math/solution-check";
 import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { cleanSketchSvg } from "./math/sketch";
 import type { Sketch } from "@/lib/lesson-slide-plan";
@@ -235,7 +236,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
       const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
       const readings = readingsForDeck(team.readings ?? [], course).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
-      const stable = { ...base, brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}) };
+      const stable = { ...base, ...(math?.format === "problems" ? { workedExamples: material.split("## Теорія уроку")[0] } : {}), brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}) };
       const prompt = { part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema, 0, stable)) : (await call(prompt, scriptSchema, 0, stable));
       const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
@@ -261,7 +262,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
       // D-159/D-180: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
-      const wrong = [...(math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format)] : []),
+      const wrong = [...(math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format), ...solutionFixes(reviewed, math)] : []),
         ...(course?.language === "en" ? ukrainianTextFixes(reviewed) : [])];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review, team.strict);
@@ -298,11 +299,12 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const finished = to >= all.length;
       // D-175: with the second review round due, the plan waits for it.
       const recheckDue = !!team.recheck && (team.round ?? 1) < 2;
-      // D-180 check_answers: numbers the editor left wrong get one more editor pass before the plan
+      // D-180 check_answers: wrong numbers or missing solutions get one more editor pass before the plan
       // is final; what is still wrong after it keeps the video off YouTube (publish.ts).
-      const wrongNumbers = math && finished && !recheckDue && !team.numbersFixed ? checkAnswers(next.flat() as MathCheckSlide[]) : [];
-      if (wrongNumbers.length) {
-        await save({ review: { ...team.review!, verdict: "revise", fixes: wrongNumbers }, draft: { slides: next.flat() }, editedParts: [], edited: false, numbersFixed: true,
+      const remaining = math && finished && !recheckDue && !team.numbersFixed
+        ? [...checkAnswers(next.flat() as MathCheckSlide[]), ...solutionFixes(next.flat() as MathDraftSlide[], math)] : [];
+      if (remaining.length) {
+        await save({ review: { ...team.review!, verdict: "revise", fixes: remaining }, draft: { slides: next.flat() }, editedParts: [], edited: false, numbersFixed: true,
           models: { ...team.models, ...(model ? { editor: model } : {}) } });
         return { requeue: true as const };
       }
@@ -376,9 +378,7 @@ function cleanSketch(sketch: Sketch | undefined) {
 }
 
 /** D-159: board lines without empty rows, at most 6 on a slide (the newest ones). */
-export function cleanBoard(board: { note: string; tex: string }[] | undefined) {
-  return (board ?? []).map(l => ({ note: l.note.trim().slice(0, 140), tex: l.tex.trim().replace(/^\$+|\$+$/gu, "").trim().slice(0, 220) })).filter(l => l.note || l.tex).slice(-6);
-}
+export { cleanBoard } from "./math/solution-check";
 
 export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo, course?: DeckCourse): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.

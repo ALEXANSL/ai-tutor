@@ -27,17 +27,19 @@ export async function mathProblemsSource(family: string, lessonId: string, numbe
   const lesson = await getMathCourseV2LessonView(family, lessonId);
   if (!lesson) throw new Error("Урок математики недоступний.");
   // A problem of the lesson first; a number set as homework from elsewhere in the same book also works.
-  const { data: rows } = await scope.select("course_v2_exercises", "id, original_number, display_md, asset_ids, lesson_id, has_source_issue")
+  const { data: rows, error: exerciseError } = await scope.select("course_v2_exercises", "id, original_number, display_md, asset_ids, lesson_id, has_source_issue")
     .eq("package_id", lesson.packageId).in("original_number", numbers).returns<ExerciseRow[]>();
+  if (exerciseError) throw new Error("Не вдалося прочитати умови задач. Спробуй ще раз.");
   const chosen = numbers.flatMap(n => {
     const all = (rows ?? []).filter(r => r.original_number === n);
     const own = all.find(r => r.lesson_id === lessonId) ?? all[0];
     return own ? [own] : [];
   });
   const missing = numbers.filter(n => !chosen.some(r => r.original_number === n));
-  if (!chosen.length) throw new Error(`У підручнику цього курсу немає задач № ${numbers.join(", ")}.`);
-  const { data: solutions } = await createServiceClient().from("course_v2_exercise_solutions").select("exercise_id, hint, parts")
+  if (missing.length) throw new Error(`Не знайдено задачі № ${missing.join(", ")}. Перевір номери, щоб жоден розбір не загубився.`);
+  const { data: solutions, error: solutionError } = await createServiceClient().from("course_v2_exercise_solutions").select("exercise_id, hint, parts")
     .in("exercise_id", chosen.map(r => r.id)).returns<SolutionRow[]>();
+  if (solutionError) throw new Error("Не вдалося прочитати розв’язання задач. Спробуй ще раз.");
   const keys = [...new Set(chosen.flatMap(r => r.asset_ids ?? []))];
   const { data: assets } = keys.length
     ? await scope.select("course_v2_assets", "asset_key, storage_path, alt, is_construction_template").eq("package_id", lesson.packageId).in("asset_key", keys)
@@ -50,9 +52,10 @@ export async function mathProblemsSource(family: string, lessonId: string, numbe
   const problems = chosen.map(r => {
     const solution = solutions?.find(s => s.exercise_id === r.id);
     const figs = (r.asset_ids ?? []).filter(k => figures[k]).map(k => `figure: "${k}" — ${figures[k]!.alt || "рисунок до задачі"}`);
-    const verified = solution?.parts.length
-      ? solution.parts.map(p => [`  Частина «${p.label}»:`, ...p.steps_md.map(step => `   - ${step}`), `   Відповідь: ${p.answer_md}`, ...(p.equations_latex?.length ? [`   LaTeX: ${p.equations_latex.join("; ")}`] : [])].join("\n")).join("\n")
-      : "  (перевіреного розв’язку в пакеті немає — розв’яжи сам дуже уважно і перевір обчислення)";
+    if (!solution?.parts?.length || solution.parts.some(p => !p.answer_md?.trim() || !p.steps_md?.some(step => step.trim()))) {
+      throw new Error(`Задача № ${r.original_number}: у пакеті немає повного розв’язання з діями та відповіддю. Перевір джерело.`);
+    }
+    const verified = solution.parts.map(p => [`  Частина «${p.label}»:`, ...p.steps_md.map(step => `   - ${step}`), `   Відповідь: ${p.answer_md}`, ...(p.equations_latex?.length ? [`   LaTeX: ${p.equations_latex.join("; ")}`] : [])].join("\n")).join("\n");
     return [
       `### Задача № ${r.original_number}`,
       `Умова:\n${r.display_md}`,
