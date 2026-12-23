@@ -7,6 +7,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { applyPlayback, carryOver, coveredMs, type HubState } from "@/lib/lesson-hub/coverage";
 import { newSlot, skip, type SlotState } from "@/lib/lesson-hub/quiz";
 import { openPlayback, recordPlayback, resumePoint } from "@/server/lesson-hub/playback";
+import { missionQuestion, missionStep, type Round } from "@/server/lesson-hub/practice";
 import { readProgress, readRound, recordStep, updateProgress, type HubOwner, type RoundStep } from "@/server/lesson-hub/store";
 import { asRole, connect, createAuthUser, defaults, errorCode } from "./helpers";
 
@@ -248,5 +249,61 @@ describe("practice steps", () => {
     await db.query("rollback");
     // The questions changed: another round starts empty.
     expect(await readRound(child, V2, scope(child))).toEqual({});
+  });
+});
+
+describe("the mission (T8)", () => {
+  const view = (id: string) => ({ id, displayMd: id, narration: "", maxPoints: 1, options: ["a", "b", "c"].map(o => ({ id: o, displayMd: o })) });
+  const round: Round = { quizRevision: Q1, slots: ["q1", "q2"].map(id => ({ slotId: id, question: { questionId: id, options: view(id).options, view: view(id) } })),
+    keys: new Map(["q1", "q2"].map(id => [id, { correctOptionId: "a", hint: `hint ${id}`, wrong: { b: `why ${id}` }, solution: `solution ${id}` }])) };
+  type Act = { action: "answer"; optionId: string } | { action: "skip" | "reveal" };
+  const act = async (slotId: string, what: Act, requestId: string = randomUUID(), owner = child) =>
+    (await missionStep(owner, round, { deckId: owner.deckId, quizRevision: Q1, requestId, slotId, questionId: slotId, ...what }, scope(owner))).reply;
+  const look = (slotId?: string, owner = child) => missionQuestion(owner, round, slotId, scope(owner));
+
+  it("sends one question and no solution before it was asked for", async () => {
+    const first = await look();
+    expect(first).toEqual({ status: "ok", slots: [{ slotId: "q1", status: "new" }, { slotId: "q2", status: "new" }], question: { slotId: "q1", question: view("q1") } });
+    const miss = await act("q1", { action: "answer", optionId: "b" });
+    expect(miss).toEqual({ status: "ok", slot: { slotId: "q1", status: "open" }, correct: false, offerReview: false, hint: "why q1" });
+    for (const reply of [first, miss, await look()]) expect(JSON.stringify(reply)).not.toContain("solution");
+  });
+
+  it("counts an answer from two tabs once and gives both the same reply (Q09)", async () => {
+    await act("q1", { action: "answer", optionId: "b" });
+    const id = randomUUID();
+    const [one, two] = await Promise.all([act("q1", { action: "answer", optionId: "a" }, id), act("q1", { action: "answer", optionId: "a" }, id)]);
+    expect(one).toEqual(two);
+    expect(one).toMatchObject({ correct: true, slot: { status: "mastered" }, solution: { optionId: "a", explanation: "solution q1" } });
+    const { rows } = await db.query("select 1 from public.lesson_hub_attempts");
+    expect(rows).toHaveLength(2);
+    // A later mistake takes nothing away.
+    expect(await act("q1", { action: "answer", optionId: "c" })).toMatchObject({ correct: false, hint: "hint q1", slot: { status: "mastered" } });
+  });
+
+  it("keeps a skipped question for later without calling it a try (Q08)", async () => {
+    expect(await act("q1", { action: "skip" })).toEqual({ status: "ok", slot: { slotId: "q1", status: "skipped" }, correct: null, offerReview: false });
+    expect((await readRound(child, Q1, scope(child))).q1).toMatchObject({ attempted: false, misses: 0 });
+    expect(await look()).toMatchObject({ question: { slotId: "q1" } });
+    expect(await act("q1", { action: "answer", optionId: "a" })).toMatchObject({ slot: { status: "mastered" } });
+  });
+
+  it("does not credit an answer that was shown (Q10)", async () => {
+    await act("q1", { action: "answer", optionId: "b" });
+    expect(await act("q1", { action: "answer", optionId: "c" })).toMatchObject({ offerReview: true });
+    expect(await act("q1", { action: "reveal" })).toMatchObject({ slot: { status: "review" }, solution: { optionId: "a" } });
+    expect(await act("q1", { action: "answer", optionId: "a" })).toMatchObject({ correct: true, slot: { status: "review" } });
+    expect(await look()).toMatchObject({ question: { slotId: "q2" } });
+    expect(await look("q1")).toMatchObject({ question: { solution: { optionId: "a" } } });
+  });
+
+  it("refuses a foreign slot, question or option and shows nobody else's round (Q30)", async () => {
+    await act("q1", { action: "answer", optionId: "a" });
+    expect(await look("q9")).toEqual({ status: "changed" });
+    expect(await act("q9", { action: "skip" })).toEqual({ status: "changed" });
+    expect(await act("q2", { action: "answer", optionId: "zzz" })).toMatchObject({ status: "error" });
+    const mixed = await missionStep(child, round, { deckId: child.deckId, quizRevision: Q1, requestId: randomUUID(), slotId: "q2", questionId: "q1", action: "reveal" }, scope(child));
+    expect(mixed.reply).toMatchObject({ status: "error" });
+    expect(await look(undefined, parent)).toMatchObject({ question: { slotId: "q1" }, slots: [{ status: "new" }, { status: "new" }] });
   });
 });

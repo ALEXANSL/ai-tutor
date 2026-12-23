@@ -12,11 +12,11 @@ it("accepts only known views", () => {
   expect(hubView(null)).toBeNull();
 });
 
-it("remembers the slide and mission on this device and fits them to a shorter lesson", () => {
+it("remembers the slide on this device and fits them to a shorter lesson", () => {
   expect(readHubProgress("a", 10)).toEqual({ slide: 0, seen: 0 });
-  saveHubProgress("a", { slide: 8, seen: 9, mission: { right: 2, total: 3 } });
-  expect(readHubProgress("a", 10)).toEqual({ slide: 8, seen: 9, mission: { right: 2, total: 3 } });
-  expect(readHubProgress("a", 4)).toEqual({ slide: 3, seen: 4, mission: { right: 2, total: 3 } });
+  saveHubProgress("a", { slide: 8, seen: 9 });
+  expect(readHubProgress("a", 10)).toEqual({ slide: 8, seen: 9 });
+  expect(readHubProgress("a", 4)).toEqual({ slide: 3, seen: 4 });
   localStorage.setItem("lesson-hub:a", "{broken");
   expect(readHubProgress("a", 4)).toEqual({ slide: 0, seen: 0 });
 });
@@ -30,13 +30,9 @@ it("offers only this subject's current homework, nearest first, and opens existi
   expect(list.map(item => [item.id, item.text, item.href])).toEqual([["soon", "Вправа soon", "/homework?id=1"], ["later", "Вправа later", "/homework?target=x&assignment=later"]]);
 });
 
-it("drops only the stale mission and ignores old unscoped progress", () => {
-  const progress = { slide: 2, seen: 3, mission: { right: 1, total: 2 } };
-  saveHubProgress("deck", progress);
-  expect(readHubProgress("scoped", 5, "v1")).toEqual({ slide: 0, seen: 0 });
-  saveHubProgress("scoped", progress, "v1");
-  expect(readHubProgress("scoped", 5, "v1")).toEqual(progress);
-  expect(readHubProgress("scoped", 5, "v2")).toEqual({ slide: 2, seen: 3 });
+it("ignores old unscoped progress", () => {
+  saveHubProgress("deck", { slide: 2, seen: 3 });
+  expect(readHubProgress("scoped", 5)).toEqual({ slide: 0, seen: 0 });
 });
 
 it("uses a place carried over to a new version, and another tab's place after this one lost it", () => {
