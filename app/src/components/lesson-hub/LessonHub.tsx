@@ -69,6 +69,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   const progress = changed ?? saved;
   const [mission, setMission] = useState(startSlots);
   const [finished, setFinished] = useState(false);
+  const [restarts, setRestarts] = useState(0);
   const cameFromTiles = useRef(false);
   // Keyboard and screen reader follow the switch: into the opened part, and back to the tile it came from.
   const part = useRef<HTMLElement>(null), tileRefs = useRef<Partial<Record<HubView, HTMLButtonElement | null>>>({});
@@ -104,6 +105,14 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   }; });
   const [sync] = useState(() => createPlaybackSync(id, storage.contentVersion, state => synced.current(state)));
   useEffect(() => { const retry = () => sync.retry(); window.addEventListener("online", retry); return () => window.removeEventListener("online", retry); }, [sync]);
+  /** Only the place moves: what she has watched stays watched. */
+  function restart() {
+    silence(); setFinished(false); setRestarts(count => count + 1);
+    update(current => ({ ...current, slide: 0, ms: 0, unsaved: true }));
+    sync.push({ slide: 0, fromMs: 0, toMs: 0, rate: 1, started: true });
+    // The button goes away with the press; the keyboard stays in the lesson.
+    part.current?.focus({ preventScroll: true });
+  }
   function open(next: HubView) {
     silence(); setFinished(false);
     const url = `${window.location.pathname}?view=${next}`;
@@ -163,9 +172,10 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
     {view && <section key={view} ref={part} tabIndex={-1} aria-label={TITLES[view]} className="hub-enter space-y-4 outline-none"><ModuleBoundary>
       {view === "lesson" && <>
         <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
+        {progress && progress.slide > 0 && <button type="button" onClick={restart} className={chip}>↺ З початку</button>}
         {single && data.lesson && <Link href={data.lesson.href} className={chip}>📖 Текст уроку</Link>}
         {/* The saved slide is known only in the browser: the player waits for it instead of jumping. */}
-        {progress && <DeckPlayer id={id} version={version} scripts={slides.map(item => item.narration)} start={progress.slide} startMs={progress.ms}
+        {progress && <DeckPlayer key={restarts} id={id} version={version} scripts={slides.map(item => item.narration)} start={progress.slide} startMs={progress.ms}
           onPlayback={heard => { update(current => ({ ...current, slide: heard.slide, ms: Math.round(heard.toMs), unsaved: true })); sync.push(heard); }}
           onSlide={index => { setFinished(false); update(current => ({ ...current, slide: index, ms: index === current.slide ? current.ms : 0, seen: Math.max(current.seen, index + 1) })); }}
           onFinished={() => { update(current => ({ ...current, slide: 0, ms: 0 })); setFinished(true); }} />}

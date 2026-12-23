@@ -56,6 +56,13 @@ it("continues from the last slide, asks about it and suggests the next step at t
   expect(box.textContent).toContain("Урок переглянуто!");
   expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, seen: 2 });
 });
+it("starts again from the first slide on request and keeps what was watched", async () => {
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 1, seen: 2, ms: 9_000 }));
+  render("lesson"); await press("З початку");
+  expect(f.player).toMatchObject({ start: 0, startMs: 0 });
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 0, ms: 0, seen: 2 });
+  expect(box.textContent).not.toContain("З початку");
+});
 const slot = (status: string, slotId = "q1") => ({ slotId, status });
 const shown = (slots: object[], slotId: string | null = "q1", extra: object = {}) => ({ status: "ok", slots, question: slotId && { slotId, question: { ...question, id: slotId, displayMd: `Питання ${slotId}` }, ...extra } });
 const mission = async (next = props) => { render("mission", next); await act(async () => {}); };
