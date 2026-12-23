@@ -387,8 +387,10 @@ export async function setThumbnail(access: string, videoId: string, jpeg: Uint8A
   });
   if (res.ok) return;
   const json = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: { reason?: string }[] } };
-  if (res.status === 403) throw new YouTubeError(`thumbnails not allowed: ${json.error?.message ?? "forbidden"}`, "failed", 403);
-  throw apiError(res.status, json.error);
+  // A 403 is also how YouTube answers when the daily quota is spent: that is code "quota", never "not allowed".
+  const error = apiError(res.status, json.error);
+  if (res.status === 403 && error.code !== "quota") throw new YouTubeError(`thumbnails not allowed: ${json.error?.message ?? "forbidden"}`, "failed", 403);
+  throw error;
 }
 
 /** D-164: the items of a playlist (item id to remove one, video id), up to 50. */
