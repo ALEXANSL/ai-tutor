@@ -3,13 +3,16 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { readAssignment } from "./assignment";
 
-const scope = z.strictObject({ familyId: z.uuid(), caseId: z.uuid() });
+// One spelling per UUID: the database ignores letter case, but archive keys and digests do not.
+const uuid = z.uuid().toLowerCase();
+const scope = z.strictObject({ familyId: uuid, caseId: uuid });
 type Scope = z.infer<typeof scope>;
 const receipt = scope.extend({ version: z.int().positive(), digest: z.string().regex(/^[a-f0-9]{64}$/) });
 type Receipt = z.infer<typeof receipt>;
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 const file = "tasks.json";
 const schema = "jarvis.assignment/1";
+const maxBytes = 4 * 1024 * 1024;
 const key = (r: Receipt) => [r.familyId, r.caseId, r.version, "jarvis.assignment-v1.json"].join("/");
 
 // The adapter must resolve a private destination per family, enforce a 4 MiB
@@ -39,6 +42,8 @@ export async function prepareArchive(owner: Scope, raw: unknown) {
   const tasks = JSON.stringify({ version, events });
   const manifest = { schema, ...identity, version, file, sha256: digest(tasks) };
   const text = JSON.stringify({ manifest, [file]: tasks });
+  // Escaped control characters can outgrow the limit that every restore enforces.
+  if (Buffer.byteLength(text) > maxBytes) throw Error("archive_too_large");
   return { receipt: { ...identity, version, digest: digest(text) }, text };
 }
 
@@ -50,7 +55,7 @@ export async function previewArchive(owner: Scope, trusted: Receipt, text: strin
   const target = scope.parse(owner);
   const r = receipt.parse(trusted);
   if (r.familyId !== target.familyId || r.caseId !== target.caseId) throw Error("wrong_scope");
-  if (Buffer.byteLength(text) > 4 * 1024 * 1024 || digest(text) !== r.digest) throw Error("checksum");
+  if (Buffer.byteLength(text) > maxBytes || digest(text) !== r.digest) throw Error("checksum");
   const bundle = z.strictObject({
     manifest: z.strictObject({
       schema: z.literal(schema), familyId: z.literal(target.familyId), caseId: z.literal(target.caseId),
@@ -65,8 +70,9 @@ export async function previewArchive(owner: Scope, trusted: Receipt, text: strin
 }
 
 export async function archiveAttempt(owner: Scope, input: Packet, drive: PrivateArchive) {
-  const packet = { text: input.text, receipt: { ...input.receipt } };
+  let packet: Packet;
   try {
+    packet = { text: input.text, receipt: receipt.parse(input.receipt) };
     await previewArchive(owner, packet.receipt, packet.text);
   } catch { return { status: "blocked", reason: "invalid_checkpoint" } as const; }
   const path = key(packet.receipt);
