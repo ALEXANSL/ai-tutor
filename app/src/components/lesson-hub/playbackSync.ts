@@ -1,8 +1,8 @@
 import type { PlaybackReply, PlayedStretch } from "@/lib/lesson-hub/contracts";
 
 export type Heard = Omit<PlayedStretch, "sequence"> & { started?: boolean };
-/** `saved`: the server has everything; `waiting`: tried again with the next stretch; `stopped`: this page is out of date. */
-export type SyncState = { status: "saved"; revision: number } | { status: "waiting" } | { status: "stopped" };
+/** `saved`: the server has everything, but without `owner` the place is another tab's; `waiting`: tried again with the next stretch; `stopped`: this page is out of date. */
+export type SyncState = { status: "saved"; revision: number; owner: boolean } | { status: "waiting" } | { status: "stopped" };
 
 const BATCH = 40, MAX_QUEUE = 400;
 class Refused extends Error {}
@@ -38,7 +38,7 @@ export function createPlaybackSync(deckId: string, contentVersion: string, onSta
         owner = reply.current; revision = reply.revision;
         queue = queue.filter(stretch => stretch.sequence > last);
       }
-      onState({ status: "saved", revision });
+      onState({ status: "saved", revision, owner });
     } catch (error) {
       stopped = error instanceof Refused;
       onState({ status: stopped ? "stopped" : "waiting" });
@@ -47,7 +47,7 @@ export function createPlaybackSync(deckId: string, contentVersion: string, onSta
   return {
     push({ started, ...heard }: Heard) {
       if (stopped) return;
-      // She pressed play here after listening in another tab: this tab owns the position again.
+      // She did something here after listening in another tab: this tab owns the position again.
       if (started && !owner) sessionId = "";
       queue.push({ ...heard, sequence: ++sequence });
       if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);

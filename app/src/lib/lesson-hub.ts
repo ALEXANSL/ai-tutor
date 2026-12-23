@@ -36,11 +36,12 @@ export function readHubProgress(id: string, slides: number, quizRevision?: strin
     return { slide: whole(value.slide, Math.max(0, slides - 1)), seen: whole(value.seen, slides), ...(ms ? { ms } : {}), ...(revision ? { revision } : {}), ...(value.unsaved === true ? { unsaved: true } : {}), ...(mission ? { mission } : {}) };
   } catch { return empty; }
 }
-/** The server's position wins when it is newer: she listened on another device. Never over a position it has not received. */
+/** The server's position wins when it is newer: she listened on another device. Never over a position it has not received.
+ * Without a revision the device knows of no saved state, so even a place carried over from an earlier version (0) counts. */
 export function latestHubProgress(local: HubProgress, server: { slide: number; ms: number; seen: number; revision: number } | null): HubProgress {
   if (!server) return local;
   const seen = Math.max(local.seen, server.seen);
-  if (local.unsaved || server.revision <= (local.revision ?? 0)) return { ...local, seen };
+  if (local.unsaved || (local.revision !== undefined && server.revision <= local.revision)) return { ...local, seen };
   return { ...local, slide: server.slide, ms: server.ms, revision: server.revision, seen };
 }
 export function saveHubProgress(id: string, value: HubProgress, quizRevision?: string) {

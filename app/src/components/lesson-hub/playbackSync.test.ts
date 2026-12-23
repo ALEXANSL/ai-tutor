@@ -17,7 +17,7 @@ it("opens one session, then sends in order with one message at a time", async ()
   sync.push(heard(10, 20));
   await settle();
   expect(bodies().map(b => [b.kind, b.stretches?.map((s: { sequence: number }) => s.sequence)])).toEqual([["open", undefined], ["played", [1, 2]], ["played", [3]]]);
-  expect(state).toHaveBeenLastCalledWith({ status: "saved", revision: 3 });
+  expect(state).toHaveBeenLastCalledWith({ status: "saved", revision: 3, owner: true });
 });
 
 it("keeps unsent stretches after a failure and opens again when the session is gone", async () => {
@@ -37,6 +37,7 @@ it("takes the place back only when play is pressed, and stops when the lesson ha
   sync.push(heard(0, 10)); await settle();
   sync.push(heard(10, 20)); await settle();
   expect(bodies().at(-1)).toMatchObject({ kind: "played", sessionId: "s1" });
+  expect(state).toHaveBeenLastCalledWith({ status: "saved", revision: 3, owner: false });
   sync.push(heard(20, 20, true)); await settle();
   expect(bodies().at(-1).kind).toBe("open");
   expect(state).toHaveBeenLastCalledWith({ status: "stopped" });

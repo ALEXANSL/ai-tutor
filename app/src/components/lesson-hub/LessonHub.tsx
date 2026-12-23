@@ -86,7 +86,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   const synced = useRef<(state: SyncState) => void>(() => {});
   useEffect(() => { synced.current = state => {
     setOffline(state.status !== "saved");
-    if (state.status === "saved") update(current => ({ ...current, unsaved: false, revision: state.revision }));
+    if (state.status === "saved") update(current => ({ ...current, unsaved: false, revision: state.owner ? state.revision : undefined }));
   }; });
   const [sync] = useState(() => createPlaybackSync(id, storage.contentVersion, state => synced.current(state)));
   useEffect(() => { const retry = () => sync.retry(); window.addEventListener("online", retry); return () => window.removeEventListener("online", retry); }, [sync]);

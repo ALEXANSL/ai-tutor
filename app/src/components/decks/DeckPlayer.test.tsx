@@ -199,6 +199,8 @@ it("reports only what was really played: no jump, no repeat of a report, the pla
     await at(63, "play"); await at(65, "timeupdate");
     await act(async () => container.querySelector<HTMLButtonElement>("button[data-slide='1']")!.click());
     expect(parts()).toEqual([[0, 63, 63], [0, 63, 65], [1, 0, 0]]);
+    // She changed the slide herself, but nobody pressed play: an unattended player claims nothing.
+    expect(heard.mock.calls.map(([h]) => !!h.started)).toEqual([false, false, true]);
     heard.mockClear();
     await at(0, "play"); await at(3, "timeupdate");
     act(() => root.unmount());

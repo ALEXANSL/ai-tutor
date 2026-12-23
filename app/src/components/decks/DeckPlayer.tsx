@@ -19,7 +19,7 @@ export const SLIDE_BREATH_MS = 700;
 
 /** While a slide plays, what was heard is reported at least this often. */
 export const REPORT_SECONDS = 10;
-/** Played without a jump. `started`: play was pressed; equal ends only move the position. */
+/** Played without a jump. `started`: she did it herself (play, another slide, a jump), it is not the automatic advance; equal ends only move the position. */
 export interface HeardStretch { slide: number; fromMs: number; toMs: number; rate: number; started?: boolean }
 
 /** `start`: the slide to open first; `onSlide`: every slide shown; `onFinished`: the last slide was heard to the end;
@@ -66,7 +66,7 @@ export function DeckPlayer({ id, scripts, preview = false, version, start = 0, s
   const heardReport = useRef(onPlayback);
   useEffect(() => { heardReport.current = onPlayback; }, [onPlayback]);
   // The stretch being played now; `last` is the newest time before a jump.
-  const heard = useRef<{ slide: number; from: number; last: number } | null>(null), sought = useRef(false);
+  const heard = useRef<{ slide: number; from: number; last: number } | null>(null), sought = useRef(false), pressed = useRef(false);
   const place = (slide: number, at: number, started = false) => heardReport.current?.({ slide, fromMs: at * 1000, toMs: at * 1000, rate: 1, ...(started ? { started } : {}) });
   /** Reports the current stretch; `again` keeps listening from the same moment. */
   function flush(el: HTMLAudioElement | null, again = false) {
@@ -126,10 +126,10 @@ export function DeckPlayer({ id, scripts, preview = false, version, start = 0, s
     continuePlaying.current = false;
     void audio.current?.play().catch(() => setError("Натисни відтворення, щоб продовжити слухати."));
   }, [drawn, index]);
-  function go(n: number, play = audio.current?.paused === false) {
+  function go(n: number, play = audio.current?.paused === false, automatic = false) {
     if (nextTimer.current) { clearTimeout(nextTimer.current); nextTimer.current = null; }
     setOpenExplanation(null);
-    flush(audio.current); place(n, 0);
+    flush(audio.current); place(n, 0, !automatic);
     audio.current?.pause(); continuePlaying.current = play; resumeAt.current = 0; loadedOk.current = false; setAudioTry(0); setTime(0); setDur(0); setPlaying(false); setIndex(n);
   }
   async function explain() {
@@ -186,7 +186,7 @@ export function DeckPlayer({ id, scripts, preview = false, version, start = 0, s
   function togglePlay() {
     const el = audio.current;
     if (!el) return;
-    if (el.paused) void el.play().catch(() => setError("Натисни відтворення, щоб продовжити слухати."));
+    if (el.paused) { pressed.current = true; void el.play().catch(() => { pressed.current = false; setError("Натисни відтворення, щоб продовжити слухати."); }); }
     else el.pause();
   }
   function setVolume(v: number) {
@@ -243,12 +243,12 @@ export function DeckPlayer({ id, scripts, preview = false, version, start = 0, s
       <input type="range" aria-label="Гучність" min={0} max={1} step={0.05} value={muted ? 0 : vol} onChange={e => setVolume(Number(e.target.value))} className="hidden w-24 accent-[var(--primary)] sm:block" />
     </div>
     <audio key={`voice-${index}`} ref={attachAudio} onVolumeChange={onVolumeChange} preload="metadata" className="hidden" aria-label="Голос лектора" src={audioSrc} onError={onAudioError} onLoadedMetadata={onAudioReady}
-      onPlay={e => { setPlaying(true); const at = e.currentTarget.currentTime; heard.current = { slide: index, from: at, last: at }; place(index, at, true); }}
+      onPlay={e => { setPlaying(true); const at = e.currentTarget.currentTime; heard.current = { slide: index, from: at, last: at }; place(index, at, pressed.current); pressed.current = false; }}
       onPause={e => { setPlaying(false); flush(e.currentTarget); }}
       onSeeking={e => flush(e.currentTarget)}
-      onSeeked={e => { const el = e.currentTarget, at = el.currentTime; if (!el.paused) heard.current = { slide: index, from: at, last: at }; else if (sought.current) place(index, at); sought.current = false; }}
+      onSeeked={e => { const el = e.currentTarget, at = el.currentTime; if (!el.paused) heard.current = { slide: index, from: at, last: at }; else if (sought.current) place(index, at, true); sought.current = false; }}
       onTimeUpdate={e => { const el = e.currentTarget; setTime(el.currentTime); if (!heard.current || el.seeking) return; heard.current.last = el.currentTime; if (el.currentTime - heard.current.from >= REPORT_SECONDS) flush(el, true); }} onDurationChange={e => setDur(e.currentTarget.duration || 0)}
-      onEnded={e => { setPlaying(false); flush(e.currentTarget); if (index + 1 === scripts.length) onFinished?.(); else if (auto) nextTimer.current = setTimeout(() => go(index + 1, true), SLIDE_BREATH_MS); }} />
+      onEnded={e => { setPlaying(false); flush(e.currentTarget); if (index + 1 === scripts.length) onFinished?.(); else if (auto) nextTimer.current = setTimeout(() => go(index + 1, true, true), SLIDE_BREATH_MS); }} />
     {!full && autoToggle}
     {!full && <details><summary className="cursor-pointer py-3 font-bold">Текст пояснення</summary><p className="whitespace-pre-line">{scripts[index]}</p></details>}
   </section>;
