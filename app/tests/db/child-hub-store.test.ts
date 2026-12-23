@@ -1,0 +1,172 @@
+/** Child Hub T5: the two lesson-hub tables and `server/lesson-hub/store.ts` against a real database. */
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { forFamily } from "@/server/db/family-scope";
+import { applyPlayback, carryOver, coveredMs, type Playback } from "@/lib/lesson-hub/coverage";
+import { newSlot, skip, type SlotState } from "@/lib/lesson-hub/quiz";
+import { readProgress, readRound, recordStep, updateProgress, type HubOwner, type RoundStep } from "@/server/lesson-hub/store";
+import { asRole, connect, createAuthUser, defaults, errorCode } from "./helpers";
+
+let db: pg.Client;
+let child: HubOwner, parent: HubOwner, stranger: HubOwner;
+let childAuth = "", parentAuth = "";
+const V1 = "a".repeat(64), V2 = "b".repeat(64), Q1 = "c".repeat(64);
+
+/** Just enough of the Supabase query builder for the store, as the service role, one statement at a time. */
+let queue: Promise<unknown> = Promise.resolve();
+function client(): SupabaseClient {
+  const from = (table: string) => {
+    const where: [string, unknown][] = [];
+    let verb = "select", columns = "*", order = "", row: Record<string, unknown> = {}, returning = "", single = false;
+    const run = async () => {
+      const keys = Object.keys(row), args: unknown[] = keys.map(k => (row[k] && typeof row[k] === "object" ? JSON.stringify(row[k]) : row[k]));
+      const filter = where.map(([k, v]) => { args.push(v); return `${k} = $${args.length}`; }).join(" and ");
+      const sql = verb === "insert" ? `insert into public.${table} (${keys.join(",")}) values (${keys.map((_, i) => `$${i + 1}`).join(",")})`
+        : verb === "update" ? `update public.${table} set ${keys.map((k, i) => `${k} = $${i + 1}`).join(",")} where ${filter}${returning}`
+        : `select ${columns} from public.${table} where ${filter}${order}`;
+      const work = queue.then(async () => {
+        await db.query("set role service_role");
+        try { const { rows } = await db.query(sql, args); return { data: single ? rows[0] ?? null : rows, error: null }; }
+        catch (e) { return { data: null, error: e as { code: string } }; }
+        finally { await db.query("reset role"); }
+      });
+      queue = work;
+      return work;
+    };
+    const api = {
+      select(c: string) { if (verb === "select") columns = c; else returning = ` returning ${c}`; return api; },
+      insert(list: Record<string, unknown>[]) { verb = "insert"; row = list[0]!; return api; },
+      update(values: Record<string, unknown>) { verb = "update"; row = values; return api; },
+      eq(k: string, v: unknown) { where.push([k, v]); return api; },
+      order(k: string, o: { ascending: boolean }) { order = ` order by ${k} ${o.ascending ? "asc" : "desc"}`; return api; },
+      returns: () => api,
+      maybeSingle() { single = true; return api; },
+      then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => run().then(ok, bad),
+    };
+    return api;
+  };
+  return { from } as unknown as SupabaseClient;
+}
+const scope = (owner: HubOwner) => forFamily(owner.familyId, client());
+
+const segments = [{ id: "s:0", durationMs: 100_000 }];
+const start = (sessionId: string): Playback => ({ sessionId, sessions: {}, segmentId: "s:0", positionMs: 0, covered: {} });
+const listen = (owner: HubOwner, sessionId: string, sequence: number, fromMs: number, toMs: number, version = V1) =>
+  updateProgress(owner, version, current => applyPlayback(current ?? start(sessionId), { sessionId, sequence, segmentId: "s:0", fromMs, toMs, rate: 1 }, segments, 60_000), scope(owner));
+
+const step = (over: Partial<RoundStep> = {}): RoundStep => ({ requestId: randomUUID(), slotId: "one", questionId: "q1", action: "answer", optionId: "a", ...over });
+const wrong = (state: SlotState = newSlot) => ({ correct: false, state: { ...state, attempted: true, misses: state.misses + 1 } });
+const answer = (owner: HubOwner, input: RoundStep) => recordStep(owner, Q1, input, wrong, scope(owner));
+
+beforeAll(async () => {
+  db = connect();
+  await db.connect();
+  await db.query("delete from public.families");
+  parentAuth = await createAuthUser(db, "hub.parent@example.com");
+  childAuth = await createAuthUser(db, "hub.child@example.com");
+  const strangerAuth = await createAuthUser(db, "hub.stranger@example.com");
+  const register = async (auth: string, role: string) =>
+    (await db.query("select * from public.register_app_user($1, $2, $3)", [auth, role, JSON.stringify(defaults)])).rows[0] as { app_user_id: string; family_id: string };
+  const p = await register(parentAuth, "parent"), c = await register(childAuth, "child");
+  const deck = async (family: string) => (await db.query("insert into public.jobs (family_id, type, status, payload) values ($1, 'presentation.deck', 'done', '{}') returning id", [family])).rows[0].id as string;
+  const deckId = await deck(c.family_id);
+  child = { familyId: c.family_id, appUserId: c.app_user_id, deckId };
+  parent = { ...child, appUserId: p.app_user_id };
+  const family = (await db.query("insert into public.families (timezone, locale) values ('Europe/Kyiv', 'uk') returning id")).rows[0].id as string;
+  const user = (await db.query("insert into public.app_users (auth_user_id, family_id, role) values ($1, $2, 'child') returning id", [strangerAuth, family])).rows[0].id as string;
+  stranger = { familyId: family, appUserId: user, deckId: await deck(family) };
+});
+beforeEach(async () => { await db.query("delete from public.lesson_hub_progress"); await db.query("delete from public.lesson_hub_attempts"); });
+afterAll(async () => { await db.end(); });
+
+describe("who can see it (Q30)", () => {
+  it("gives the browser nothing, neither the child's nor the parent's", async () => {
+    await listen(child, "t1", 1, 0, 10_000);
+    for (const who of [{ role: "anon" } as const, { role: "authenticated", sub: childAuth } as const, { role: "authenticated", sub: parentAuth } as const]) {
+      await asRole(db, who, async () => {
+        for (const table of ["lesson_hub_progress", "lesson_hub_attempts"]) {
+          expect(await errorCode(db, `select * from public.${table}`)).toBe("42501");
+          expect(await errorCode(db, `delete from public.${table}`)).toBe("42501");
+        }
+      });
+    }
+  });
+
+  it("keeps two viewers of one family and two families apart", async () => {
+    await listen(child, "t1", 1, 0, 10_000);
+    await answer(child, step());
+    for (const other of [parent, { ...stranger, deckId: child.deckId }, { ...child, familyId: stranger.familyId }]) {
+      expect(await readProgress(other, V1, scope(other))).toEqual({ current: null, earlier: null });
+      expect(await readRound(other, Q1, scope(other))).toEqual({});
+    }
+  });
+
+  it("refuses to join a user or a lesson of another family", async () => {
+    for (const mixed of [{ ...child, deckId: stranger.deckId }, { ...child, appUserId: stranger.appUserId }, { ...child, familyId: stranger.familyId }]) {
+      await expect(listen(mixed, "t1", 1, 0, 10_000)).rejects.toThrow("23503");
+      await expect(answer(mixed, step())).rejects.toThrow("23503");
+    }
+  });
+});
+
+describe("progress (Q06, Q35)", () => {
+  it("merges two tabs that save at the same moment", async () => {
+    await listen(child, "t1", 1, 0, 10_000);
+    await Promise.all([listen(child, "t1", 2, 10_000, 20_000), listen(child, "t2", 1, 50_000, 60_000)]);
+    const { current } = await readProgress(child, V1, scope(child));
+    expect(current?.revision).toBe(3);
+    expect(coveredMs(current!.state.covered, segments)).toBe(30_000);
+    expect(current!.state.positionMs).toBe(20_000);
+  });
+
+  it("survives two first saves and writes nothing for a repeated event", async () => {
+    await Promise.all([listen(child, "t1", 1, 0, 10_000), listen(child, "t2", 1, 20_000, 30_000)]);
+    const before = (await readProgress(child, V1, scope(child))).current!;
+    expect(coveredMs(before.state.covered, segments)).toBe(20_000);
+    await listen(child, "t1", 1, 0, 10_000);
+    expect((await readProgress(child, V1, scope(child))).current).toEqual(before);
+  });
+
+  it("starts a new version from the earlier one and leaves the old row as it was", async () => {
+    await listen(child, "t1", 1, 0, 10_000);
+    const old = (await readProgress(child, V1, scope(child))).current!;
+    await updateProgress(child, V2, (current, earlier) => current ?? carryOver(earlier!.state, segments, segments), scope(child));
+    const { current, earlier } = await readProgress(child, V2, scope(child));
+    expect(current).toMatchObject({ contentVersion: V2, revision: 1, state: old.state });
+    expect(earlier).toEqual(old);
+  });
+});
+
+describe("practice steps", () => {
+  it("counts a repeated request once, also when both arrive together", async () => {
+    const input = step();
+    const results = await Promise.all([answer(child, input), answer(child, input)]);
+    expect(results.map(r => r.status === "ok" && r.replayed).sort()).toEqual([false, true]);
+    expect((await answer(child, input))).toMatchObject({ status: "ok", replayed: true, step: { correct: false, state: { misses: 1 } } });
+    expect((await readRound(child, Q1, scope(child))).one?.misses).toBe(1);
+    expect(await answer(child, { ...input, optionId: "b" })).toEqual({ status: "request_reused" });
+    expect(await recordStep(child, V2, input, wrong, scope(child))).toEqual({ status: "request_reused" });
+  });
+
+  it("puts simultaneous steps in order without losing one", async () => {
+    await Promise.all([answer(child, step()), answer(child, step()), answer(child, step({ slotId: "two" }))]);
+    const round = await readRound(child, Q1, scope(child));
+    expect([round.one?.misses, round.two?.misses]).toEqual([2, 1]);
+    const { rows } = await db.query("select seq from public.lesson_hub_attempts order by seq");
+    expect(rows.map(r => r.seq)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps a skip without an answer, refuses what the rules refuse and never rewrites a step", async () => {
+    const bare: RoundStep = { requestId: randomUUID(), slotId: "one", questionId: "q1", action: "skip" };
+    expect(await recordStep(child, Q1, bare, state => ({ state: skip(state ?? newSlot) }), scope(child))).toMatchObject({ status: "ok", step: { correct: null } });
+    expect(await recordStep(child, Q1, bare, () => null, scope(child))).toMatchObject({ replayed: true });
+    expect(await recordStep(child, Q1, step(), () => null, scope(child))).toEqual({ status: "refused" });
+    await db.query("begin"); await db.query("set local role service_role");
+    expect(await errorCode(db, "update public.lesson_hub_attempts set correct = true")).toBe("42501");
+    await db.query("rollback");
+    // The questions changed: another round starts empty.
+    expect(await readRound(child, V2, scope(child))).toEqual({});
+  });
+});
