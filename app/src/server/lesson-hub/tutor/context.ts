@@ -2,9 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { deckTargetSchema } from "@/lib/lesson-hub/contracts";
 import { accessibleDeck } from "@/server/decks/access";
+import { deckContent } from "../versions";
 import { voiceActor } from "@/server/voice/service";
 
-const turn = z.strictObject({ target: deckTargetSchema, turnId: z.uuid() });
+const turn = z.strictObject({ target: deckTargetSchema, turnId: z.uuid(), contentVersion: z.string().regex(/^[a-f0-9]{64}$/) });
 
 /** Server-only history selector. Topic chats predate the hub. Never fall back to
  * a general chat if the deck has no topic. Recheck access before each read/turn. */
@@ -24,6 +25,9 @@ export async function resolveTutorTurn(raw: unknown) {
   const access = await accessibleDeck(deckId, false);
   if (!access) return null;
   const { familyId, deck, appUserId } = access;
+  if (deckContent(deck.slides).contentVersion !== input.data.contentVersion) {
+    return { status: "content_changed" as const };
+  }
   const slide = deck.slides[target.slide];
   if (!slide?.narration.trim()) return null;
 
@@ -38,13 +42,16 @@ export async function resolveTutorTurn(raw: unknown) {
     title: deck.title.slice(0, 300),
     slide: target.slide + 1,
     slideCount: deck.slides.length,
+    imageNotice: "Зображення цьому діалогу не передано. Не вигадуй деталей ілюстрацій.",
+    ...(deck.slides.length > 128 ? { inventoryNotice: "Перелік неповний" } : {}),
     slides: deck.slides.slice(0, 128).map((_, index) => ({
       number: index + 1,
       heading: deck.generated?.plan?.slides[index]?.heading?.slice(0, 100) ?? "",
     })),
-    narration: slide.narration.slice(0, 6000),
+    narration: slide.narration.length > 6000 ? slide.narration.slice(0, 6000) + "… [фрагмент скорочено]" : slide.narration,
   });
   return {
+    status: "ok" as const,
     owner: { familyId, appUserId, deckId },
     thread, turnId: turnId.toLowerCase(), stepContext,
     target: { ...target, deckId },

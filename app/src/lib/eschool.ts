@@ -15,7 +15,9 @@ export const schoolPacketSchema = z.object({ schemaVersion: z.literal(1), packet
 export type SchoolPacket = z.infer<typeof schoolPacketSchema>;
 export type SchoolStatus = "todo" | "working" | "prepared" | "done";
 export const schoolStatusLabels: Record<SchoolStatus, string> = { todo: "Потрібно зробити", working: "У роботі", prepared: "Підготовлено", done: "Виконано" };
-export interface SchoolEntry { version: 1; revision: number; childId: string; identity: SchoolPacket["identity"]; source: SchoolSource; capturedAt: string; syncedAt: string; status: SchoolStatus; changed: boolean; subjectId: string | null; topicId: string | null; lessonHref: string | null; workHref: string | null; }
+/** What the teacher had written before a change, newest first. */
+export interface SchoolVersion { topic: string; text: string; dueDate: string | null; attachments: number; capturedAt: string; }
+export interface SchoolEntry { version: 1; revision: number; childId: string; identity: SchoolPacket["identity"]; source: SchoolSource; capturedAt: string; syncedAt: string; status: SchoolStatus; changed: boolean; subjectId: string | null; topicId: string | null; lessonHref: string | null; workHref: string | null; previous?: SchoolVersion[]; }
 export interface SchoolEntryView { id: string; entry: SchoolEntry; }
 export interface SchoolConnection { version: 1; revision: number; childId: string; identity: SchoolPacket["identity"] | null; lastSync: string | null; lastCapturedAt: string | null; lastPacketId: string | null; range: SchoolPacket["range"] | null; count: number; warnings: string[]; lock: { token: string; at: string } | null; }
 export function schoolToday(now = new Date()): string { return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev", year: "numeric", month: "2-digit", day: "2-digit" }).format(now); }

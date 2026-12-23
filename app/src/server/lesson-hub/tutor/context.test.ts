@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { deckContent } from "../versions";
 import { resolveTutorTurn } from "./context";
 
 const { access, actor } = vi.hoisted(() => ({ access: vi.fn(), actor: vi.fn() }));
@@ -8,7 +9,7 @@ vi.mock("@/server/voice/service", () => ({ voiceActor: actor }));
 const deckId = "12345678-1234-4321-8123-abcdef123456";
 const turnId = "abcdef12-4321-4321-8123-123456789012";
 const target = { kind: "deck", deckId, slide: 1 };
-const input = { target, turnId };
+const input = { target, turnId, contentVersion: deckContent(record().deck.slides).contentVersion };
 function record(topicId: string | null = "topic") {
   return { familyId: "family", appUserId: "viewer", deck: {
     subjectId: "subject", topicId, title: "Урок",
@@ -26,8 +27,10 @@ it("projects only the selected narration and public inventory; one-based display
   const result = await resolveTutorTurn(input);
   expect(access).toHaveBeenCalledWith(deckId, false);
   expect(actor).toHaveBeenCalledWith("family");
-  expect(result?.owner).toEqual({ familyId: "family", appUserId: "viewer", deckId });
-  expect(JSON.parse(result!.stepContext)).toEqual({
+  if (result?.status !== "ok") throw Error("expected context");
+  expect(result.owner).toEqual({ familyId: "family", appUserId: "viewer", deckId });
+  expect(JSON.parse(result.stepContext)).toEqual({
+    imageNotice: expect.stringContaining("Не вигадуй"),
     title: "Урок", slide: 2, slideCount: 2, narration: "Тема",
     slides: [{ number: 1, heading: "Вступ" }, { number: 2, heading: "Приклад" }],
   });
@@ -35,8 +38,9 @@ it("projects only the selected narration and public inventory; one-based display
 
 it("keeps one topic selector across slides and canonicalizes replay IDs", async () => {
   const first = await resolveTutorTurn(input);
-  const next = await resolveTutorTurn({ turnId: turnId.toUpperCase(), target: { ...target, slide: 0 } });
-  expect(first?.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "subject_topic", topicId: "topic" });
+  const next = await resolveTutorTurn({ ...input, turnId: turnId.toUpperCase(), target: { ...target, slide: 0 } });
+  if (first?.status !== "ok" || next?.status !== "ok") throw Error("expected context");
+  expect(first.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "subject_topic", topicId: "topic" });
   expect(next?.thread).toEqual(first?.thread);
   expect(next?.turnId).toBe(turnId);
   expect(next?.stepContext).not.toBe(first?.stepContext);
@@ -45,10 +49,15 @@ it("keeps one topic selector across slides and canonicalizes replay IDs", async 
 it("separates topicless decks and users", async () => {
   access.mockResolvedValue(record(null));
   const first = await resolveTutorTurn(input);
-  expect(first?.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "deck", deckId });
-  expect((await resolveTutorTurn({ ...input, target: { ...target, deckId: turnId } }))?.thread).not.toEqual(first?.thread);
+  if (first?.status !== "ok") throw Error("expected context");
+  expect(first.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "deck", deckId });
+  const other = await resolveTutorTurn({ ...input, target: { ...target, deckId: turnId } });
+  if (other?.status !== "ok") throw Error("expected context");
+  expect(other.thread).not.toEqual(first.thread);
   actor.mockResolvedValue({ child: { id: "another" } });
-  expect((await resolveTutorTurn(input))?.thread).not.toEqual(first?.thread);
+  const switched = await resolveTutorTurn(input);
+  if (switched?.status !== "ok") throw Error("expected context");
+  expect(switched.thread).not.toEqual(first.thread);
 });
 
 it.each(["familyId", "childProfileId", "thread", "context", "history", "homework", "answerKey", "preview"])("rejects injected %s", async key => {
@@ -63,8 +72,30 @@ it("fails closed for stale access, invalid IDs, missing and blank slides", async
   const blank = record();
   blank.deck.slides[1]!.narration = " ";
   access.mockResolvedValueOnce(blank);
-  expect(await resolveTutorTurn(input)).toBeNull();
+  expect(await resolveTutorTurn({ ...input, contentVersion: deckContent(blank.deck.slides).contentVersion })).toBeNull();
   access.mockResolvedValueOnce(null);
   expect(await resolveTutorTurn(input)).toBeNull();
   expect(actor).not.toHaveBeenCalled();
+});
+
+it("rejects a stale index before resolving a profile, including when the slide was removed", async () => {
+  const changed = record();
+  changed.deck.slides.reverse();
+  access.mockResolvedValue(changed);
+  expect(await resolveTutorTurn(input)).toEqual({ status: "content_changed" });
+  changed.deck.slides.pop();
+  expect(await resolveTutorTurn(input)).toEqual({ status: "content_changed" });
+  expect(actor).not.toHaveBeenCalled();
+});
+
+it("marks truncated text and inventories", async () => {
+  const long = record();
+  long.deck.slides = Array.from({ length: 129 }, () => ({ narration: "x".repeat(6001) }));
+  access.mockResolvedValue(long);
+  const result = await resolveTutorTurn({ ...input, contentVersion: deckContent(long.deck.slides).contentVersion });
+  if (result?.status !== "ok") throw Error("expected context");
+  const context = JSON.parse(result.stepContext);
+  expect(context.slides).toHaveLength(128);
+  expect(context.inventoryNotice).toBe("Перелік неповний");
+  expect(context.narration).toContain("[фрагмент скорочено]");
 });

@@ -11,8 +11,9 @@ export async function schoolAssignment(familyId: string, childId: string, id: st
   if (!entry || entry.source.kind !== "homework" || (subjectId && entry.subjectId !== subjectId)) throw new Error("Завдання не належить цьому предмету або недоступне.");
   return entry;
 }
-export function schoolAssignmentPrompt(entry: SchoolEntry) {
-  const source = entry.source;
+/** `text`: the condition an earlier work was started from, instead of the current one. */
+export function schoolAssignmentPrompt(entry: SchoolEntry, text = entry.source.text) {
+  const source = { ...entry.source, text };
   return `Допоможи виконати домашнє завдання з предмета «${source.subject}».\n${source.topic ? `Тема: ${source.topic}\n` : ""}Завдання вчителя:\n${source.text}\n\n${source.dueDate ? `Потрібно на ${source.dueDate}.\n` : ""}Поясни відповідь зрозуміло й підготуй результат за умовою завдання.`;
 }
 export async function schoolHomeworkLaunch(familyId: string, childId: string, id: string): Promise<string | null> {
