@@ -16,16 +16,16 @@ const V1 = "a".repeat(64), V2 = "b".repeat(64), Q1 = "c".repeat(64);
 
 /** Just enough of the Supabase query builder for the store, as the service role, one statement at a time. */
 let queue: Promise<unknown> = Promise.resolve();
-function client(): SupabaseClient {
+function client(rowLimit = 1000): SupabaseClient {
   const from = (table: string) => {
-    const where: [string, unknown][] = [];
+    const where: [string, unknown, string][] = [];
     let verb = "select", columns = "*", order = "", row: Record<string, unknown> = {}, returning = "", single = false;
     const run = async () => {
       const keys = Object.keys(row), args: unknown[] = keys.map(k => (row[k] && typeof row[k] === "object" ? JSON.stringify(row[k]) : row[k]));
-      const filter = where.map(([k, v]) => { args.push(v); return `${k} = $${args.length}`; }).join(" and ");
+      const filter = where.map(([k, v, op]) => { args.push(v); return `${k} ${op} $${args.length}`; }).join(" and ");
       const sql = verb === "insert" ? `insert into public.${table} (${keys.join(",")}) values (${keys.map((_, i) => `$${i + 1}`).join(",")})`
         : verb === "update" ? `update public.${table} set ${keys.map((k, i) => `${k} = $${i + 1}`).join(",")} where ${filter}${returning}`
-        : `select ${columns} from public.${table} where ${filter}${order}`;
+        : `select ${columns} from public.${table} where ${filter}${order} limit ${rowLimit}`;
       const work = queue.then(async () => {
         await db.query("set role service_role");
         try { const { rows } = await db.query(sql, args); return { data: single ? rows[0] ?? null : rows, error: null }; }
@@ -39,7 +39,8 @@ function client(): SupabaseClient {
       select(c: string) { if (verb === "select") columns = c; else returning = ` returning ${c}`; return api; },
       insert(list: Record<string, unknown>[]) { verb = "insert"; row = list[0]!; return api; },
       update(values: Record<string, unknown>) { verb = "update"; row = values; return api; },
-      eq(k: string, v: unknown) { where.push([k, v]); return api; },
+      eq(k: string, v: unknown) { where.push([k, v, "="]); return api; },
+      lt(k: string, v: unknown) { where.push([k, v, "<"]); return api; },
       order(k: string, o: { ascending: boolean }) { order = ` order by ${k} ${o.ascending ? "asc" : "desc"}`; return api; },
       returns: () => api,
       maybeSingle() { single = true; return api; },
@@ -156,6 +157,29 @@ describe("practice steps", () => {
     expect([round.one?.misses, round.two?.misses]).toEqual([2, 1]);
     const { rows } = await db.query("select seq from public.lesson_hub_attempts order by seq");
     expect(rows.map(r => r.seq)).toEqual([1, 2, 3]);
+  });
+
+  it("remembers every slot when the log is longer than one response", async () => {
+    await answer(child, step({ slotId: "two" }));
+    for (let i = 0; i < 6; i++) await answer(child, step());
+    const short = forFamily(child.familyId, client(2));
+    const round = await readRound(child, Q1, short);
+    expect([round.one?.misses, round.two?.misses]).toEqual([6, 1]);
+    expect(await recordStep(child, Q1, step({ slotId: "two" }), wrong, short)).toMatchObject({ step: { seq: 8, state: { misses: 2 } } });
+  });
+
+  it("answers a twin request with the saved step when the rules would now refuse it", async () => {
+    const input = step();
+    // The twin is saved after the first look-up and before the rules are asked.
+    let twin = true;
+    const db1 = scope(child);
+    const racing = { ...db1, select: (table: string, columns: string) => {
+      const query = db1.select(table, columns);
+      if (!twin) return query;
+      twin = false;
+      return { eq: () => ({ eq: () => ({ maybeSingle: async () => { await answer(child, input); return { data: null, error: null }; } }) }) };
+    } } as unknown as typeof db1;
+    expect(await recordStep(child, Q1, input, state => (state ? null : wrong()), racing)).toMatchObject({ status: "ok", replayed: true, step: { state: { misses: 1 } } });
   });
 
   it("keeps a skip without an answer, refuses what the rules refuse and never rewrites a step", async () => {

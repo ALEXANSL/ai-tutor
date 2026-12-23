@@ -12,6 +12,7 @@ const PROGRESS = "lesson_hub_progress";
 const ATTEMPTS = "lesson_hub_attempts";
 const TRIES = 5;
 const DUPLICATE = "23505";
+const MAX_SEQ = 2_147_483_647;
 
 const fail = (what: string, error: { code?: string } | null): never => {
   throw new Error(`lesson hub: ${what} failed (${error?.code ?? "unknown"})`);
@@ -81,14 +82,20 @@ const stepOf = (row: AttemptRow): StoredStep => ({
 
 /** The newest step of every slot. Another version of the questions is another round. */
 async function lastSteps(owner: HubOwner, quizRevision: string, scope?: FamilyScope) {
-  // Newest first, so a response cut at the row limit loses only old history.
-  const { data, error } = await scopeOf(owner, scope).select(ATTEMPTS, COLUMNS)
-    .eq("app_user_id", owner.appUserId).eq("deck_id", owner.deckId).eq("quiz_revision", quizRevision).order("seq", { ascending: false })
-    .returns<AttemptRow[]>();
-  if (error) fail("reading the round", error);
   const latest = new Map<string, AttemptRow>();
-  for (const row of data ?? []) if (!latest.has(row.slot_id)) latest.set(row.slot_id, row);
-  return { seq: data?.[0]?.seq ?? 0, latest };
+  let newest = 0;
+  // A response is cut at the row limit of the API, so read on from the last row until the first step.
+  for (let before = MAX_SEQ; before > 1;) {
+    const { data, error } = await scopeOf(owner, scope).select(ATTEMPTS, COLUMNS)
+      .eq("app_user_id", owner.appUserId).eq("deck_id", owner.deckId).eq("quiz_revision", quizRevision)
+      .lt("seq", before).order("seq", { ascending: false }).returns<AttemptRow[]>();
+    if (error) fail("reading the round", error);
+    if (!data?.length) break;
+    newest ||= data[0]!.seq;
+    for (const row of data) if (!latest.has(row.slot_id)) latest.set(row.slot_id, row);
+    before = data[data.length - 1]!.seq;
+  }
+  return { seq: newest, latest };
 }
 
 export async function readRound(owner: HubOwner, quizRevision: string, scope?: FamilyScope): Promise<SlotStates> {
@@ -100,18 +107,22 @@ export async function readRound(owner: HubOwner, quizRevision: string, scope?: F
 export async function recordStep(owner: HubOwner, quizRevision: string, input: RoundStep,
   decide: (state: SlotState | undefined) => { state: SlotState; correct?: boolean } | null, scope?: FamilyScope): Promise<StepResult> {
   const db = scopeOf(owner, scope);
-  for (let i = 0; i < TRIES; i++) {
+  const recorded = async (): Promise<StepResult | null> => {
     const { data: known, error } = await db.select(ATTEMPTS, COLUMNS).eq("app_user_id", owner.appUserId).eq("request_id", input.requestId).maybeSingle<AttemptRow>();
     if (error) fail("reading the step", error);
-    if (known) {
-      const { requestId, slotId, questionId, action, optionId } = stepOf(known);
-      const same = known.deck_id === owner.deckId && known.quiz_revision === quizRevision
-        && isDeepStrictEqual([requestId, slotId, questionId, action, optionId], [input.requestId, input.slotId, input.questionId, input.action, input.optionId]);
-      return same ? { status: "ok", replayed: true, step: stepOf(known) } : { status: "request_reused" };
-    }
+    if (!known) return null;
+    const { requestId, slotId, questionId, action, optionId } = stepOf(known);
+    const same = known.deck_id === owner.deckId && known.quiz_revision === quizRevision
+      && isDeepStrictEqual([requestId, slotId, questionId, action, optionId], [input.requestId, input.slotId, input.questionId, input.action, input.optionId]);
+    return same ? { status: "ok", replayed: true, step: stepOf(known) } : { status: "request_reused" };
+  };
+  for (let i = 0; i < TRIES; i++) {
+    const before = await recorded();
+    if (before) return before;
     const { seq, latest } = await lastSteps(owner, quizRevision, scope);
     const next = decide(latest.get(input.slotId)?.state);
-    if (!next) return { status: "refused" };
+    // The rules may refuse only because the twin of this request has just been saved.
+    if (!next) return (await recorded()) ?? { status: "refused" };
     const step: StoredStep = { ...input, seq: seq + 1, correct: next.correct ?? null, state: next.state };
     const { error: refused } = await db.insert(ATTEMPTS, {
       app_user_id: owner.appUserId, deck_id: owner.deckId, quiz_revision: quizRevision, seq: step.seq, request_id: input.requestId,
