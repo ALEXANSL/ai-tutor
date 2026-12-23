@@ -56,7 +56,7 @@ export async function missionQuestion(owner: HubOwner, round: Round, slotId?: st
   if (!slot) return CHANGED;
   const state = states[wanted] ?? newSlot, question = currentQuestion(slot, state), key = round.keys.get(question.questionId)!;
   return { status: "ok", slots, question: { slotId: wanted, question: question.view,
-    ...(state.revealed ? { solution: solutionOf(key) } : state.misses && !state.mastered ? { hint: key.hint } : {}) } };
+    ...(state.revealed ? { solution: solutionOf(key) } : state.misses && !state.mastered ? { hint: key.hint, ...(state.misses >= 2 ? { offerReview: true } : {}) } : {}) } };
 }
 
 /** What she sees after a step. Read from the saved step, so a repeated request gets the same reply. */

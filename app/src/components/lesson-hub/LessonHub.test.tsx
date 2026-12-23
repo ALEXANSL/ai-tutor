@@ -61,6 +61,11 @@ const shown = (slots: object[], slotId: string | null = "q1", extra: object = {}
 const mission = async (next = props) => { render("mission", next); await act(async () => {}); };
 const solution = { optionId: "a", explanation: "Один і є" };
 
+it("still offers the solution after coming back to a question missed twice", async () => {
+  f.question.mockResolvedValueOnce(shown([slot("open")], "q1", { hint: "Полічи", offerReview: true }));
+  await mission();
+  expect(box.textContent).toContain("Показати розв'язання");
+});
 it("gives a hint and another try, then the result, all graded by the server", async () => {
   f.question.mockResolvedValueOnce(shown([slot("new")]));
   f.step.mockResolvedValueOnce({ status: "ok", slot: slot("open"), correct: false, hint: "Полічи", offerReview: false }).mockResolvedValueOnce({ status: "ok", slot: slot("mastered"), correct: true, solution, offerReview: false });

@@ -291,6 +291,8 @@ describe("the mission (T8)", () => {
   it("does not credit an answer that was shown (Q10)", async () => {
     await act("q1", { action: "answer", optionId: "b" });
     expect(await act("q1", { action: "answer", optionId: "c" })).toMatchObject({ offerReview: true });
+    // Still offered after a reload or on another device.
+    expect(await look("q1")).toMatchObject({ question: { hint: "hint q1", offerReview: true } });
     expect(await act("q1", { action: "reveal" })).toMatchObject({ slot: { status: "review" }, solution: { optionId: "a" } });
     expect(await act("q1", { action: "answer", optionId: "a" })).toMatchObject({ correct: true, slot: { status: "review" } });
     expect(await look()).toMatchObject({ question: { slotId: "q2" } });

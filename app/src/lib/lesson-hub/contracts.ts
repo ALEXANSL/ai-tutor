@@ -39,7 +39,7 @@ export type MissionStepInput = z.infer<typeof missionStepInput>;
 export interface MissionSlot { slotId: string; status: SlotStatus }
 export interface MissionSolution { optionId: string; explanation: string }
 /** The one question on screen. The solution is here only after she has asked for it. */
-export interface MissionQuestion { slotId: string; question: CourseV2QuestionView; hint?: string; solution?: MissionSolution }
+export interface MissionQuestion { slotId: string; question: CourseV2QuestionView; hint?: string; solution?: MissionSolution; offerReview?: boolean }
 export type MissionFailure = { status: "changed" } | { status: "error"; message: string };
 export type MissionQuestionReply = { status: "ok"; slots: MissionSlot[]; question: MissionQuestion | null } | MissionFailure;
 export type MissionStepReply =
