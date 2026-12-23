@@ -169,3 +169,42 @@ it("opens at the saved slide, reports slides and tells when the last one was hea
     expect(onFinished).toHaveBeenCalledOnce();
   } finally { act(() => root.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });
+
+it("reports only what was really played: no jump, no repeat of a report, the place after a slide change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container), heard = vi.fn();
+  const audio = () => container.querySelector("audio")!;
+  const at = async (seconds: number, ...events: string[]) => {
+    Object.defineProperty(audio(), "currentTime", { value: seconds, writable: true, configurable: true });
+    for (const event of events) await act(async () => { audio().dispatchEvent(new Event(event)); });
+  };
+  const seeking = (value: boolean) => Object.defineProperty(audio(), "seeking", { value, configurable: true });
+  const parts = () => heard.mock.calls.map(([h]) => [h.slide, h.fromMs / 1000, h.toMs / 1000]);
+  try {
+    await act(async () => root.render(<DeckPlayer id="deck" scripts={["А", "Б"]} startMs={5000} onPlayback={heard} />));
+    await at(0, "loadedmetadata");
+    expect(audio().currentTime).toBe(5);
+    await at(5, "seeked");
+    expect(heard).not.toHaveBeenCalled(); // only opening the lesson claims nothing
+    Object.defineProperty(audio(), "paused", { value: false, configurable: true });
+    await at(5, "play"); await at(9, "timeupdate"); await at(15.2, "timeupdate"); await at(17, "timeupdate");
+    seeking(true); await at(60, "seeking", "timeupdate"); seeking(false); await at(60, "seeked");
+    await at(63, "timeupdate", "pause");
+    expect(parts()).toEqual([[0, 5, 5], [0, 5, 15.2], [0, 15.2, 17], [0, 60, 63]]);
+    heard.mockClear();
+    await at(63, "play"); await at(65, "timeupdate");
+    await act(async () => container.querySelector<HTMLButtonElement>("button[data-slide='1']")!.click());
+    expect(parts()).toEqual([[0, 63, 63], [0, 63, 65], [1, 0, 0]]);
+    heard.mockClear();
+    await at(0, "play"); await at(3, "timeupdate");
+    act(() => root.unmount());
+    expect(parts()).toEqual([[1, 0, 0], [1, 0, 3]]);
+  } finally {
+    act(() => root.unmount()); container.remove();
+    vi.restoreAllMocks(); vi.unstubAllGlobals();
+  }
+});

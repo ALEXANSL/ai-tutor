@@ -1,0 +1,58 @@
+import type { PlaybackReply, PlayedStretch } from "@/lib/lesson-hub/contracts";
+
+export type Heard = Omit<PlayedStretch, "sequence"> & { started?: boolean };
+/** `saved`: the server has everything; `waiting`: tried again with the next stretch; `stopped`: this page is out of date. */
+export type SyncState = { status: "saved"; revision: number } | { status: "waiting" } | { status: "stopped" };
+
+const BATCH = 40, MAX_QUEUE = 400;
+class Refused extends Error {}
+
+/** Sends what was played, one message at a time and in order. Nothing is lost on a short break of
+ * the network: unsent stretches wait, and one sent twice is counted once by the server. */
+export function createPlaybackSync(deckId: string, contentVersion: string, onState: (state: SyncState) => void) {
+  let sessionId = "", sequence = 0, busy = false, stopped = false, owner = true, revision = 0;
+  let queue: PlayedStretch[] = [];
+
+  async function post(body: object): Promise<PlaybackReply> {
+    // keepalive: the last message still leaves when the page is being closed.
+    const res = await fetch(`/api/presentations/${deckId}/progress`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contentVersion, ...body }), keepalive: true });
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new Refused();
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json() as PlaybackReply;
+  }
+  async function pump() {
+    if (busy || stopped) return;
+    busy = true;
+    try {
+      for (let opened = 0; queue.length;) {
+        if (!sessionId) {
+          if (opened++ > 1) throw new Error("no session");
+          const reply = await post({ kind: "open" });
+          if (reply.status !== "open") throw new Error("no session");
+          sessionId = reply.sessionId; revision = reply.revision; owner = true;
+          continue;
+        }
+        const batch = queue.slice(0, BATCH), last = batch[batch.length - 1]!.sequence;
+        const reply = await post({ kind: "played", sessionId, stretches: batch });
+        if (reply.status !== "ok") { sessionId = ""; continue; }
+        owner = reply.current; revision = reply.revision;
+        queue = queue.filter(stretch => stretch.sequence > last);
+      }
+      onState({ status: "saved", revision });
+    } catch (error) {
+      stopped = error instanceof Refused;
+      onState({ status: stopped ? "stopped" : "waiting" });
+    } finally { busy = false; }
+  }
+  return {
+    push({ started, ...heard }: Heard) {
+      if (stopped) return;
+      // She pressed play here after listening in another tab: this tab owns the position again.
+      if (started && !owner) sessionId = "";
+      queue.push({ ...heard, sequence: ++sequence });
+      if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);
+      void pump();
+    },
+    retry() { if (queue.length) void pump(); },
+  };
+}

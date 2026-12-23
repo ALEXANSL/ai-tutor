@@ -20,8 +20,9 @@ export function hubHomework(entries: readonly SchoolEntryView[], subjectId: stri
     }));
 }
 
-/** Where the child stopped, kept on this device. */
-export interface HubProgress { slide: number; seen: number; mission?: { right: number; total: number } }
+/** Where the child stopped, kept on this device. `ms`: inside the slide's narration. `revision`: the
+ * server's state it matches; `unsaved`: the server does not have this position yet. */
+export interface HubProgress { slide: number; seen: number; ms?: number; revision?: number; unsaved?: boolean; mission?: { right: number; total: number } }
 const key = (id: string) => `lesson-hub:${id}`;
 export function readHubProgress(id: string, slides: number, quizRevision?: string): HubProgress {
   const empty = { slide: 0, seen: 0 };
@@ -30,9 +31,17 @@ export function readHubProgress(id: string, slides: number, quizRevision?: strin
     if (!value) return empty;
     const whole = (n: unknown, max: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 ? Math.min(n, max) : 0;
     const mission = value.quizRevision === quizRevision && value.mission && Number.isSafeInteger(value.mission.total) && value.mission.total > 0 ? { right: whole(value.mission.right, value.mission.total), total: value.mission.total } : undefined;
+    const ms = whole(value.ms, Number.MAX_SAFE_INTEGER), revision = whole(value.revision, Number.MAX_SAFE_INTEGER);
     // A re-made lesson can be shorter than the one she started.
-    return { slide: whole(value.slide, Math.max(0, slides - 1)), seen: whole(value.seen, slides), ...(mission ? { mission } : {}) };
+    return { slide: whole(value.slide, Math.max(0, slides - 1)), seen: whole(value.seen, slides), ...(ms ? { ms } : {}), ...(revision ? { revision } : {}), ...(value.unsaved === true ? { unsaved: true } : {}), ...(mission ? { mission } : {}) };
   } catch { return empty; }
+}
+/** The server's position wins when it is newer: she listened on another device. Never over a position it has not received. */
+export function latestHubProgress(local: HubProgress, server: { slide: number; ms: number; seen: number; revision: number } | null): HubProgress {
+  if (!server) return local;
+  const seen = Math.max(local.seen, server.seen);
+  if (local.unsaved || server.revision <= (local.revision ?? 0)) return { ...local, seen };
+  return { ...local, slide: server.slide, ms: server.ms, revision: server.revision, seen };
 }
 export function saveHubProgress(id: string, value: HubProgress, quizRevision?: string) {
   try { localStorage.setItem(key(id), JSON.stringify({ ...value, quizRevision })); } catch { /* private mode: keep it for this visit */ }

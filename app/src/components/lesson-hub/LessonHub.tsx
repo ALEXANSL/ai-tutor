@@ -8,9 +8,11 @@ import { LessonVoicePanel } from "@/components/voice/LessonVoicePanel";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 import type { HubStorage } from "@/lib/lesson-hub/contracts";
 import { hubAvailability } from "@/lib/lesson-hub/policy";
-import { hubView, readHubProgress, saveHubProgress, type HubProgress, type HubView } from "@/lib/lesson-hub";
+import { hubView, latestHubProgress, readHubProgress, saveHubProgress, type HubProgress, type HubView } from "@/lib/lesson-hub";
 import { subjectBrand } from "@/lib/subject-brand";
 import type { LessonHubData } from "@/server/lesson-hub/load";
+import type { ResumePoint } from "@/server/lesson-hub/playback";
+import { createPlaybackSync, type SyncState } from "./playbackSync";
 import { Mission } from "./Mission";
 import { HubTile, type TileState } from "./HubTile";
 import { ModuleBoundary } from "./ModuleBoundary";
@@ -35,8 +37,10 @@ export interface LessonHubProps {
   id: string; version: number; title: string; subject: { id: string; name: string };
   slides: { narration: string; heading: string | null }[];
   data: LessonHubData; storage: HubStorage;
+  /** The position saved on the server, null when there is none or it cannot be read. */
+  resume?: ResumePoint | null;
 }
-export function LessonHub({ id, version, title, subject, slides, data, storage }: LessonHubProps) {
+export function LessonHub({ id, version, title, subject, slides, data, storage, resume = null }: LessonHubProps) {
   const requested = hubView(useSearchParams().get("view"));
   const available = hubAvailability(data);
   const tiles = (Object.keys(TITLES) as HubView[]).filter(view => available[view]);
@@ -45,7 +49,9 @@ export function LessonHub({ id, version, title, subject, slides, data, storage }
   const view: HubView | null = single ? "lesson" : requested && available[requested] ? requested : null;
   // localStorage exists only in the browser: the server render shows a lesson that has not been started.
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
-  const saved = useMemo(() => inBrowser ? readHubProgress(storage.progressKey, slides.length, storage.quizRevision) : null, [inBrowser, storage, slides.length]);
+  const stored = () => latestHubProgress(readHubProgress(storage.progressKey, slides.length, storage.quizRevision), resume);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit: later changes come from this screen
+  const saved = useMemo(() => inBrowser ? stored() : null, [inBrowser, storage, slides.length]);
   const [changed, setProgress] = useState<HubProgress | null>(null);
   const progress = changed ?? saved;
   const [finished, setFinished] = useState(false);
@@ -73,8 +79,17 @@ export function LessonHub({ id, version, title, subject, slides, data, storage }
     return () => document.removeEventListener("keydown", onKey);
   }, [view, single]);
   function update(change: (current: HubProgress) => HubProgress) {
-    setProgress(current => { const next = change(current ?? readHubProgress(storage.progressKey, slides.length, storage.quizRevision)); saveHubProgress(storage.progressKey, next, storage.quizRevision); return next; });
+    setProgress(current => { const next = change(current ?? saved ?? stored()); saveHubProgress(storage.progressKey, next, storage.quizRevision); return next; });
   }
+  // Child Hub T7: the position and what was played also go to the server, for her other devices.
+  const [offline, setOffline] = useState(false);
+  const synced = useRef<(state: SyncState) => void>(() => {});
+  useEffect(() => { synced.current = state => {
+    setOffline(state.status !== "saved");
+    if (state.status === "saved") update(current => ({ ...current, unsaved: false, revision: state.revision }));
+  }; });
+  const [sync] = useState(() => createPlaybackSync(id, storage.contentVersion, state => synced.current(state)));
+  useEffect(() => { const retry = () => sync.retry(); window.addEventListener("online", retry); return () => window.removeEventListener("online", retry); }, [sync]);
   function open(next: HubView) {
     silence(); setFinished(false);
     const url = `${window.location.pathname}?view=${next}`;
@@ -133,9 +148,11 @@ export function LessonHub({ id, version, title, subject, slides, data, storage }
         <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
         {single && data.lesson && <Link href={data.lesson.href} className={chip}>📖 Текст уроку</Link>}
         {/* The saved slide is known only in the browser: the player waits for it instead of jumping. */}
-        {progress && <DeckPlayer id={id} version={version} scripts={slides.map(item => item.narration)} start={progress.slide}
-          onSlide={index => { setFinished(false); update(current => ({ ...current, slide: index, seen: Math.max(current.seen, index + 1) })); }}
-          onFinished={() => { update(current => ({ ...current, slide: 0 })); setFinished(true); }} />}
+        {progress && <DeckPlayer id={id} version={version} scripts={slides.map(item => item.narration)} start={progress.slide} startMs={progress.ms}
+          onPlayback={heard => { update(current => ({ ...current, slide: heard.slide, ms: Math.round(heard.toMs), unsaved: true })); sync.push(heard); }}
+          onSlide={index => { setFinished(false); update(current => ({ ...current, slide: index, ms: index === current.slide ? current.ms : 0, seen: Math.max(current.seen, index + 1) })); }}
+          onFinished={() => { update(current => ({ ...current, slide: 0, ms: 0 })); setFinished(true); }} />}
+        {offline && <p role="status" className="text-center text-sm font-bold text-muted">Місце в уроці поки збережено лише на цьому пристрої.</p>}
         {finished && !single && <div role="status" className="flex flex-wrap items-center gap-3 rounded-3xl bg-secondary/20 p-4"><Vohnyk mood="joy" sparks={false} className="h-14 w-14" /><strong className="grow">Урок переглянуто!</strong>
           {available.mission && <button type="button" onClick={() => open("mission")} className="min-h-12 rounded-full bg-primary px-5 font-bold text-white">Місія Вогника →</button>}
           <button type="button" onClick={close} className={chip}>До плиток</button></div>}

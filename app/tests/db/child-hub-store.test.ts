@@ -4,8 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { forFamily } from "@/server/db/family-scope";
-import { applyPlayback, carryOver, coveredMs, type Playback } from "@/lib/lesson-hub/coverage";
+import { applyPlayback, carryOver, coveredMs, type HubState } from "@/lib/lesson-hub/coverage";
 import { newSlot, skip, type SlotState } from "@/lib/lesson-hub/quiz";
+import { openPlayback, recordPlayback, resumePoint } from "@/server/lesson-hub/playback";
 import { readProgress, readRound, recordStep, updateProgress, type HubOwner, type RoundStep } from "@/server/lesson-hub/store";
 import { asRole, connect, createAuthUser, defaults, errorCode } from "./helpers";
 
@@ -53,9 +54,12 @@ function client(rowLimit = 1000): SupabaseClient {
 const scope = (owner: HubOwner) => forFamily(owner.familyId, client());
 
 const segments = [{ id: "s:0", durationMs: 100_000 }];
-const start = (sessionId: string): Playback => ({ sessionId, sessions: {}, segmentId: "s:0", positionMs: 0, covered: {} });
+const start = (sessionId: string): HubState => ({ playback: { sessionId, sessions: {}, segmentId: "s:0", positionMs: 0, covered: {} }, segments, clocks: {} });
 const listen = (owner: HubOwner, sessionId: string, sequence: number, fromMs: number, toMs: number, version = V1) =>
-  updateProgress(owner, version, current => applyPlayback(current ?? start(sessionId), { sessionId, sequence, segmentId: "s:0", fromMs, toMs, rate: 1 }, segments, 60_000), scope(owner));
+  updateProgress(owner, version, current => {
+    const state = current ?? start(sessionId), playback = applyPlayback(state.playback, { sessionId, sequence, segmentId: "s:0", fromMs, toMs, rate: 1 }, segments, 60_000);
+    return playback === state.playback ? state : { ...state, playback };
+  }, scope(owner));
 
 const step = (over: Partial<RoundStep> = {}): RoundStep => ({ requestId: randomUUID(), slotId: "one", questionId: "q1", action: "answer", optionId: "a", ...over });
 const wrong = (state: SlotState = newSlot) => ({ correct: false, state: { ...state, attempted: true, misses: state.misses + 1 } });
@@ -118,14 +122,14 @@ describe("progress (Q06, Q35)", () => {
     await Promise.all([listen(child, "t1", 2, 10_000, 20_000), listen(child, "t2", 1, 50_000, 60_000)]);
     const { current } = await readProgress(child, V1, scope(child));
     expect(current?.revision).toBe(3);
-    expect(coveredMs(current!.state.covered, segments)).toBe(30_000);
-    expect(current!.state.positionMs).toBe(20_000);
+    expect(coveredMs(current!.state.playback.covered, segments)).toBe(30_000);
+    expect(current!.state.playback.positionMs).toBe(20_000);
   });
 
   it("survives two first saves and writes nothing for a repeated event", async () => {
     await Promise.all([listen(child, "t1", 1, 0, 10_000), listen(child, "t2", 1, 20_000, 30_000)]);
     const before = (await readProgress(child, V1, scope(child))).current!;
-    expect(coveredMs(before.state.covered, segments)).toBe(20_000);
+    expect(coveredMs(before.state.playback.covered, segments)).toBe(20_000);
     await listen(child, "t1", 1, 0, 10_000);
     expect((await readProgress(child, V1, scope(child))).current).toEqual(before);
   });
@@ -133,10 +137,62 @@ describe("progress (Q06, Q35)", () => {
   it("starts a new version from the earlier one and leaves the old row as it was", async () => {
     await listen(child, "t1", 1, 0, 10_000);
     const old = (await readProgress(child, V1, scope(child))).current!;
-    await updateProgress(child, V2, (current, earlier) => current ?? carryOver(earlier!.state, segments, segments), scope(child));
+    await updateProgress(child, V2, (current, earlier) => current ?? { ...earlier!.state, playback: carryOver(earlier!.state.playback, segments, segments) }, scope(child));
     const { current, earlier } = await readProgress(child, V2, scope(child));
     expect(current).toMatchObject({ contentVersion: V2, revision: 1, state: old.state });
     expect(earlier).toEqual(old);
+  });
+});
+
+describe("listening sessions (Q04, Q06, Q35)", () => {
+  const ids = ["a:0", "b:0"], lengths = async () => [100, 50];
+  const open = (now: number, version = V1, list = ids) => openPlayback(child, version, list, lengths, now, scope(child));
+  const played = (sequence: number, fromMs: number, toMs: number, slide = 0) => ({ sequence, slide, fromMs, toMs, rate: 1 });
+  const read = (version = V1) => readProgress(child, version, scope(child));
+  const total = async () => { const { state } = (await read()).current!; return coveredMs(state.playback.covered, state.segments); };
+
+  it("counts 0–40, a repeat of 20–40 and a jump to 90–100 as 50 seconds", async () => {
+    const { sessionId } = await open(0);
+    const send = (now: number, ...list: ReturnType<typeof played>[]) => recordPlayback(child, V1, sessionId, list, now, scope(child));
+    await send(40_000, played(1, 0, 40_000));
+    await send(60_000, played(2, 20_000, 40_000));
+    await send(70_000, played(3, 90_000, 100_000));
+    expect(await total()).toBe(50_000);
+    // The same message again, much later: neither the coverage nor the clock moves.
+    const before = (await read()).current;
+    expect(await send(500_000, played(3, 90_000, 100_000))).toEqual({ status: "ok", revision: before!.revision, current: true });
+    expect((await read()).current).toEqual(before);
+    expect(resumePoint(await read(), ids)).toEqual({ slide: 1, ms: 0, seen: 1, revision: before!.revision });
+  });
+
+  it("keeps everything heard without a network and shares the real time between the pieces", async () => {
+    const { sessionId } = await open(0);
+    await recordPlayback(child, V1, sessionId, [played(1, 0, 10_000), played(2, 10_000, 20_000), played(3, 20_000, 30_000)], 30_000, scope(child));
+    expect(await total()).toBe(30_000);
+    // Thirty more seconds of audio cannot fit into one second.
+    await recordPlayback(child, V1, sessionId, [played(4, 30_000, 60_000), played(5, 60_000, 90_000)], 31_000, scope(child));
+    expect(await total()).toBeLessThanOrEqual(33_000);
+  });
+
+  it("does not let an old tab move the place, and refuses a session nobody opened", async () => {
+    const old = await open(0), fresh = await open(5_000);
+    await recordPlayback(child, V1, fresh.sessionId, [played(1, 0, 20_000)], 25_000, scope(child));
+    expect(await recordPlayback(child, V1, old.sessionId, [played(1, 50_000, 60_000)], 30_000, scope(child))).toMatchObject({ status: "ok", current: false });
+    expect((await read()).current!.state.playback.positionMs).toBe(20_000);
+    expect(await total()).toBe(30_000);
+    expect(await recordPlayback(child, V1, randomUUID(), [played(1, 0, 10_000)], 40_000, scope(child))).toEqual({ status: "unknown" });
+    expect(await recordPlayback(parent, V1, fresh.sessionId, [played(2, 0, 10_000)], 40_000, scope(parent))).toEqual({ status: "unknown" });
+  });
+
+  it("continues on the unchanged slide after the lesson was published again", async () => {
+    const { sessionId } = await open(0);
+    await recordPlayback(child, V1, sessionId, [played(1, 0, 20_000, 1)], 20_000, scope(child));
+    const list = ["new:0", "a:0", "b:0"];
+    expect(resumePoint(await read(V2), list)).toEqual({ slide: 2, ms: 20_000, seen: 3, revision: 0 });
+    await openPlayback(child, V2, list, async () => [10, 100, 50], 30_000, scope(child));
+    const { current } = await read(V2);
+    expect(current!.state.playback).toMatchObject({ segmentId: "b:0", positionMs: 20_000 });
+    expect(coveredMs(current!.state.playback.covered, current!.state.segments)).toBe(20_000);
   });
 });
 
