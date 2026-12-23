@@ -30,8 +30,8 @@ export async function accessibleDeck(id: string, preview: boolean, opts: { cache
   const { familyId, ctx } = preview ? await requireParentAccess() : await requireLessonAccess();
   if (preview) {
     const deck = await getDeck(familyId, id);
-    return deck ? { familyId, deck, appUserId: ctx.appUserId } : null;
+    return deck ? { familyId, deck, appUserId: ctx.appUserId, role: ctx.role } : null;
   }
   const deck = opts.cached ? await childDecks.get(`${familyId}:${id}`, () => childDeck(familyId, id)) : await childDeck(familyId, id);
-  return deck ? { familyId, deck, appUserId: ctx.appUserId } : null;
+  return deck ? { familyId, deck, appUserId: ctx.appUserId, role: ctx.role } : null;
 }

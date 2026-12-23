@@ -15,6 +15,14 @@ export interface Playback {
   /** Stored as disjoint, sorted ranges per segment. */
   covered: Readonly<Record<string, readonly Range[]>>;
 }
+/** What the database keeps for one viewer and lesson version. */
+export interface HubState {
+  playback: Playback;
+  /** The slides in order with their measured lengths. */
+  segments: readonly Segment[];
+  /** Server time of the last accepted message of every open session. */
+  clocks: Readonly<Record<string, number>>;
+}
 export interface PlaybackEvent {
   sessionId: string;
   sequence: number;

@@ -16,21 +16,34 @@ export interface LessonHubData {
   homework: { ownHref: string; items: HubHomework[] } | null;
 }
 
+async function deckLink(familyId: string, deck: NarratedDeck) {
+  if (!deck.topicId || isAdultDeck(deck) || isNewsDeck(deck)) return null;
+  const topics = await deckLessonOptions(familyId, deck.subjectId);
+  const option = topics.find(topic => topic.id === deck.topicId);
+  if (!option) return null;
+  const link = await lessonLinkFromHref(familyId, option.href);
+  return { option, topics, link: link?.subjectId === deck.subjectId ? link : null };
+}
+
+/** The ready questions of the presentation's topic, without their keys. Throws when they cannot be read. */
+export async function deckQuestions(familyId: string, deck: NarratedDeck): Promise<CourseV2QuestionView[]> {
+  return (await deckLink(familyId, deck))?.link?.questions ?? [];
+}
+
 /** Everything around the presentation is optional: whatever cannot be loaded is simply not offered, the lesson itself always opens. */
 export async function loadLessonHub(familyId: string, id: string, deck: NarratedDeck): Promise<LessonHubData> {
   const empty: LessonHubData = { lesson: null, questions: [], dialogue: null, homework: null };
-  if (!deck.topicId || isAdultDeck(deck) || isNewsDeck(deck)) return empty;
   try {
-    const option = (await deckLessonOptions(familyId, deck.subjectId)).find(topic => topic.id === deck.topicId);
-    if (!option) return empty;
+    const found = await deckLink(familyId, deck);
+    if (!found) return empty;
+    const { option, topics, link } = found;
     const lesson = { href: option.href, title: option.title };
-    const link = await lessonLinkFromHref(familyId, option.href);
-    if (!link || link.subjectId !== deck.subjectId) return { ...empty, lesson };
+    if (!link) return { ...empty, lesson };
     if (!link.topicId) return { ...empty, lesson, questions: link.questions };
     const ownHref = `${homeworkHref(link.target)}&deck=${id}`;
     const items = await voiceActor(familyId)
       .then(actor => listSchoolEntries(familyId, actor.child.id))
-      .then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref))
+      .then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref, { topicId: option.id, topics }))
       .catch(() => []);
     return { lesson, questions: link.questions, dialogue: { target: link.target, subjectId: link.subjectId, topicId: link.topicId }, homework: { ownHref, items } };
   } catch (error) {

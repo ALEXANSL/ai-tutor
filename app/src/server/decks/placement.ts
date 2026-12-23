@@ -27,6 +27,6 @@ export async function deckLessonOptions(family: string, subjectId: string) {
   const replaced = new Set(revisions.flatMap(p => p.lessons.map(l => l.topicId)));
   return (subject?.topics ?? []).filter(t => importedLessonHref(t) && !replaced.has(t.id)).map(t => {
     const revision = revisions.find(p => p.baseTopicId === t.id)?.lessons[0];
-    return { id: t.id, title: t.title, href: revision ? `/literature-v3/${revision.id}` : importedLessonHref(t)! };
+    return { id: t.id, title: t.title, pageFrom: t.pageFrom, pageTo: t.pageTo, href: revision ? `/literature-v3/${revision.id}` : importedLessonHref(t)! };
   });
 }

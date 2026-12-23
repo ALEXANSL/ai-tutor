@@ -13,6 +13,8 @@ const command = z.discriminatedUnion("kind", [
   z.strictObject({ ...base, kind: z.literal("accept") }),
   z.strictObject({ ...base, kind: z.literal("start") }),
   z.strictObject({ ...base, kind: z.literal("release"), reason: instruction }),
+  z.strictObject({ ...base, kind: z.literal("revoke"), reason: instruction }),
+  z.strictObject({ ...base, kind: z.literal("confirmStop"), reason: instruction }),
   z.strictObject({ ...base, kind: z.literal("submit"), pr: z.int().positive() }),
   z.strictObject({ ...base, kind: z.literal("verify") }),
   z.strictObject({ ...base, kind: z.literal("revise"), instruction, reason: instruction }),
@@ -27,11 +29,13 @@ type State = {
   owner?: z.infer<typeof worker>;
   instruction?: string;
   pr?: number;
+  stopPending?: z.infer<typeof worker>;
 };
 const empty: State = { phase: "empty", revision: 0 };
 
 function transition(s: State, { actor, command: c }: Entry): State | null {
   const parent = actor === "parent";
+  if (s.stopPending && c.kind !== "confirmStop") return null;
   switch (c.kind) {
     case "create":
       return parent && s.phase === "empty" ? { phase: "assigned", instruction: c.instruction, revision: 1 } : null;
@@ -44,6 +48,12 @@ function transition(s: State, { actor, command: c }: Entry): State | null {
     case "release":
       // Only the current worker can acknowledge it has stopped.
       return actor === s.owner && (s.phase === "accepted" || s.phase === "running")
+        ? { phase: "assigned", revision: s.revision, instruction: s.instruction } : null;
+    case "revoke":
+      return parent && s.owner && (s.phase === "accepted" || s.phase === "running")
+        ? { phase: "assigned", revision: s.revision, instruction: s.instruction, stopPending: s.owner } : null;
+    case "confirmStop":
+      return parent && s.phase === "assigned" && s.stopPending
         ? { phase: "assigned", revision: s.revision, instruction: s.instruction } : null;
     case "submit":
       return actor === s.owner && s.phase === "running" ? { ...s, phase: "review", pr: c.pr } : null;
@@ -73,10 +83,10 @@ export async function readAssignment(store: AssignmentStore) {
   let state = empty;
   for (const [index, e] of parsed.data.events.entries()) {
     const next = transition(state, e);
-    if (!next || e.seq !== index + 1 || e.command.expected !== index || seen.has(e.command.requestId)) {
+    if (!next || e.seq !== index + 1 || e.command.expected !== index || seen.has(e.command.requestId.toLowerCase())) {
       throw Error("invalid_history");
     }
-    seen.add(e.command.requestId);
+    seen.add(e.command.requestId.toLowerCase());
     state = next;
   }
   return { ...parsed.data, state };
@@ -86,24 +96,34 @@ export async function readAssignment(store: AssignmentStore) {
 export async function applyAssignment(store: AssignmentStore, actor: Actor, body: unknown) {
   actorSchema.parse(actor);
   const c = command.parse(body);
+  c.requestId = c.requestId.toLowerCase();
   const current = await readAssignment(store);
   function conflict(latest: typeof current) {
-    const old = latest.events.find(e => e.command.requestId === c.requestId);
+    const old = latest.events.find(e => e.command.requestId.toLowerCase() === c.requestId);
     if (!old) return { status: "stale" as const, latest };
-    if (old.actor !== actor || JSON.stringify(old.command) !== JSON.stringify(c)) {
+    if (old.actor !== actor || JSON.stringify({ ...old.command, requestId: c.requestId }) !== JSON.stringify(c)) {
       return { status: "key_conflict" as const, latest };
     }
     return { status: "replayed" as const, seq: old.seq, latest };
   }
-  if (c.expected !== current.version || current.events.some(e => e.command.requestId === c.requestId)) {
+  if (c.expected !== current.version || current.events.some(e => e.command.requestId.toLowerCase() === c.requestId)) {
     return conflict(current);
   }
   if (current.version >= limit) return { status: "history_full" as const, latest: current };
   const event = { seq: current.version + 1, at: new Date().toISOString(), actor, command: c };
   const state = transition(current.state, event);
   if (!state) return { status: "blocked" as const, latest: current };
+  // Preserve room for start, submit and verify (or revoke + confirmStop).
+  const reserve = { empty: 0, assigned: 0, delivered: 4, accepted: 3, running: 2, review: 1, verified: 0 };
+  if (event.seq + (state.stopPending ? 1 : reserve[state.phase]) > limit) {
+    return { status: "history_full" as const, latest: current };
+  }
   const next = { version: event.seq, events: [...current.events, event] };
-  if (!await store.commit(current.version, next)) return conflict(await readAssignment(store));
+  if (!await store.commit(current.version, next)) {
+    const latest = await readAssignment(store);
+    if (!latest.version && !current.version) return { status: "id_unavailable" as const, latest };
+    return conflict(latest);
+  }
   return { status: "applied" as const, seq: event.seq, latest: { ...next, state } };
 }
 

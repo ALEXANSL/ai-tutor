@@ -1,7 +1,7 @@
 import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { forFamily, type FamilyScope } from "@/server/db/family-scope";
-import type { Playback } from "@/lib/lesson-hub/coverage";
+import type { HubState } from "@/lib/lesson-hub/coverage";
 import type { SlotState, SlotStates } from "@/lib/lesson-hub/quiz";
 
 /** Child Hub T5. `familyId` and `appUserId` come from the session and `deckId` from
@@ -22,20 +22,20 @@ const scopeOf = (owner: HubOwner, scope?: FamilyScope) => {
   return scope ?? forFamily(owner.familyId);
 };
 
-export interface StoredProgress { contentVersion: string; state: Playback; revision: number }
+export interface StoredProgress { contentVersion: string; state: HubState; revision: number }
 
 /** This version's progress, or the latest one of an earlier version to carry over from. */
 export async function readProgress(owner: HubOwner, contentVersion: string, scope?: FamilyScope): Promise<{ current: StoredProgress | null; earlier: StoredProgress | null }> {
   const { data, error } = await scopeOf(owner, scope).select(PROGRESS, "content_version,state,revision")
     .eq("app_user_id", owner.appUserId).eq("deck_id", owner.deckId).order("updated_at", { ascending: false })
-    .returns<{ content_version: string; state: Playback; revision: number }[]>();
+    .returns<{ content_version: string; state: HubState; revision: number }[]>();
   if (error) fail("reading progress", error);
   const rows = (data ?? []).map(row => ({ contentVersion: row.content_version, state: row.state, revision: row.revision }));
   return { current: rows.find(row => row.contentVersion === contentVersion) ?? null, earlier: rows.find(row => row.contentVersion !== contentVersion) ?? null };
 }
 
 /** Null when somebody else has saved since `expectedRevision` (0 means "nothing is stored yet"). */
-async function saveProgress(owner: HubOwner, contentVersion: string, state: Playback, expectedRevision: number, scope?: FamilyScope): Promise<StoredProgress | null> {
+async function saveProgress(owner: HubOwner, contentVersion: string, state: HubState, expectedRevision: number, scope?: FamilyScope): Promise<StoredProgress | null> {
   const db = scopeOf(owner, scope);
   if (expectedRevision === 0) {
     const { error } = await db.insert(PROGRESS, { app_user_id: owner.appUserId, deck_id: owner.deckId, content_version: contentVersion, state });
@@ -52,7 +52,7 @@ async function saveProgress(owner: HubOwner, contentVersion: string, state: Play
 /** Applies a pure change to the newest state, again if another tab was faster. Returning the state it
  * was given (or null) writes nothing. */
 export async function updateProgress(owner: HubOwner, contentVersion: string,
-  change: (current: Playback | null, earlier: StoredProgress | null) => Playback | null, scope?: FamilyScope): Promise<StoredProgress | null> {
+  change: (current: HubState | null, earlier: StoredProgress | null) => HubState | null, scope?: FamilyScope): Promise<StoredProgress | null> {
   for (let i = 0; i < TRIES; i++) {
     const { current, earlier } = await readProgress(owner, contentVersion, scope);
     const next = change(current?.state ?? null, earlier);

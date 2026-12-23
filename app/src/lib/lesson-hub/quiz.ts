@@ -21,6 +21,14 @@ export const newSlot: SlotState = { onSpare: false, misses: 0, revealed: false, 
 
 const stateOf = (states: SlotStates, slotId: string) => states[slotId] ?? newSlot;
 
+/** `review`: she looked at the solution. `open`: tried, but neither solved nor put aside yet. */
+export type SlotStatus = "new" | "open" | "skipped" | "review" | "mastered";
+export function slotStatus(state: SlotState = newSlot): SlotStatus {
+  if (state.mastered) return "mastered";
+  if (state.skipped) return "skipped";
+  return state.revealed ? "review" : state.attempted ? "open" : "new";
+}
+
 export function currentQuestion<Q extends RoundQuestion>(slot: RoundSlot<Q>, state: SlotState): Q {
   return state.onSpare && slot.spare ? slot.spare : slot.question;
 }

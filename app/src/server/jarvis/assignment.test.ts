@@ -105,3 +105,41 @@ it("scopes the actual PostgREST requests and guards PATCH by version", async () 
   }
   expect(requests[1]!.searchParams.get("payload->>version")).toBe("eq.1");
 });
+
+it("revokes a lost worker without treating revocation as proof of an external stop", async () => {
+  const store = await delivered();
+  await applyAssignment(store, "claude", cmd(2, "accept"));
+  await applyAssignment(store, "claude", cmd(3, "start"));
+  const revoke = { ...cmd(4, "revoke"), reason: "Session expired" };
+  expect((await applyAssignment(store, "codex", revoke)).status).toBe("blocked");
+  expect((await applyAssignment(store, "parent", revoke)).latest.state).toMatchObject({ phase: "assigned", stopPending: "claude" });
+  expect((await applyAssignment(store, "parent", cmd(5, "deliver"))).status).toBe("blocked");
+  const stop = { ...cmd(5, "confirmStop"), reason: "Checked no outstanding job" };
+  expect((await applyAssignment(store, "claude", stop)).status).toBe("blocked");
+  await applyAssignment(store, "parent", stop);
+  await applyAssignment(store, "parent", cmd(6, "deliver"));
+  await applyAssignment(store, "codex", cmd(7, "accept"));
+  const late = await applyAssignment(store, "claude", { ...cmd(4, "submit"), pr: 123 });
+  expect(late).toMatchObject({ status: "stale", latest: { state: { owner: "codex" } } });
+});
+
+it("recognises mixed case requests and stops retries on unavailable IDs", async () => {
+  const store = memory();
+  const c = create();
+  await applyAssignment(store, "parent", c);
+  expect((await applyAssignment(store, "parent", { ...c, requestId: c.requestId.toUpperCase() })).status).toBe("replayed");
+  expect((await applyAssignment({ ...memory(), commit: async () => false }, "parent", c)).status).toBe("id_unavailable");
+});
+
+it("reserves the final four slots after delivery", async () => {
+  const store = memory();
+  const events = Array.from({ length: 251 }, (_, i) => ({
+    seq: i + 1, actor: "parent", at: new Date().toISOString(),
+    command: i ? { ...cmd(i, "revise"), instruction: "next", reason: "change" } : create(),
+  }));
+  const seeded = { ...store, commit: async () => true, read: async () => ({ version: events.length, events }) };
+  expect((await applyAssignment(seeded, "parent", cmd(251, "deliver"))).status).toBe("applied");
+  events.push({ seq: 252, actor: "parent", at: new Date().toISOString(),
+    command: { ...cmd(251, "revise"), instruction: "changed", reason: "new scope" } });
+  expect((await applyAssignment(seeded, "parent", cmd(252, "deliver"))).status).toBe("history_full");
+});

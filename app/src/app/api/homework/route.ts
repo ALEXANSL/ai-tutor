@@ -5,6 +5,7 @@ import { requireLessonAccess } from "@/server/auth/guards";
 import { voiceActor } from "@/server/voice/service";
 import { sameOrigin } from "@/server/voice/http";
 import { homeworkFormatSchema, homeworkView } from "@/lib/homework";
+import { exerciseSource, MISSING_CONDITION } from "@/lib/homework-condition";
 import { homeworkSource } from "@/server/homework/source";
 import { homeworkUploads, MAX_HOMEWORK_UPLOAD } from "@/server/homework/uploads";
 import { schoolAssignment, schoolAssignmentPrompt, attachSchoolWork } from "@/server/eschool/homework";
@@ -23,17 +24,27 @@ export async function POST(request: Request) {
     const actor = await voiceActor(familyId);
     const source = await homeworkSource(familyId, actor.child.id, value.target);
     if (value.pages.some(page => !source.pages.includes(page))) throw new Error("Вибрана сторінка недоступна в підручнику цього уроку.");
-    const existing = value.assignmentId ? null : await readHomework(familyId, actor.child.id, value.id);
+    const existing = await readHomework(familyId, actor.child.id, value.id);
     const assignmentId = value.assignmentId ?? existing?.assignmentId;
+    let condition = value.question, assignmentText: string | undefined;
     if (assignmentId) {
       value.assignmentId = assignmentId;
       const assignment = await schoolAssignment(familyId, actor.child.id, assignmentId, source.resolved.subjectId);
-      source.context += `\nАКТУАЛЬНЕ ЗАВДАННЯ ЗІ ЩОДЕННИКА:\n${schoolAssignmentPrompt(assignment)}`;
+      // A started work keeps its own condition even when the school has changed it since.
+      assignmentText = existing?.assignmentText ?? assignment.source.text;
+      const prompt = schoolAssignmentPrompt(assignment, assignmentText);
+      source.context += `\nАКТУАЛЬНЕ ЗАВДАННЯ ЗІ ЩОДЕННИКА:\n${prompt}`;
+      condition = value.question.replace(prompt.trim(), assignmentText);
     }
     const files = form.getAll("files");
     if (files.some(file => !(file instanceof File))) throw new Error("Неправильне вкладення.");
+    if (!existing && !files.length && !value.pages.length) {
+      const confirmed = exerciseSource(condition, source);
+      if (confirmed.status === "missing") throw new Error(MISSING_CONDITION);
+      if (confirmed.status === "pages") value.pages = confirmed.pages;
+    }
     const uploads = await homeworkUploads(files as File[]);
-    const result = await beginHomework(familyId, actor.child.id, value.id, source, { ...value, files: uploads.names });
+    const result = await beginHomework(familyId, actor.child.id, value.id, source, { ...value, assignmentText, files: uploads.names });
     if (result.started) after(async () => {
       if (value.assignmentId) await attachSchoolWork(familyId, actor.child.id, value.assignmentId, value.id, source.target).catch(() => {});
       await runHomework(familyId, actor.child.id, value.id, value.requestId, source, uploads);
