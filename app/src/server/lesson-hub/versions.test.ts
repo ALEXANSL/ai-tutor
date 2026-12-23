@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({ rows: [] as object[], error: null as object | null }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ select: () => ({ in: () => ({ returns: async () => ({ data: f.rows, error: f.error }) }) }) }) }) }));
-import { attemptInput, deckTargetSchema, positionInput } from "@/lib/lesson-hub/contracts";
+import { attemptInput, deckTargetSchema, playbackInput } from "@/lib/lesson-hub/contracts";
 import { checkHubRevision } from "@/lib/lesson-hub/policy";
 import { hubStorage, questionKeyRevision } from "./versions";
 
@@ -48,8 +48,9 @@ it("accepts identifiers and zero-based slides, never client-supplied context, ri
   const target = { kind: "deck", deckId: id, slide: 0 };
   expect(deckTargetSchema.safeParse(target).success).toBe(true);
   expect(deckTargetSchema.safeParse({ ...target, narration: "fake" }).success).toBe(false);
-  expect(positionInput.safeParse({ ...request, slide: 0 }).success).toBe(true);
-  expect(positionInput.safeParse({ ...request, slide: -1 }).success).toBe(false);
+  const played = (over: object = {}) => ({ kind: "played", contentVersion: current.contentVersion, sessionId: id, stretches: [{ sequence: 1, slide: 0, fromMs: 0, toMs: 5, rate: 1, ...over }] });
+  expect(playbackInput.safeParse(played()).success).toBe(true);
+  for (const bad of [{ slide: -1 }, { fromMs: 9 }, { rate: 0 }, { covered: 5 }]) expect(playbackInput.safeParse(played(bad)).success).toBe(false);
   const answer = { ...request, quizRevision: current.quizRevision, questionId: id, optionId: "a" };
   expect(attemptInput.safeParse(answer).success).toBe(true);
   for (const field of ["familyId", "childId", "lastTry", "correct", "points"]) {

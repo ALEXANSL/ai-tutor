@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ view: null as string | null, answer: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void } }));
+const f = vi.hoisted(() => ({ view: null as string | null, answer: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(f.view ? { view: f.view } : {}) }));
 vi.mock("@/app/actions/lesson-hub", () => ({ answerMissionAction: f.answer }));
 vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: (props: NonNullable<typeof f.player>) => { f.player = props; return <div>player</div>; } }));
@@ -94,4 +94,31 @@ it("keeps the alarm and the way back when one part breaks", () => {
   expect(box.textContent).toContain("Ця частина уроку зараз не відкрилася");
   expect(box.querySelector("[data-lesson-alarm]")).not.toBeNull();
   expect(box.textContent).toContain("До плиток");
+});
+
+it("continues where another device stopped, unless this one has something unsent", async () => {
+  const resume = { slide: 1, ms: 42_000, seen: 2, revision: 7 };
+  render("lesson", { ...props, resume });
+  expect(f.player).toMatchObject({ start: 1, startMs: 42_000 });
+  act(() => root.unmount()); root = createRoot(box);
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 0, seen: 1, ms: 9_000, unsaved: true }));
+  render("lesson", { ...props, resume });
+  expect(f.player).toMatchObject({ start: 0, startMs: 9_000 });
+  act(() => root.unmount()); root = createRoot(box);
+  // The browser's Back button may show an older copy of the page.
+  localStorage.setItem("lesson-hub:scoped", JSON.stringify({ slide: 0, seen: 1, ms: 9_000, revision: 8 }));
+  render("lesson", { ...props, resume });
+  expect(f.player).toMatchObject({ start: 0, startMs: 9_000 });
+});
+it("says when the place is kept only on this device, and saves it once the server answers", async () => {
+  const reply = (body: object) => new Response(JSON.stringify(body));
+  const send = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(reply({ status: "open", sessionId: "s", revision: 1 })).mockResolvedValueOnce(reply({ status: "ok", revision: 2, current: true }));
+  vi.stubGlobal("fetch", send);
+  render("lesson");
+  await act(async () => { f.player!.onPlayback({ slide: 1, fromMs: 0, toMs: 5_000, rate: 1 }); });
+  expect(box.textContent).toContain("лише на цьому пристрої");
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 1, ms: 5_000, unsaved: true });
+  await act(async () => { window.dispatchEvent(new Event("online")); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(box.textContent).not.toContain("лише на цьому пристрої");
+  expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 1, ms: 5_000, unsaved: false, revision: 2 });
 });
