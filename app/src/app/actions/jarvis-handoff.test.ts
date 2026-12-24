@@ -32,6 +32,7 @@ it("gives a right only within the offered limits", async () => {
   const terms = { mode: "report" as const, owners: ["codex" as const], days: 30, max: 5 };
   expect(await grantAction(id, null, { kind: "grant", terms })).toEqual({ status: "ok" });
   expect(m.change).toHaveBeenCalledWith("family", id, expect.any(Function));
+  expect(await grantAction(id, null, { kind: "decline" })).toEqual({ status: "ok" });
   m.change.mockClear();
   for (const bad of [{ ...terms, days: 3650 }, { ...terms, max: 1000 }, { ...terms, owners: [] }, { ...terms, owners: ["gemini"] }, { ...terms, mode: "ask" }, { ...terms, publish: true }]) {
     expect((await grantAction(id, null, { kind: "grant", terms: bad } as never)).status).toBe("error");

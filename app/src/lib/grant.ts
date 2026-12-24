@@ -30,12 +30,14 @@ export function grantState(g: Grant, now: Date): GrantState {
 }
 
 export class StaleGrantError extends Error {}
-export type GrantChange = { kind: "grant"; terms: GrantTerms } | { kind: "resume" } | { kind: "pause" } | { kind: "revoke" };
+export type GrantChange = { kind: "grant"; terms: GrantTerms } | { kind: "resume" } | { kind: "pause" } | { kind: "revoke" } | { kind: "decline" };
 
 /** Taking a right away always works, also from an old page. Giving one needs the current version. */
 export function changeGrant(s: BrainstormSession, change: GrantChange, seen: string | null, now: Date): BrainstormSession {
   const g = s.acceptGrant, at = now.toISOString();
   if (change.kind === "revoke") return { ...s, acceptGrant: undefined };
+  // "Leave as is": gives and takes nothing, only stops the proposal.
+  if (change.kind === "decline") return { ...s, grantDeclined: at };
   if (change.kind === "pause") return g ? { ...s, acceptGrant: { ...g, at, paused: true } } : s;
   if ((g?.at ?? null) !== seen) throw new StaleGrantError("Дозвіл уже змінився. Перевір його й спробуй ще раз.");
   if (s.private) throw new Error("Це приватна розмова.");

@@ -186,6 +186,8 @@ export interface BrainstormSession {
   handoffs?: { plan: string; task: string; title: string; owner: DevOwner }[];
   /** JARVIS M3: the parent lets results of this plan's tasks be accepted without asking (`lib/grant.ts`). */
   acceptGrant?: Grant;
+  /** When the parent last answered a proposal of this right with "leave as is". */
+  grantDeclined?: string;
   /** JARVIS: ideas the parent put off until a day. */
   ideas?: DeferredIdea[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
