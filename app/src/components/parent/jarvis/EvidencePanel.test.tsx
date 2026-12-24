@@ -11,7 +11,8 @@ import { EvidencePanel, type EvidenceSource, type EvidenceView } from "./Evidenc
 const scope = { familyId: "family", ownerId: "owner", projectId: "course", caseId: "case" };
 const record = (itemId: string, changes: Partial<MemoryRecord> = {}): MemoryRecord => ({
   ...scope, roomId: "plan", fragmentId: "msg", sourceVersion: 3, itemId, revision: 1, kind: "decision",
-  author: "owner", channel: "text", final: true, state: "current", at: "2026-12-20T22:30:00Z", text: `Текст ${itemId}`, ...changes,
+  author: "owner", channel: "text", final: true, state: "current", at: "2026-12-20T22:30:00Z", text: `Текст ${itemId}`,
+  ...(changes.kind === "approval" ? { approval: "pending" as const } : {}), ...changes,
 });
 const rows = [
   record("format", { text: "Курс із коротких уроків" }),
@@ -19,7 +20,8 @@ const rows = [
 ];
 const read = (list: MemoryRecord[], changes: Partial<MemoryAccess> = {}) => readMemory({
   ...scope, role: "parent", privateMode: false, grants: [{ roomId: "plan", fragmentId: "msg", sourceVersion: 3 }],
-  revisions: new Map(list.map(r => [r.itemId, r.revision])), ...changes,
+  revisions: new Map(list.map(r => [r.itemId, r.revision])),
+  ownerRevisions: new Map(list.filter(r => r.author === "owner").map(r => [r.itemId, r.revision])), ...changes,
 }, list);
 const plan: EvidenceSource = { roomId: "plan", label: "План курсу", state: "current", href: "/parent/brainstorm/plan" };
 const ready = (list = rows, sources = [plan], changes: Partial<MemoryAccess> = {}): EvidenceView =>
@@ -87,18 +89,30 @@ it("never calls the queue empty when a source is unavailable, stale or in confli
   expect(missing).toContain("Недоступні джерела: План курсу");
   const stale = html(ready([], [{ ...plan, state: "stale", checkedAt: "2026-12-20T22:30:00Z" }]));
   expect(stale).toContain("План курсу (дані на 21 грудня 2026");
-  const conflict = html(ready([record("script", { kind: "approval" }), record("script", { kind: "approval", text: "Інша версія" })]));
+  const conflict = html(ready([record("script", { kind: "approval", author: "agent" }), record("script", { kind: "approval", author: "agent", text: "Інша версія" })]));
   expect(conflict).toContain("Записів із суперечливими версіями: 1");
   expect(conflict).not.toContain("Інша версія");
-  for (const out of [missing, stale, conflict]) {
+  const hidden = html(ready([record("script", { kind: "approval", author: "agent", at: "колись" })]));
+  expect(hidden).toContain("Записів, які зараз не вдається показати: 1");
+  for (const out of [missing, stale, conflict, hidden]) {
     expect(out).toContain("Показано не все");
     expect(out).not.toContain(clean);
   }
 });
 it("keeps private mode and a failed read apart from an empty case", () => {
-  expect(html({ kind: "private" })).toContain("Пам’ять у ній не використовується");
-  expect(html({ kind: "failed" })).toContain("Не вдалося прочитати пам’ять");
-  for (const kind of ["private", "failed"] as const) expect(html({ kind })).not.toContain("На погодження");
+  const closed = ready(rows, [plan], { privateMode: true });
+  expect(html(closed)).toContain("Пам’ять у ній не використовується");
+  const failures: EvidenceView[] = [{ kind: "failed" }, ready(rows, [plan], { role: "child" })];
+  for (const view of failures) expect(html(view)).toContain("Не вдалося прочитати пам’ять");
+  for (const view of [closed, ...failures]) expect(html(view)).not.toContain("На погодження");
+});
+it("moves an answered request out of the queue and shows its status", async () => {
+  await show(ready([record("script", { kind: "approval", approval: "returned", text: "Скоротити сценарій" })]));
+  const [queue, evidence] = [...host.querySelectorAll("section")];
+  expect(queue!.textContent).toContain("На погодження: 0");
+  expect(evidence!.textContent).toContain("Повернуто на доопрацювання");
+  await click(card("Скоротити"));
+  expect(host.querySelector("dialog")!.textContent).toContain("СтанПовернуто на доопрацювання");
 });
 it("links only to addresses inside the cabinet and escapes record text", async () => {
   for (const href of ["javascript:alert(1)", "https://example.com/parent/", "//example.com", undefined]) {

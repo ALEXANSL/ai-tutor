@@ -2,10 +2,9 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Panel } from "@/app/parent/ui";
-import type { readMemory } from "@/server/jarvis/memory";
+import type { ApprovalStatus, MemoryResult } from "@/server/jarvis/memory";
 
-type Memory = ReturnType<typeof readMemory>;
-type Evidence = Memory["items"][number];
+type Evidence = MemoryResult["items"][number];
 export type EvidenceSource = {
   roomId: string;
   label: string;
@@ -16,12 +15,14 @@ export type EvidenceSource = {
 };
 /** Built on the server after requireParentAccess(). An empty result and a failed read are different states. */
 export type EvidenceView =
-  | { kind: "private" }
   | { kind: "failed" }
-  | { kind: "ready"; memory: Memory; sources: readonly EvidenceSource[] };
+  | { kind: "ready"; memory: MemoryResult; sources: readonly EvidenceSource[] };
 
 const KIND: Record<Evidence["kind"], string> = {
   decision: "Рішення", approval: "Запит на погодження", question: "Відкрите питання", proposal: "Пропозиція",
+};
+const STATUS: Record<ApprovalStatus, string> = {
+  pending: "Чекає на тебе", approved: "Погоджено", returned: "Повернуто на доопрацювання", deferred: "Відкладено",
 };
 const AUTHOR: Record<Evidence["author"], string> = { owner: "ти", agent: "ШІ-агент" };
 const idOf = (e: Evidence) => JSON.stringify([e.itemId, e.revision]);
@@ -39,8 +40,9 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
   const titleId = useId();
   const memory = view.kind === "ready" ? view.memory : null;
   const sources = view.kind === "ready" ? view.sources : [];
-  const approvals = memory?.approvals ?? [];
-  const evidence = (memory?.items ?? []).filter(e => e.kind !== "approval");
+  // Only unanswered requests wait for the parent; answered ones are evidence.
+  const approvals = (memory?.approvals ?? []).filter(e => e.approval === "pending");
+  const evidence = (memory?.items ?? []).filter(e => e.approval !== "pending");
   // Looked up again on every render: a record that is no longer readable closes itself.
   const open = selected ? [...approvals, ...evidence].find(e => idOf(e) === selected) : undefined;
   const isOpen = Boolean(open);
@@ -50,17 +52,18 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
     if (!isOpen && node?.open) node.close();
   }, [isOpen]);
 
-  if (view.kind === "private") {
+  if (view.kind === "ready" && view.memory.status === "private") {
     return <Panel title="Пам’ять справи"><p role="status">Це приватна розмова. Пам’ять у ній не використовується.</p></Panel>;
   }
-  if (view.kind === "failed") {
+  if (view.kind === "failed" || view.memory.status !== "ready") {
     return <Panel title="Пам’ять справи"><p role="alert">Не вдалося прочитати пам’ять. Запити на погодження могли залишитися непоказаними. Онови сторінку.</p></Panel>;
   }
 
   const missing = sources.filter(s => s.state === "unavailable");
   const stale = sources.filter(s => s.state === "stale");
   const conflicts = view.memory.conflicts.length;
-  const complete = !missing.length && !stale.length && !conflicts;
+  const { unavailable } = view.memory;
+  const complete = !missing.length && !stale.length && !conflicts && !unavailable;
   const source = open && sources.find(s => s.roomId === open.roomId);
   const names = (list: readonly EvidenceSource[]) => list.map(s => {
     const at = when(s.checkedAt, timeZone);
@@ -72,7 +75,7 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
         <li key={idOf(e)} className="border-t border-p-line first:border-t-0">
           <button type="button" aria-haspopup="dialog" onClick={() => setSelected(idOf(e))} className="block min-h-11 w-full py-3 text-left hover:text-p-primary">
             <span className="line-clamp-3 font-semibold wrap-anywhere">{e.text}</span>
-            <span className="mt-1 block text-[13px] text-p-muted">{KIND[e.kind]} · {AUTHOR[e.author]} · {when(e.at, timeZone)}</span>
+            <span className="mt-1 block text-[13px] text-p-muted">{KIND[e.kind]}{e.approval && e.approval !== "pending" ? ` · ${STATUS[e.approval]}` : ""} · {AUTHOR[e.author]} · {when(e.at, timeZone)}</span>
           </button>
         </li>
       ))}
@@ -86,6 +89,7 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
           <p className="font-bold">⚠ Показано не все</p>
           {missing.length > 0 && <p>Недоступні джерела: {names(missing)}.</p>}
           {stale.length > 0 && <p>Давно не оновлювались: {names(stale)}.</p>}
+          {unavailable > 0 && <p>Записів, які зараз не вдається показати: {unavailable}. Серед них може бути запит на погодження.</p>}
           {conflicts > 0 && <p>Записів із суперечливими версіями: {conflicts}. Їх приховано, доки не з’явиться нова версія.</p>}
         </div>
       )}
@@ -113,6 +117,7 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
             </header>
             <p className="text-[15px] whitespace-pre-wrap wrap-anywhere">{open.text}</p>
             <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-p-line pt-4 text-[15px] [&_dd]:wrap-anywhere [&_dt]:text-p-muted">
+              {open.approval && <><dt>Стан</dt><dd>{STATUS[open.approval]}</dd></>}
               <dt>Автор</dt><dd>{AUTHOR[open.author]}</dd>
               <dt>Коли</dt><dd>{when(open.at, timeZone)}</dd>
               <dt>Версія запису</dt><dd>{open.revision}</dd>
