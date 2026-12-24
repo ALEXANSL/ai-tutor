@@ -267,7 +267,7 @@ function DevPlanView({ s }: { s: BrainstormSession }) {
         </div>
       ))}
       <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
-        <p className="mb-1 font-bold">Щоб почати самому, не чекаючи агентів:</p>
+        <p className="mb-1 font-bold">Щоб почати:</p>
         <p>1. Натисніть «Скопіювати план».</p>
         <p>2. Claude Code і Codex напишіть: «Виконай свої задачі з цього плану» і вставте план.</p>
         <div className="mt-2"><CopyButton text={() => devPlanMarkdown(s, plan)} label="Скопіювати план" /></div>
