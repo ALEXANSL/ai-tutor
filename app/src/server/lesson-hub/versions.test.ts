@@ -15,6 +15,8 @@ it("separates accounts, families, presentations and ordered narration", () => {
     hubStorage("f", "v", "d", [...slides].reverse(), "k")];
   expect(new Set(keys.map(k => k.progressKey)).size).toBe(keys.length);
   expect(scope()).toEqual(keys[0]);
+  expect(new Set(keys.slice(0, 4).map(k => k.draftKey)).size).toBe(4);
+  expect(keys[4]!.draftKey).toBe(keys[0]!.draftKey);
 });
 
 it("starts the mission again when only the right answer was corrected, without revealing it or losing the place", () => {

@@ -7,7 +7,7 @@ export type DialogueMessage = VoiceTurn["message"] & { audio?: VoiceTurn["audio"
 export type DeckVoiceTarget = DeckTarget & { contentVersion: string };
 type Refusal = { status: "unavailable" | "content_changed" | "no_topic" };
 export type HistoryReply = { status: "ok"; messages: DialogueMessage[] } | Refusal;
-export type AskReply = { status: "ok"; message: DialogueMessage; endConversation?: boolean } | { status: "already_received" } | Refusal;
+export type AskReply = { status: "ok"; message: DialogueMessage; endConversation?: boolean } | { status: "already_received" } | { status: "not_answered"; reason?: "budget" } | Refusal;
 export interface DialogueApi {
   history(): Promise<HistoryReply>;
   /** The same `turnId` again never costs a second answer. `slide`: where the question was asked, not where she is now. */

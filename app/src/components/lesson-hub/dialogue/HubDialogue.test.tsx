@@ -80,6 +80,12 @@ it("asks anew only on her own press when the answer never came", async () => {
   await press("Запитати ще раз");
   expect(f.ask.mock.calls[1]![0].turnId).not.toBe(f.ask.mock.calls[0]![0].turnId);
 });
+it("offers another try at once when the server says there will be no answer", async () => {
+  f.ask.mockResolvedValueOnce({ status: "not_answered" }).mockResolvedValueOnce({ status: "not_answered", reason: "budget" });
+  await render(); type("Чому?"); await press("Надіслати");
+  expect(box.textContent).toContain("відповідь загубилася"); await press("Запитати ще раз");
+  expect(box.textContent).toContain("відпочиває"); expect(f.ask.mock.calls[1]![0].turnId).not.toBe(f.ask.mock.calls[0]![0].turnId);
+});
 it("after leaving mid-answer finds it on return without asking again", async () => {
   f.ask.mockReturnValue(new Promise(() => {}));
   await render(); type("Чому?"); await press("Надіслати");

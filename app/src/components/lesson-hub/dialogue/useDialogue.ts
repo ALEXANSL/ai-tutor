@@ -5,8 +5,8 @@ import { lastKnown, mergeHistory, readDraft, saveDraft, turnState, withTurn, typ
 
 /** `changed` and `no_topic` end the conversation on this screen; `unavailable` can be tried again. */
 export type DialogueStatus = "loading" | "ready" | "unavailable" | "changed" | "no_topic";
-/** failed: the same question may be sent again free of a second answer. lost: it arrived, the answer did not. */
-export type SendPhase = "idle" | "sending" | "checking" | "failed" | "lost";
+/** budget: like lost, but another try today will not help. failed: the same question may be sent again free of a second answer. lost: it arrived, the answer did not. */
+export type SendPhase = "idle" | "sending" | "checking" | "failed" | "lost" | "budget";
 const RECHECK_MS = [3_000, 6_000, 12_000];
 
 export function useDialogue(api: DialogueApi, draftKey: string, place: Place) {
@@ -47,7 +47,7 @@ export function useDialogue(api: DialogueApi, draftKey: string, place: Place) {
   const finish = () => { keep({ sent: null }); setPhase("idle"); };
 
   /** After an update the slide numbers may differ, so the question is hers to send again. */
-  const stop = (sent: SentTurn, next: "failed" | "lost") => sent.contentVersion === place.contentVersion ? setPhase(next) : takeBack();
+  const stop = (sent: SentTurn, next: "failed" | "lost" | "budget") => sent.contentVersion === place.contentVersion ? setPhase(next) : takeBack();
 
   /** Looks for the answer in the history instead of asking (and paying) again. */
   async function check(sent: SentTurn, received: boolean) {
@@ -74,6 +74,7 @@ export function useDialogue(api: DialogueApi, draftKey: string, place: Place) {
       return finish();
     }
     if (reply.status === "already_received") return check(sent, true);
+    if (reply.status === "not_answered") return stop(sent, reply.reason ?? "lost");
     if (reply.status === "unavailable") return check(sent, false);
     // Refused before anything was sent on: the words go back to the field.
     refuse(reply.status); takeBack();
@@ -88,7 +89,7 @@ export function useDialogue(api: DialogueApi, draftKey: string, place: Place) {
   }
   function retry() {
     const sent = current.current.sent;
-    if (!sent || (phase !== "failed" && phase !== "lost")) return;
+    if (!sent || (phase !== "failed" && phase !== "lost" && phase !== "budget")) return;
     if (phase === "failed") return void deliver(sent);
     const again = { ...sent, turnId: crypto.randomUUID(), after: lastKnown(shown.current) };
     keep({ sent: again }); void deliver(again);

@@ -15,6 +15,7 @@ vi.mock("@/server/lesson-hub/tutor/context", async () => {
   return { resolveDeckLocation: f.locate, locationSchema: z.strictObject({ target: deckTargetSchema, contentVersion: z.string() }) };
 });
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: f.select }) }));
+import { BudgetBlockedError } from "@/server/ai/types";
 import { deckHistoryAction, deckQuestionAction } from "./deck-tutor";
 
 const id = "abcdef12-4321-4321-8123-123456789012";
@@ -38,6 +39,12 @@ it("uses the same authorized topic and avoids a second call on retry", async () 
   f.reserve.mockResolvedValue(false);
   expect((await deckQuestionAction(input)).status).toBe("already_received");
   expect(f.ask).toHaveBeenCalledTimes(1);
+});
+it("tells a spent turn without an answer from having no access", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  f.ask.mockRejectedValueOnce(new Error("provider")).mockRejectedValueOnce(new BudgetBlockedError("hard_stop", "tutor_chat"));
+  expect(await deckQuestionAction(input)).toEqual({ status: "not_answered" });
+  expect(await deckQuestionAction(input)).toEqual({ status: "not_answered", reason: "budget" });
 });
 it("never accepts client context or sends questions to a fallback chat", async () => {
   expect((await deckQuestionAction({ ...input, history: [] })).status).toBe("unavailable");

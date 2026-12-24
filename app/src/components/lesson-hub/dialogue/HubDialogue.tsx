@@ -107,8 +107,8 @@ function Dialogue({ target, contentVersion, heading, api, draftKey }: HubDialogu
         {sent && <div ref={newest} className="space-y-3">
           <p className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-primary/15 px-4 py-3 break-words whitespace-pre-line"><span className="sr-only">Ти: </span>{sent.slide !== target.slide && <span className="block text-sm font-bold text-muted">Про слайд {sent.slide + 1}</span>}{sent.text}</p>
           {busy ? <p className="px-2 font-bold text-muted">{phase === "sending" ? "Вогник обмірковує відповідь…" : "Шукаю відповідь…"}</p>
-            : <div className="space-y-3 rounded-2xl bg-sun/25 p-4"><p className="font-bold">{phase === "lost" ? "Запитання дійшло, а відповідь загубилася." : "Запитання не надіслано. Воно збережене."}</p>
-              <div className="flex flex-wrap gap-2"><button type="button" onClick={talk.retry} className={main}>{phase === "lost" ? "Запитати ще раз" : "Надіслати ще раз"}</button><button type="button" onClick={() => { talk.takeBack(); choose("text"); }} className={quiet}>Змінити текст</button></div></div>}
+            : <div className="space-y-3 rounded-2xl bg-sun/25 p-4"><p className="font-bold">{phase === "budget" ? "Репетитор зараз відпочиває. Запитання збережене, спробуй пізніше або спитай тата." : phase === "lost" ? "Запитання дійшло, а відповідь загубилася." : "Запитання не надіслано. Воно збережене."}</p>
+              <div className="flex flex-wrap gap-2"><button type="button" onClick={talk.retry} className={main}>{phase !== "failed" ? "Запитати ще раз" : "Надіслати ще раз"}</button><button type="button" onClick={() => { talk.takeBack(); choose("text"); }} className={quiet}>Змінити текст</button></div></div>}
         </div>}
       </div>
       {unseen && <button type="button" onClick={toNewest} className="absolute bottom-3 left-1/2 min-h-12 -translate-x-1/2 rounded-full bg-voice px-5 font-bold text-white shadow-lg">↓ Нова відповідь</button>}

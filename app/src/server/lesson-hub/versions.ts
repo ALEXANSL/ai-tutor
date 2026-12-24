@@ -27,5 +27,6 @@ export function hubStorage(familyId: string, appUserId: string, deckId: string,
   slides: readonly Pick<DeckSlide, "narration">[], quiz: string): HubStorage {
   const { contentVersion } = deckContent(slides);
   const progressKey = audioHash(JSON.stringify(["hub-v1", familyId, appUserId, deckId, contentVersion]));
-  return { contentVersion, quizRevision: quiz, progressKey };
+  const draftKey = audioHash(JSON.stringify(["hub-draft-v1", familyId, appUserId, deckId]));
+  return { contentVersion, quizRevision: quiz, progressKey, draftKey };
 }

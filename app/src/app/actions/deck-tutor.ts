@@ -11,6 +11,7 @@ import { voiceActor } from "@/server/voice/service";
 import { getTutorGender } from "@/server/persona/queries";
 import { resolveDeckLocation, locationSchema } from "@/server/lesson-hub/tutor/context";
 import { claimTutorTurn } from "@/server/lesson-hub/tutor/claim";
+import { BudgetBlockedError } from "@/server/ai/types";
 import { URGENT_REPLY_UK } from "@/server/safety/urgentReplyUk";
 
 const unavailable = { status: "unavailable" } as const;
@@ -70,8 +71,11 @@ export async function deckQuestionAction(raw: unknown) {
     ]);
     if (!subject.data || !topic.data || subject.error || topic.error) return unavailable;
     if (!await claimTutorTurn(scope, child.id, turnId)) return { status: "already_received" } as const;
+    // From here on the turn is spent: a failure is not "no access", and waiting for an answer is pointless.
     const message = await askTopicChat(familyId, child.id, child.nickname ?? "", child.tutor_name ?? "", gender,
-      subjectId, subject.data.name_uk, topicId, topic.data.title, text, undefined, { requireTranscript: true, stepContext: found.stepContext });
+      subjectId, subject.data.name_uk, topicId, topic.data.title, text, undefined, { requireTranscript: true, stepContext: found.stepContext })
+      .catch((error: unknown) => { console.error("deck_question_not_answered", { errorType: error instanceof Error ? error.name : "UnknownError" }); return error instanceof BudgetBlockedError ? "budget" as const : null; });
+    if (!message || message === "budget") return { status: "not_answered" as const, ...(message ? { reason: message } : {}) };
     return { status: "ok" as const, message, endConversation: message.content === URGENT_REPLY_UK || !!message.libraryLink };
   } catch (error) {
     unstable_rethrow(error);
