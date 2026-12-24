@@ -521,7 +521,7 @@ export async function askTopicChat(
   topicTitle: string,
   question: string,
   sessionId?: string,
-  options: { voice?: boolean; stepContext?: string; lessonRef?: LessonVoiceLessonRef; documents?: VisionDocument[]; attachmentContext?: string; sourcePages?: number[] } = {},
+  options: { voice?: boolean; requireTranscript?: boolean; stepContext?: string; lessonRef?: LessonVoiceLessonRef; documents?: VisionDocument[]; attachmentContext?: string; sourcePages?: number[] } = {},
 ): Promise<ChatMessageView> {
   const scope = forFamily(familyId);
   const chatId = await getOrCreateTopicChat(familyId, childProfileId, subjectId, topicId);
@@ -535,7 +535,7 @@ export async function askTopicChat(
   const focusReset = /(?:поверн(?:імося|імось|емося|утися|утись|и)|продовж(?:имо|уй)|назад)[^.!?]{0,40}(?:урок|тем|крок|пояснен)|забудь[^.!?]{0,20}задач/iu.test(cleanQuestion);
   const lessonMeta = options.lessonRef ? { kind: "lesson_tutor_turn", lessonKind: options.lessonRef.kind, lessonId: options.lessonRef.lessonId, currentItemId: options.lessonRef.currentItemId, focusReset, ...(options.sourcePages?.length ? { sourcePages: options.sourcePages } : {}) } : undefined;
   const { error: transcriptError } = await scope.client.from("messages").insert({ family_id: familyId, chat_id: chatId, session_id: sessionId ?? null, author: "child", type: options.voice ? "voice_transcript" : "text", content: cleanQuestion, ...(lessonMeta ? { meta: lessonMeta } : {}) });
-  if (options.voice && transcriptError) throw new Error("saving voice transcript failed");
+  if (transcriptError && (options.voice || options.requireTranscript)) throw new Error(options.voice ? "saving voice transcript failed" : "saving deck question failed");
 
   // Exact library reading is a retrieval/playback action, never a model's invented continuation.
   if (isLibraryReadingRequest(cleanQuestion) && !options.documents?.length) {
