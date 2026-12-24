@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ review: vi.fn(), room: vi.fn(), check: vi.fn(), rule: vi.fn(), jobs: [] as Promise<void>[] }));
+const m = vi.hoisted(() => ({ review: vi.fn(), room: vi.fn(), check: vi.fn(), rule: vi.fn(), advance: vi.fn(), jobs: [] as Promise<void>[] }));
 vi.mock("next/server", async load => ({ ...await load<object>(), after: (f: () => Promise<void>) => { m.jobs.push(f()); } }));
 vi.mock("@/server/brainstorm/pr-review", () => ({ reviewPr: m.review, planRoomOf: m.room }));
-vi.mock("@/server/jarvis/handoff", () => ({ checkResults: m.check, acceptByRule: m.rule }));
+vi.mock("@/server/jarvis/handoff", () => ({ checkResults: m.check, acceptByRule: m.rule, advance: m.advance }));
 import { POST } from "./route";
 
 const call = async (body: unknown) => {
@@ -11,7 +11,7 @@ const call = async (body: unknown) => {
   return res.status;
 };
 const plan = { devPlan: { createdAt: "a" }, planAnswers: [{ plan: "a", status: "approved" }], handoffs: [{}], id: "r" };
-beforeEach(() => { m.jobs = []; m.review.mockReset().mockResolvedValue({ status: "skip", reason: "" }); m.room.mockReset(); m.check.mockReset(); m.rule.mockReset(); });
+beforeEach(() => { m.jobs = []; m.review.mockReset().mockResolvedValue({ status: "skip", reason: "" }); m.room.mockReset(); m.check.mockReset(); m.rule.mockReset(); m.advance.mockReset(); });
 
 it("records a handed-over task's result for the plan's own family", async () => {
   m.room.mockResolvedValue({ familyId: "fam", room: plan });
@@ -19,6 +19,7 @@ it("records a handed-over task's result for the plan's own family", async () => 
   expect(m.check).toHaveBeenCalledWith("fam", "r");
   expect(m.review).toHaveBeenCalledWith(7);
   expect(m.rule).toHaveBeenCalledWith("fam", "r");
+  expect(m.advance.mock.invocationCallOrder[0]).toBeGreaterThan(m.rule.mock.invocationCallOrder[0]!);
   expect(m.rule.mock.invocationCallOrder[0]).toBeGreaterThan(m.review.mock.invocationCallOrder[0]!);
 });
 it("leaves strangers, private rooms, unapproved plans and untouched tasks alone", async () => {

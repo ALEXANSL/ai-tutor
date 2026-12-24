@@ -26,8 +26,7 @@ vi.mock("./assignment", async load => ({
     },
   }),
 }));
-import { changeGrant } from "@/lib/grant";
-import { acceptByRule, acceptWork, checkResults, handOver, handoffId, handoffs, learn, returnWork, tasksForParent, undoAccepted, withdraw } from "./handoff";
+import { acceptByRule, acceptWork, advance, checkResults, handOver, handoffId, handoffs, learn, returnWork, tasksForParent, undoAccepted, withdraw } from "./handoff";
 
 const id = "00000000-0000-4000-8000-000000000001", V1 = "2026-12-20T10:00:00.000Z", V2 = "2026-12-21T10:00:00.000Z";
 const task = (n: string, owner: "claude" | "codex", dependsOn: string[] = []) => ({ id: n, title: `Крок ${n}`, owner, why: "Бо Оля просила", area: ["app/x"], dependsOn, acceptance: ["є тест"] });
@@ -77,7 +76,7 @@ it("gives the agent a minimal text without the child's name or the discussion", 
 });
 it("takes only a fresh pull request from the owner's branch as a result", async () => {
   await handOver("fam", id, await seen());
-  for (const bad of [pr({ taskId: "T2" }), pr({ branch: "claude/t1" }), pr({ committedAt: "2026-12-20T09:00:00Z" }), pr({ committedAt: "" })]) {
+  for (const bad of [pr({ taskId: "T2" }), pr({ branch: "feature/t1" }), pr({ committedAt: "2026-12-20T09:00:00Z" }), pr({ committedAt: "" })]) {
     m.prs = [bad];
     expect(await checkResults("fam", id)).toBe(0);
     expect((await state()).phase).toBe("delivered");
@@ -140,14 +139,17 @@ it("withdraws a task whose result was recorded only half way", async () => {
   expect(await state()).toMatchObject({ version: 6 });
 });
 it("tells the parent about a result, and about a task that lost its approval", async () => {
-  const ask = (o: object = {}) => tasksForParent("fam", [{ id, plan: V1, approved: true, handoffs: room().handoffs, ...o }]);
+  const ask = (o: object = {}, now?: Date) => tasksForParent("fam", [{ id, plan: V1, approved: true, handoffs: room().handoffs, ...o }], now);
   await handOver("fam", id, await seen());
   expect(await ask()).toEqual([]);
   expect(await ask({ approved: false })).toMatchObject([{ kind: "recall", text: "T1. Крок T1", roomId: id }]);
   expect(await ask({ plan: V2 })).toMatchObject([{ kind: "recall" }]);
   m.prs = [pr()];
   await checkResults("fam", id);
-  expect(await ask()).toMatchObject([{ kind: "result" }]);
+  // The agents have a day to settle it themselves, unless the parent wants to be asked.
+  expect(await ask()).toEqual([]);
+  expect(await ask({ askAll: true })).toMatchObject([{ kind: "result" }]);
+  expect(await ask({}, new Date(Date.now() + 25 * 3_600_000))).toMatchObject([{ kind: "result" }]);
   await acceptWork("fam", id, await seen());
   expect(await ask()).toEqual([]);
   expect(await ask({ approved: false })).toEqual([]);
@@ -155,8 +157,6 @@ it("tells the parent about a result, and about a task that lost its approval", a
   await expect(ask()).rejects.toThrow("журнал");
 });
 
-const terms = { mode: "report", owners: ["codex"], days: 30, max: 5 } as const;
-const give = (o: object = {}) => { m.room = changeGrant(room(), { kind: "grant", terms: { ...terms, owners: ["codex"], ...o } }, room().acceptGrant?.at ?? null, new Date()); };
 const review = (o: object = {}) => ({ pr: 7, sha: "s", title: "", taskId: "T1", state: "done", reviews: [], verdict: "approve", costUsd: 0, at: V1, ...o });
 const merged = (o: object = {}) => pr({ sha: "s", merged: true, ...o });
 /** T1 has a merged result that all three AIs approved. */
@@ -166,15 +166,11 @@ async function ready() {
   await checkResults("fam", id);
   m.room = { ...room(), prReviews: [review()] };
 }
-it("accepts a sound result once under the parent's permission, and says so in the log", async () => {
+it("accepts a proven result once by itself, and says so in the log", async () => {
   await ready();
-  expect(await acceptByRule("fam", id)).toBe(0);
-  give();
   expect((await Promise.all([acceptByRule("fam", id), acceptByRule("fam", id)])).reduce((a, b) => a + b)).toBe(1);
   expect(await acceptByRule("fam", id)).toBe(0);
   expect(await state()).toMatchObject({ phase: "verified", byRule: true });
-  expect(room().acceptGrant!.used).toHaveLength(1);
-  expect((await state("T2"))).toMatchObject({ phase: "none", blocked: undefined });
 });
 it("does not mark the parent's own acceptance as done by itself", async () => {
   await ready();
@@ -182,9 +178,8 @@ it("does not mark the parent's own acceptance as done by itself", async () => {
   expect((await state()).byRule).toBeUndefined();
   await expect(undoAccepted("fam", id, await seen(), "Не те")).rejects.toThrow("Стан завдання");
 });
-it("leaves anything unusual to the parent", async () => {
+it("never accepts what is not proven", async () => {
   await ready();
-  give();
   for (const [prs, reviews] of [
     [[merged({ merged: false })], [review()]], [[merged({ sha: "new" })], [review()]], [[merged(), merged({ number: 8 })], [review()]], [[], [review()]],
     [[merged()], []], [[merged()], [review({ verdict: "changes" })]], [[merged()], [review({ missed: ["gemini"] })]], [[merged()], [review({ state: "running" })]],
@@ -194,61 +189,71 @@ it("leaves anything unusual to the parent", async () => {
     expect(await acceptByRule("fam", id)).toBe(0);
   }
   expect((await state()).phase).toBe("review");
-  expect(room().acceptGrant!.used).toEqual([]);
 });
-it("a revoked, paused, expired or spent right, or another worker's, accepts nothing", async () => {
+it("does nothing by itself when asked to ask, for a private room or a plan that is not approved", async () => {
   await ready();
-  give();
-  const g = room().acceptGrant!;
-  for (const acceptGrant of [undefined, { ...g, paused: true as const }, { ...g, until: V1 }, { ...g, used: ["a", "b", "c", "d", "e"] }, { ...g, owners: ["claude" as const] }]) {
-    m.room = { ...room(), acceptGrant };
+  const was = room();
+  for (const o of [{ askAll: true }, { private: true }, { planAnswers: answered("returned") }]) {
+    m.room = { ...was, ...o };
     expect(await acceptByRule("fam", id)).toBe(0);
+    expect(await advance("fam", id)).toBe(0);
   }
-  m.room = { ...room(), acceptGrant: g, planAnswers: answered("returned") };
-  expect(await acceptByRule("fam", id)).toBe(0);
-  m.room = { ...room(), planAnswers: answered("approved"), private: true };
-  expect(await acceptByRule("fam", id)).toBe(0);
 });
-it("stops an acceptance already on its way when the right is revoked meanwhile", async () => {
+it("stops an acceptance already on its way when the parent asks to be asked meanwhile", async () => {
   await ready();
-  give();
-  const { planEvidence } = await import("@/server/brainstorm/pr-review");
-  expect(await planEvidence(room())).toHaveLength(1);
-  // Revoked while GitHub was being read.
   const prs = m.prs;
-  Object.defineProperty(m, "prs", { configurable: true, get() { m.room = changeGrant(room(), { kind: "revoke" }, null, new Date()); return prs; } });
+  Object.defineProperty(m, "prs", { configurable: true, get() { m.room = { ...room(), askAll: true }; return prs; } });
   try { expect(await acceptByRule("fam", id)).toBe(0); }
   finally { Object.defineProperty(m, "prs", { configurable: true, writable: true, value: [] }); }
   expect((await state()).phase).toBe("review");
 });
-it("finishes a counted acceptance after a break without counting it twice", async () => {
-  await ready();
-  give({ max: 5 });
-  const use = `${handoffId(id, V1, "T1")}#${(await seen()).version}`;
-  m.room = { ...room(), acceptGrant: { ...room().acceptGrant!, max: 1, used: [use] } };
-  expect(await acceptByRule("fam", id)).toBe(1);
-  expect(room().acceptGrant!.used).toEqual([use]);
+it("hands over what can start, then the next task once the first is accepted", async () => {
+  expect(await advance("fam", id)).toBe(1);
+  expect(await advance("fam", id)).toBe(0);
+  expect([(await state()).phase, (await state("T2")).phase]).toEqual(["delivered", "none"]);
+  m.prs = [merged()];
+  await checkResults("fam", id);
+  m.room = { ...room(), prReviews: [review()] };
+  await acceptByRule("fam", id);
+  expect(await advance("fam", id)).toBe(1);
+  expect((await state("T2")).phase).toBe("delivered");
 });
-it("pauses the rule when the parent returns what it accepted", async () => {
+it("sends returned work out again with the remark, but leaves a task taken back to the parent", async () => {
   await ready();
-  give();
+  await returnWork("fam", id, await seen(), "Додай тест");
+  expect(await advance("fam", id)).toBe(1);
+  expect((await state()).pack).toContain("Додай тест");
+  await withdraw("fam", id, await seen());
+  expect(await advance("fam", id)).toBe(0);
+  await handOver("fam", id, await seen());
+  expect((await state()).phase).toBe("delivered");
+});
+it("lets the other agent do a task and names it in the log", async () => {
+  await handOver("fam", id, await seen());
+  m.prs = [pr({ branch: "claude/t1" })];
+  expect(await checkResults("fam", id)).toBe(1);
+  expect(await state()).toMatchObject({ phase: "review", owner: "claude" });
+  const at = await seen();
+  await returnWork("fam", id, at, "Додай тест");
+  await learn("fam", id, at, "Додай тест");
+  expect(m.add.mock.calls[0]![1]).toMatchObject({ owners: ["claude"] });
+});
+it("asks here from now on when the parent returns what JARVIS accepted", async () => {
+  await ready();
   await acceptByRule("fam", id);
   await undoAccepted("fam", id, await seen(), "Зламано меню");
   expect(await state()).toMatchObject({ phase: "assigned", remark: "Зламано меню" });
-  expect(room().acceptGrant!.paused).toBe(true);
+  expect(room().askAll).toBe(true);
+  expect(await advance("fam", id)).toBe(0);
 });
-it("shows what was accepted by the rule for a week, in one line for an overview", async () => {
+it("shows what JARVIS accepted for a week, in one line for a discussion", async () => {
   await ready();
-  give();
   await acceptByRule("fam", id);
-  const ask = (mode: "report" | "digest", now?: Date, tasks = ["T1"]) => tasksForParent("fam", [{ id, plan: V1, approved: true, grant: { ...room().acceptGrant!, mode }, handoffs: tasks.map(t => ({ plan: V1, task: t, title: `Крок ${t}`, owner: "codex" as const })) }], now);
-  expect(await ask("report")).toMatchObject([{ kind: "done", text: "T1. Крок T1" }]);
+  const ask = (now?: Date, tasks = ["T1"]) => tasksForParent("fam", [{ id, plan: V1, approved: true, handoffs: tasks.map(t => ({ plan: V1, task: t, title: `Крок ${t}`, owner: "codex" as const })) }], now);
+  expect(await ask()).toMatchObject([{ kind: "done", text: "T1. Крок T1" }]);
   m.rows.set(`fam/${handoffId(id, V1, "T2")}`, m.rows.get(`fam/${handoffId(id, V1, "T1")}`));
-  expect(await ask("report", undefined, ["T1", "T2"])).toHaveLength(2);
-  const digest = await ask("digest", undefined, ["T1", "T2"]);
-  expect(digest).toMatchObject([{ kind: "done", text: "Прийнято завдань: 2" }]);
-  expect(digest[0]).not.toHaveProperty("of");
-  expect(await ask("report", new Date(Date.now() + 8 * 86_400_000))).toEqual([]);
+  expect(await ask(undefined, ["T1", "T2"])).toMatchObject([{ kind: "done", text: "Прийнято завдань: 2" }]);
+  expect(await ask(new Date(Date.now() + 8 * 86_400_000))).toEqual([]);
 });
 it("puts the parent's standing rules for this agent into its task, without private words", async () => {
   m.rules = ["Не згадуй, що Оля хвора"];

@@ -14,7 +14,7 @@ import { MAX_ATTACHMENTS } from "@/lib/brainstorm-materials";
 import { planCritiquePrompt, reviewSchema, type ReviewBy } from "@/lib/brainstorm-review";
 import {
   AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, conclusionOf, rememberedSummary, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
-  devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
+  devPlanPrompt, devPlanSchema, missingReplies, approveBySelf, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 import { withCase } from "@/server/jarvis/case";
 
@@ -352,5 +352,5 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
   }
   const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique };
   // The plan is already paid for, so an answer or decision saved meanwhile must not throw it away.
-  return published(await change(familyId, id, cur => ({ ...cur, devPlan: { ...plan, autoReview: cur.devPlan?.autoReview ?? true }, costUsd: round6(cur.costUsd + cost) })));
+  return published(await change(familyId, id, cur => approveBySelf({ ...cur, devPlan: { ...plan, autoReview: cur.devPlan?.autoReview ?? true }, costUsd: round6(cur.costUsd + cost) }, new Date().toISOString())));
 }

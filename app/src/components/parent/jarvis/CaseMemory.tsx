@@ -51,7 +51,7 @@ export function CaseMemory({ sessionId, view, timeZone }: { sessionId: string; v
             onChange={event => setRemarks(all => ({ ...all, [record.itemId]: event.target.value }))} className={`${parentInput} w-full py-2.5`} />
           <button type="submit" disabled={pending || !remark.trim()} className={secondary}>Повернути із зауваженням</button>
         </form>
-        <p className="text-[13px] text-p-muted">Відповідь нічого не запускає й нічого не коштує. Зауваження врахують, коли ти сам натиснеш «Скласти план заново» в обговоренні.</p>
+        <p className="text-[13px] text-p-muted">Погоджений план іде в роботу. Сама відповідь нічого не коштує. Зауваження врахують, коли ти сам натиснеш «Скласти план заново» в обговоренні.</p>
       </div>
     );
   };

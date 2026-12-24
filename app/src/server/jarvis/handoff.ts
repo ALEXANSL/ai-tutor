@@ -2,7 +2,6 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { currentDecisions, planAnswer, type BrainstormSession, type DevOwner, type DevTask } from "@/lib/brainstorm";
 import { redactPublic, taskMarkdown } from "@/lib/brainstorm-materials";
-import { changeGrant, grantState, type Grant } from "@/lib/grant";
 import { OWNER_NAME, type Handoff, type HandoffPhase, type Handoffs } from "@/lib/handoff";
 import { privateWords } from "@/server/brainstorm/backlog";
 import { planEvidence, type PlanPr } from "@/server/brainstorm/pr-review";
@@ -14,7 +13,8 @@ import { addLesson, rulesFor } from "./lessons";
 
 /**
  * JARVIS M3: tasks of an approved plan are handed to Claude Code or Codex one at a time, with a log of
- * who has what. Nothing here starts an agent: the parent copies the text himself. The only proof of work
+ * who has what. JARVIS does it itself unless the parent asked to be asked. Agents pick their tasks up
+ * on their own (docs/pair-work.md) or the parent copies the text. The only proof of work
  * is a pull request on GitHub, so "handed over" never reads as "started".
  */
 type Assignment = Awaited<ReturnType<typeof readAssignment>>;
@@ -44,7 +44,9 @@ function view(m: Marker, a: Assignment): Handoff {
   const phase = phaseOf(a);
   const revised = lastOf(a, "revise")?.command;
   const remark = revised?.kind === "revise" && revised.reason !== WITHDRAWN && phase !== "verified" ? revised.reason : undefined;
-  return { ...m, phase, version: a.version, at: a.events.at(-1)?.at, pr: a.state.pr, remark, ...(phase === "verified" && lastOf(a, "verify")?.actor === "jarvis" ? { byRule: true as const } : {}) };
+  const last = a.events.at(-1)?.command;
+  const taken = phase === "assigned" && (last?.kind === "confirmStop" || (last?.kind === "revise" && last.reason === WITHDRAWN));
+  return { ...m, owner: a.state.owner ?? m.owner, ...(taken ? { withdrawn: true as const } : {}), phase, version: a.version, at: a.events.at(-1)?.at, pr: a.state.pr, remark, ...(phase === "verified" && lastOf(a, "verify")?.actor === "jarvis" ? { byRule: true as const } : {}) };
 }
 
 /** Every task of the current plan, and the ones still out under an earlier version of it. */
@@ -107,7 +109,7 @@ type Seen = { plan: string; task: string; version: number };
 const taskText = (t: DevTask) => `${t.id}. ${t.title}\nГотово, коли: ${t.acceptance.join("; ")}`.slice(0, 2000);
 
 /** Hands one task over. Repeating it, also from another device, changes nothing. */
-export async function handOver(familyId: string, sessionId: string, seen: Seen) {
+export async function handOver(familyId: string, sessionId: string, seen: Seen, by: "parent" | "jarvis" = "parent") {
   let task: DevTask | undefined;
   // The approval is checked and the handoff noted in one write, so a plan changed meanwhile cannot slip through.
   const s = await change(familyId, sessionId, async cur => {
@@ -126,14 +128,32 @@ export async function handOver(familyId: string, sessionId: string, seen: Seen) 
   if (phaseOf(a) === "delivered") return;
   if (a.version !== seen.version && !(seen.version === 0 && a.version === 1)) throw stale();
   if (!a.version) {
-    await applyAssignment(store, "parent", { kind: "create", expected: 0, requestId: stableId(id, "create"), instruction: taskText(task!) });
+    await applyAssignment(store, by, { kind: "create", expected: 0, requestId: stableId(id, "create"), instruction: taskText(task!) });
     a = await readAssignment(store);
   }
   if (phaseOf(a) === "assigned") {
-    await applyAssignment(store, "parent", { kind: "deliver", expected: a.version, requestId: stableId(id, "deliver", a.version) });
+    await applyAssignment(store, by, { kind: "deliver", expected: a.version, requestId: stableId(id, "deliver", a.version) });
     a = await readAssignment(store);
   }
   if (phaseOf(a) !== "delivered") throw stale();
+}
+
+/**
+ * Hands over every task that can start now: new ones and those returned with a remark. A task the parent
+ * took back stays with him. Repeating it changes nothing. Returns how many were handed over.
+ */
+export async function advance(familyId: string, sessionId: string) {
+  const s = await loadSession(familyId, sessionId);
+  if (!s?.devPlan || s.askAll || s.private || planAnswer(s)?.status !== "approved") return 0;
+  const all = await read(familyId, s);
+  let moved = 0;
+  for (const [i, h] of all.current.entries()) {
+    if ((h.phase !== "none" && h.phase !== "assigned") || h.withdrawn || blockedBy(s, s.devPlan.tasks[i]!, all)) continue;
+    // One task that changed meanwhile must not hold up the others.
+    try { await handOver(familyId, sessionId, h, "jarvis"); moved++; }
+    catch (e) { if (!(e instanceof StaleHandoffError)) throw e; }
+  }
+  return moved;
 }
 
 async function answer(familyId: string, sessionId: string, seen: Seen, from: HandoffPhase[], commands: (a: Assignment) => object[]) {
@@ -163,9 +183,9 @@ export const withdraw = (familyId: string, sessionId: string, seen: Seen) =>
 export const returnWork = (familyId: string, sessionId: string, seen: Seen, remark: string) =>
   answer(familyId, sessionId, seen, ["review"], a => [{ kind: "revise", instruction: a.state.instruction, reason: remark }]);
 
-/** The parent disagrees with a result accepted by his rule: the rule stops first, then the task goes back. */
+/** The parent disagrees with a result JARVIS accepted: from now on it asks here, then the task goes back. */
 export async function undoAccepted(familyId: string, sessionId: string, seen: Seen, remark: string) {
-  await change(familyId, sessionId, s => changeGrant(s, { kind: "pause" }, null, new Date()));
+  await change(familyId, sessionId, s => ({ ...s, askAll: true as const }));
   await answer(familyId, sessionId, seen, ["verified"], a => {
     if (lastOf(a, "verify")?.actor !== "jarvis") throw stale();
     return [{ kind: "revise", instruction: a.state.instruction, reason: remark }];
@@ -177,9 +197,9 @@ export async function learn(familyId: string, sessionId: string, seen: Seen, rem
   const s = await loadSession(familyId, sessionId);
   const m = s?.handoffs?.find(x => x.plan === seen.plan && x.task === seen.task);
   if (!s || !m || s.private) throw stale();
-  const pr = (await readAssignment(storeOf(familyId, s, m))).events.findLast(e => e.command.kind === "submit")?.command;
+  const submitted = lastOf(await readAssignment(storeOf(familyId, s, m)), "submit"), pr = submitted?.command;
   await addLesson(familyId, {
-    id: stableId(handoffId(s.id, m.plan, m.task), "lesson", seen.version), text: remark, owners: [m.owner],
+    id: stableId(handoffId(s.id, m.plan, m.task), "lesson", seen.version), text: remark, owners: [pr?.kind === "submit" ? submitted!.actor as DevOwner : m.owner],
     source: { roomId: s.id, task: m.task, ...(pr?.kind === "submit" ? { pr: pr.pr } : {}) },
   });
 }
@@ -188,11 +208,16 @@ export async function learn(familyId: string, sessionId: string, seen: Seen, rem
 export const acceptWork = (familyId: string, sessionId: string, seen: Seen) =>
   answer(familyId, sessionId, seen, ["review"], () => [{ kind: "verify" }]);
 
-/** A pull request proves work only on the task's own branch prefix and with a commit made after the last handover. */
-function proof(prs: PlanPr[], task: string, owner: DevOwner, since: string) {
-  return prs.filter(p => p.taskId === task && p.branch.startsWith(`${owner}/`) && Date.parse(p.committedAt) > Date.parse(since))
+/**
+ * A pull request proves work only on an agent's own branch and with a commit made after the last handover.
+ * Either agent may do a task when the planned one is not available; the log names who did.
+ */
+function proof(prs: PlanPr[], task: string, since: string) {
+  return prs.filter(p => p.taskId === task && workerOf(p) && Date.parse(p.committedAt) > Date.parse(since))
     .sort((a, b) => b.number - a.number)[0];
 }
+
+const workerOf = (p: PlanPr) => (["claude", "codex"] as const).find(o => p.branch.startsWith(`${o}/`));
 
 /** Reads GitHub and records results that appeared. Returns how many. Starts and merges nothing. */
 export async function checkResults(familyId: string, sessionId: string, fetchImpl?: typeof fetch) {
@@ -206,13 +231,13 @@ export async function checkResults(familyId: string, sessionId: string, fetchImp
     const store = storeOf(familyId, s, h), id = handoffId(s.id, h.plan, h.task);
     let a = await readAssignment(store);
     const since = lastOf(a, "deliver")?.at;
-    const pr = since && proof(prs, h.task, h.owner, since);
+    const pr = since && proof(prs, h.task, since);
     if (!pr) continue;
     // A break between the steps is picked up by the next check from the recorded phase.
     const next = { delivered: { kind: "accept" }, accepted: { kind: "start" }, running: { kind: "submit", pr: pr.number } } as const;
     while (!a.state.stopPending && a.state.phase in next) {
       const step = next[a.state.phase as keyof typeof next];
-      const r = await applyAssignment(store, h.owner, { ...step, expected: a.version, requestId: stableId(id, step.kind, a.version) });
+      const r = await applyAssignment(store, a.state.owner ?? workerOf(pr)!, { ...step, expected: a.version, requestId: stableId(id, step.kind, a.version) });
       if (r.status !== "applied" && r.status !== "replayed") break;
       a = await readAssignment(store);
     }
@@ -230,31 +255,21 @@ function sound(s: BrainstormSession, prs: PlanPr[], h: Handoff) {
 }
 
 /**
- * Accepts results the parent has allowed to accept without asking; anything unusual is left to him.
- * The right is checked and the use counted in one write right before accepting, so a revoked, paused,
- * expired or spent right stops what was already on its way. Merges, publishes and spends nothing.
+ * Accepts results that are proven, not just claimed: merged and approved by all three AIs. Anything else
+ * waits. Checked again right before accepting, so "ask me" stops what was already on its way.
+ * Merges, publishes and spends nothing.
  */
 export async function acceptByRule(familyId: string, sessionId: string, fetchImpl?: typeof fetch) {
-  const s = await loadSession(familyId, sessionId);
-  if (!s?.acceptGrant || s.acceptGrant.paused || s.private || planAnswer(s)?.status !== "approved") return 0;
-  const ready = (await read(familyId, s)).current.filter(h => h.phase === "review" && s.acceptGrant!.owners.includes(h.owner));
+  const open = (x: BrainstormSession | null) => (x && !x.askAll && !x.private && planAnswer(x)?.status === "approved" ? x : null);
+  const s = open(await loadSession(familyId, sessionId));
+  if (!s) return 0;
+  const ready = (await read(familyId, s)).current.filter(h => h.phase === "review");
   if (!ready.length) return 0;
   const prs = await planEvidence(s, fetchImpl);
   let accepted = 0;
   for (const h of ready.filter(x => sound(s, prs, x))) {
-    const id = handoffId(s.id, h.plan, h.task), use = `${id}#${h.version}`;
-    let allowed = false;
-    await change(familyId, sessionId, cur => {
-      const g = cur.acceptGrant;
-      const state = g && grantState(g, new Date());
-      // Counted before a break: finishing it is the same use, not a new one.
-      const counted = g?.used.includes(use) ?? false;
-      allowed = Boolean(g && (state === "active" || (state === "spent" && counted)) && g.owners.includes(h.owner)
-        && !cur.private && cur.devPlan?.createdAt === h.plan && planAnswer(cur)?.status === "approved");
-      return allowed && !counted ? { ...cur, acceptGrant: { ...g!, used: [...g!.used, use] } } : cur;
-    });
-    if (!allowed) continue;
-    const r = await applyAssignment(storeOf(familyId, s, h), "jarvis", { kind: "verify", expected: h.version, requestId: stableId(id, "rule", h.version) });
+    if (open(await loadSession(familyId, sessionId))?.devPlan?.createdAt !== h.plan) break;
+    const r = await applyAssignment(storeOf(familyId, s, h), "jarvis", { kind: "verify", expected: h.version, requestId: stableId(handoffId(s.id, h.plan, h.task), "rule", h.version) });
     if (r.status === "applied") accepted++;
   }
   return accepted;
@@ -262,7 +277,8 @@ export async function acceptByRule(familyId: string, sessionId: string, fetchImp
 
 const CHUNK = 100;
 const DONE_DAYS = 7;
-export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null; grant?: Grant | null }
+const DAY = 86_400_000;
+export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null; askAll?: boolean }
 
 /** Existing logs by id; read-only. */
 export async function readLogs(familyId: string, ids: readonly string[]) {
@@ -276,27 +292,28 @@ export async function readLogs(familyId: string, ids: readonly string[]) {
   return logs;
 }
 
-/** Results to look at, tasks still out though their plan was changed or lost its approval, and what was lately accepted by the parent's rule. Read-only. */
+/** Results the agents could not settle, tasks still out though their plan was changed or lost its approval, and what JARVIS lately accepted. Read-only. */
 export async function tasksForParent(familyId: string, rooms: readonly OutRoom[], now = new Date()) {
   const marks = rooms.flatMap(room => (room.handoffs ?? []).map(mark => ({ room, mark, id: handoffId(room.id, mark.plan, mark.task) })));
   const logs = await readLogs(familyId, marks.map(x => x.id));
-  const found = marks.map(({ room, mark, id }) => {
+  const all = marks.flatMap(({ room, mark, id }) => {
     const log = logs.get(id);
-    if (!log) return null;
+    if (!log) return [];
     const h = view(mark, log);
+    if (!h.at) return [];
+    const age = now.getTime() - Date.parse(h.at);
     const allowed = room.approved && room.plan === mark.plan;
-    const lately = h.byRule && h.at && now.getTime() - Date.parse(h.at) < DONE_DAYS * 86_400_000;
-    const kind = lately ? "done" as const : !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const : h.phase === "review" ? "result" as const : null;
-    return kind && h.at ? { key: id, roomId: room.id, kind, text: `${h.task}. ${h.title}`, at: h.at } : null;
+    const kind = h.byRule && age < DONE_DAYS * DAY ? "done" as const : !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const
+      // The agents first get a day to fix and merge it themselves.
+      : h.phase === "review" && (room.askAll || age >= DAY) ? "result" as const : null;
+    return kind ? [{ key: id, roomId: room.id, kind, text: `${h.task}. ${h.title}`, at: h.at }] : [];
   });
-  const all = found.filter(x => x !== null);
-  // "With an overview": one line for the discussion instead of one for every task.
-  const digests = rooms.filter(r => r.grant?.mode === "digest").flatMap(r => {
-    const done = all.filter(x => x.kind === "done" && x.roomId === r.id);
-    return done.length > 1 ? [{ ...done[0]!, key: `${r.id}-done`, text: `Прийнято завдань: ${done.length}`, at: done.map(x => x.at).sort().at(-1)!, of: done }] : [];
+  // One line for a discussion instead of one for every accepted task.
+  return all.flatMap(x => {
+    const done = x.kind === "done" ? all.filter(y => y.kind === "done" && y.roomId === x.roomId) : [x];
+    if (done.length === 1) return [x];
+    return done[0] === x ? [{ ...x, key: `${x.roomId}-done`, text: `Прийнято завдань: ${done.length}`, at: done.map(y => y.at).sort().at(-1)! }] : [];
   });
-  const folded = new Set(digests.flatMap(d => d.of));
-  return [...all.filter(x => !folded.has(x)), ...digests.map(({ of: _of, ...d }) => d)];
 }
 
 /** The logs belong to the discussion: deleting it deletes them too. */

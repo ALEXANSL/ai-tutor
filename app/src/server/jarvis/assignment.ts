@@ -3,7 +3,7 @@ import { z } from "zod";
 import { forFamily } from "@/server/db/family-scope";
 
 const worker = z.enum(["codex", "claude"]);
-// `jarvis` only accepts results, and only under a right the parent has given (`acceptByRule`).
+// `jarvis` hands tasks over and accepts proven results (`advance`, `acceptByRule`); it never returns or withdraws work.
 const actorSchema = z.enum(["parent", "jarvis", ...worker.options]);
 type Actor = z.infer<typeof actorSchema>;
 const base = { requestId: z.uuid(), expected: z.int().nonnegative() };
@@ -39,9 +39,9 @@ function transition(s: State, { actor, command: c }: Entry): State | null {
   if (s.stopPending && c.kind !== "confirmStop") return null;
   switch (c.kind) {
     case "create":
-      return parent && s.phase === "empty" ? { phase: "assigned", instruction: c.instruction, revision: 1 } : null;
+      return (parent || actor === "jarvis") && s.phase === "empty" ? { phase: "assigned", instruction: c.instruction, revision: 1 } : null;
     case "deliver":
-      return parent && s.phase === "assigned" ? { ...s, phase: "delivered" } : null;
+      return (parent || actor === "jarvis") && s.phase === "assigned" ? { ...s, phase: "delivered" } : null;
     case "accept":
       return actor !== "parent" && actor !== "jarvis" && s.phase === "delivered" ? { ...s, phase: "accepted", owner: actor } : null;
     case "start":

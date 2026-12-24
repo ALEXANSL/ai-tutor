@@ -3,19 +3,16 @@ import { notFound } from "next/navigation";
 import { CaseMemory } from "@/components/parent/jarvis/CaseMemory";
 import { CaseLinks } from "@/components/parent/jarvis/CaseLinks";
 import { DeferredIdeas } from "@/components/parent/jarvis/DeferredIdeas";
-import { RightsPanel } from "@/components/parent/jarvis/RightsPanel";
+import { AskSwitch } from "@/components/parent/jarvis/AskSwitch";
 import { TaskHandoffs } from "@/components/parent/jarvis/TaskHandoffs";
 import type { EvidenceView } from "@/components/parent/jarvis/EvidencePanel";
 import { localDate } from "@/lib/ai-news";
 import { displayTitle, planAnswer } from "@/lib/brainstorm";
 import { openIdeas, returned } from "@/lib/deferred-ideas";
-import { grantState } from "@/lib/grant";
-import { offerFor, tryRule } from "@/lib/grant-trial";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { handoffs } from "@/server/jarvis/handoff";
-import { pastCases } from "@/server/jarvis/trial";
 import { roomMemory } from "@/server/jarvis/room-memory";
 import { PageTitle } from "../../../ui";
 
@@ -36,15 +33,8 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
     ? await roomMemory(familyId, room).then(r => ({ kind: "ready" as const, ...r })).catch(() => ({ kind: "failed" as const }))
     : { kind: "failed" };
   const tasks = room?.devPlan && !room.private ? await handoffs(familyId, room).catch(() => null) : undefined;
-  const now = new Date();
   const approved = room ? planAnswer(room)?.status === "approved" : false;
-  const rights = room && !room.private && (room.acceptGrant || approved);
-  const state = room?.acceptGrant && grantState(room.acceptGrant, now);
-  const past = rights ? await pastCases(familyId).catch(() => null) : [];
-  // Proposed only where it could apply: an approved plan, its own agents, and no right in force or on pause.
-  const offer = room && past && approved && (!state || state === "expired" || state === "spent")
-    ? offerFor(past, [...new Set(room.devPlan!.tasks.map(t => t.owner))], room.grantDeclined, now) : [];
-  const today = localDate(now, timeZone);
+  const today = localDate(new Date(), timeZone);
   return (
     <>
       <PageTitle action={<Link href={`/parent/brainstorm/${id}`} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← До обговорення</Link>}>Пам’ять справи</PageTitle>
@@ -54,9 +44,7 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
       </p>
       <CaseMemory sessionId={id} view={view} timeZone={timeZone} />
       {room && tasks !== undefined && <TaskHandoffs sessionId={id} approved={approved} view={tasks} timeZone={timeZone} />}
-      {/* A given right stays visible even when the plan is no longer approved, so that it can always be taken back. */}
-      {room && rights && <RightsPanel key={room.acceptGrant?.at ?? "none"} sessionId={id} timeZone={timeZone} grant={room.acceptGrant} state={state}
-        offer={offer} trials={past && (["claude", "codex"] as const).flatMap(o => tryRule(past, o, now) ?? [])} />}
+      {room && !room.private && <AskSwitch sessionId={id} askAll={room.askAll === true} />}
       {room && <CaseLinks sessionId={id} earlier={room.basedOn?.title} isPrivate={room.private === true}
         choices={others && others.filter(o => o.id !== id && !o.private).map(o => ({ id: o.id, title: displayTitle(o) || "Без назви" }))} />}
       {room && !room.private && <DeferredIdeas sessionId={id} today={today} planOpen={planAnswer(room)?.status !== "approved"}

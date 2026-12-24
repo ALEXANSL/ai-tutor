@@ -18,7 +18,7 @@ import { waitingForParent } from "./waiting";
 
 beforeEach(() => { tasks.mockReset().mockResolvedValue([]); });
 
-const row = { id: "r", question: "Питання", title: null, archived: null, plan_at: "2026-12-20T10:00:00.000Z", goal: "Мета", answers: null,
+const row = { id: "r", question: "Питання", title: null, archived: null, dev_plan: { createdAt: "2026-12-20T10:00:00.000Z", goal: "Мета", tasks: [], needsAlex: ["Купити домен?"] }, answers: null,
   ideas: [{ id: "i", text: "Ідея", due: "2026-12-25", at: "2026-12-20T10:00:00.000Z" }] };
 
 it("reminds once of a discussion found by both reads, by the family's own calendar", async () => {
@@ -36,10 +36,10 @@ it("does not remind of a private discussion", async () => {
   expect(await waitingForParent("family", new Date("2027-01-24T21:00:00Z"))).toEqual([]);
 });
 it("adds results and tasks to recall, on the family's own day", async () => {
-  m.reads = { "payload->handoffs": { data: [{ ...row, answers: [{ plan: row.plan_at, status: "approved", at: row.plan_at }], ideas: null, handoffs: [] }], error: null } };
+  m.reads = { "payload->handoffs": { data: [{ ...row, answers: [{ plan: row.dev_plan.createdAt, status: "approved", at: row.dev_plan.createdAt }], ideas: null, handoffs: [] }], error: null } };
   tasks.mockResolvedValue([{ key: "t", roomId: "r", kind: "result", text: "T1. Крок", at: "2026-12-24T22:30:00.000Z" }]);
   expect(await waitingForParent("family")).toEqual([{ key: "t", roomId: "r", room: "Питання", kind: "result", text: "T1. Крок", since: "2026-12-25" }]);
-  expect(tasks).toHaveBeenCalledWith("family", [expect.objectContaining({ id: "r", plan: row.plan_at, approved: true })], expect.any(Date));
+  expect(tasks).toHaveBeenCalledWith("family", [expect.objectContaining({ id: "r", plan: row.dev_plan.createdAt, approved: true })], expect.any(Date));
   tasks.mockRejectedValue(new Error("db"));
   await expect(waitingForParent("family")).rejects.toThrow("db");
 });

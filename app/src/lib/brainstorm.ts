@@ -1,5 +1,4 @@
 import type { DeferredIdea } from "./deferred-ideas";
-import type { Grant } from "./grant";
 import { z } from "zod";
 import { matchesText } from "@/lib/brainstorm-search";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
@@ -157,6 +156,8 @@ export interface PlanAnswer {
   status: PlanAnswerStatus;
   remark?: string;
   at: string;
+  /** JARVIS went on by itself because nothing in the plan needed the parent. */
+  by?: "jarvis";
 }
 
 export type BrainstormState = "running" | "paused" | "consensus" | "finished" | "stopped";
@@ -184,10 +185,8 @@ export interface BrainstormSession {
   planAnswers?: PlanAnswer[];
   /** JARVIS M3: tasks ever handed to an agent; who has what now is in the log of each task (`server/jarvis/handoff.ts`). */
   handoffs?: { plan: string; task: string; title: string; owner: DevOwner }[];
-  /** JARVIS M3: the parent lets results of this plan's tasks be accepted without asking (`lib/grant.ts`). */
-  acceptGrant?: Grant;
-  /** When the parent last answered a proposal of this right with "leave as is". */
-  grantDeclined?: string;
+  /** JARVIS acts by itself unless the parent asked to be asked about everything in this discussion. */
+  askAll?: true;
   /** JARVIS: ideas the parent put off until a day. */
   ideas?: DeferredIdea[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
@@ -409,6 +408,31 @@ export function answerPlan(s: BrainstormSession, a: { plan: string; seen: PlanAn
   return { ...s, planAnswers: [...(s.planAnswers ?? []).filter(x => x.plan !== a.plan), answer] };
 }
 
+/**
+ * What the AIs could not settle themselves: money, access and ethics (`needsAlex`), and missing consensus.
+ * Empty means the plan was written, criticised and finalised by three AIs without an open blocker.
+ */
+export function planQuestions(s: Pick<BrainstormSession, "devPlan" | "planAnswers">): string[] {
+  const plan = s.devPlan;
+  if (!plan) return [];
+  const answer = s.planAnswers?.at(-1);
+  const blockers = (plan.critique ?? []).flatMap(c => c.findings.filter(f => f.severity === "blocker").map(f => `${AGENT_LABEL[c.by]} бачить серйозну проблему: ${f.problem}`));
+  return [
+    ...plan.needsAlex,
+    ...blockers,
+    ...(plan.critique?.length ? [] : ["Gemini не змогла перевірити план, тож спільної думки трьох ШІ немає."]),
+    // Overlapping files are the agents' own business; a task that can never start is not.
+    ...(planDeadlocks(plan).length ? [`План не можна виконати до кінця (${planDeadlocks(plan).join("; ")}). Натисни «Скласти план заново».`] : []),
+    ...(answer && answer.plan !== plan.createdAt && answer.status !== "approved" ? ["Ти не погодив попередню версію. Перевір, чи тепер усе гаразд."] : []),
+  ];
+}
+
+/** JARVIS goes on with a plan that leaves nothing to ask. An answer already given is never touched. */
+export function approveBySelf(s: BrainstormSession, now: string): BrainstormSession {
+  if (!s.devPlan || s.private || s.askAll || planAnswer(s) || planQuestions(s).length) return s;
+  return { ...s, planAnswers: [...(s.planAnswers ?? []), { plan: s.devPlan.createdAt, goal: s.devPlan.goal, status: "approved", at: now, by: "jarvis" }] };
+}
+
 /** The plan as an approval request: what is proposed, the risks named, and what an approval does. */
 export function planRequestText(s: BrainstormSession, plan: DevPlan) {
   const list = (title: string, items: string[]) => (items.length ? `\n\n${title}\n${items.map(x => `• ${x}`).join("\n")}` : "");
@@ -417,11 +441,11 @@ export function planRequestText(s: BrainstormSession, plan: DevPlan) {
   return `План розробки: ${plan.goal}`
     + (answer?.remark ? `\n\nТвоє зауваження: ${answer.remark}` : "")
     + list("Задачі:", plan.tasks.map(t => `${t.title} (${OWNER_LABEL[t.owner]})`))
-    + list("Потрібно від тебе до старту:", plan.needsAlex)
+    + (answer ? list("Потрібно від тебе до старту:", plan.needsAlex) : list("Чому питаю тебе:", planQuestions(s)))
     + list("Ризики, які назвав рецензент чернетки:", (plan.critique ?? []).flatMap(c => c.findings.map(f => f.problem)))
     + (earlier ? `\n\nТвоє зауваження до попередньої версії: ${earlier.remark}` : "")
     + (plan.notes ? `\n\nЯк домовились виконавці: ${plan.notes}` : "")
-    + "\n\nНаступний крок після погодження: передати план Claude Code і Codex зі сторінки обговорення.";
+    + `${s.askAll ? "\n\nПісля погодження передай завдання виконавцям нижче на цій сторінці." : "\n\nПісля погодження завдання підуть у роботу самі."}`;
 }
 
 /** The AIs must build on what is already decided instead of reopening it. */
@@ -679,7 +703,7 @@ export const devTaskSchema = z.object({
 export const devPlanSchema = z.object({
   goal: z.string().describe("Що будуємо, 1–2 речення."),
   tasks: z.array(devTaskSchema).describe("3–10 задач, кожна — один невеликий PR."),
-  needsAlex: z.array(z.string()).describe("Що потребує рішення чи дії Алекса до старту (гроші, ключі, вибір); порожньо, якщо нічого."),
+  needsAlex: z.array(z.string()).describe("Лише те, що може вирішити тільки Алекс: витрати грошей, нові доступи чи ключі, критична етика (безпека дитини, персональні дані, незворотне видалення), або питання, у якому ви не дійшли згоди. Кожне сформулюй як конкретне запитання. Технічні й змістові рішення ухвали самі. Порожньо, якщо нічого."),
   notes: z.string().describe("Як виконавці домовились: чому саме такий поділ, що змінив рецензент."),
 });
 export type DevTask = z.infer<typeof devTaskSchema>;
@@ -697,18 +721,12 @@ export function devPlanPath(s: Pick<BrainstormSession, "id" | "createdAt">) {
 
 const OWNER_LABEL: Record<DevOwner, string> = { claude: "Claude Code", codex: "Codex" };
 
-/** Problems that would make the two agents collide or wait forever; empty when the plan is workable. */
-export function planProblems(plan: Pick<DevPlan, "tasks">) {
+/** Without these fixed some task can never start. */
+function planDeadlocks(plan: Pick<DevPlan, "tasks">) {
   const problems: string[] = [];
   const ids = new Set(plan.tasks.map(t => t.id));
   if (ids.size !== plan.tasks.length) problems.push("номери задач повторюються");
   for (const t of plan.tasks) for (const d of t.dependsOn) if (!ids.has(d)) problems.push(`${t.id} залежить від невідомої ${d}`);
-  const norm = (a: string) => a.replace(/^\.?\//, "").replace(/\/$/, "");
-  for (const a of plan.tasks) for (const b of plan.tasks) {
-    if (a.id >= b.id || a.owner === b.owner) continue;
-    const clash = a.area.map(norm).find(x => b.area.map(norm).some(y => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
-    if (clash) problems.push(`${a.id} (${a.owner}) і ${b.id} (${b.owner}) змінюють те саме: ${clash}`);
-  }
   // A dependency cycle means nobody can start.
   const seen = new Map<string, number>();
   const byId = new Map(plan.tasks.map(t => [t.id, t]));
@@ -721,6 +739,18 @@ export function planProblems(plan: Pick<DevPlan, "tasks">) {
     return cyc;
   };
   if (plan.tasks.some(t => visit(t.id))) problems.push("задачі чекають одна на одну по колу");
+  return problems;
+}
+
+/** Problems that would make the two agents collide or wait forever; empty when the plan is workable. */
+export function planProblems(plan: Pick<DevPlan, "tasks">) {
+  const problems = planDeadlocks(plan);
+  const norm = (a: string) => a.replace(/^\.?\//, "").replace(/\/$/, "");
+  for (const a of plan.tasks) for (const b of plan.tasks) {
+    if (a.id >= b.id || a.owner === b.owner) continue;
+    const clash = a.area.map(norm).find(x => b.area.map(norm).some(y => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
+    if (clash) problems.push(`${a.id} (${a.owner}) і ${b.id} (${b.owner}) змінюють те саме: ${clash}`);
+  }
   return problems;
 }
 

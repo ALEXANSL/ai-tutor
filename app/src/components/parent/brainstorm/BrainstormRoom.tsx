@@ -236,7 +236,7 @@ function DevPlanView({ s }: { s: BrainstormSession }) {
   return (
     <div className="mt-3 space-y-3" aria-label="План розробки">
       <div className="text-[14px]">
-        <p><b>Ваша відповідь:</b> {answer ? PLAN_ANSWER_LABEL[answer.status] : "ще немає"}</p>
+        <p><b>Ваша відповідь:</b> {answer?.by === "jarvis" ? "не потрібна, Джарвіс почав сам" : answer ? PLAN_ANSWER_LABEL[answer.status] : "ще немає"}</p>
         {answer?.remark ? <p className="whitespace-pre-wrap wrap-anywhere">Зауваження: {answer.remark}</p> : null}
         <Link href={`/parent/brainstorm/${s.id}/memory`} className="inline-flex min-h-11 items-center font-bold text-p-primary">{answer ? "Змінити відповідь →" : "Погодити чи повернути план →"}</Link>
       </div>
@@ -267,7 +267,7 @@ function DevPlanView({ s }: { s: BrainstormSession }) {
         </div>
       ))}
       <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
-        <p className="mb-1 font-bold">Щоб почати:</p>
+        <p className="mb-1 font-bold">Щоб почати самому, не чекаючи агентів:</p>
         <p>1. Натисніть «Скопіювати план».</p>
         <p>2. Claude Code і Codex напишіть: «Виконай свої задачі з цього плану» і вставте план.</p>
         <div className="mt-2"><CopyButton text={() => devPlanMarkdown(s, plan)} label="Скопіювати план" /></div>

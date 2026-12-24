@@ -29,10 +29,10 @@ function plans(room: BrainstormSession): Entry[] {
   const answer = planAnswer(room);
   const current: Entry[] = devPlan ? [{
     fragmentId: `plan-${Date.parse(devPlan.createdAt)}`, kind: "approval", approval: answer?.status ?? "pending",
-    author: answer ? "owner" : "agent", revision: answer ? 2 : 1, at: answer?.at ?? devPlan.createdAt, text: planRequestText(room, devPlan),
+    author: answer && answer.by !== "jarvis" ? "owner" : "agent", revision: answer ? 2 : 1, at: answer?.at ?? devPlan.createdAt, text: planRequestText(room, devPlan),
   }] : [];
   const earlier = (room.planAnswers ?? []).filter(a => a !== answer).map((a): Entry => ({
-    fragmentId: `earlier-plan-${Date.parse(a.plan)}`, kind: "approval", approval: a.status, author: "owner", revision: 2, at: a.at,
+    fragmentId: `earlier-plan-${Date.parse(a.plan)}`, kind: "approval", approval: a.status, author: a.by === "jarvis" ? "agent" : "owner", revision: 2, at: a.at,
     text: `Попередня версія плану: ${a.goal}${a.remark ? `\n\nТвоє зауваження: ${a.remark}` : ""}`,
   }));
   return [...current, ...earlier];

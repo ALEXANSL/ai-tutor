@@ -65,11 +65,12 @@ export function dayLabel(day: string) {
   return new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 }
 
-/** `done` asks for nothing: it was accepted under the parent's standing permission. */
+/** `done` asks for nothing: JARVIS accepted it after the check of all three AIs. */
 export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall" | "done"; text: string; reason?: string; since: string; planApproved?: boolean };
 export type WaitingRow = {
   id: string; title: string; archived: boolean;
-  plan: { createdAt: string; goal: string } | null;
+  /** `why`: what the AIs could not settle without the parent. */
+  plan: { createdAt: string; goal: string; why?: string } | null;
   answers: BrainstormSession["planAnswers"] | null;
   ideas: DeferredIdea[] | null;
 };
@@ -83,7 +84,7 @@ export function waitingItems(rows: readonly WaitingRow[], today: string, timeZon
     const { plan } = r;
     const waits = plan && !r.archived && !r.answers?.some(a => a.plan === plan.createdAt);
     return [
-      ...(waits ? [{ key: `${r.id}-plan`, roomId: r.id, room: r.title, kind: "plan" as const, text: plan.goal, since: plan.createdAt.slice(0, 10) }] : []),
+      ...(waits ? [{ key: `${r.id}-plan`, roomId: r.id, room: r.title, kind: "plan" as const, text: plan.goal, ...(plan.why ? { reason: plan.why } : {}), since: plan.createdAt.slice(0, 10) }] : []),
       // An archived discussion is exactly where a deferred idea would get lost, so it still reminds.
       ...openIdeas({ ideas: r.ideas ?? [] }).flatMap(i => {
         const back = returned(i, r.answers, today, timeZone);

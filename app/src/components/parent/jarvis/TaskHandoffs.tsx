@@ -46,7 +46,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
         <div>
           <p className="font-bold wrap-anywhere">{h.task}. {h.title}</p>
           <p className="text-[14px] text-p-muted">
-            {OWNER_NAME[h.owner]} · {h.byRule ? "Прийнято за твоїм дозволом, без запиту" : HANDOFF_LABEL[h.phase]}
+            {OWNER_NAME[h.owner]} · {h.byRule ? "Джарвіс прийняв сам: зміни в основній версії, три ШІ схвалили" : HANDOFF_LABEL[h.phase]}
             {h.at && ` · ${new Date(h.at).toLocaleString("uk-UA", { timeZone, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`}
           </p>
           {h.pr && <a href={`${PR_URL}${h.pr}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-bold text-p-primary">Переглянути результат на GitHub (PR {h.pr})</a>}
@@ -63,7 +63,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
         </>}
         {ready && (h.phase === "review" || h.byRule) && <>
           {h.phase === "review" && <button type="button" disabled={pending} className={parentButton} onClick={() => step(h, { kind: "accept" }, "Роботу прийнято.")}>Прийняти роботу</button>}
-          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: h.byRule ? "undo" : "return", remark: remarks[key(h)] ?? "", lesson: lessons[key(h)] ?? false }, `Роботу повернуто. Передай завдання ще раз, зауваження вже в ньому.${h.byRule ? " Дозвіл приймати без запиту призупинено." : ""}`); }}>
+          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: h.byRule ? "undo" : "return", remark: remarks[key(h)] ?? "", lesson: lessons[key(h)] ?? false }, `Роботу повернуто із зауваженням.${h.byRule ? " Тепер у цьому обговоренні Джарвіс питає тебе про все." : ""}`); }}>
             <textarea aria-label={`Зауваження до ${h.task}`} placeholder="Що виправити?" required minLength={3} maxLength={MAX_DECISION_LENGTH} rows={2} value={remarks[key(h)] ?? ""}
               onChange={event => setRemarks(all => ({ ...all, [key(h)]: event.target.value }))} className={`${parentInput} w-full py-2.5`} />
             <label className="flex min-h-11 items-start gap-2 py-2 text-[14px]">
@@ -88,7 +88,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
   return (
     <Panel id="tasks" title="Передача завдань">
       <p className="mb-4 text-[14px] text-p-muted">
-        Кожне завдання має одного виконавця. Застосунок не запускає агентів: він готує текст, а ти вставляєш його в Claude Code чи Codex. Прийняття роботи нічого не публікує.
+        Кожне завдання має одного виконавця. Агенти забирають передані завдання самі. Хочеш швидше, встав текст завдання в Claude Code чи Codex.
         Якщо для плану ввімкнено автоматичну перевірку PR, вона, як і раніше, витрачає бюджет ШІ.
       </p>
       {view.earlier.length > 0 && <>
