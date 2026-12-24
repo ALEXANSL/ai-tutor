@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const f = vi.hoisted(() => ({ session: {} as Record<string, unknown>, still: vi.fn(), open: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/server/env", () => ({ getServerSecret: () => null }));
+vi.mock("@/server/auth/session", () => ({ getSessionContext: async () => f.session }));
+vi.mock("../auth/connection", () => ({ openConnection: f.open, assertStillCurrent: f.still }));
+vi.mock("@/server/decks/store", () => ({ listStudioDeckVideos: async () => [{ youtubeVideo: "TEST0000002" }] }));
+vi.mock("@/server/youtube/short-store", () => ({ listDeckShorts: async () => [{ short: { youtube: { videoId: "TEST0000001" } } }] }));
+
+import { addDays, listDays, type Overview } from "@/lib/youtube-growth/contracts";
+import { GET } from "@/app/api/parent/youtube-growth/[kind]/overview/route";
+import { GrowthAuthError } from "../auth/google";
+import { readOverview } from "./overview";
+import { seconds } from "./videos";
+
+// All ids and numbers are made up.
+const channel = (kind: string) => ({ kind, channelId: "UC" + (kind === "kids" ? "k" : "a").repeat(22) });
+const BASIC = ["views", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage", "subscribersGained", "subscribersLost"];
+const period = { from: "2026-12-01", to: "2026-12-07" };
+const google = { videos: 3, lastDay: "2026-12-31", fail: "" as string, data: 200, slow: false };
+let asked: URL[] = [];
+const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+  const url = new URL(input), q = url.searchParams; asked.push(url);
+  if (google.slow) return new Promise<Response>((_, no) => init!.signal!.addEventListener("abort", () => no(init!.signal!.reason)));
+  if (url.pathname.endsWith("/videos")) return Response.json({ items: q.get("id")!.split(",").map((id, i) => ({ id, snippet: { title: `Відео ${id}`, publishedAt: "2026-11-01T10:00:00Z", channelId: i === 2 ? "UC" + "z".repeat(22) : "UC" + "k".repeat(22) }, contentDetails: { duration: "PT2M" } })) }, { status: google.data });
+  const dimension = q.get("dimensions"), key = dimension ?? "summary";
+  if (google.fail === key) return Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 });
+  const rows = dimension === "day" ? listDays({ from: q.get("startDate")!, to: q.get("endDate")! }).filter(d => d <= google.lastDay).map(d => [d, 2, 3, 1, 1, 0, 0])
+    : dimension === "video" ? Array.from({ length: google.videos }, (_, i) => [`TEST${String(i + 1).padStart(7, "0")}`, 9, 1, 1, 1, 0, 0])
+    : dimension ? [["YT_SEARCH", 4, 1]] : [[14, 21, 1, 1, 0, 0]];
+  return Response.json({ columnHeaders: [...(dimension ? [dimension] : []), ...(dimension === "insightTrafficSourceType" ? BASIC.slice(0, 2) : BASIC)].map(name => ({ name })), rows });
+}) as unknown as typeof fetch;
+
+beforeEach(() => {
+  asked = []; Object.assign(google, { videos: 3, lastDay: "2026-12-31", fail: "", data: 200, slow: false });
+  f.session = { kind: "user", role: "parent", familyId: "F1", appUserId: "U1" };
+  f.still.mockReset().mockResolvedValue(undefined);
+  f.open.mockReset().mockImplementation(async (_f: string, kind: string) => ({ channel: channel(kind), version: "v", accessToken: "ACCESS" }));
+  vi.stubGlobal("fetch", fetchImpl); vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+const get = (kind: string, query = "from=2026-12-01&to=2026-12-07") => GET(new NextRequest(`https://app.test/x?${query}`), { params: Promise.resolve({ kind }) });
+const analytics = () => asked.filter(u => u.hostname.startsWith("youtubeanalytics"));
+const states = (o: Overview) => Object.fromEntries(Object.entries(o.sections).map(([k, s]) => [k, s.state]));
+
+describe("overview", () => {
+  it("answers one channel within five and four requests, never stored on the way (Q28)", async () => {
+    google.videos = 200;
+    const res = await get("kids"), body = await res.json();
+    expect(res.status).toBe(200); expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(analytics()).toHaveLength(5); expect(asked).toHaveLength(9);
+    expect(vi.mocked(fetchImpl).mock.calls.every(c => c[1]?.cache === "no-store")).toBe(true);
+    expect(body.data).toMatchObject({ kind: "kids", channelId: channel("kids").channelId, period });
+    expect(body.data.sections.videos.report.rowScope).toBe("top");
+    expect(body.meta).toMatchObject({ source: "analytics", completeness: "complete" });
+  });
+  it("reads 90 days and the 90 before them", async () => {
+    google.lastDay = "2026-12-31";
+    const long = { from: addDays(period.to, -89), to: period.to };
+    const { data } = await readOverview("F1", "kids", long, fetchImpl);
+    expect(states(data)).toEqual({ summary: "ok", previous: "ok", days: "ok", videos: "ok", traffic: "ok" });
+    expect(analytics()[0]!.searchParams.get("startDate")).toBe(addDays(long.from, -90));
+  });
+  it("marks late days as missing and the totals as partial (Q09)", async () => {
+    google.lastDay = "2026-12-05";
+    const { data, meta } = await readOverview("F1", "kids", period, fetchImpl);
+    expect(meta).toMatchObject({ completeness: "partial", coverage: { from: "2026-12-01", to: "2026-12-05" } });
+    expect(data.sections.summary).toMatchObject({ report: { rows: [{ cells: [{ quality: "partial", value: 14 }, {}, {}, {}, {}, {}] }] } });
+    expect(data.sections.previous).toMatchObject({ report: { rows: [{ cells: [{ quality: "available" }, {}, {}, {}, {}, {}] }] } });
+  });
+  it("fails part by part and puts no neighbour in its place (Q08)", async () => {
+    google.fail = "insightTrafficSourceType";
+    const { data } = await readOverview("F1", "adult", period, fetchImpl);
+    expect(states(data)).toMatchObject({ traffic: "failed", summary: "ok", videos: "ok" });
+    expect(data.sections.traffic).toMatchObject({ error: { code: "quota_exceeded" } });
+  });
+  it("keeps the numbers when titles fail, and takes no title from another channel", async () => {
+    const good = await readOverview("F1", "kids", period, fetchImpl);
+    expect(good.data.cards.map(c => [c.videoId, c.format])).toEqual([["TEST0000001", "short"], ["TEST0000002", "long"]]);
+    google.data = 403;
+    const bad = await readOverview("F1", "kids", period, fetchImpl);
+    expect(bad.data.cards).toEqual([]); expect(bad.data.sections.videos.state).toBe("ok");
+  });
+  it("reads a panel opened twice at once only once, and again the next time", async () => {
+    const [a, b] = await Promise.all([readOverview("F1", "kids", period, fetchImpl), readOverview("F1", "kids", period, fetchImpl)]);
+    expect(a).toBe(b); expect(analytics()).toHaveLength(5);
+    await Promise.all([readOverview("F1", "kids", period, fetchImpl), readOverview("F2", "kids", period, fetchImpl), readOverview("F1", "adult", period, fetchImpl)]);
+    expect(f.open).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("refusals", () => {
+  it.each([[{ kind: "anonymous" }, 401], [{ kind: "user", role: "child", familyId: "F1", appUserId: "C", parentMode: "none" }, 403]])("gives a guest and a child nothing (Q01)", async (session, status) => {
+    f.session = session; const res = await get("kids");
+    expect(res.status).toBe(status); expect(Object.keys(await res.json())).toEqual(["error"]); expect(f.open).not.toHaveBeenCalled();
+  });
+  it("refuses a made-up channel and a wrong period before asking anybody", async () => {
+    expect((await get("other")).status).toBe(404);
+    for (const q of ["", "from=2026-12-07&to=2026-12-01", "from=2026-01-01&to=2026-12-01", "from=2026-12-01&to=2099-01-01"]) expect((await get("kids", q)).status).toBe(400);
+    expect(f.open).not.toHaveBeenCalled();
+  });
+  it("answers a dead day report, a timeout and a changed key with an error, not with zeros (Q28, Q11)", async () => {
+    google.fail = "day"; expect(await (await get("kids")).json()).toMatchObject({ error: { code: "quota_exceeded" } });
+    google.fail = ""; f.still.mockRejectedValue(new GrowthAuthError("version_conflict"));
+    expect((await get("kids")).status).toBe(409);
+    google.slow = true;
+    const real = AbortSignal.timeout.bind(AbortSignal), quick = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real(5));
+    expect(await (await get("kids")).json()).toMatchObject({ error: { code: "timeout" } }); quick.mockRestore();
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(/ACCESS|UCk|TEST0/);
+  });
+});
+
+it("reads YouTube's lengths", () => {
+  expect(["PT2M5S", "PT1H", "P1DT1S", "P0D", "x", undefined].map(seconds)).toEqual([125, 3600, 86_401, null, null, null]);
+});

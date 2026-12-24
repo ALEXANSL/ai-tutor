@@ -22,6 +22,8 @@ import { listDeckShorts } from "@/server/youtube/short-store";
 import { adultDeckIds } from "@/server/studio/adult-decks";
 import { shortList } from "@/lib/youtube-short";
 import { ShortsList } from "@/components/parent/ShortsList";
+import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
+import { GROWTH_PATH } from "@/lib/youtube-growth/view";
 import { PageTitle, Panel, parentButton } from "../ui";
 
 export const maxDuration = 300;
@@ -76,8 +78,11 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
   // D-237: the weekly AI news issue on the adult channel.
   const newsPanel = <Panel title="Новини ШІ щотижня (AI-TUTOR EDU)"><NewsPanel enabled={news.enabled} autoPublish={news.autoPublish === true} issues={newsIssues} videos={newsVideos} channelReady={adult?.channelId === ADULT_CHANNEL_ID} when={date} /></Panel>;
 
+  const growth = GROWTH_FLAGS.ui && <Link href={GROWTH_PATH} className="mb-5 inline-flex min-h-11 items-center rounded-xl border border-p-line bg-p-surface px-4 text-sm font-bold text-p-primary">Аналітика та розвиток →</Link>;
+
   if (!settings) return <div className="mx-auto max-w-5xl">
     <PageTitle>Майстерня YouTube</PageTitle>
+    {growth}
     <p className="mb-5 max-w-3xl text-sm leading-relaxed text-p-muted">Підключи канал один раз — далі готові уроки самі з’являються на YouTube з назвою за темою, описом, розділами, обкладинкою й у плейлисті предмета та класу. Щоночі ШІ-рецензент перевіряє уроки, а доглядач наводить порядок на каналі.</p>
     <Panel title="Канал">{panel}</Panel>
     <div className="mt-6">{adultPanel}</div>
@@ -88,6 +93,7 @@ export default async function YouTubeStudioPage({ searchParams }: { searchParams
   return <div className="mx-auto max-w-6xl">
     <PageTitle action={link ? <a href={link} target="_blank" rel="noreferrer" className="text-sm font-bold text-p-primary">Відкрити канал ↗</a> : undefined}>Майстерня YouTube</PageTitle>
     <p className="-mt-2 mb-5 max-w-3xl text-sm leading-relaxed text-p-muted">Канал працює сам: опублікований дитині урок тієї ж ночі йде на YouTube після перевірки рецензентом. Тут видно, що вже на каналі, що в черзі і де потрібне твоє рішення.</p>
+    {growth}
 
     <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
       {([["На каналі", lessons?.onChannel ?? lists.onChannel.length], ["У черзі", lists.queue.length], ["Потребують уваги", lists.attention.length], ["Шортси на каналі", shorts.onChannel.length], ["Відео «Від автора»", lists.author.length]] as const).map(([label, value]) =>
