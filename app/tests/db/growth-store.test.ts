@@ -7,6 +7,7 @@ import { readCell, type Channel, type Report } from "@/lib/youtube-growth/contra
 import { forFamily } from "@/server/db/family-scope";
 import { connectionId } from "@/server/youtube-growth/auth/connection";
 import { commitBatch, discardBatch, listBatches, purgeGrowth, readReport, stageBatch, stagedBatch, type NewBatch } from "@/server/youtube-growth/store/batches";
+import { serviceClient } from "./growth-client";
 import { asRole, connect, createAuthUser, defaults, errorCode } from "./helpers";
 
 let db: pg.Client;
@@ -15,54 +16,9 @@ const kids: Channel = { kind: "kids", channelId: `UC${"k".repeat(22)}` }, adult:
 const SUM = "1".repeat(64), SUM2 = "2".repeat(64), SESSION = "e".repeat(64);
 const V1 = "TEST0000001", V2 = "TEST0000002";
 
-/** Just enough of the Supabase client for the store, as the service role, one statement at a time. */
-let queue: Promise<unknown> = Promise.resolve();
-let failInsertInto = "";
-function client(): SupabaseClient {
-  const send = (sql: string, args: unknown[], shape: (rows: Record<string, unknown>[]) => unknown = rows => rows) => {
-    const work = queue.then(async () => {
-      await db.query("set role service_role");
-      try { return { data: shape((await db.query(sql, args)).rows), error: null }; }
-      catch (e) { return { data: null, error: e as { code: string } }; }
-      finally { await db.query("reset role"); }
-    });
-    queue = work;
-    return work;
-  };
-  const value = (v: unknown) => (v && typeof v === "object" ? JSON.stringify(v) : v);
-  const from = (table: string) => {
-    const where: [string, string, unknown][] = [], orders: string[] = [];
-    let verb = "select", columns = "*", max = 1000, one = false, list: Record<string, unknown>[] = [];
-    const run = () => {
-      const args: unknown[] = [], put = (v: unknown) => { args.push(value(v)); return `$${args.length}`; };
-      // Dates as text, the way PostgREST sends them.
-      const cols = columns.split(",").map(c => (/^(period_from|period_to|day)$/.test(c) ? `${c}::text` : c)).join(",");
-      if (verb === "insert") {
-        if (table === failInsertInto) return Promise.resolve({ data: null, error: { code: "57014" } });
-        const keys = Object.keys(list[0]!);
-        const rows = list.map(r => `(${keys.map(k => put(r[k])).join(",")})`).join(",");
-        return send(`insert into public.${table} (${keys.join(",")}) values ${rows}${columns === "*" ? "" : ` returning ${cols}`}`, args, rows => (one ? rows[0] : rows));
-      }
-      const filter = where.map(([k, op, v]) => `${k} ${op} ${put(v)}`).join(" and ");
-      return verb === "delete" ? send(`delete from public.${table} where ${filter}`, args)
-        : send(`select ${cols} from public.${table} where ${filter}${orders.length ? ` order by ${orders.join(",")}` : ""} limit ${max}`, args, rows => (one ? rows[0] ?? null : rows));
-    };
-    const api = {
-      select(c: string) { columns = c; return api; }, insert(r: Record<string, unknown>[]) { verb = "insert"; list = r; return api; }, delete() { verb = "delete"; return api; },
-      eq(k: string, v: unknown) { where.push([k, "=", v]); return api; }, gt(k: string, v: unknown) { where.push([k, ">", v]); return api; }, gte(k: string, v: unknown) { where.push([k, ">=", v]); return api; },
-      order(k: string, o: { ascending: boolean }) { orders.push(`${k} ${o.ascending ? "asc" : "desc"}`); return api; }, limit(n: number) { max = n; return api; },
-      returns: () => api, single() { one = true; return api; }, maybeSingle() { one = true; return api; },
-      then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => run().then(ok, bad),
-    };
-    return api;
-  };
-  const rpc = (name: string, input: Record<string, unknown>) => {
-    const keys = Object.keys(input);
-    return send(`select public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(",")}) as r`, keys.map(k => input[k]), rows => rows[0]!.r);
-  };
-  return { from, rpc } as unknown as SupabaseClient;
-}
-const scope = (family = one) => forFamily(family, client());
+const fail = { insertInto: "" };
+let client: SupabaseClient;
+const scope = (family = one) => forFamily(family, client);
 
 const period = { from: "2026-12-03", to: "2026-12-04" };
 const base = (channel: Channel) => ({
@@ -96,6 +52,7 @@ async function connectKey(family: string, channel: Channel, version = randomUUID
 
 beforeAll(async () => {
   db = connect();
+  client = serviceClient(db, fail);
   await db.connect();
   await db.query("delete from public.families");
   const register = async (auth: string, role: string) => (await db.query("select * from public.register_app_user($1, $2, $3)", [auth, role, JSON.stringify(defaults)])).rows[0] as { app_user_id: string; family_id: string };
@@ -109,7 +66,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await db.query("delete from public.families"); await db.end(); });
 beforeEach(async () => {
-  failInsertInto = "";
+  fail.insertInto = "";
   for (const t of ["growth_batches", "growth_actions", "growth_videos", "growth_events"]) await db.query(`delete from public.${t}`);
   await db.query("delete from public.jobs where type like 'youtube.growth.%'");
 });
@@ -188,8 +145,8 @@ describe("one visible version (Q06)", () => {
   });
   it("leaves nothing behind when storing breaks half-way", async () => {
     await importNow();
-    failInsertInto = "growth_facts";
-    await expect(stage({ checksum: SUM2 })).rejects.toMatchObject({ code: "source_unavailable" });
+    fail.insertInto = "growth_facts";
+    await expect(stage({ checksum: SUM2 })).rejects.toMatchObject({ code: "storage_unavailable" });
     expect(await count("growth_batches")).toBe(1);
   });
   it("does nothing for the same files and refuses them for the other channel (Q05)", async () => {
@@ -248,16 +205,16 @@ describe("numbers read from Google (Q11)", () => {
     await commit((await stageBatch(one, google(kids, old), scope())).batchId, 0, one, null);
     const now = await connectKey(one, kids);
     expect(await list(now)).toEqual([]);
-    expect(await purgeGrowth(client())).toBe(1);
+    expect(await purgeGrowth(client)).toBe(1);
     expect(await count("growth_facts")).toBe(0);
   });
   it("live no longer than 30 days (Q26)", async () => {
     const version = await connectKey(one, kids);
     const batch = google(kids, version);
-    await expect(stageBatch(one, { ...batch, expiresAt: new Date(batch.expiresAt!.getTime() + 60_000) }, scope())).rejects.toMatchObject({ code: "source_unavailable" });
+    await expect(stageBatch(one, { ...batch, expiresAt: new Date(batch.expiresAt!.getTime() + 60_000) }, scope())).rejects.toMatchObject({ code: "storage_unavailable" });
     await commit((await stageBatch(one, google(kids, version, new Date(Date.now() - 31 * 86_400_000)), scope())).batchId, 0, one, null);
     expect(await list(version)).toEqual([]);
-    expect(await purgeGrowth(client())).toBe(1);
+    expect(await purgeGrowth(client)).toBe(1);
   });
   it("need a connection, and a Studio file can't pretend to have one", async () => {
     await expect(stageBatch(one, { ...google(kids, randomUUID()), connectionVersion: undefined }, scope())).rejects.toMatchObject({ code: "invalid_data" });
@@ -267,13 +224,13 @@ describe("numbers read from Google (Q11)", () => {
     await importNow();
     await importNow({ checksum: SUM2 }, 1);
     const left = await stage({ checksum: "3".repeat(64) });
-    expect(await purgeGrowth(client())).toBe(0);
+    expect(await purgeGrowth(client)).toBe(0);
     await db.query("update public.growth_batches set staged_until = now() - interval '1 minute' where id = $1", [left.batchId]);
     expect(await commit(left.batchId, 2)).toEqual({ result: "not_found" });
     await db.query("alter table public.growth_batches disable trigger growth_batches_touch");
     await db.query("update public.growth_batches set updated_at = now() - interval '31 days'");
     await db.query("alter table public.growth_batches enable trigger growth_batches_touch");
-    expect(await purgeGrowth(client())).toBe(2);
+    expect(await purgeGrowth(client)).toBe(2);
     expect(await listBatches(one, kids, "studio", undefined, scope())).toMatchObject([{ revision: 2 }]);
   });
 });
