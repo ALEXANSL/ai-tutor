@@ -45,3 +45,7 @@ it("remembers the teacher's text of a new work and keeps it for a started one af
   await POST(request()); expect(f.begin.mock.calls[1]![4].assignmentText).toBe("Стара умова");
   expect(f.begin.mock.calls[1]![3].context).toContain("Стара умова"); expect(f.begin.mock.calls[1]![3].context).not.toContain("Нова умова");
 });
+it("starts no explanation, check or example before the owner agrees to the spending", async () => {
+  for (const intent of ["explain", "check", "example"]) expect((await POST(request({ intent }))).status).toBe(400);
+  expect(f.begin).not.toHaveBeenCalled(); expect(f.after).not.toHaveBeenCalled();
+});

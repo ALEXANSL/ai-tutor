@@ -54,3 +54,13 @@ it("creates a new work and rejects stale revisions or a different lesson", async
   await expect(beginHomework("family", "child", "id", { ...source, lessonKey: "other" }, input)).rejects.toThrow();
   work = null; await beginHomework("family", "child", "id", source, input); expect(work!.context).toContain("75"); expect(f.create).toHaveBeenCalledOnce();
 });
+
+it("explains without a finished work: own instructions, no previous result in the request, the saved artifact untouched (Q20)", async () => {
+  await beginHomework("family", "child", "id", source, { ...input, question: "Поясни", intent: "explain" });
+  f.call.mockResolvedValueOnce({ result: { message: "Почни з правила" } });
+  await runHomework("family", "child", "id", "next", source, { names: [], documents: [], text: "" });
+  const request = f.call.mock.calls[0]![0]; const prompt = JSON.parse(request.prompt);
+  expect(request.system).toContain("не подавай кінцевої відповіді"); expect(prompt).toMatchObject({ intent: "explain" }); expect(prompt).not.toHaveProperty("previousArtifact");
+  expect(Object.keys(request.schema.shape)).toEqual(["message"]);
+  expect(work?.turns.at(-1)).toMatchObject({ intent: "explain", answer: "Почни з правила" }); expect(work?.result?.artifact).toEqual(homeworkArtifact);
+});

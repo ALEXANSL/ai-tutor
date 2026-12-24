@@ -4,7 +4,7 @@ import { voiceActor } from "@/server/voice/service";
 import { homeworkSource } from "@/server/homework/source";
 import { listHomework, readHomework } from "@/server/homework/store";
 import { schoolAssignment, schoolAssignmentPrompt } from "@/server/eschool/homework";
-import { homeworkView } from "@/lib/homework";
+import { HOMEWORK_HELP, homeworkView } from "@/lib/homework";
 import { HomeworkWorkspace } from "@/components/homework/HomeworkWorkspace";
 import { unstable_rethrow } from "next/navigation";
 export const maxDuration = 300;
@@ -28,7 +28,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       const entry = id === params.assignment && assignment ? assignment : await schoolAssignment(familyId, actor.child.id, id, source.resolved.subjectId).catch(() => null);
       if (entry) assignments[id] = { text: entry.source.text, prompt: schoolAssignmentPrompt(entry) };
     }));
-    props = { assignments, ...(assignment ? { assignmentId: params.assignment, initialQuestion: params.work ? "" : schoolAssignmentPrompt(assignment) } : {}), target: source.target, lessonTitle: source.lessonTitle, backHref: params.deck && /^[a-f0-9-]{36}$/i.test(params.deck) ? `/presentations/${params.deck}` : source.backHref, pages: source.pages, initial: rows.map(row => homeworkView(row.id, row.payload)), initialId: params.work };
+    props = { help: HOMEWORK_HELP, assignments, ...(assignment ? { assignmentId: params.assignment, initialQuestion: params.work ? "" : schoolAssignmentPrompt(assignment) } : {}), target: source.target, lessonTitle: source.lessonTitle, backHref: params.deck && /^[a-f0-9-]{36}$/i.test(params.deck) ? `/presentations/${params.deck}` : source.backHref, pages: source.pages, initial: rows.map(row => homeworkView(row.id, row.payload)), initialId: params.work };
   } catch (error) { unstable_rethrow(error); }
   if (props) return <HomeworkWorkspace {...props} />;
   return <main className="mx-auto max-w-xl space-y-4 px-4 pt-24"><h1 className="text-2xl font-extrabold">Відкрий завдання з уроку</h1><p>Обери завдання у шкільному щоденнику або відкрий урок і натисни «Домашнє завдання». Так репетитор отримає правильну тему й матеріали.</p><Link href="/school" className="inline-flex min-h-12 items-center rounded-full bg-primary px-5 font-bold text-white">Відкрити щоденник і ДЗ</Link><Link href="/today" className="inline-flex min-h-12 items-center rounded-full border border-line px-4 font-bold">На головну</Link></main>;
