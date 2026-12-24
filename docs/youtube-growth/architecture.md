@@ -15,7 +15,7 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 | growth_batch | source, profile, requested_range, coverage, checksum, revision, status, expires_at, warnings, active. Атомарне перемикання видимої версії |
 | growth_fact | batch_id, grain, date_from/to, dimension_key, metric, decimal_value nullable, unit, quality. Унікально за batch + grain + межі + нормалізовані виміри + metric. Порожній вимір — явний sentinel |
 | growth_curve | batch, video, elapsed_ratio у [0,1], metric, value. Унікальна точка в профілі. Індекс video + вікно + ratio |
-| growth_timeline | video, render_revision, slide_index, start_ms, end_ms, duration_ms, provenance. Незмінний знімок конкретної публікації |
+| growth_timeline (таблиці немає) | Межі слайдів читаються щоразу з нашого MP4: кожен слайд починається ключовим кадром. Діють лише коли дата рендера збігається з викладеною, а тривалість з YouTube відрізняється не більш як на 1 с |
 | growth_run | run_id, kind, connection_version, profile, window, cursor, attempts, lock_until, heartbeat, state, safe_error, next_run. Один активний lease на ключ |
 | growth_action / variant | video, trigger, owner, status, hypothesis, due_at, version, evidence_ref, variant_ref, reason. Часткова унікальність відкритого trigger на відео |
 | growth_event | actor, action, target, before_ref, after_ref, occurred_at, request_id. Без секретів. Видалення посилань при очищенні |
@@ -27,7 +27,7 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 - Набір стає видимим одним викликом `growth_commit_batch`. Він відхиляє чужий сеанс, застарілу ревізію, ті самі файли для другого каналу й відповідь Google для вже зміненого підключення.
 - Дані Google посилаються на рядок `jobs` із ключем аналітики. «Вимкнути аналітику» видаляє ключ, і база стирає ці дані тим самим кроком. `growth_purge` прибирає прострочене й залишене, регулярний виклик додає T17.
 - Зв’язки, дії й варіанти змінюються лише з номером версії та ідентифікатором запиту. Журнал пише сама база в тій самій транзакції.
-- `growth_curve`, `growth_timeline`, `growth_run`, `growth_digest` додають власники задач M3 окремими міграціями.
+- `growth_curve`, `growth_run`, `growth_digest` додають власники задач M3 окремими міграціями.
 
 Індекси з префіксом сім’я + роль + канал для списків, дат і фільтрів. Міграції адитивні, RLS default deny, доступ через батьківську серверну перевірку й forFamily. Для service role обов’язкові явна перевірка власника й складені FK. Перевірити прямий SQL, URL, кеш, підписані файли та чергу на перехресний доступ. Не кешувати приватні сторінки в CDN або офлайн PWA.
 

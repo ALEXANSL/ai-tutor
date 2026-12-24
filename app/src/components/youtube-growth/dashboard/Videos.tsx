@@ -5,6 +5,7 @@ import type { View } from "@/lib/youtube-growth/view";
 import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
 import { Field, Note, button, card, field } from "../ui";
 import { METRIC_NAME, cellOf, show } from "./cells";
+import { Retention } from "../retention/Retention";
 import { Failed } from "./OverviewPanel";
 import { LANGUAGE, NO_GROUP, Origin, type OnLinked } from "./Origin";
 
@@ -68,6 +69,6 @@ export function VideoDetail({ data, view, link, canManage, onLinked }: { data: O
     <p className="flex flex-wrap items-center gap-3"><span className={tag}>{FORMAT[found.format]}</span><a href={`https://www.youtube.com/watch?v=${found.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відкрити на YouTube ↗</a>{GROWTH_FLAGS.editorial && <a {...link({ tab: "decisions" })} className={button}>Рішення про назву чи обкладинку</a>}</p>
     <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">{COLUMNS.map(m => <div key={m} className={card}><dt className="text-[13px] font-bold text-p-muted">{METRIC_NAME[m]}</dt><dd className="text-[26px] font-bold tabular-nums">{show(m, found[m])}</dd>{found[m] === null && <dd className="text-[13px] text-p-muted">Google не віддав цього числа.</dd>}</div>)}</dl>
     <Origin kind={data.kind} videoId={found.id} link={found.link} unavailable={data.links === null} canManage={canManage} onLinked={onLinked} related={found.link?.lessonId ? all.filter(v => v.id !== found.id && v.link?.lessonId === found.link!.lessonId).map(v => ({ id: v.id, title: v.title, format: FORMAT[v.format], to: link({ video: v.id }) })) : []} />
-    <section className={card}><h3 className="mb-1 text-lg font-bold">Де зупиняють перегляд</h3><p className="text-sm text-p-muted">Ще недоступно. Крива утримання з’явиться пізніше. Середня тривалість її не замінює.</p></section>
+    <Retention kind={data.kind} videoId={found.id} period={data.period} />
   </div>;
 }

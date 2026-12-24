@@ -55,7 +55,6 @@ export function Sources({ connection, when, onChanged }: { connection: Connectio
       <ul className="grid list-disc gap-2 pl-5 text-sm">
         <li><b>Покази й CTR обкладинок наживо.</b> Перевіряємо, чи Google віддає їх застосунку. Поки дивись у YouTube Studio{GROWTH_FLAGS.imports && " або додай файл звідти"}.</li>
         {!GROWTH_FLAGS.imports && <li><b>Файли зі Studio.</b> Запасний шлях, наступний етап.</li>}
-        <li><b>Крива утримання.</b> Пізніше.</li>
       </ul>
     </section>
     {ask && <dialog ref={dialog} aria-labelledby="growth-ask" onClose={() => setAsk(null)} onCancel={e => { if (busy) e.preventDefault(); }} className="m-auto w-[calc(100%_-_2rem)] max-w-lg rounded-2xl border border-p-line bg-p-surface p-5 text-p-text backdrop:bg-black/60">
