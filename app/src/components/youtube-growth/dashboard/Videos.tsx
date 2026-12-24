@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Overview, VideoCard } from "@/lib/youtube-growth/contracts";
 import type { View } from "@/lib/youtube-growth/view";
+import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
 import { Field, Note, button, card, field } from "../ui";
 import { METRIC_NAME, cellOf, show } from "./cells";
 import { Failed } from "./OverviewPanel";
@@ -64,7 +65,7 @@ export function VideoDetail({ data, view, link, canManage, onLinked }: { data: O
   if (!found) return <div className="grid gap-4"><div>{back}</div><Note tone="warn" title="Цього відео немає в статистиці каналу">За вибраний період його не дивились, воно не потрапило до 200 найбільших або посилання веде на відео іншого каналу.</Note></div>;
   return <div className="grid min-w-0 gap-4"><div>{back}</div>
     <h2 ref={title} tabIndex={-1} className="text-xl font-bold break-words outline-none">{found.title}</h2>
-    <p className="flex flex-wrap items-center gap-3"><span className={tag}>{FORMAT[found.format]}</span><a href={`https://www.youtube.com/watch?v=${found.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відкрити на YouTube ↗</a></p>
+    <p className="flex flex-wrap items-center gap-3"><span className={tag}>{FORMAT[found.format]}</span><a href={`https://www.youtube.com/watch?v=${found.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відкрити на YouTube ↗</a>{GROWTH_FLAGS.editorial && <a {...link({ tab: "decisions" })} className={button}>Рішення про назву чи обкладинку</a>}</p>
     <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">{COLUMNS.map(m => <div key={m} className={card}><dt className="text-[13px] font-bold text-p-muted">{METRIC_NAME[m]}</dt><dd className="text-[26px] font-bold tabular-nums">{show(m, found[m])}</dd>{found[m] === null && <dd className="text-[13px] text-p-muted">Google не віддав цього числа.</dd>}</div>)}</dl>
     <Origin kind={data.kind} videoId={found.id} link={found.link} unavailable={data.links === null} canManage={canManage} onLinked={onLinked} related={found.link?.lessonId ? all.filter(v => v.id !== found.id && v.link?.lessonId === found.link!.lessonId).map(v => ({ id: v.id, title: v.title, format: FORMAT[v.format], to: link({ video: v.id }) })) : []} />
     <section className={card}><h3 className="mb-1 text-lg font-bold">Де зупиняють перегляд</h3><p className="text-sm text-p-muted">Ще недоступно. Крива утримання з’явиться пізніше. Середня тривалість її не замінює.</p></section>

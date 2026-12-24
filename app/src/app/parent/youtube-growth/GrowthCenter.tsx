@@ -3,16 +3,18 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ConnectionView, Kind, VideoLink } from "@/lib/youtube-growth/contracts";
 import { CHANNEL_NAME, choosePeriod, dayName, readView, toChannel, viewHref, type PeriodChoice, type View } from "@/lib/youtube-growth/view";
+import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
 import { ConnectionNote } from "@/components/youtube-growth/connections/Connection";
 import { Sources } from "@/components/youtube-growth/connections/Sources";
 import { OverviewPanel } from "@/components/youtube-growth/dashboard/OverviewPanel";
 import { VideoDetail, Videos, type LinkTo } from "@/components/youtube-growth/dashboard/Videos";
+import { Decisions } from "@/components/youtube-growth/editorial/Decisions";
 import { Field, Note, button, chosenButton, field } from "@/components/youtube-growth/ui";
 import { useOverview } from "@/components/youtube-growth/useOverview";
 
 const COOLDOWN_SECONDS = 60;
 const CHANNEL_TABS = [["kids", "Дитячий канал"], ["adult", "Дорослі курси"], ["both", "Обидва поруч"]] as const;
-const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ["sources", "Джерела"]] as const;
+const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ...(GROWTH_FLAGS.editorial ? [["decisions", "Рішення"] as const] : []), ["sources", "Джерела"]] as const;
 const SPAN_NAMES = [["7", "7 днів"], ["28", "28 днів"], ["90", "90 днів"], ["own", "Власні дати"]] as const;
 type Connections = Record<Kind, ConnectionView | null>;
 
@@ -27,7 +29,7 @@ export function GrowthCenter({ connections, lastDay, timeZone, news }: { connect
     e.preventDefault(); setSaid(null); open(next);
   } });
   const change = (patch: Partial<View>) => open({ ...view, ...patch }, true);
-  const both = view.kind === "both", dates = view.tab !== "sources";
+  const both = view.kind === "both", dates = view.tab === "overview" || view.tab === "videos";
   const when = (iso: string) => new Intl.DateTimeFormat("uk-UA", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
   const panel = (kind: Kind) => <ChannelPanel key={kind} kind={kind} connection={connections[kind]} view={view} chosen={chosen} compact={both} when={when} link={patch => link({ ...view, ...patch })} toVideos={link({ ...toChannel(view, kind), tab: "videos" })} change={change} onChanged={refresh} />;
 
@@ -51,14 +53,15 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
   link: LinkTo; toVideos: ReturnType<LinkTo>; change: (patch: Partial<View>) => void; onChanged: () => void;
 }) {
   const connected = connection?.state === "connected";
-  // Opened straight on «Джерела», the panel asks Google for nothing until the numbers are wanted.
-  const [wanted, setWanted] = useState(view.tab !== "sources");
-  if (!wanted && view.tab !== "sources") setWanted(true);
+  const reads = view.tab === "overview" || view.tab === "videos";
+  // Opened straight on «Джерела» or «Рішення», the panel asks Google for nothing until the numbers are wanted.
+  const [wanted, setWanted] = useState(reads);
+  if (!wanted && reads) setWanted(true);
   // The key's version is part of the question: numbers read with an erased key are not shown again.
   const { current, reload } = useOverview(kind, wanted && connected && chosen.ok ? chosen.period : null, connection?.version ?? "");
   // The video just closed, so that its row in the list gets the focus back once.
   const [closed, setClosed] = useState(view.video);
-  if (view.video && view.video !== closed) setClosed(view.video);
+  if (view.tab === "videos" && view.video && view.video !== closed) setClosed(view.video);
   if (closed && view.tab !== "videos") setClosed("");
   // A link changed on this very screen, until the numbers are read again.
   const [relinked, setRelinked] = useState<{ fetchedAt: string; links: VideoLink[] } | null>(null);
@@ -68,6 +71,7 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
 
   if (!connection) return <Note tone="bad" title="Не вдалося перевірити підключення" action={<button type="button" className={button} onClick={onChanged}>Спробувати ще раз</button>}>Застосунок не зміг прочитати свій запис про цей канал. Показників не показуємо.</Note>;
   if (view.tab === "sources") return <Sources key={kind} connection={connection} when={when} onChanged={onChanged} />;
+  if (view.tab === "decisions") return GROWTH_FLAGS.editorial ? <Decisions key={`${kind}|${view.video}`} kind={kind} videoId={view.video} canManage={connection.canManage} when={when} link={link} /> : <Note title="Рішення поки недоступні">Цей розділ ще вимкнено.</Note>;
   if (!connected) return <ConnectionNote connection={connection} />;
   if (!chosen.ok) return null;
   if (current.state === "loading") return <div aria-busy="true" className="grid gap-4"><p role="status">Отримуємо дані…</p>{[0, 1].map(i => <div key={i} className="h-24 rounded-2xl bg-p-line motion-safe:animate-pulse" />)}</div>;
