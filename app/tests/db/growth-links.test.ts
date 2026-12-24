@@ -31,8 +31,8 @@ beforeAll(async () => {
   family = p.family_id; parent = p.app_user_id;
   const deck = async () => (await db.query("insert into public.jobs (family_id, type, status, payload) values ($1,'presentation.deck','done','{}') returning id", [family])).rows[0].id as string;
   kidsLesson = await deck(); adultModule = await deck();
-  const lesson = { kind: "kids", type: "lesson", jobId: kidsLesson, title: "Піраміди", group: "Історія", language: "uk" }, module = { kind: "adult", type: "course_module", jobId: adultModule, title: "Module 1", group: "ChatGPT", language: "en" };
-  f.catalog = { lessons: new Map([[kidsLesson, lesson], [adultModule, module]]), videos: new Map([[OWN, { ...lesson, videoId: OWN, format: "long" }]]) };
+  const lesson = { kind: "kids", type: "lesson", jobId: kidsLesson, title: "Піраміди", group: "Історія", language: "uk" }, adult = { kind: "adult", type: "course_module", jobId: adultModule, title: "Module 1", group: "ChatGPT", language: "en" };
+  f.catalog = { lessons: new Map([[kidsLesson, lesson], [adultModule, adult]]), videos: new Map([[OWN, { ...lesson, videoId: OWN, format: "long" }]]) };
   vi.stubGlobal("fetch", async (url: string) => { const id = new URL(url).searchParams.get("id"); return Response.json({ items: [{ snippet: { channelId: id === FOREIGN ? "UC" + "z".repeat(22) : channelId("kids") } }] }); });
   vi.spyOn(console, "error").mockImplementation(() => undefined); as();
 });
