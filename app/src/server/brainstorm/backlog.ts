@@ -25,6 +25,7 @@ export async function privateWords(familyId: string) {
 export interface BacklogPreview { markdown: string; json: string; paths: { md: string; json: string }; hidden: string[] }
 
 export async function backlogPreview(familyId: string, s: BrainstormSession): Promise<BacklogPreview> {
+  if (s.private) throw new Error("Це приватна розмова: її план не публікується. Спершу поверни її в пам’ять.");
   if (!s.devPlan) throw new Error("Спершу натисніть «Почати розробку»: беклог будується з плану.");
   const plan: PackPlan = { goal: s.devPlan.goal, tasks: s.devPlan.tasks, needsAlex: s.devPlan.needsAlex, notes: "" };
   const meta = { id: s.id, title: displayTitle(s), createdAt: s.devPlan.createdAt };

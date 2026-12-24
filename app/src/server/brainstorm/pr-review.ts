@@ -54,7 +54,7 @@ export async function reviewPr(prNumber: number, opts: { familyId?: string; fetc
   const tag = planTagOf(pr.title);
   if (!tag) return { status: "skip", reason: "у назві PR немає [plan …]" };
   const found = await sessionByTag(tag.tag);
-  if (!found || !found.s.devPlan) return { status: "skip", reason: "план не знайдено" };
+  if (!found || !found.s.devPlan || found.s.private) return { status: "skip", reason: "план не знайдено" };
   const { familyId, s } = found;
   if (opts.familyId && opts.familyId !== familyId) return { status: "skip", reason: "план не знайдено" };
   if (!opts.familyId && s.devPlan!.autoReview === false) return { status: "skip", reason: "автоматичну перевірку вимкнено" };

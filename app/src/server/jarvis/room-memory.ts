@@ -60,6 +60,7 @@ function advice(room: BrainstormSession): Entry[] {
  * another family reads as missing. Read-only, no AI calls.
  */
 export async function roomMemory(familyId: string, room: BrainstormSession) {
+  if (room.private) return { memory: { status: "private" as const, items: [], approvals: [], conflicts: [], unavailable: 0 }, sources: [] };
   const { rooms: earlier, missing } = await earlierRooms(room, id => loadSession(familyId, id).catch(() => null));
   const rooms = [room, ...earlier];
   const sources: EvidenceSource[] = rooms.map(source);

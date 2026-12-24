@@ -78,7 +78,7 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
           <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
           <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
           <p className="mt-2 text-[11px] text-p-muted">Підсумок: {s.summary.model} · {money(s.summary.costUsd)}</p>
-          <Link href={`/parent/brainstorm?from=${s.id}#new`} className={`${secondary} mt-3`}>＋ Нове обговорення на основі цього</Link>
+          {s.private ? null : <Link href={`/parent/brainstorm?from=${s.id}#new`} className={`${secondary} mt-3`}>＋ Нове обговорення на основі цього</Link>}
         </section>
       ) : null}
 

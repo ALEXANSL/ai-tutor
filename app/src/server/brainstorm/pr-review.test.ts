@@ -73,5 +73,10 @@ describe("PR cross-review", () => {
     expect((await reviewPr(7, { fetchImpl: gh().impl, familyId: "fam" })).status).toBe("done");
     expect((await reviewPr(7, { fetchImpl: gh({ sha: "x2" }).impl, familyId: "other" })).status).toBe("skip");
     expect(ask).toHaveBeenCalledTimes(3);
+    session = { ...fresh(), private: true };
+    const { impl, calls } = gh();
+    expect((await reviewPr(7, { fetchImpl: impl, familyId: "fam" })).status).toBe("skip");
+    expect(calls.some(c => c.startsWith("POST"))).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 });

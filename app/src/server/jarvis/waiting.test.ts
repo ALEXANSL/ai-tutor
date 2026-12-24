@@ -27,3 +27,7 @@ it("fails instead of showing half of the list", async () => {
   m.reads = { "payload->devPlan": { data: [row], error: null }, "payload->ideas": { data: null, error: { message: "x" } } };
   await expect(waitingForParent("family")).rejects.toThrow();
 });
+it("does not remind of a private discussion", async () => {
+  m.reads = { "payload->devPlan": { data: [{ ...row, private: true }], error: null }, "payload->ideas": { data: [{ ...row, private: true }], error: null } };
+  expect(await waitingForParent("family", new Date("2027-01-24T21:00:00Z"))).toEqual([]);
+});

@@ -5,7 +5,7 @@ import { waitingItems, type DeferredIdea } from "@/lib/deferred-ideas";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 
 type Row = {
-  id: string; question: string | null; title: string | null; archived: boolean | null;
+  id: string; question: string | null; title: string | null; archived: boolean | null; private: boolean | null;
   plan_at: string | null; goal: string | null; answers: BrainstormSession["planAnswers"] | null; ideas: DeferredIdea[] | null;
 };
 
@@ -13,7 +13,7 @@ type Row = {
 export async function waitingForParent(familyId: string, now = new Date()) {
   const scope = forFamily(familyId);
   const read = (field: string) => scope
-    .select("jobs", "id, question:payload->>question, title:payload->>title, archived:payload->archived, plan_at:payload->devPlan->>createdAt, goal:payload->devPlan->>goal, answers:payload->planAnswers, ideas:payload->ideas")
+    .select("jobs", "id, question:payload->>question, title:payload->>title, archived:payload->archived, private:payload->private, plan_at:payload->devPlan->>createdAt, goal:payload->devPlan->>goal, answers:payload->planAnswers, ideas:payload->ideas")
     .eq("type", BRAINSTORM_TYPE).not(field, "is", null)
     .order("created_at", { ascending: false }).limit(200).returns<Row[]>();
   const [timeZone, ...reads] = await Promise.all([getFamilyTimezone(scope), read("payload->devPlan"), read("payload->ideas")]);
@@ -21,7 +21,7 @@ export async function waitingForParent(familyId: string, now = new Date()) {
   const rows = new Map<string, Row>();
   for (const { data, error } of reads) {
     if (error) throw new Error("Не вдалося прочитати, що чекає на відповідь.");
-    for (const r of data ?? []) rows.set(r.id, r);
+    for (const r of data ?? []) if (r.private !== true) rows.set(r.id, r);
   }
   return waitingItems([...rows.values()].map(r => ({
     id: r.id, title: displayTitle({ title: r.title ?? undefined, question: r.question ?? "" }) || "Без назви", archived: r.archived === true,

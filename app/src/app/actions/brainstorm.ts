@@ -8,6 +8,7 @@ import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { linkRoom } from "@/server/jarvis/case";
 import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
@@ -28,7 +29,7 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   const basedOn = id.safeParse(from).success ? from : undefined;
   const materials = parseMaterials(String(form.get("materials") ?? "[]"));
   if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Оновіть сторінку й додайте файли ще раз." };
-  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on" })).id; }
+  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on", private: form.get("private") === "on" })).id; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося створити сесію." }; }
   redirect(`/parent/brainstorm/${sessionId}`);
 }
@@ -118,6 +119,22 @@ export async function answerPlanAction(sessionId: string, input: z.input<typeof 
   if (!id.safeParse(sessionId).success || !answer.success) return { status: "error", message: "Не вдалося розпізнати відповідь. Онови сторінку." };
   try { await change(familyId, sessionId, s => answerPlan(s, answer.data, new Date().toISOString())); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Відповідь не записано. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
+}
+
+/** JARVIS M2: join a discussion to an earlier one, or make it a case of its own (`null`). */
+export async function linkDiscussionAction(sessionId: string, earlierId: string | null): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || !id.nullable().safeParse(earlierId).success) return { status: "error", message: "Невідоме обговорення." };
+  try { await change(familyId, sessionId, s => linkRoom(s, earlierId, x => loadSession(familyId, x))); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
+}
+
+/** JARVIS M2: a private discussion stays outside the memory until the parent switches it back. */
+export async function setPrivateAction(sessionId: string, on: boolean): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || typeof on !== "boolean") return { status: "error", message: "Невідоме обговорення." };
+  try { await change(familyId, sessionId, s => ({ ...s, private: on || undefined })); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
 }
 
 const ideaSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_IDEA_LENGTH), reason: z.string().trim().max(MAX_IDEA_LENGTH).optional(), due: z.iso.date(), after: z.literal("plan").optional() });

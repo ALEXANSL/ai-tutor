@@ -202,6 +202,8 @@ export interface BrainstormSession {
   /** D-177: the task backlog published to the public repository (tasks only, never the discussion). */
   backlog?: { path: string; url: string; publishedAt: string };
   decisions?: OwnerDecision[];
+  /** Outside the memory: it neither reads other discussions nor feeds the case memory, the search and reminders. */
+  private?: boolean;
   /** What the parent asked to forget: an AI's statement by its text, his own decision by `decision-<id>` (its text is erased). */
   forgotten?: string[];
   /** D-178: cross-reviews of the PRs that implement the plan, newest last. */
@@ -595,6 +597,7 @@ export interface CatalogItem {
   title?: string | null;
   state: string;
   archived?: boolean | null;
+  private?: boolean;
   topic?: string | null;
   tags?: string[] | null;
   verdict?: string | null;

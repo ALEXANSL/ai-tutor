@@ -46,3 +46,10 @@ describe("public backlog", () => {
     delete process.env.GITHUB_BACKLOG_TOKEN;
   });
 });
+it("never publishes the plan of a private discussion", async () => {
+  process.env.GITHUB_BACKLOG_TOKEN = "t";
+  const fake = vi.fn();
+  await expect(publishBacklogFiles("fam", { ...s, private: true }, fake as never)).rejects.toThrow("приватна розмова");
+  expect(fake).not.toHaveBeenCalled();
+  delete process.env.GITHUB_BACKLOG_TOKEN;
+});

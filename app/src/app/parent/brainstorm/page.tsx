@@ -42,7 +42,8 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
     q ? searchableFragments(familyId).catch(() => null) : null,
   ]);
   const said = content?.byRoom;
-  const from = fromId ? await loadSession(familyId, fromId).catch(() => null) : null;
+  const earlier = fromId ? await loadSession(familyId, fromId).catch(() => null) : null;
+  const from = earlier?.private ? null : earlier;
   const showForm = one(raw.new) === "1" || Boolean(from) || items.length === 0;
   const counts = catalogCounts(items);
   const inView = filterCatalog(items, { view });

@@ -1,14 +1,14 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ guard: vi.fn(), change: vi.fn() }));
+const m = vi.hoisted(() => ({ guard: vi.fn(), change: vi.fn(), load: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: m.guard }));
-vi.mock("@/server/brainstorm/service", () => ({ change: m.change }));
+vi.mock("@/server/brainstorm/service", () => ({ change: m.change, loadSession: m.load }));
 vi.mock("@/server/brainstorm/materials", () => ({}));
 vi.mock("@/server/brainstorm/pr-review", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({}));
 import { newSession, type DevPlan } from "@/lib/brainstorm";
-import { addIdeaAction, answerPlanAction, correctDecisionAction, forgetAction, recordDecisionAction, setAutoReviewAction, updateIdeaAction, withdrawDecisionAction } from "./brainstorm";
+import { addIdeaAction, answerPlanAction, correctDecisionAction, forgetAction, linkDiscussionAction, setPrivateAction, recordDecisionAction, setAutoReviewAction, updateIdeaAction, withdrawDecisionAction } from "./brainstorm";
 
 const room = "00000000-0000-4000-8000-000000000001", id = "00000000-0000-4000-8000-000000000002";
 beforeEach(() => { m.guard.mockReset().mockResolvedValue({ familyId: "family" }); m.change.mockReset().mockResolvedValue({}); });
@@ -97,5 +97,21 @@ it("lets only the parent correct or forget, and marks an outdated screen", async
   m.guard.mockRejectedValue(new Error("denied"));
   await expect(correctDecisionAction(room, { id, text: "Нове", seen: 1 })).rejects.toThrow("denied");
   await expect(forgetAction(room, { decision: id })).rejects.toThrow("denied");
+  expect(m.change).not.toHaveBeenCalled();
+});
+it("links and hides discussions only for the parent and only inside the family", async () => {
+  const before = newSession(room, "Питання?", 3, createdAt);
+  m.load.mockResolvedValue(newSession(id, "Попереднє", 3, createdAt));
+  expect(await linkDiscussionAction(room, id)).toEqual({ status: "ok" });
+  expect(await m.change.mock.calls[0]![2](before)).toMatchObject({ basedOn: { id, title: "Попереднє" } });
+  expect(m.load).toHaveBeenCalledWith("family", id);
+  expect(await setPrivateAction(room, true)).toEqual({ status: "ok" });
+  expect(m.change.mock.calls[1]![2](before)).toEqual({ ...before, private: true });
+  expect(m.change.mock.calls.every(([familyId, sessionId]) => familyId === "family" && sessionId === room)).toBe(true);
+  m.change.mockClear();
+  expect((await linkDiscussionAction(room, "x")).status).toBe("error");
+  m.guard.mockRejectedValue(new Error("denied"));
+  await expect(linkDiscussionAction(room, null)).rejects.toThrow("denied");
+  await expect(setPrivateAction(room, false)).rejects.toThrow("denied");
   expect(m.change).not.toHaveBeenCalled();
 });
