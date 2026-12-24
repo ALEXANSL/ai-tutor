@@ -30,6 +30,39 @@ const TOPICS = {
   geography: ["Материки й океани", "Гори та рівнини"],
   ukrainian_language: ["Іменник", "Прикметник"],
 };
+/** A textbook-style maths lesson (/math-course-v2/…): theory, and exercises whose hint and solution open on request. */
+const MATH_LESSON = {
+  topic: "Додавання дробів",
+  objectives: ["Додавати дроби з різними знаменниками"],
+  screens: [
+    { role: "theory", title: "Спільний знаменник", display_md: "Щоб додати дроби з різними знаменниками, спершу зведи їх до спільного: $\\frac{1}{2} + \\frac{1}{4} = \\frac{2}{4} + \\frac{1}{4} = \\frac{3}{4}$." },
+  ],
+  exercises: [
+    { text: "Обчисли: $\\frac{1}{2} + \\frac{1}{3}$.", hint: "Знайди число, яке ділиться і на 2, і на 3.",
+      parts: [{ label: "", steps_md: ["Спільний знаменник: $6$.", "$\\frac{1}{2} = \\frac{3}{6}$, $\\frac{1}{3} = \\frac{2}{6}$.", "$\\frac{3}{6} + \\frac{2}{6} = \\frac{5}{6}$."], answer_md: "$\\frac{5}{6}$" }] },
+    { text: "Обчисли: а) $\\frac{1}{4} + \\frac{3}{8}$; б) $\\frac{2}{5} + \\frac{1}{10}$.", hint: "В обох прикладах більший знаменник ділиться на менший.",
+      parts: [
+        { label: "а", steps_md: ["$\\frac{1}{4} = \\frac{2}{8}$.", "$\\frac{2}{8} + \\frac{3}{8} = \\frac{5}{8}$."], answer_md: "$\\frac{5}{8}$" },
+        { label: "б", steps_md: ["$\\frac{2}{5} = \\frac{4}{10}$.", "$\\frac{4}{10} + \\frac{1}{10} = \\frac{5}{10} = \\frac{1}{2}$."], answer_md: "$\\frac{1}{2}$" },
+      ] },
+    { text: "Стрічку завдовжки 12 м розрізали на 4 однакові частини. Яка довжина однієї частини?", hint: "",
+      parts: [{ label: "", steps_md: ["$12 : 4 = 3$ (м) — довжина однієї частини."], answer_md: "3 м" }] },
+  ],
+};
+
+async function seedMathLesson(db, family, subjectId) {
+  const own = { owner_family_id: family };
+  const topic = must(await db.from("topics").select("id").eq("owner_family_id", family).eq("title", MATH_LESSON.topic).single(), "maths topic");
+  const pack = must(await db.from("course_v2_packages").insert({ ...own, subject_id: subjectId, package_key: "demo_math", title: "Демо-підручник з математики", grade: 6 }).select("id").single(), "maths package");
+  const lesson = must(await db.from("course_v2_lessons").insert({ ...own, package_id: pack.id, subject_id: subjectId, topic_id: topic.id, lesson_key: "demo_1", order_no: 1, kind: "lesson",
+    title: MATH_LESSON.topic, objectives: MATH_LESSON.objectives }).select("id").single(), "maths lesson");
+  must(await db.from("course_v2_screens").insert(MATH_LESSON.screens.map((screen, i) => ({ ...own, lesson_id: lesson.id, screen_key: `s${i + 1}`, order_no: i + 1, narration: screen.title, ...screen }))), "maths screens");
+  for (const [i, { text, hint, parts }] of MATH_LESSON.exercises.entries()) {
+    const exercise = must(await db.from("course_v2_exercises").insert({ ...own, package_id: pack.id, lesson_id: lesson.id, exercise_key: `e${i + 1}`, original_number: String(i + 1), display_md: text, narration: `Вправа ${i + 1}` })
+      .select("id").single(), "maths exercise");
+    must(await db.from("course_v2_exercise_solutions").insert({ ...own, exercise_id: exercise.id, hint, parts }), "maths solution");
+  }
+}
 
 async function slidesPdf(browser, lesson) {
   const page = await browser.newPage();
@@ -56,6 +89,7 @@ export async function seed({ secrets }) {
   const subjects = Object.fromEntries(must(await db.from("subjects").select("id,code").eq("owner_family_id", family), "subjects").map((s) => [s.code, s.id]));
   must(await db.from("topics").insert(Object.entries(TOPICS).flatMap(([code, titles]) => titles.map((title, i) => ({
     owner_family_id: family, subject_id: subjects[code], title, sort_order: i, is_current: i === 0, grade: 6 })))), "topics");
+  await seedMathLesson(db, family, subjects.math);
 
   // Homework in the school diary: today and the day after tomorrow.
   const day = (shift) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev" }).format(new Date(Date.now() + shift * 86_400_000));
