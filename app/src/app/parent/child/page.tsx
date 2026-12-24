@@ -1,23 +1,34 @@
 import { SectionTabs } from "@/components/parent/SectionTabs";
 import { parentSetPersonaEditableAction } from "@/app/actions/parent";
+import { pauseLearningRulesAction } from "@/app/actions/learning-rules";
 import { ParentNicknameForm, ParentTutorNameForm } from "@/components/parent/ChildProfileForms";
+import { LearningRulesForm } from "@/components/parent/LearningRulesForm";
 import { TutorAvatar } from "@/components/TutorAvatar";
 import { uk } from "@/i18n/uk";
 import { requireParentAccess } from "@/server/auth/guards";
 import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
 import { canChildEdit } from "@/server/persona/plan";
+import { schoolToday } from "@/lib/eschool";
+import { RULE_NAMES } from "@/lib/lesson-hub/rules";
+import { learningRules } from "@/server/lesson-hub/rules";
 import { loadParentSettings } from "@/server/persona/service";
+import { listSubjectsOverview } from "@/server/subjects/queries";
 import { PageTitle, Panel, parentButton } from "../ui";
 
 /** Child profile (mockup 13, S0 part): nickname, tutor persona, PM-23 switch. */
 export default async function ParentChildPage() {
   const { familyId } = await requireParentAccess();
   const scope = forFamily(familyId);
-  const [{ data: profile }, settings] = await Promise.all([
+  const [{ data: profile }, settings, rules, subjects] = await Promise.all([
     scope.select("child_profile").limit(1).maybeSingle<ChildProfileRow>(),
     loadParentSettings(scope),
+    // Unread rules must not look like «nothing is set»: saving over them would lose them.
+    learningRules(familyId).catch(() => null),
+    listSubjectsOverview(familyId),
   ]);
+  const paused = rules?.offOn === schoolToday();
+  const anyRule = !!rules && [rules.all, ...Object.values(rules.subjects)].some(set => RULE_NAMES.some(name => set[name]));
   const t = uk.parent.child;
   const editable = canChildEdit(settings.persona_child_editable, "name");
 
@@ -66,6 +77,27 @@ export default async function ParentChildPage() {
                 </form>
               </div>
             </div>
+          </Panel>
+          <Panel id="rules" title="Правила перед готовою домашньою роботою">
+            <p className="mb-3 text-[14px] text-p-muted">
+              Що дитина має зробити, перш ніж репетитор підготує готову роботу. Урок, діалог, пояснення й перевірка
+              спроби відкриті завжди. Якщо крок неможливий, наприклад у теми немає презентації чи питань, він не вимагається.
+            </p>
+            {!rules ? (
+              <p role="alert" className="text-[14px] text-p-danger">Не вдалося прочитати правила. Онови сторінку.</p>
+            ) : (
+              <>
+                {(anyRule || paused) && (
+                  <form action={pauseLearningRulesAction} className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-p-line p-3">
+                    <p className="min-w-0 flex-1 text-[14px]">{paused ? "Сьогодні правила не діють. Завтра вони повернуться самі." : "Поспішаєте? Правила можна зняти до кінця дня."}</p>
+                    <button type="submit" name="pause" value={paused ? "off" : "on"} className="min-h-11 rounded-xl border border-p-line px-4 text-[14px] font-bold">
+                      {paused ? "Повернути зараз" : "Сьогодні без правил"}
+                    </button>
+                  </form>
+                )}
+                <LearningRulesForm rules={rules} subjects={subjects.filter(subject => subject.active).map(({ id, name }) => ({ id, name }))} />
+              </>
+            )}
           </Panel>
         </>
       )}
