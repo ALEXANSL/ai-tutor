@@ -29,14 +29,14 @@ export async function resolveTutorTurn(raw: unknown) {
   return { ...result, turnId: turnId.toLowerCase() };
 }
 
-/** `cached`: only for the repeated checks inside one turn whose first check was fresh. The lesson record is
- * large; sign-in and the family are still checked every time, unpublishing takes effect within a minute. */
-export async function resolveDeckLocation(raw: unknown, actor?: VoiceActor, opts: { cached?: boolean } = {}) {
+/** Runs before every paid stage of a turn. Publication, content version, subject and sign-in are checked anew
+ * each time; the large lesson body is read again only after it has changed. */
+export async function resolveDeckLocation(raw: unknown, actor?: VoiceActor) {
   const input = locationSchema.safeParse(raw);
   if (!input.success) return null;
   const { target } = input.data;
   const deckId = target.deckId.toLowerCase();
-  const access = await accessibleDeck(deckId, false, ...(opts.cached ? [{ cached: true }] : []));
+  const access = await accessibleDeck(deckId, false, { reuseBody: true });
   if (!access) return null;
   const { familyId, deck, appUserId } = access;
   if (deckContent(deck.slides).contentVersion !== input.data.contentVersion) {

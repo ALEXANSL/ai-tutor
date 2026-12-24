@@ -45,12 +45,12 @@ function targetFor(raw: Record<string, unknown>) {
   delete selector.boundSubjectId;
   return voiceSelector.parse(selector);
 }
-async function contextFor(actor: VoiceActor, raw: Record<string, unknown>, cached = false): Promise<LessonVoiceContext> {
+async function contextFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceContext> {
   const selector = targetFor(raw);
   if (selector.kind !== "deck") return resolveLessonVoiceTarget(actor.familyId, actor.child.id, selector);
   const { contentVersion, ...target } = selector;
   const { resolveDeckLocation } = await import("@/server/lesson-hub/tutor/context");
-  const found = await resolveDeckLocation({ target, contentVersion }, actor, { cached });
+  const found = await resolveDeckLocation({ target, contentVersion }, actor);
   if (found?.status === "content_changed") throw Error("voice_content_changed");
   if (!found) throw Error("voice_expired");
   const { thread } = found;
@@ -61,11 +61,11 @@ async function contextFor(actor: VoiceActor, raw: Record<string, unknown>, cache
   return { subjectId, context: found.stepContext, ...(thread.kind === "deck" ? { deck: { id: thread.deckId, title: thread.title } } : { topicId: thread.topicId }) };
 }
 
-async function accessFor(actor: VoiceActor, raw: Record<string, unknown>, cached = false): Promise<LessonVoiceAccess> {
+async function accessFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceAccess> {
   const selector = targetFor(raw);
   if (selector.kind !== "deck") return assertLessonVoiceAccess(actor.familyId, actor.child.id, selector);
   if (raw.boundTopicId === undefined || !raw.boundSubjectId) throw Error("voice_expired");
-  const { subjectId, topicId, deck } = await contextFor(actor, raw, cached);
+  const { subjectId, topicId, deck } = await contextFor(actor, raw);
   return { subjectId, topicId, ...(deck ? { deck } : {}) };
 }
 export async function manageVoice(actor: VoiceActor, raw: unknown) {
@@ -113,8 +113,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turn
     const current = await readLease(scope, actor.child.id, id);
     if (current.claim !== lease.claim) throw new Error("voice_expired");
     const [access] = await Promise.all([
-      // One turn checks access several times: the first reads the lesson anew, the rest reuse it.
-      accessFor(actor, current.target, !!expectedAccess),
+      accessFor(actor, current.target),
       budgetAllowed(actor.familyId, true),
     ]);
     if (expectedAccess && (access.subjectId !== expectedAccess.subjectId || access.topicId !== expectedAccess.topicId || access.sessionId !== expectedAccess.sessionId)) throw new Error("voice_expired");
@@ -137,7 +136,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turn
     const text = transcript.result.trim().slice(0, 800);
     if (!text) return { text: "" };
     const currentAccess = await active();
-    const lesson = await timing.measure("context", () => contextFor(actor, lease.target, true));
+    const lesson = await timing.measure("context", () => contextFor(actor, lease.target));
     if (lesson.subjectId !== currentAccess.subjectId || lesson.topicId !== currentAccess.topicId || lesson.sessionId !== currentAccess.sessionId
       || lesson.subjectId !== access.subjectId || lesson.topicId !== access.topicId || lesson.sessionId !== access.sessionId) throw new Error("voice_expired");
     const parsedTarget = targetFor(lease.target);

@@ -28,6 +28,14 @@ export async function getDeck(family: string, id: string) {
   return data?.payload;
 }
 
+/** When the lesson record last changed; the database moves it on every write. `null`: no such lesson. */
+export async function getDeckStamp(family: string, id: string): Promise<string | null> {
+  if (!z.string().uuid().safeParse(id).success) return null;
+  const { data, error } = await forFamily(family).select("jobs", "updated_at").eq("id", id).eq("type", DECK_TYPE).maybeSingle<{ updated_at: string }>();
+  if (error) throw new Error("Не вдалося отримати презентацію.");
+  return data?.updated_at ?? null;
+}
+
 export async function updateDeck(family: string, id: string, deck: NarratedDeck, patch: Partial<NarratedDeck>) {
   const next = { ...deck, ...patch, revision: deck.revision + 1 };
   const result = await forFamily(family).update("jobs", { payload: next }).eq("type", DECK_TYPE).eq("id", id)
