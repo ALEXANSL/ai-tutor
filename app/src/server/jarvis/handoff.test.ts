@@ -2,9 +2,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { addDecision, newSession, type BrainstormSession } from "@/lib/brainstorm";
 import type { AssignmentStore } from "./assignment";
 
-const m = vi.hoisted(() => ({ rows: new Map<string, unknown>(), room: null as unknown, prs: [] as unknown[], fail: false }));
+const m = vi.hoisted(() => ({ rows: new Map<string, unknown>(), room: null as unknown, prs: [] as unknown[], fail: false, rules: [] as string[], add: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({ privateWords: async () => ["Оля"] }));
+vi.mock("./lessons", () => ({ rulesFor: async () => (o: string) => m.rules.map(r => `${r} (${o})`), addLesson: m.add }));
 vi.mock("@/server/brainstorm/pr-review", () => ({ planEvidence: async () => m.prs }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: (family: string) => ({ select: () => ({ eq: () => ({ in: (_: string, ids: string[]) => ({
   returns: async () => ({ data: ids.filter(i => m.rows.has(`${family}/${i}`)).map(i => ({ id: i, payload: m.rows.get(`${family}/${i}`) })), error: m.fail ? {} : null }),
@@ -26,7 +27,7 @@ vi.mock("./assignment", async load => ({
   }),
 }));
 import { changeGrant } from "@/lib/grant";
-import { acceptByRule, acceptWork, checkResults, handOver, handoffs, returnWork, tasksForParent, undoAccepted, withdraw } from "./handoff";
+import { acceptByRule, acceptWork, checkResults, handOver, handoffId, handoffs, learn, returnWork, tasksForParent, undoAccepted, withdraw } from "./handoff";
 
 const id = "00000000-0000-4000-8000-000000000001", V1 = "2026-12-20T10:00:00.000Z", V2 = "2026-12-21T10:00:00.000Z";
 const task = (n: string, owner: "claude" | "codex", dependsOn: string[] = []) => ({ id: n, title: `Крок ${n}`, owner, why: "Бо Оля просила", area: ["app/x"], dependsOn, acceptance: ["є тест"] });
@@ -43,7 +44,7 @@ const later = () => new Date(Date.now() + 60_000).toISOString();
 const pr = (o: object = {}) => ({ number: 7, taskId: "T1", branch: "codex/t1", committedAt: later(), ...o });
 
 beforeEach(() => {
-  m.rows.clear(); m.prs = []; m.fail = false;
+  m.rows.clear(); m.prs = []; m.fail = false; m.rules = []; m.add.mockReset();
   m.room = { ...newSession(id, "Питання?", 3, V1), devPlan: plan(V1), planAnswers: answered("approved") };
 });
 
@@ -129,7 +130,6 @@ it("does not read a failed log as a free task", async () => {
 it("withdraws a task whose result was recorded only half way", async () => {
   await handOver("fam", id, await seen());
   const { applyAssignment, assignmentStore } = await import("./assignment");
-  const { handoffId } = await import("./handoff");
   const store = assignmentStore("fam", handoffId(id, V1, "T1"));
   await applyAssignment(store, "codex", { kind: "accept", expected: 2, requestId: crypto.randomUUID() });
   expect((await state()).phase).toBe("working");
@@ -224,7 +224,6 @@ it("stops an acceptance already on its way when the right is revoked meanwhile",
 it("finishes a counted acceptance after a break without counting it twice", async () => {
   await ready();
   give({ max: 5 });
-  const { handoffId } = await import("./handoff");
   const use = `${handoffId(id, V1, "T1")}#${(await seen()).version}`;
   m.room = { ...room(), acceptGrant: { ...room().acceptGrant!, max: 1, used: [use] } };
   expect(await acceptByRule("fam", id)).toBe(1);
@@ -244,11 +243,31 @@ it("shows what was accepted by the rule for a week, in one line for an overview"
   await acceptByRule("fam", id);
   const ask = (mode: "report" | "digest", now?: Date, tasks = ["T1"]) => tasksForParent("fam", [{ id, plan: V1, approved: true, grant: { ...room().acceptGrant!, mode }, handoffs: tasks.map(t => ({ plan: V1, task: t, title: `Крок ${t}`, owner: "codex" as const })) }], now);
   expect(await ask("report")).toMatchObject([{ kind: "done", text: "T1. Крок T1" }]);
-  const { handoffId } = await import("./handoff");
   m.rows.set(`fam/${handoffId(id, V1, "T2")}`, m.rows.get(`fam/${handoffId(id, V1, "T1")}`));
   expect(await ask("report", undefined, ["T1", "T2"])).toHaveLength(2);
   const digest = await ask("digest", undefined, ["T1", "T2"]);
   expect(digest).toMatchObject([{ kind: "done", text: "Прийнято завдань: 2" }]);
   expect(digest[0]).not.toHaveProperty("of");
   expect(await ask("report", new Date(Date.now() + 8 * 86_400_000))).toEqual([]);
+});
+it("puts the parent's standing rules for this agent into its task, without private words", async () => {
+  m.rules = ["Не згадуй, що Оля хвора"];
+  await handOver("fam", id, await seen());
+  const { pack } = await state();
+  expect(pack).toContain("Правила з попередніх перевірок");
+  expect(pack).toContain("(codex)");
+  expect(pack).not.toContain("Оля");
+});
+it("learns once from a returned result, for its own agent only", async () => {
+  await handOver("fam", id, await seen());
+  m.prs = [pr()];
+  await checkResults("fam", id);
+  const at = await seen();
+  await returnWork("fam", id, at, "Додай тест");
+  await learn("fam", id, at, "Додай тест");
+  await learn("fam", id, at, "Додай тест");
+  expect(m.add.mock.calls[0]).toEqual(["fam", { id: expect.any(String), text: "Додай тест", owners: ["codex"], source: { roomId: id, task: "T1", pr: 7 } }]);
+  expect(m.add.mock.calls[1]).toEqual(m.add.mock.calls[0]);
+  m.room = { ...room(), private: true };
+  await expect(learn("fam", id, at, "Додай тест")).rejects.toThrow();
 });
