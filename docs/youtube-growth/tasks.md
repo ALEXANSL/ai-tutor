@@ -155,9 +155,9 @@
 
 Дати UI пагіноване читання з атрибуцією. Залежності — T15.
 
-Зона змін — `app/src/server/youtube-growth/read`, `app/src/app/api/parent/youtube-growth/[kind]/overview`, `app/src/app/api/parent/youtube-growth/[kind]/videos/route.ts`, `app/src/app/api/parent/youtube-growth/[kind]/videos/[id]/route.ts`.
+Зона змін — `app/src/server/youtube-growth/read`, `app/src/app/api/parent/youtube-growth/[kind]/overview`.
 
-- [ ] Профіль не підмінюється сусіднім, є actual coverage, warnings і курсор
+- [ ] Профіль не підмінюється сусіднім, є actual coverage і warnings. Живу відповідь (до 200 відео) екран гортає по 50 без нового запиту; серверний курсор додає T8 разом із каталогом
 - [ ] Живе читання через адаптер T15, до 5 запитів Analytics і до 4 запитів Data API на відкриття панелі, відповіді не зберігаються. Контракт постачальника даних готовий для Studio (T7) і каталогу (T8)
 - [ ] Додати докази для YT-02 YT-07 YT-08 YT-09 за сценаріями Q01 Q08 Q09 Q25 Q28 відповідно до меж задачі.
 
