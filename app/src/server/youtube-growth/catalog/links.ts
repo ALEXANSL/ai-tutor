@@ -41,7 +41,7 @@ export async function linksFor(familyId: string, channel: Channel): Promise<{ of
 }
 
 /** Google has to say that the video is on this very channel. */
-async function assertOnChannel(familyId: string, kind: Kind, videoId: string, fetchImpl: typeof fetch): Promise<Channel> {
+export async function assertOnChannel(familyId: string, kind: Kind, videoId: string, fetchImpl: typeof fetch): Promise<Channel> {
   const access = await openConnection(familyId, kind, fetchImpl);
   const res = await fetchImpl(`https://www.googleapis.com/youtube/v3/videos?${new URLSearchParams({ part: "snippet", id: videoId })}`,
     { headers: { authorization: `Bearer ${access.accessToken}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) }).catch(() => null);

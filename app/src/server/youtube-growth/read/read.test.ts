@@ -6,6 +6,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/env", () => ({ getServerSecret: () => null }));
 vi.mock("@/server/auth/session", () => ({ getSessionContext: async () => f.session }));
 vi.mock("../auth/connection", () => ({ openConnection: f.open, assertStillCurrent: f.still }));
+// No link by hand is stored. The rows themselves are checked in tests/db/growth-links.test.ts.
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => { const q = { select: () => q, eq: () => q, returns: async () => ({ data: [], error: null }) }; return q; } }));
 vi.mock("../catalog/known", () => ({ recentCatalog: f.catalog, readCatalog: f.catalog }));
 
 import { addDays, listDays, type Overview } from "@/lib/youtube-growth/contracts";

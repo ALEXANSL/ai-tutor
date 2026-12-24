@@ -7,6 +7,7 @@ describe("the address of the center", () => {
     for (const q of ["", "kind=adult&tab=videos&video=TEST0000001&span=7&format=short&sort=title&group=%D0%9C%D0%BE%D0%B2%D0%B0&lang=en", "span=own&from=2026-12-01&to=2026-12-05&metric=subscribersGained"])
       expect(viewHref(at(q))).toBe(`/parent/youtube-growth${q && `?${q}`}`);
     expect(at("kind=evil&tab=x&video=<script>&span=999&from=tomorrow&format=news&lang=de")).toEqual(at(""));
+    expect(at("tab=decisions&video=TEST0000001")).toMatchObject({ tab: "decisions", video: "TEST0000001" });
     expect(at("kind=both&tab=videos&video=TEST0000001")).toMatchObject({ tab: "overview", video: "" });
   });
   it("carries only dates and the metric to another channel (Q08)", () => {
