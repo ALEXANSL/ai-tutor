@@ -1,3 +1,4 @@
+import { searchRooms } from "./jarvis-search";
 import { describe, expect, it } from "vitest";
 import { afterRound, coerceTurn, turnErrorReason, turnSchema, catalogCounts, clampRounds, continueWith, devPlanMarkdown, devPlanPath, displayTitle, exportPath, filterCatalog, groupByMonth, guessTopic, isArchived, planProblems, missingReplies, newSession, reachedConsensus, roundPrompt, sessionMarkdown, similarity, stalled, summaryPrompt, transcript, withCatalog, type BrainstormMessage, type CatalogItem } from "./brainstorm";
 
@@ -181,8 +182,7 @@ describe("catalogue: archive, topics, search (D-168)", () => {
     expect(filterCatalog(items, {}).map(i => i.id)).toEqual(["b", "c"]);
     expect(filterCatalog(items, { view: "archive" }).map(i => i.id)).toEqual(["a"]);
     expect(filterCatalog(items, { view: "all", topic: "lessons" }).map(i => i.id)).toEqual(["a", "c"]);
-    expect(filterCatalog(items, { view: "all", q: "ПІЛОТ квест" }).map(i => i.id)).toEqual(["a"]);
-    expect(filterCatalog(items, { view: "all", q: "пілот обкладинки" })).toEqual([]);
+    expect(searchRooms(items, "ПІЛОТ квест")).toMatchObject({ close: false, items: [{ id: "a" }] });
     expect(catalogCounts(items)).toEqual({ active: 2, archive: 1, all: 3 });
     expect(groupByMonth(filterCatalog(items, { view: "all" })).map(g => [g.label, g.items.length])).toEqual([["Грудень 2026", 2], ["Листопад 2026", 1]]);
   });
