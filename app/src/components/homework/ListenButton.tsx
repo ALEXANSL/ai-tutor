@@ -2,8 +2,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 /** The device's own Ukrainian voice: free and offline. Without one the button is not shown, never another language. */
-const ukrainian = () => typeof window === "undefined" || !("speechSynthesis" in window) ? undefined : window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith("uk"));
-function subscribe(changed: () => void) {
+export const ukrainian = () => typeof window === "undefined" || !("speechSynthesis" in window) ? undefined : window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith("uk"));
+export function subscribe(changed: () => void) {
   if (!("speechSynthesis" in window)) return () => {};
   window.speechSynthesis.addEventListener("voiceschanged", changed);
   return () => window.speechSynthesis.removeEventListener("voiceschanged", changed);

@@ -6,6 +6,7 @@ import JarvisPage from "./page";
 
 const guard = vi.hoisted(() => vi.fn());
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: guard }));
+vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: vi.fn() }));
 
 it("guards the old URL before redirecting", async () => {
   guard.mockRejectedValueOnce(new Error("denied"));
@@ -55,4 +56,6 @@ it("keeps what was done by itself apart from what waits, and says why it asks", 
   expect(html).toContain("Виконано самостійно");
   expect(show([])).not.toContain("Виконано самостійно");
   expect(show([{ ...item, kind: "plan", reason: "Купити домен?" }])).toContain("Чому питаю: Купити домен?");
+  // A plan is answered inside the conversation itself.
+  expect(show([{ ...item, kind: "plan" }])).toContain('href="/parent/brainstorm/r1?origin=jarvis"');
 });

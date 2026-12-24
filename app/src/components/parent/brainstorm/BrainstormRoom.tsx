@@ -1,38 +1,69 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, runBrainstormRoundAction,
+  continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, recordDecisionAction, runBrainstormRoundAction,
   type BrainstormResult,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, PLAN_ANSWER_LABEL, planAnswer, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { Sheet } from "@/components/parent/Sheet";
+import { Composer, Icon, joined } from "@/components/parent/jarvis/Composer";
+import { JarvisFace, type JarvisMood } from "@/components/parent/jarvis/JarvisFace";
+import { useStored } from "@/components/parent/jarvis/useStored";
+import { useDictation, useSpeech } from "@/components/parent/jarvis/useVoice";
+import { AGENTS, AGENT_LABEL, MAX_DECISION_LENGTH, MAX_ROUNDS_PER_CYCLE, clampRounds, currentDecisions, devPlanMarkdown, devPlanPath, displayTitle, exportPath, planAnswer, sessionMarkdown, turnErrorReason, type BrainstormSession } from "@/lib/brainstorm";
+import { chatItems, roundPrice, spokenGist, type ChatItem } from "@/lib/jarvis-chat";
 import { CatalogHeader } from "./CatalogHeader";
-import { CrossReview, MaterialsPanel, TaskPackage } from "./RoomMaterials";
+import { PlanBubble } from "./PlanBubble";
+import { MaterialsPanel } from "./RoomMaterials";
+import { COLOR, MessageCard, Rich, SummaryList } from "./RoomMessages";
+import { CopyButton, download, secondary } from "./RoomPlan";
 
-const COLOR: Record<Speaker, string> = {
-  claude: "border-l-[#d97757]",
-  gpt: "border-l-[#10a37f]",
-  gemini: "border-l-[#4285f4]",
-  alex: "border-l-p-primary",
-};
-const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
+/** What JARVIS already takes into account here; null when it could not be read. */
+export type RoomKnown = { decisions: string[]; open: number } | null;
+type Busy = "finish" | "continue" | "pause" | "plan" | "decision" | null;
+const headButton = "flex size-11 flex-none items-center justify-center rounded-xl border border-p-line";
 
-/** D-152: the live discussion. While the session runs, the page asks the server for one round at a time. */
-export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
+/**
+ * D-152: the live discussion, shown as a conversation with JARVIS. While the session runs, the page
+ * asks the server for one round at a time.
+ */
+export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: { initial: BrainstormSession; known: RoomKnown; back?: string }) {
+  const router = useRouter();
   const [s, setS] = useState(initial);
-  const [busy, setBusy] = useState<"round" | "finish" | "continue" | "pause" | "plan" | null>(null);
+  const [fresh, setFresh] = useState(initial);
+  // Read again on the server (after an answer to the plan, a decision): the newer version wins.
+  if (fresh !== initial) { setFresh(initial); if (initial.updatedAt > s.updatedAt) setS(initial); }
+  const [thinking, setThinking] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
-  const [comment, setComment] = useState("");
   const [rounds, setRounds] = useState(initial.roundsPerCycle);
+  const [sheet, setSheet] = useState<"menu" | "files" | "memory" | null>(null);
+  const [queued, setQueued] = useState(false);
+  const [draft, setDraft] = useStored(`jarvis-draft-${s.id}`, !s.private);
+  const [aloud, setAloud] = useStored("jarvis-aloud");
+  const speech = useSpeech();
+  const voice = useDictation(said => setDraft(d => joined(d, said)));
   const inFlight = useRef(false);
+  const end = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
+  const running = s.state === "running";
 
   const apply = (r: BrainstormResult) => {
     if (r.status === "ok") { setS(r.session); setError(null); return r.session; }
     setError(r.message);
     return null;
+  };
+  /** JARVIS finished something he was asked for: say the gist if the parent wants to hear it. */
+  const settled = (next: BrainstormSession | null) => { if (next && aloud && !voice.listening) { const gist = spokenGist(next); if (gist) speech.say(gist); } };
+  // A round takes minutes: when it ends, the switch as it is then decides, not as it was at the start.
+  const latest = useRef({ settled, queued });
+  useEffect(() => { latest.current = { settled, queued }; });
+  const act = async (kind: Exclude<Busy, null>, run: () => Promise<BrainstormResult>) => {
+    setBusy(kind);
+    try { return apply(await run()); } catch { setError("Зв’язок із сервером перервався. Спробуй ще раз."); return null; } finally { setBusy(null); }
   };
 
   useEffect(() => {
@@ -41,16 +72,17 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
     const otherTab = s.busyUntil && Date.parse(s.busyUntil) > Date.now();
     const timer = setTimeout(async () => {
       inFlight.current = true;
-      setBusy("round");
+      setThinking(true);
       try {
         const next = apply(await runBrainstormRoundAction(s.id));
+        if (next && !latest.current.queued) latest.current.settled(next);
         // Another tab holds this round: wait and look again instead of spinning.
         if (next && next.round === s.round && next.state === "running" && !cancelled) await new Promise(r => setTimeout(r, 8000));
       } catch {
-        setError("Зв’язок із сервером перервався. Натисніть «Спробувати ще раз».");
+        setError("Зв’язок із сервером перервався.");
       } finally {
         inFlight.current = false;
-        setBusy(null);
+        setThinking(false);
         if (!cancelled) setTick(t => t + 1);
       }
     }, otherTab ? 8000 : 50);
@@ -58,231 +90,183 @@ export function BrainstormRoom({ initial }: { initial: BrainstormSession }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.state, s.round, s.updatedAt, error, tick]);
 
-  const byRound = new Map<number, BrainstormMessage[]>();
-  for (const m of s.messages) {
-    const key = m.speaker === "alex" ? m.round + 0.5 : m.round;
-    byRound.set(key, [...(byRound.get(key) ?? []), m]);
-  }
-  const running = s.state === "running";
-  const canFinish = !running && !s.summary && s.messages.some(m => m.speaker !== "alex" && !m.error);
+  const goOn = async (text: string) => {
+    speech.stop();
+    const next = await act("continue", () => continueBrainstormAction(s.id, text, rounds));
+    if (next && text) setDraft("");
+  };
+  // Written during a round: it goes out once the round is saved, so the AIs surely read it.
+  const send = async () => {
+    if (!running) return goOn(draft);
+    setQueued(true);
+    if (!(await act("pause", () => pauseBrainstormAction(s.id)))) setQueued(false);
+  };
+  useEffect(() => {
+    if (!queued || running || thinking || busy) return;
+    const timer = setTimeout(() => { setQueued(false); void goOn(draft); }, 0);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queued, running, thinking, busy]);
+
+  // A conversation opens and grows at its end.
+  const length = `${s.messages.length}-${s.state}-${s.devPlan?.createdAt ?? ""}-${Boolean(s.summary)}-${busy === "plan"}`;
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [length]);
+
+  const mood: JarvisMood = voice.listening ? "listening" : speech.speaking ? "speaking" : running || busy === "plan" || busy === "finish" ? "thinking" : "idle";
+  const spoke = s.messages.some(m => m.speaker !== "alex" && !m.error);
+  const [low, high] = roundPrice(s);
+  const verdict = s.summary?.verdict.trim() ?? "";
+  const decided = currentDecisions(s).some(d => d.text === verdict || d.versions?.[0]?.text === verdict);
+  const gist = spokenGist(s);
 
   return (
-    <div className="space-y-4">
-      <CatalogHeader s={s} onSaved={setS} />
-
-      {s.summary ? (
-        <section className="rounded-2xl border-2 border-p-success bg-p-surface px-5 py-4.5" aria-label="Підсумок">
-          <h2 className="mb-2 text-[16px] font-bold">{s.state === "consensus" ? "Згоди досягнуто: підсумок" : "Підсумок обговорення"}</h2>
-          <p className="mb-3 whitespace-pre-wrap text-[14px]"><Rich text={s.summary.verdict} /></p>
-          <SummaryList title="З чим погодились усі" items={s.summary.agreed} />
-          <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
-          <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
-          <p className="mt-2 text-[11px] text-p-muted">Підсумок: {s.summary.model} · {money(s.summary.costUsd)}</p>
-          {s.private ? null : <Link href={`/parent/brainstorm?from=${s.id}#new`} className={`${secondary} mt-3`}>＋ Нове обговорення на основі цього</Link>}
-        </section>
-      ) : null}
-
-      <MaterialsPanel s={s} onSaved={setS} />
-
-      {[...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([key, list]) => (
-        <section key={key} aria-label={Number.isInteger(key) ? `Раунд ${key}` : "Коментар Алекса"}>
-          {Number.isInteger(key) ? <h2 className="mb-2 text-[14px] font-bold text-p-muted">Раунд {key}</h2> : null}
-          <div className={Number.isInteger(key) ? "grid gap-3 min-[1100px]:grid-cols-3" : ""}>
-            {list.map((m, i) => <MessageCard key={`${key}-${m.speaker}-${i}`} m={m} />)}
-          </div>
-        </section>
-      ))}
-
-      {busy === "round" ? (
-        <p role="status" className="animate-pulse rounded-xl bg-p-surface px-4 py-3 text-[14px] font-semibold">
-          Раунд {s.round + 1}: {AGENTS.map(a => AGENT_LABEL[a]).join(", ")} думають… (зазвичай 30–90 секунд)
-        </p>
-      ) : null}
-      {s.note ? <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p> : null}
-      {error ? (
-        <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">
-          {error}{" "}
-          <button type="button" className="font-bold underline" onClick={() => setError(null)}>Спробувати ще раз</button>
-        </div>
-      ) : null}
-
-      {running ? (
-        <button type="button" className={secondary} disabled={busy === "pause"} onClick={async () => { setBusy("pause"); apply(await pauseBrainstormAction(s.id)); setBusy(b => (b === "pause" ? null : b)); }}>
-          Пауза після цього раунду
-        </button>
-      ) : (
-        <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5">
-          <h2 className="mb-2 text-[15px] font-semibold">{s.summary ? "Продовжити обговорення?" : "Ваш коментар"}</h2>
-          <textarea
-            value={comment}
-            onChange={e => setComment(e.target.value)}
-            rows={3}
-            maxLength={8000}
-            placeholder="Що врахувати, з чим ви не згодні, що уточнити (можна залишити порожнім)"
-            className={`${parentInput} block min-h-24 py-2`}
-            aria-label="Коментар для ШІ"
-          />
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="text-[13px] font-bold">
-              Ще раундів
-              <input type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} value={rounds} onChange={e => setRounds(Number(e.target.value))} className={`${parentInput} mt-1 block w-24`} />
-            </label>
-            <button type="button" className={parentButton} disabled={busy !== null} onClick={async () => {
-              setBusy("continue");
-              if (apply(await continueBrainstormAction(s.id, comment, rounds))) setComment("");
-              setBusy(null);
-            }}>{busy === "continue" ? "Зачекайте…" : "Продовжити"}</button>
-            {canFinish ? (
-              <button type="button" className={secondary} disabled={busy !== null} onClick={async () => { setBusy("finish"); apply(await finishBrainstormAction(s.id)); setBusy(null); }}>
-                {busy === "finish" ? "Пишу підсумок…" : "Завершити й підсумувати"}
-              </button>
-            ) : null}
-          </div>
-        </section>
-      )}
-
-      <section className="rounded-2xl border border-p-line bg-p-surface px-5 py-4.5" aria-label="Для Claude і Codex">
-        <h2 className="mb-1.5 text-[15px] font-semibold">Для Claude і Codex</h2>
-        <p className="text-[13px] text-p-muted">
-          Обговорення й матеріали зберігаються лише тут, у вашому закритому кабінеті (не в GitHub). Щоб передати його Claude чи Codex, скопіюйте й вставте в чат або завантажте файл і додайте до повідомлення.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <CopyButton text={() => sessionMarkdown(s)} label="Скопіювати запис" />
-          <button type="button" className={secondary} onClick={() => download(sessionMarkdown(s), exportPath(s))}>Завантажити запис (.md)</button>
-          {s.devPlan ? <CopyButton text={() => devPlanMarkdown(s, s.devPlan!)} label="Скопіювати план" /> : null}
-          {s.devPlan ? <button type="button" className={secondary} onClick={() => download(devPlanMarkdown(s, s.devPlan!), devPlanPath(s))}>Завантажити план (.md)</button> : null}
-        </div>
-
-        <h3 className="mt-4 mb-1 text-[14px] font-semibold">Почати розробку</h3>
-        {!s.summary ? (
-          <p className="text-[13px] text-p-muted">Спершу «Завершити й підсумувати»: план розробки будується з підсумку.</p>
-        ) : (
-          <>
-            <p className="text-[13px] text-p-muted">Claude розбиває домовленості на задачі й ділить їх між Claude Code і Codex так, щоб вони не заважали одне одному; Gemini перевіряє архітектуру й метод, GPT (модель Codex) враховує це й погоджує поділ. Орієнтовно $0,15–0,40.</p>
-            <button type="button" className={`${s.devPlan ? secondary : parentButton} mt-2`} disabled={busy !== null || running} onClick={async () => { setBusy("plan"); apply(await planDevelopmentAction(s.id)); setBusy(null); }}>
-              {busy === "plan" ? "Claude і Codex ділять задачі… (1–3 хв)" : s.devPlan ? "Скласти план заново" : "Почати розробку"}
-            </button>
-          </>
-        )}
-        {s.devPlan ? <DevPlanView s={s} /> : null}
-        {s.devPlan ? <TaskPackage s={s} onSaved={setS} /> : null}
-        {s.devPlan ? <CrossReview s={s} onSaved={setS} /> : null}
-      </section>
-
-      <form action={deleteBrainstormAction.bind(null, s.id)}>
-        <button type="submit" disabled={running} className="min-h-11 text-[13px] font-bold text-p-danger disabled:opacity-50">Видалити це обговорення</button>
-      </form>
-    </div>
-  );
-}
-
-function MessageCard({ m }: { m: BrainstormMessage }) {
-  return (
-    <article className={`rounded-xl border border-p-line border-l-4 bg-p-surface px-4 py-3 ${COLOR[m.speaker]}`}>
-      <header className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[14px] font-bold">{m.speaker === "alex" ? "Ваш коментар" : AGENT_LABEL[m.speaker]}</span>
-        {m.agree ? <span className="rounded-full bg-p-success/15 px-2 py-0.5 text-[11px] font-bold text-p-success">Згоден</span> : null}
+    <div className="mx-auto -mb-16 flex min-h-[calc(100dvh-8.5rem)] max-w-3xl flex-col">
+      <header className="sticky top-14 z-20 -mx-4 mb-3 flex items-center gap-3 bg-p-bg px-4 py-2 min-[820px]:top-0 min-[820px]:mx-0 min-[820px]:px-0">
+        <Link href={back} aria-label={back.startsWith("/parent#") ? "До головної" : "Усі розмови"} className={headButton}><Icon d="M15 5l-7 7 7 7" /></Link>
+        <JarvisFace mood={mood} />
+        <span className="ml-auto flex gap-2">
+          {speech.available && <button type="button" aria-pressed={aloud === "1"} aria-label="Відповідати вголос" className={`${headButton} ${aloud ? "border-p-primary bg-p-primary text-white" : ""}`}
+            onClick={() => { if (aloud) { setAloud(""); speech.stop(); } else { setAloud("1"); speech.say(gist || "Відповідатиму вголос."); } }}>
+            <Icon d="M4 10v4h4l5 4V6l-5 4H4ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" />
+          </button>}
+          <button type="button" aria-label="Меню розмови" aria-haspopup="dialog" className={headButton} onClick={() => setSheet("menu")}><Icon d="M5 12h.01M12 12h.01M19 12h.01" /></button>
+        </span>
       </header>
-      {m.error ? (
-        <p className="text-[13px] text-p-muted">Не відповів у цьому раунді: {turnErrorReason(m.error)}. Обговорення йде далі без нього.</p>
-      ) : (
-        <>
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed"><Rich text={m.text} /></p>
-          {m.replies?.length ? (
-            <ul className="mt-2 space-y-1 border-t border-p-line pt-2 text-[13px]" aria-label="Відповіді учасникам">
-              {m.replies.map((r, i) => <li key={i}><b>{r.to}</b> · {r.stance}: <Rich text={r.point} /></li>)}
-            </ul>
-          ) : null}
-          {m.position ? <p className="mt-2 text-[13px]"><b>Позиція:</b> {m.position}</p> : null}
-          {m.agree && m.consensus ? <p className="mt-1 text-[13px]"><b>Спільне рішення:</b> {m.consensus}</p> : null}
-        </>
-      )}
-      {m.model ? <p className="mt-2 text-[11px] text-p-muted">{m.model} · {money(m.costUsd ?? 0)}</p> : null}
-    </article>
-  );
-}
+      <h1 className="mb-4 text-[20px] font-bold wrap-anywhere">{displayTitle(s) || "Розмова"}</h1>
 
-function SummaryList({ title, items, ordered }: { title: string; items: string[]; ordered?: boolean }) {
-  if (!items.length) return null;
-  const List = ordered ? "ol" : "ul";
-  return (
-    <div className="mb-2">
-      <h3 className="text-[13px] font-bold">{title}</h3>
-      <List className={`${ordered ? "list-decimal" : "list-disc"} pl-5 text-[14px]`}>{items.map((x, i) => <li key={i}><Rich text={x} /></li>)}</List>
-    </div>
-  );
-}
+      <div className="flex-1 space-y-3" role="log" aria-label="Розмова">
+        {chatItems(s).map(item => <Item key={item.key} item={item} />)}
 
-/** Models write a little Markdown: **bold** shows as bold, single *stars* are dropped. */
-function Rich({ text }: { text: string }) {
-  return <>{text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b> : part.replace(/(^|\s)\*(\S[^*]*\S|\S)\*/g, "$1$2"),
-  )}</>;
-}
+        {s.summary && <Bubble label={s.state === "consensus" ? "Згоди досягнуто" : "Висновок"}>
+          <p className="whitespace-pre-wrap"><Rich text={s.summary.verdict} /></p>
+          <SummaryList title="Наступні кроки" items={s.summary.nextSteps} ordered />
+          {(s.summary.agreed.length > 0 || s.summary.disagreements.length > 0) && <details>
+            <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-bold text-p-primary">Про що домовились і де розійшлись</summary>
+            <SummaryList title="З чим погодились усі" items={s.summary.agreed} />
+            <SummaryList title="Де лишились розбіжності" items={s.summary.disagreements} />
+          </details>}
+          {!running && <div className="mt-3 flex flex-wrap gap-2">
+            {!s.devPlan && <button type="button" className={parentButton} disabled={busy !== null} onClick={async () => settled(await act("plan", () => planDevelopmentAction(s.id)))}>Склади план і починай</button>}
+            {!s.private && verdict.length > 2 && verdict.length <= MAX_DECISION_LENGTH && (decided
+              ? <span className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-success">✓ Твоє рішення</span>
+              : <button type="button" className={secondary} disabled={busy !== null} onClick={async () => {
+                setBusy("decision"); setError(null);
+                const r = await recordDecisionAction(s.id, { id: crypto.randomUUID(), text: verdict, from: `${s.id}-1-verdict-01` }).catch(() => ({ status: "error" as const, message: "Зв’язок перервався. Спробуй ще раз." }));
+                setBusy(null);
+                if (r.status === "ok") router.refresh(); else setError(r.message);
+              }}>Прийняти як рішення</button>)}
+          </div>}
+          {!running && !s.devPlan && <p className="mt-2 text-[13px] text-p-muted">План розробки коштує приблизно $0,15–0,40.</p>}
+        </Bubble>}
 
-function download(text: string, path: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = path.split("/").pop()!; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+        {s.devPlan && <Bubble label="План" id="plan">
+          <PlanBubble s={s} onSaved={setS} onAnswered={() => router.refresh()} />
+          {s.summary && !running && planAnswer(s)?.status !== "approved" && <button type="button" className={`${secondary} mt-2`} disabled={busy !== null} onClick={async () => settled(await act("plan", () => planDevelopmentAction(s.id)))}>Скласти план заново</button>}
+        </Bubble>}
 
-const OWNER_UK = { claude: "Claude Code", codex: "Codex" } as const;
-
-/** D-167: who does what, plus the one line Alex gives each agent. */
-function DevPlanView({ s }: { s: BrainstormSession }) {
-  const plan = s.devPlan!;
-  const answer = planAnswer(s);
-  return (
-    <div className="mt-3 space-y-3" aria-label="План розробки">
-      <div className="text-[14px]">
-        <p><b>Ваша відповідь:</b> {answer?.by === "jarvis" ? "не потрібна, Джарвіс почав сам" : answer ? PLAN_ANSWER_LABEL[answer.status] : "ще немає"}</p>
-        {answer?.remark ? <p className="whitespace-pre-wrap wrap-anywhere">Зауваження: {answer.remark}</p> : null}
-        <Link href={`/parent/brainstorm/${s.id}/memory`} className="inline-flex min-h-11 items-center font-bold text-p-primary">{answer ? "Змінити відповідь →" : "Погодити чи повернути план →"}</Link>
-      </div>
-      <p className="text-[14px]"><b>Мета:</b> <Rich text={plan.goal} /></p>
-      {plan.needsAlex.length ? (
-        <div className="rounded-xl bg-p-warn/15 px-3 py-2 text-[13px]">
-          <b>Потрібно від вас до старту:</b>
-          <ul className="list-disc pl-5">{plan.needsAlex.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ul>
-        </div>
-      ) : null}
-      <div className="grid gap-3 min-[900px]:grid-cols-2">
-        {DEV_OWNERS.map(owner => (
-          <div key={owner} className="rounded-xl border border-p-line px-3 py-2">
-            <h4 className="mb-1 text-[14px] font-bold">{OWNER_UK[owner]}</h4>
-            <ol className="space-y-1.5 text-[13px]">
-              {plan.tasks.filter(t => t.owner === owner).map(t => (
-                <li key={t.id}><b>{t.id}.</b> <Rich text={t.title} />{t.dependsOn.length ? <span className="text-p-muted"> (після {t.dependsOn.join(", ")})</span> : null}</li>
-              ))}
-            </ol>
+        {!running && !s.summary && spoke && <Bubble label="Спільної думки ще немає">
+          <p>Напиши, що думаєш ти, або доручи мені.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={secondary} disabled={busy !== null} onClick={() => void goOn("")}>Обговоріть ще</button>
+            <button type="button" className={secondary} disabled={busy !== null} onClick={async () => settled(await act("finish", () => finishBrainstormAction(s.id)))}>{busy === "finish" ? "Підсумовую…" : "Підсумуй"}</button>
           </div>
-        ))}
+        </Bubble>}
+        {!running && !spoke && s.round > 0 && <button type="button" className={secondary} disabled={busy !== null} onClick={() => void goOn("")}>Спробувати ще раз</button>}
+
+        {running && !error && <div className="flex flex-wrap items-center gap-3 px-1 text-[14px] text-p-muted">
+          <p role="status">{AGENTS.map(a => AGENT_LABEL[a]).join(", ")} думають. Раунд {s.round + 1}, до півтори хвилини.</p>
+          {!queued && <button type="button" className={secondary} disabled={busy === "pause"} onClick={() => void act("pause", () => pauseBrainstormAction(s.id))}>Пауза</button>}
+        </div>}
+        {!running && thinking && <p role="status" className="px-1 text-[14px] text-p-muted">Закінчую цей раунд і зупиняюсь.</p>}
+        {busy === "plan" && <p role="status" className="px-1 text-[14px] text-p-muted">Складаю план. Це 1–3 хвилини, не закривай сторінку.</p>}
+        {s.note && <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p>}
+        {error && <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">{error}{" "}
+          <button type="button" className="min-h-11 font-bold underline" onClick={() => setError(null)}>{running ? "Спробувати ще раз" : "Зрозуміло"}</button>
+        </div>}
+        <div ref={end} className="scroll-mb-48" />
       </div>
-      {plan.notes ? <p className="text-[13px]"><b>Як домовились:</b> <Rich text={plan.notes} /></p> : null}
-      {plan.critique?.map(c => (
-        <div key={c.by} className="rounded-xl border border-p-line px-3 py-2 text-[13px]">
-          <p><b>{AGENT_LABEL[c.by]} перевірив архітектуру й метод:</b> {c.verdict === "approve" ? "схвалює" : "мав зауваження (ChatGPT врахував їх у плані)"}. <Rich text={c.summary} /></p>
-          {c.findings.length ? <ul className="list-disc pl-5">{c.findings.map((f, i) => <li key={i}><Rich text={`${f.problem} → ${f.fix}`} /></li>)}</ul> : null}
+
+      <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-p-line bg-p-bg px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] min-[820px]:mx-0 min-[820px]:px-0">
+        {!s.private && <button type="button" aria-haspopup="dialog" onClick={() => setSheet("memory")} className="flex min-h-11 w-full items-center text-left text-[13px] font-bold text-p-muted">
+          {known ? `Враховано рішень: ${known.decisions.length}${known.open ? ` · відкритих питань: ${known.open}` : ""}` : "Не вдалося прочитати пам’ять"} ›
+        </button>}
+        {s.private && <p className="flex min-h-11 items-center text-[13px] font-bold text-p-muted">Приватна розмова без пам’яті</p>}
+        <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued} sending={busy === "continue"} voice={voice}
+          placeholder="Напиши Джарвісу"
+          before={<button type="button" aria-label="Додати файли" aria-haspopup="dialog" onClick={() => setSheet("files")} className="flex size-12 flex-none items-center justify-center rounded-full border border-p-line"><Icon d="M12 5v14M5 12h14" /></button>} />
+        <p className="mt-1.5 text-[12px] text-p-muted" role={queued ? "status" : undefined}>
+          {queued ? "Надішлю, щойно завершиться цей раунд." : `Відповідь: до ${rounds} раундів, приблизно ${low === high ? `$${low.toFixed(2).replace(".", ",")}` : "$0,10–0,25"} за кожен.`}
+        </p>
+      </div>
+
+      <Sheet open={sheet === "memory"} title="Що я враховую" onClose={() => setSheet(null)}>
+        {known?.decisions.length ? <ul className="list-disc space-y-2 pl-5 text-[15px]">{known.decisions.map((d, i) => <li key={i} className="wrap-anywhere">{d}</li>)}</ul>
+          : <p>{known ? "Твоїх рішень у цій справі ще немає." : "Не вдалося прочитати пам’ять. Онови сторінку."}</p>}
+        <Link href={`/parent/brainstorm/${s.id}/memory`} className="mt-4 inline-flex min-h-11 items-center font-bold text-p-primary">Уся пам’ять справи, завдання й нагадування →</Link>
+      </Sheet>
+      <Sheet open={sheet === "files"} title="Файли й матеріали" onClose={() => setSheet(null)}>
+        <MaterialsPanel s={s} onSaved={setS} expanded />
+      </Sheet>
+      <Sheet open={sheet === "menu"} title="Розмова" onClose={() => setSheet(null)}>
+        <div className="space-y-4">
+          <CatalogHeader s={s} onSaved={setS} />
+          <label className="block text-[14px] font-bold">Скільки раундів обговорювати до паузи
+            <input type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} value={rounds} onChange={e => setRounds(clampRounds(e.target.value))} className={`${parentInput} mt-1 block w-24`} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <CopyButton text={() => sessionMarkdown(s)} label="Скопіювати розмову" />
+            <button type="button" className={secondary} onClick={() => download(sessionMarkdown(s), exportPath(s))}>Завантажити розмову</button>
+            {s.devPlan && <button type="button" className={secondary} onClick={() => download(devPlanMarkdown(s, s.devPlan!), devPlanPath(s))}>Завантажити план</button>}
+            {s.summary && !s.private && <Link href={`/parent/brainstorm?from=${s.id}#new`} className={secondary}>Нова розмова на основі цієї</Link>}
+          </div>
+          <p className="text-[13px] text-p-muted">Розмова й матеріали зберігаються лише в цьому закритому кабінеті.</p>
+          <DeleteRoom id={s.id} disabled={running} />
         </div>
-      ))}
-      <div className="rounded-xl bg-p-bg px-3 py-2 text-[13px]">
-        <p className="mb-1 font-bold">Щоб почати:</p>
-        <p>1. Натисніть «Скопіювати план».</p>
-        <p>2. Claude Code і Codex напишіть: «Виконай свої задачі з цього плану» і вставте план.</p>
-        <div className="mt-2"><CopyButton text={() => devPlanMarkdown(s, plan)} label="Скопіювати план" /></div>
-      </div>
-      <p className="text-[11px] text-p-muted">План: {plan.drafter} → перевірив {plan.reviewer} · {money(plan.costUsd)}</p>
+      </Sheet>
     </div>
   );
 }
 
-/** D-169: hand a record or plan to Claude/Codex without storing it anywhere public. */
-function CopyButton({ text, label }: { text: () => string; label: string }) {
-  const [done, setDone] = useState(false);
+function DeleteRoom({ id, disabled }: { id: string; disabled: boolean }) {
+  const [sure, setSure] = useState(false);
+  if (!sure) return <button type="button" disabled={disabled} onClick={() => setSure(true)} className="min-h-11 text-[14px] font-bold text-p-danger disabled:opacity-50">Видалити розмову…</button>;
   return (
-    <button type="button" className={secondary} onClick={async () => {
-      try { await navigator.clipboard.writeText(text()); setDone(true); setTimeout(() => setDone(false), 2500); } catch { setDone(false); }
-    }}>{done ? "Скопійовано ✓" : label}</button>
+    <form action={deleteBrainstormAction.bind(null, id)} className="space-y-2 rounded-xl border border-p-line p-4">
+      <p className="text-[15px]">Розмова, її рішення й план зникнуть назавжди.</p>
+      <div className="flex gap-2">
+        <button type="submit" className={`${secondary} text-p-danger`}>Так, видалити</button>
+        <button type="button" className={secondary} onClick={() => setSure(false)}>Ні</button>
+      </div>
+    </form>
+  );
+}
+
+function Bubble({ label, id, children }: { label: string; id?: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-label={label} className="rounded-2xl rounded-tl-md border border-p-line bg-p-surface px-4 py-3.5 text-[15px] wrap-anywhere min-[820px]:mr-12">
+      <p className="mb-1.5 text-[13px] font-bold text-p-muted">{label}</p>
+      {children}
+    </section>
+  );
+}
+
+function Item({ item }: { item: ChatItem }) {
+  if (item.kind === "me") return <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-md bg-p-primary px-4 py-3 text-[15px] whitespace-pre-wrap text-white wrap-anywhere">{item.text}</p>;
+  if (item.kind === "past") return <Bubble label="Попередній висновок"><p className="whitespace-pre-wrap"><Rich text={item.verdict} /></p></Bubble>;
+  return (
+    <Bubble label={`Раунд ${item.round}`}>
+      <ul className="space-y-2.5">
+        {item.turns.map((m, i) => (
+          <li key={i} className={`border-l-4 pl-3 ${COLOR[m.speaker]}`}>
+            <b className="text-[14px]">{AGENT_LABEL[m.speaker]}</b>{m.agree && <span className="text-[13px] font-bold text-p-success"> · згоден</span>}
+            <span className="block text-[15px]">{m.error ? <span className="text-p-muted">Не відповів: {turnErrorReason(m.error)}.</span> : <Rich text={m.position || m.text.slice(0, 240)} />}</span>
+          </li>
+        ))}
+      </ul>
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-bold text-p-primary">Читати повністю</summary>
+        <div className="space-y-3">{item.turns.map((m, i) => <MessageCard key={i} m={m} />)}</div>
+      </details>
+    </Bubble>
   );
 }
