@@ -12,7 +12,7 @@
 
 ```bash
 cd app
-npm run demo                                          # база, вхід, файли, дані, застосунок: http://127.0.0.1:3100
+npm run demo                                          # база, вхід, файли, дані, застосунок: http://localhost:3100
 npm run demo:shot -- child /today today.png           # знімок екрана дитини
 npm run demo:shot -- parent /parent phone.png 390x844 # знімок кабінету тата на телефоні
 npm run demo:down                                     # зупинити й видалити все
