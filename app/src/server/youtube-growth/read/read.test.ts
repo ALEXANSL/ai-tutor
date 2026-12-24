@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const f = vi.hoisted(() => ({ session: {} as Record<string, unknown>, still: vi.fn(), open: vi.fn() }));
+const f = vi.hoisted(() => ({ session: {} as Record<string, unknown>, still: vi.fn(), open: vi.fn(), catalog: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/env", () => ({ getServerSecret: () => null }));
 vi.mock("@/server/auth/session", () => ({ getSessionContext: async () => f.session }));
 vi.mock("../auth/connection", () => ({ openConnection: f.open, assertStillCurrent: f.still }));
-vi.mock("@/server/decks/store", () => ({ listStudioDeckVideos: async () => [{ youtubeVideo: "TEST0000002" }] }));
-vi.mock("@/server/youtube/short-store", () => ({ listDeckShorts: async () => [{ short: { youtube: { videoId: "TEST0000001" } } }] }));
+vi.mock("../catalog/known", () => ({ recentCatalog: f.catalog, readCatalog: f.catalog }));
 
 import { addDays, listDays, type Overview } from "@/lib/youtube-growth/contracts";
 import { GET } from "@/app/api/parent/youtube-growth/[kind]/overview/route";
@@ -19,6 +18,8 @@ import { seconds } from "./videos";
 const channel = (kind: string) => ({ kind, channelId: "UC" + (kind === "kids" ? "k" : "a").repeat(22) });
 const BASIC = ["views", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage", "subscribersGained", "subscribersLost"];
 const period = { from: "2026-12-01", to: "2026-12-07" };
+const lesson = { kind: "kids", jobId: "11111111-1111-4111-8111-111111111111", title: "Піраміди", group: "Історія", language: "uk" };
+const catalog = { lessons: new Map([[lesson.jobId, { ...lesson, type: "lesson" }]]), videos: new Map([["TEST0000001", { ...lesson, videoId: "TEST0000001", type: "short", format: "short" }], ["TEST0000002", { ...lesson, videoId: "TEST0000002", type: "lesson", format: "long" }]]) };
 const google = { videos: 3, lastDay: "2026-12-31", fail: "" as string, data: 200, slow: false };
 let asked: URL[] = [];
 const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
@@ -36,6 +37,7 @@ const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
 beforeEach(() => {
   asked = []; Object.assign(google, { videos: 3, lastDay: "2026-12-31", fail: "", data: 200, slow: false });
   f.session = { kind: "user", role: "parent", familyId: "F1", appUserId: "U1" };
+  f.catalog.mockReset().mockResolvedValue(catalog);
   f.still.mockReset().mockResolvedValue(undefined);
   f.open.mockReset().mockImplementation(async (_f: string, kind: string) => ({ channel: channel(kind), version: "v", accessToken: "ACCESS" }));
   vi.stubGlobal("fetch", fetchImpl); vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -87,6 +89,19 @@ describe("overview", () => {
     expect(a).toBe(b); expect(analytics()).toHaveLength(5);
     await Promise.all([readOverview("F1", "kids", period, fetchImpl), readOverview("F2", "kids", period, fetchImpl), readOverview("F1", "adult", period, fetchImpl)]);
     expect(f.open).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("what the videos were made from", () => {
+  it("names the lesson, and leaves the rest without a guess", async () => {
+    const { data } = await readOverview("F1", "kids", period, fetchImpl);
+    expect(data.links).toEqual([["TEST0000001", "short"], ["TEST0000002", "lesson"]].map(([videoId, type]) => ({ videoId, type, lessonId: lesson.jobId, lessonTitle: "Піраміди", group: "Історія", language: "uk", by: "app" })));
+  });
+  it("does not explain the adult channel with the children's lessons (Q14)", async () => expect((await readOverview("F1", "adult", period, fetchImpl)).data.links).toEqual([]));
+  it("shows the numbers when our catalogue fails, and says that it did", async () => {
+    f.catalog.mockRejectedValue(new Error("db"));
+    const { data } = await readOverview("F1", "kids", period, fetchImpl);
+    expect(data.links).toBeNull(); expect(data.sections.videos.state).toBe("ok");
   });
 });
 

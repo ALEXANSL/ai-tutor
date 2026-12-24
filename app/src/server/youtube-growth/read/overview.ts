@@ -4,7 +4,8 @@ import { growthError, lastFinishedDay, metaOf, overviewSchema, previousPeriod, r
 import { readDays, readSummary, readTraffic, readVideos, sliceDays } from "../analytics/reports";
 import { assertStillCurrent, openConnection } from "../auth/connection";
 import { GrowthAuthError } from "../auth/google";
-import { ownVideos, readCards } from "./videos";
+import { linksFor } from "../catalog/links";
+import { readCards } from "./videos";
 
 const PANEL_TIMEOUT_MS = 15_000;
 type Section = Overview["sections"]["days"];
@@ -44,15 +45,15 @@ async function load(familyId: string, kind: Kind, period: Period, fetchImpl: typ
       return { state: "failed", error: growthError(known.code, randomUUID(), known.retryAfterSeconds) };
     }
   };
-  const [summary, previous, videos, traffic, own] = await Promise.all([
+  const [summary, previous, videos, traffic, links] = await Promise.all([
     read(readSummary(access, now, options)), read(readSummary(access, { period: before, coverage: daysBefore.coverage }, options)),
-    read(readVideos(access, now, options)), read(readTraffic(access, now, options)), ownVideos(familyId),
+    read(readVideos(access, now, options)), read(readTraffic(access, now, options)), linksFor(familyId, access.channel),
   ]);
   const ids = videos.state === "ok" && videos.report.profile === "video" ? videos.report.rows.map(r => r.videoId) : [];
-  const cards = await readCards(access, ids, own, options);
+  const cards = await readCards(access, ids, links?.formats, options);
 
   await assertStillCurrent(familyId, access);
-  const data = overviewSchema.safeParse({ ...access.channel, period, sections: { summary, previous, days: { state: "ok", report: days }, videos, traffic }, cards });
+  const data = overviewSchema.safeParse({ ...access.channel, period, sections: { summary, previous, days: { state: "ok", report: days }, videos, traffic }, cards, links: links?.of(ids) ?? null });
   if (!data.success) throw new GrowthAuthError("invalid_data");
   return { data: data.data, meta: metaOf(days, randomUUID()) };
 }

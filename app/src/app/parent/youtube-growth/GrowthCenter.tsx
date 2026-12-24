@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { ConnectionView, Kind } from "@/lib/youtube-growth/contracts";
+import type { ConnectionView, Kind, VideoLink } from "@/lib/youtube-growth/contracts";
 import { CHANNEL_NAME, choosePeriod, dayName, readView, toChannel, viewHref, type PeriodChoice, type View } from "@/lib/youtube-growth/view";
 import { ConnectionNote } from "@/components/youtube-growth/connections/Connection";
 import { Sources } from "@/components/youtube-growth/connections/Sources";
@@ -60,6 +60,8 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
   const [closed, setClosed] = useState(view.video);
   if (view.video && view.video !== closed) setClosed(view.video);
   if (closed && view.tab !== "videos") setClosed("");
+  // A link changed on this very screen, until the numbers are read again.
+  const [relinked, setRelinked] = useState<{ fetchedAt: string; links: VideoLink[] } | null>(null);
   const code = current.state === "failed" ? current.error.code : null;
   // Google or another tab ended the connection: the page asks for its real state and explains it.
   useEffect(() => { if (code && ["needs_auth", "not_connected", "wrong_channel", "version_conflict", "missing_scope", "signed_out"].includes(code)) onChanged(); }, [code, onChanged]);
@@ -71,13 +73,13 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
   if (current.state === "loading") return <div aria-busy="true" className="grid gap-4"><p role="status">Отримуємо дані…</p>{[0, 1].map(i => <div key={i} className="h-24 rounded-2xl bg-p-line motion-safe:animate-pulse" />)}</div>;
   if (current.state === "failed") return <Note tone={code === "quota_exceeded" || code === "rate_limited" ? "warn" : "bad"} title="Показників зараз немає" action={current.error.retryable ? <Again seconds={current.error.retryAfterSeconds ?? 0} label="Спробувати ще раз" onClick={reload} /> : undefined}>{current.error.message} Нулі не показуємо, публікація уроків працює окремо.</Note>;
 
-  const { data, meta } = current, { coverage } = meta;
+  const { meta } = current, { coverage } = meta, data = relinked?.fetchedAt === meta.fetchedAt ? { ...current.data, links: relinked.links } : current.data;
   return <div className="grid min-w-0 gap-4">
     {meta.completeness !== "complete" && <Note tone="warn" title={coverage ? "Дані неповні" : "Даних за ці дні ще немає"}>{coverage
       ? `Числа нижче лише за дні, які вже віддав Google: ${dayName(coverage.from)} – ${dayName(coverage.to)}${coverage.missingDays.length ? ` (усередині бракує днів: ${coverage.missingDays.length})` : ""}, тому з попереднім періодом їх не порівнюємо.`
       : "YouTube готує статистику з затримкою до трьох днів. Вибери довший період або зайди пізніше."}</Note>}
     {view.tab === "overview" ? <OverviewPanel data={data} view={view} channel={CHANNEL_NAME[kind]} fetchedAt={meta.fetchedAt} onMetric={compact ? undefined : metric => change({ metric })} />
-      : view.video ? <VideoDetail key={view.video} data={data} view={view} link={link} /> : <Videos data={data} view={view} link={link} change={change} focusId={closed} onFocused={() => setClosed("")} />}
+      : view.video ? <VideoDetail key={view.video} data={data} view={view} link={link} canManage={connection.canManage} onLinked={(id, next) => setRelinked({ fetchedAt: meta.fetchedAt, links: [...(data.links ?? []).filter(l => l.videoId !== id), ...(next ? [next] : [])] })} /> : <Videos data={data} view={view} link={link} change={change} focusId={closed} onFocused={() => setClosed("")} />}
     {compact && <p><a {...toVideos} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Відео каналу</a></p>}
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 text-[13px] text-p-muted">{dayName(data.period.from)} – {dayName(data.period.to)}, дні за часом YouTube (Каліфорнія). Джерело: YouTube Analytics, отримано {when(meta.fetchedAt)}.</p>
       <Again key={meta.fetchedAt} seconds={COOLDOWN_SECONDS} since={meta.fetchedAt} label="Оновити" onClick={reload} /></div>

@@ -4,13 +4,13 @@ import { choosePeriod, readView, toChannel, viewHref } from "./view";
 const at = (q: string) => readView(new URLSearchParams(q));
 describe("the address of the center", () => {
   it("survives a round trip and falls back on anything unknown", () => {
-    for (const q of ["", "kind=adult&tab=videos&video=TEST0000001&span=7&format=short&sort=title", "span=own&from=2026-12-01&to=2026-12-05&metric=subscribersGained"])
+    for (const q of ["", "kind=adult&tab=videos&video=TEST0000001&span=7&format=short&sort=title&group=%D0%9C%D0%BE%D0%B2%D0%B0&lang=en", "span=own&from=2026-12-01&to=2026-12-05&metric=subscribersGained"])
       expect(viewHref(at(q))).toBe(`/parent/youtube-growth${q && `?${q}`}`);
-    expect(at("kind=evil&tab=x&video=<script>&span=999&from=tomorrow&format=news")).toEqual(at(""));
+    expect(at("kind=evil&tab=x&video=<script>&span=999&from=tomorrow&format=news&lang=de")).toEqual(at(""));
     expect(at("kind=both&tab=videos&video=TEST0000001")).toMatchObject({ tab: "overview", video: "" });
   });
   it("carries only dates and the metric to another channel (Q08)", () => {
-    const next = toChannel(at("tab=videos&video=TEST0000001&span=7&format=short&sort=title&metric=minutesWatched"), "adult");
+    const next = toChannel(at("tab=videos&video=TEST0000001&span=7&format=short&sort=title&group=x&lang=en&metric=minutesWatched"), "adult");
     expect(viewHref(next)).toBe("/parent/youtube-growth?kind=adult&tab=videos&span=7&metric=minutesWatched");
     expect(toChannel(at("tab=sources"), "both").tab).toBe("overview");
   });

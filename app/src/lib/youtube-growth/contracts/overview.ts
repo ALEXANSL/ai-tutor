@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { errorSchema } from "./errors";
+import { videoLinkSchema } from "./links";
 import { previousPeriod, requestedPeriodSchema, samePeriod } from "./period";
 import { channelIdSchema, completenessOf, kindSchema, reportSchema, videoIdSchema, type Report } from "./report";
 
@@ -21,6 +22,8 @@ export const overviewSchema = z.strictObject({
   kind: kindSchema, channelId: channelIdSchema, period: requestedPeriodSchema,
   sections: z.strictObject({ summary: sectionSchema, previous: sectionSchema, days: sectionSchema, videos: sectionSchema, traffic: sectionSchema }),
   cards: z.array(videoCardSchema).max(200),
+  /** What the videos were made from. Null when our own catalogue could not be read, which is not "nothing is linked". */
+  links: z.array(videoLinkSchema).max(200).nullable(),
 }).superRefine((o, ctx) => {
   for (const name of Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]) {
     const section = o.sections[name];

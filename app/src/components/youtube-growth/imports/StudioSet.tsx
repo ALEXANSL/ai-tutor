@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Cell, Kind, Metric, Report, StudioView } from "@/lib/youtube-growth/contracts";
 import { dayName } from "@/lib/youtube-growth/view";
 import { Note, button } from "../ui";
-import { ask } from "./api";
+import { ask } from "../api";
 import { STUDIO_METRIC, studioValue } from "./words";
 
 const PAGE = 50;
