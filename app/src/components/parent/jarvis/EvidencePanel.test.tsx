@@ -26,11 +26,11 @@ const read = (list: MemoryRecord[], changes: Partial<MemoryAccess> = {}) => read
 const plan: EvidenceSource = { roomId: "plan", label: "План курсу", state: "current", href: "/parent/brainstorm/plan" };
 const ready = (list = rows, sources = [plan], changes: Partial<MemoryAccess> = {}): EvidenceView =>
   ({ kind: "ready", memory: read(list, changes), sources });
-const html = (view: EvidenceView) => renderToStaticMarkup(<EvidencePanel view={view} timeZone="Europe/Kyiv" />);
+const html = (view: EvidenceView) => renderToStaticMarkup(<EvidencePanel view={view} timeZone="Europe/Helsinki" />);
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-const show = (view: EvidenceView) => act(async () => root.render(<EvidencePanel view={view} timeZone="Europe/Kyiv" />));
+const show = (view: EvidenceView) => act(async () => root.render(<EvidencePanel view={view} timeZone="Europe/Helsinki" />));
 const click = (node: Element) => act(async () => { node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
 const card = (text: string) => [...host.querySelectorAll("li button")].find(b => b.textContent!.includes(text))!;
 beforeEach(() => {
