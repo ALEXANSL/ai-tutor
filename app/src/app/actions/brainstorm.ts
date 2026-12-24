@@ -10,7 +10,8 @@ import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { excerpt } from "@/lib/brainstorm-search";
 import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
-import { recallFor } from "@/server/jarvis/recall";
+import { recallFor, rememberFor } from "@/server/jarvis/recall";
+import { asksWhatWasDecided, type Remembered } from "@/lib/jarvis-remember";
 import type { RecallChoice } from "@/lib/jarvis-recall";
 import { linkRoom } from "@/server/jarvis/case";
 import { deleteHandoffs } from "@/server/jarvis/handoff";
@@ -18,7 +19,7 @@ import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
-export type CreateState = { status: "idle" | "error"; message?: string } | { status: "choose"; question: string; choices: RecallChoice[] };
+export type CreateState = { status: "idle" | "error"; message?: string } | { status: "choose"; question: string; choices: RecallChoice[] } | { status: "remembered"; question: string; found: Remembered[] };
 
 const id = z.string().uuid();
 const fail = (e: unknown): BrainstormResult => ({ status: "error", message: e instanceof Error ? e.message : "Дію не виконано. Спробуй ще раз." });
@@ -36,6 +37,12 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Онови сторінку й додай файли ще раз." };
   // JARVIS M1: before anything is paid for, find what this message goes on with.
   let note: string | undefined;
+  // «Що ми вже вирішили?» needs memory, not a paid round.
+  if (form.get("remember") === "on" && asksWhatWasDecided(question)) {
+    const found = await rememberFor(familyId, question).catch(() => null);
+    if (!found) return { status: "error", message: "Не вдалося прочитати попередні розмови. Спробуй ще раз." };
+    return { status: "remembered", question, found: found.map(f => ({ ...f, text: excerpt(f.text, "", 400) })) };
+  }
   if (form.get("recall") === "on" && !basedOn && form.get("private") !== "on") {
     const found = await recallFor(familyId, question).catch(() => null);
     if (found?.kind === "choose") return { status: "choose", question, choices: found.choices.map(c => ({ ...c, gist: excerpt(c.gist, "", 110) })) };
