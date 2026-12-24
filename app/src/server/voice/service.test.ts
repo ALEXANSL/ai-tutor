@@ -178,6 +178,11 @@ describe("T12 · narrated deck voice", () => {
     expect(deckMocks.reserve).toHaveBeenCalledWith(expect.anything(), "child", id);
     expect(m.chat.mock.calls[0]!.at(-1)).toMatchObject({ voice: true, stepContext: "Slide two" });
   });
+  it("reads the large lesson record anew once per turn and reuses it for the later checks", async () => {
+    await voiceTurn(actor, id, audio, id);
+    const cached = deckMocks.location.mock.calls.slice(-20).map(call => call[2]?.cached);
+    expect(cached.filter(value => !value)).toHaveLength(1); expect(cached[0]).toBe(false); expect(cached.length).toBeGreaterThan(4);
+  });
   it("does not transcribe a duplicate or a request without a turn id", async () => {
     deckMocks.reserve.mockResolvedValue(false);
     await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_duplicate");

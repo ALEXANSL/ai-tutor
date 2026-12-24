@@ -1,4 +1,5 @@
 import "server-only";
+import { listHomeworkTitles } from "@/server/homework/store";
 import { homeworkHref } from "@/lib/homework";
 import { hubHomework, type HubHomework } from "@/lib/lesson-hub";
 import { isAdultDeck, isNewsDeck, type NarratedDeck } from "@/lib/narrated-deck";
@@ -13,7 +14,11 @@ export interface LessonHubData {
   lesson: { href: string; title: string } | null;
   questions: CourseV2QuestionView[];
   dialogue: { target: VoiceTarget; subjectId: string; topicId: string } | null;
-  homework: { ownHref: string; items: HubHomework[] } | null;
+  homework: { ownHref: string; items: HubHomework[];
+    /** Her newest works for this lesson, by name. */
+    works: { id: string; title: string; state: "running" | "ready" | "failed"; href: string }[] } | null;
+  /** The parts beside the presentation exist or not is unknown: loading failed. */
+  failed?: true;
 }
 
 async function deckLink(familyId: string, deck: NarratedDeck) {
@@ -41,13 +46,14 @@ export async function loadLessonHub(familyId: string, id: string, deck: Narrated
     if (!link) return { ...empty, lesson };
     if (!link.topicId) return { ...empty, lesson, questions: link.questions };
     const ownHref = `${homeworkHref(link.target)}&deck=${id}`;
-    const items = await voiceActor(familyId)
-      .then(actor => listSchoolEntries(familyId, actor.child.id))
-      .then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref, { topicId: option.id, topics }))
-      .catch(() => []);
-    return { lesson, questions: link.questions, dialogue: { target: link.target, subjectId: link.subjectId, topicId: link.topicId }, homework: { ownHref, items } };
+    const child = voiceActor(familyId).then(actor => actor.child.id);
+    const [items, works] = await Promise.all([
+      child.then(childId => listSchoolEntries(familyId, childId)).then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref, { topicId: option.id, topics })).catch(() => []),
+      child.then(childId => listHomeworkTitles(familyId, childId, link.lessonKey)).then(rows => rows.map(row => ({ ...row, href: `${ownHref}&work=${row.id}` }))).catch(() => []),
+    ]);
+    return { lesson, questions: link.questions, dialogue: { target: link.target, subjectId: link.subjectId, topicId: link.topicId }, homework: { ownHref, items, works } };
   } catch (error) {
     console.error("lesson hub extras unavailable", error instanceof Error ? error.message : "unknown");
-    return empty;
+    return { ...empty, failed: true };
   }
 }

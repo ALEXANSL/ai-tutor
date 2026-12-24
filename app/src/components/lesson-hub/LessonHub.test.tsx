@@ -2,8 +2,8 @@
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ view: null as string | null, history: vi.fn(), ask: vi.fn(), dialogue: null as null | HubDialogueProps, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void }, lastWords: null as object | null }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(f.view ? { view: f.view } : {}) }));
+const f = vi.hoisted(() => ({ view: null as string | null, history: vi.fn(), ask: vi.fn(), refresh: vi.fn(), dialogue: null as null | HubDialogueProps, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void }, lastWords: null as object | null }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(f.view ? { view: f.view } : {}), useRouter: () => ({ refresh: f.refresh }) }));
 vi.mock("@/app/actions/lesson-hub", () => ({ missionQuestionAction: f.question, missionStepAction: f.step }));
 vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: function DeckPlayer(props: NonNullable<typeof f.player>) { f.player = props; const { onPlayback } = props; useEffect(() => () => { if (f.lastWords) { const words = f.lastWords; f.lastWords = null; onPlayback(words); } }, [onPlayback]); return <div>player</div>; } }));
 vi.mock("@/app/actions/deck-tutor", () => ({ deckHistoryAction: f.history, deckQuestionAction: f.ask }));
@@ -18,7 +18,7 @@ const props: LessonHubProps = {
   mission: [{ slotId: "q1", status: "new" }],
   id: "deck", version: 1, title: "Дроби", subject: { id: "s", name: "Математика" },
   slides: [{ narration: "1", heading: "Вступ" }, { narration: "2", heading: "Скорочення" }],
-  data: { lesson: { href: "/text", title: "Дроби" }, dialogue: { target: { kind: "chapter", lessonId: "l", stepId: "s" }, subjectId: "s", topicId: "t" }, homework: { ownHref: "/homework?target=x", items: [] } },
+  data: { lesson: { href: "/text", title: "Дроби" }, dialogue: { target: { kind: "chapter", lessonId: "l", stepId: "s" }, subjectId: "s", topicId: "t" }, homework: { ownHref: "/homework?target=x", items: [], works: [] } },
 };
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.stubGlobal("scrollTo", vi.fn()); localStorage.clear(); f.view = null; f.question.mockReset(); f.step.mockReset(); f.player = null; box = document.createElement("div"); document.body.append(box); root = createRoot(box); });
 afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -187,4 +187,15 @@ it("says when the place is kept only on this device, and saves it once the serve
   await act(async () => { window.dispatchEvent(new Event("online")); await new Promise(resolve => setTimeout(resolve, 0)); });
   expect(box.textContent).not.toContain("лише на цьому пристрої");
   expect(JSON.parse(localStorage.getItem("lesson-hub:scoped")!)).toMatchObject({ slide: 1, ms: 5_000, unsaved: false, revision: 2 });
+});
+it("brings back the homework she has started, straight from the tile", () => {
+  const works = [{ id: "w1", title: "Сума дробів", state: "running" as const, href: "/homework?target=x&work=w1" }];
+  const next = { ...props, data: { ...props.data, homework: { ...props.data.homework!, works } } };
+  render(null, next); const tile = box.querySelector("[data-tile=homework]")!;
+  expect(tile.textContent).toContain("Продовжити"); expect(tile.textContent).toContain("Відповідь готується");
+  render("homework", next); expect([...box.querySelectorAll("a")].find(link => link.textContent?.includes("Сума дробів"))!.getAttribute("href")).toBe("/homework?target=x&work=w1");
+});
+it("says that the other parts did not load instead of pretending the lesson has none (Q12)", async () => {
+  render(null, { ...props, mission: [], data: { lesson: null, dialogue: null, homework: null, failed: true } });
+  expect(box.textContent).toContain("player"); await press("Спробувати ще раз"); expect(f.refresh).toHaveBeenCalledOnce();
 });
