@@ -1,12 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({
-  locate: vi.fn(), reserve: vi.fn(), ask: vi.fn(), select: vi.fn(), eq: vi.fn(), rows: vi.fn(),
+  locate: vi.fn(), reserve: vi.fn(), ask: vi.fn(), select: vi.fn(), eq: vi.fn(), rows: vi.fn(), ready: vi.fn(), chat: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: vi.fn() }));
 vi.mock("@/server/auth/guards", () => ({ requireLessonAccess: async () => ({ familyId: "family" }) }));
 vi.mock("@/server/voice/service", () => ({ voiceActor: async () => ({ familyId: "family", child: { id: "child" } }) }));
 vi.mock("@/server/persona/queries", () => ({ getTutorGender: async () => "f" }));
 vi.mock("@/server/lessons/chat", () => ({ askTopicChat: f.ask }));
+vi.mock("@/server/lessons/deckChat", () => ({ deckChatAvailable: f.ready, findDeckChat: f.chat }));
 vi.mock("@/server/audiobooks/handoff", () => ({ validLibraryLink: () => false }));
 vi.mock("@/server/lesson-hub/tutor/claim", () => ({ claimTutorTurn: f.reserve }));
 vi.mock("@/server/lesson-hub/tutor/context", async () => {
@@ -54,6 +55,14 @@ it("never accepts client context or sends questions to a fallback chat", async (
   expect((await deckHistoryAction(location)).status).toBe("content_changed");
   expect(f.select).not.toHaveBeenCalled();
   expect(f.ask).not.toHaveBeenCalled();
+});
+it("talks about a lesson without a topic in that lesson's own chat", async () => {
+  f.ready.mockResolvedValue(true); f.chat.mockResolvedValue("deck-chat"); f.rows.mockResolvedValue({ data: [] });
+  f.locate.mockResolvedValue({ status: "ok", thread: { kind: "deck", familyId: "family", childProfileId: "child", subjectId: "subject", deckId: id, title: "Космос" }, stepContext: "Slide one" });
+  expect((await deckQuestionAction(input)).status).toBe("ok");
+  expect(f.ask.mock.calls[0]!.slice(5)).toEqual(["subject", "Subject", null, "Космос", "Поясни", undefined, { requireTranscript: true, deck: { id, title: "Космос" }, stepContext: "Slide one" }]);
+  expect((await deckHistoryAction(location)).status).toBe("ok");
+  expect(f.chat).toHaveBeenCalledWith("family", "child", id); expect(f.eq).toHaveBeenCalledWith("chat_id", "deck-chat");
 });
 it("returns authorized messages in chronological order without raw metadata", async () => {
   f.rows.mockResolvedValue({ data: [

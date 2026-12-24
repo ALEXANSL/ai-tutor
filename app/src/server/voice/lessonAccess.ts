@@ -5,7 +5,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { lessonVoiceTargetSchema, type LessonVoiceTarget } from "./lessonContext";
 
 /** Absent only for `{ kind: "friend" }` — no subject/topic exists to attach to. */
-export interface LessonVoiceAccess { subjectId?: string; topicId?: string; sessionId?: string }
+export interface LessonVoiceAccess { subjectId?: string; topicId?: string; deck?: { id: string }; sessionId?: string }
 interface LessonRow { subject_id: string; topic_id: string | null; status: string; package_id?: string }
 function unavailable(): never { throw new Error("voice_lesson_unavailable"); }
 

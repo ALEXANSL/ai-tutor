@@ -144,3 +144,13 @@ describe("exact book reading handoff", () => {
     const reply = await askTopicChat(...args, "прочитай розділ 1"); expect(reply.content).toContain("скажи про це тату"); expect(reply.libraryLink).toBeUndefined(); expect(libraryHandoff).not.toHaveBeenCalled();
   });
 });
+
+it("answers about a lesson without a topic in its own chat, with the same safety rule", async () => {
+  moderateMessage.mockResolvedValue({ severity: "none" }); callStructured.mockResolvedValue({ result: { answerUk: "Бо вакуум." } });
+  const ask = (options: object) => askTopicChat("fam1", "child1", "Зірочка", "Ліра", "f", "subj1", "Природа", null, "Космос", "Чому тихо?", undefined, options);
+  expect((await ask({ deck: { id: "deck1", title: "Космос" }, stepContext: "Слайд" })).content).toBe("Бо вакуум.");
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ chat_id: "chat1", author: "child" }));
+  moderateMessage.mockResolvedValue({ severity: "urgent" });
+  expect((await ask({ deck: { id: "deck1", title: "Космос" }, stepContext: "Слайд" })).content).not.toBe("Бо вакуум.");
+  await expect(ask({ stepContext: "Слайд" })).rejects.toThrow("lesson_chat_without_topic");
+});

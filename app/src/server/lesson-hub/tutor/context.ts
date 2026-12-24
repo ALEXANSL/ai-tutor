@@ -14,7 +14,7 @@ const turn = locationSchema.extend({ turnId: z.uuid() });
  * a general chat if the deck has no topic. Recheck access before each read/turn. */
 export type TutorThread = { familyId: string; childProfileId: string; subjectId: string } & (
   | { kind: "subject_topic"; topicId: string }
-  | { kind: "deck"; deckId: string }
+  | { kind: "deck"; deckId: string; title: string }
 );
 
 /** Shared by text and voice. Pass the selector envelope separately from the
@@ -50,7 +50,7 @@ export async function resolveDeckLocation(raw: unknown, actor?: VoiceActor, opts
   const base = { familyId, childProfileId: child.id, subjectId: deck.subjectId };
   const thread: TutorThread = deck.topicId
     ? { ...base, kind: "subject_topic", topicId: await currentLessonTopic(familyId, deck.subjectId, deck.topicId) }
-    : { ...base, kind: "deck", deckId };
+    : { ...base, kind: "deck", deckId, title: deck.title };
 
   // Do not serialize the deck, its author notes, generation plan, quiz or homework.
   const stepContext = JSON.stringify({

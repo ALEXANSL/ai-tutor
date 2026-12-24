@@ -2,8 +2,9 @@ import "server-only";
 import { listHomeworkTitles } from "@/server/homework/store";
 import { homeworkHref } from "@/lib/homework";
 import { hubHomework, type HubHomework } from "@/lib/lesson-hub";
+import { isChildPublication } from "@/lib/lesson-hub/policy";
 import { isAdultDeck, isNewsDeck, type NarratedDeck } from "@/lib/narrated-deck";
-import type { VoiceTarget } from "@/lib/voice";
+import { deckChatAvailable } from "@/server/lessons/deckChat";
 import type { CourseV2QuestionView } from "@/components/course-v2/QuestionCard";
 import { deckLessonOptions } from "@/server/decks/placement";
 import { listSchoolEntries } from "@/server/eschool/store";
@@ -13,7 +14,8 @@ import { lessonLinkFromHref } from "./target";
 export interface LessonHubData {
   lesson: { href: string; title: string } | null;
   questions: CourseV2QuestionView[];
-  dialogue: { target: VoiceTarget; subjectId: string; topicId: string } | null;
+  /** Offered or not; what it is about is decided on the server for every question. */
+  dialogue: { about: "topic" | "deck" } | null;
   homework: { ownHref: string; items: HubHomework[];
     /** Her newest works for this lesson, by name. */
     works: { id: string; title: string; state: "running" | "ready" | "failed"; href: string }[] } | null;
@@ -39,6 +41,11 @@ export async function deckQuestions(familyId: string, deck: NarratedDeck): Promi
 export async function loadLessonHub(familyId: string, id: string, deck: NarratedDeck): Promise<LessonHubData> {
   const empty: LessonHubData = { lesson: null, questions: [], dialogue: null, homework: null };
   try {
+    // No textbook topic: no text lesson, questions or homework to link, but the slides themselves can be discussed.
+    if (!deck.topicId && isChildPublication(deck)) {
+      const talk = await voiceActor(familyId).then(actor => deckChatAvailable(familyId, actor.child.id, id)).catch(() => false);
+      return talk ? { ...empty, dialogue: { about: "deck" } } : empty;
+    }
     const found = await deckLink(familyId, deck);
     if (!found) return empty;
     const { option, topics, link } = found;
@@ -51,7 +58,7 @@ export async function loadLessonHub(familyId: string, id: string, deck: Narrated
       child.then(childId => listSchoolEntries(familyId, childId)).then(({ entries }) => hubHomework(entries, deck.subjectId, ownHref, { topicId: option.id, topics })).catch(() => []),
       child.then(childId => listHomeworkTitles(familyId, childId, link.lessonKey)).then(rows => rows.map(row => ({ ...row, href: `${ownHref}&work=${row.id}` }))).catch(() => []),
     ]);
-    return { lesson, questions: link.questions, dialogue: { target: link.target, subjectId: link.subjectId, topicId: link.topicId }, homework: { ownHref, items, works } };
+    return { lesson, questions: link.questions, dialogue: { about: "topic" }, homework: { ownHref, items, works } };
   } catch (error) {
     console.error("lesson hub extras unavailable", error instanceof Error ? error.message : "unknown");
     return { ...empty, failed: true };
