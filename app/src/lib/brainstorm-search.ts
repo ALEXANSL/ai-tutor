@@ -9,8 +9,8 @@ export const FRAGMENT_LABEL: Record<FragmentKind, string> = {
 export interface Fragment { kind: FragmentKind; text: string; at?: string }
 
 const APOSTROPHES = /[ʼ’‘`´]/g;
-const normalize = (text: string) => text.normalize("NFC").replace(APOSTROPHES, "'").toLocaleLowerCase("uk-UA");
-const WORD = /[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu;
+export const normalize = (text: string) => text.normalize("NFC").replace(APOSTROPHES, "'").toLocaleLowerCase("uk-UA");
+export const WORD = /[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu;
 
 /**
  * Ukrainian endings change («озвучення» — «озвученням»), so a longer word is compared without its
@@ -22,14 +22,6 @@ function wordTest(word: string) {
   return (text: string) => text.includes(word) || (text.match(WORD) ?? []).some(w => w.startsWith(stem));
 }
 const tests = (q: string) => (normalize(q).match(WORD) ?? []).map(wordTest);
-
-/** Every word of the search appears somewhere in the texts. */
-export function matchesText(texts: readonly (string | null | undefined)[], q: string) {
-  const hay = normalize(texts.filter(Boolean).join("\n"));
-  const words = tests(q);
-  // A search of signs alone («%», «§») is still a search, not an empty one.
-  return words.length ? words.every(test => test(hay)) : hay.includes(normalize(q).trim());
-}
 
 /** The parent's decisions and comments first (own words outweigh the AIs' advice), then the summary. */
 export function fragmentsOf(room: { summary?: Partial<Summary> | null; messages?: readonly BrainstormMessage[] | null; decisions?: readonly OwnerDecision[] | null; forgotten?: readonly string[] | null }): Fragment[] {

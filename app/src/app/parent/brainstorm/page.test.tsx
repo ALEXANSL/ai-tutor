@@ -35,6 +35,13 @@ it("finds the parent's own comment and shows the fragment", async () => {
 it("points to matches in the archive from the current tab", async () => {
   expect(await page({ q: "озвучення" })).toContain("Ще знайдено в інших розділах: 1");
 });
+it("answers an ordinary question, and says when the match is only near", async () => {
+  const asked = await page({ q: "Що ми вирішили про озвучення?", view: "all" });
+  expect(asked).toContain("Найкращі збіги");
+  expect(asked).toContain("Озвучення після сценарію");
+  const near = await page({ q: "озвученя музика", view: "all" });
+  expect(near).toContain("Точного збігу немає");
+});
 it("says when the content could not be searched", async () => {
   m.said.mockRejectedValue(new Error("db"));
   const out = await page({ q: "тема", view: "all" });

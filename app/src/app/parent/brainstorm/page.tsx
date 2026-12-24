@@ -4,6 +4,7 @@ import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
 import { DEEP_SEARCH_LIMIT, searchableFragments } from "@/server/brainstorm/search";
 import { FRAGMENT_LABEL, bestFragments, excerpt } from "@/lib/brainstorm-search";
+import { searchRooms } from "@/lib/jarvis-search";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { NewBrainstormForm } from "@/components/parent/brainstorm/NewBrainstormForm";
 import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
@@ -47,9 +48,12 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
   const showForm = one(raw.new) === "1" || Boolean(from) || items.length === 0;
   const counts = catalogCounts(items);
   const inView = filterCatalog(items, { view });
-  const list = filterCatalog(items, { view, q, topic, said });
+  const found = searchRooms(filterCatalog(items, { view, topic }), q, said);
+  const list = found.items;
   // An answer often sits in the archive, so an open tab never hides that it exists.
-  const elsewhere = q && view !== "all" ? filterCatalog(items, { view: "all", q, topic, said }).length - list.length : 0;
+  const everywhere = q && view !== "all" ? searchRooms(filterCatalog(items, { view: "all", topic }), q, said) : null;
+  // Near matches here never hide an exact one elsewhere.
+  const elsewhere = !everywhere ? 0 : found.close && !everywhere.close ? everywhere.items.length : Math.max(0, everywhere.items.length - list.length);
   const topicsHere = TOPICS.filter(t => inView.some(i => topicOf(i) === t));
   const href = (p: { view?: string; q?: string; topic?: string }) => {
     const u = new URLSearchParams();
@@ -98,7 +102,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
           <form action="/parent/brainstorm" method="get" role="search" className="mb-3 flex flex-wrap gap-2">
             {view !== "active" ? <input type="hidden" name="view" value={view} /> : null}
             {topic ? <input type="hidden" name="topic" value={topic} /> : null}
-            <input name="q" type="search" defaultValue={q} placeholder="Пошук: слово з питання, висновку чи твого коментаря" aria-label="Пошук обговорень" className={`${parentInput} min-w-0 flex-1`} />
+            <input name="q" type="search" defaultValue={q} placeholder="Спитай звичайними словами: що вирішили про озвучення?" aria-label="Пошук обговорень" className={`${parentInput} min-w-0 flex-1`} />
             <button type="submit" className={parentButton}>Знайти</button>
           </form>
 
@@ -117,6 +121,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
           {content?.limited ? <p className="mb-3 text-sm text-p-muted">У коментарях і домовленостях шукаємо серед {DEEP_SEARCH_LIMIT} найновіших обговорень.</p> : null}
           {elsewhere > 0 ? <p className="mb-3 text-sm"><Link href={href({ view: "all" })} className="inline-flex min-h-11 items-center font-bold text-p-primary">Ще знайдено в інших розділах: {elsewhere} →</Link></p> : null}
 
+          {found.close ? <p role="status" className="mb-3 text-sm text-p-muted">Точного збігу немає. Ось найближче.</p> : null}
           {list.length === 0 ? (
             <p className="py-3 text-sm text-p-muted">
               {q || topic
@@ -126,7 +131,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
                   : "Тут поки порожньо."}
             </p>
           ) : (
-            groupByMonth(list).map(g => (
+            (q ? [{ label: found.close ? "Найближче за змістом" : "Найкращі збіги", items: list }] : groupByMonth(list)).map(g => (
               <section key={g.label} aria-label={g.label} className="mb-2">
                 <h2 className="mb-1 text-[12px] font-bold uppercase tracking-wide text-p-muted">{g.label}</h2>
                 <ul className="divide-y divide-p-line">
@@ -138,8 +143,8 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
                           {TOPIC_LABEL[topicOf(s)]} · {STATE_LABEL[s.state as BrainstormState] ?? s.state}
                           {view === "all" && isArchived(s) ? " · в архіві" : ""} · {dateUk(s.updatedAt, timeZone)} · раундів: {s.round} · {money(s.costUsd)}
                         </span>
-                        {q ? bestFragments(said?.get(s.id) ?? [], q).map((f, i) => (
-                          <span key={i} className="mt-1 block border-l-2 border-p-primary pl-2 text-[13px] wrap-anywhere"><b>{FRAGMENT_LABEL[f.kind]}{f.at ? `, ${dateUk(f.at, timeZone)}` : ""}:</b> {excerpt(f.text, q)}</span>
+                        {q ? bestFragments(said?.get(s.id) ?? [], found.words).map((f, i) => (
+                          <span key={i} className="mt-1 block border-l-2 border-p-primary pl-2 text-[13px] wrap-anywhere"><b>{FRAGMENT_LABEL[f.kind]}{f.at ? `, ${dateUk(f.at, timeZone)}` : ""}:</b> {excerpt(f.text, found.words)}</span>
                         )) : null}
                         {!q && s.verdict ? <span className="mt-1 line-clamp-2 block text-[13px]">{s.verdict.replace(/\*\*/g, "")}</span> : null}
                         {s.tags?.length ? (

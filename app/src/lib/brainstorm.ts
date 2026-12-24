@@ -1,6 +1,5 @@
 import type { DeferredIdea } from "./deferred-ideas";
 import { z } from "zod";
-import { matchesText } from "@/lib/brainstorm-search";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
 import type { PrReview, ReviewBy } from "@/lib/brainstorm-review";
 
@@ -660,25 +659,18 @@ export interface CatalogItem {
 }
 
 export type CatalogView = "active" | "archive" | "all";
-export interface CatalogFilter { view?: CatalogView; q?: string; topic?: string; said?: ReadonlyMap<string, readonly { text: string }[]> }
+export interface CatalogFilter { view?: CatalogView; topic?: string }
 
 export function topicOf(item: Pick<CatalogItem, "topic" | "question">): Topic {
   return TOPICS.includes(item.topic as Topic) ? (item.topic as Topic) : guessTopic(item.question);
 }
 
-/** Every word of the search must appear in the title, question, keywords, conclusion or, when given, what was said. */
-export function matchesSearch(item: CatalogItem, q: string, said: readonly { text: string }[] = []) {
-  if (!q.trim()) return true;
-  return matchesText([item.title, item.question, item.verdict, ...(item.tags ?? []), TOPIC_LABEL[topicOf(item)], ...said.map(f => f.text)], q);
-}
-
-/** The list Alex sees: tab (active / archive / all), topic and search; newest activity first. */
+/** The list Alex sees: tab (active / archive / all), and topic; newest activity first. */
 export function filterCatalog(items: CatalogItem[], f: CatalogFilter) {
   const view = f.view ?? "active";
   return items
     .filter(i => view === "all" || (view === "archive") === isArchived(i))
     .filter(i => !f.topic || topicOf(i) === f.topic)
-    .filter(i => matchesSearch(i, f.q ?? "", f.said?.get(i.id)))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
