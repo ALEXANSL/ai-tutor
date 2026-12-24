@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ notFound: () => { throw Error("not found"); } }));
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: m.guard }));
 vi.mock("@/server/brainstorm/service", () => ({ loadSession: m.load }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({}), getFamilyTimezone: async () => "Europe/Kyiv" }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({}), getFamilyTimezone: async () => "Europe/Helsinki" }));
 import { newSession } from "@/lib/brainstorm";
 import Page from "./page";
 
