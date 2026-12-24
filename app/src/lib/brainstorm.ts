@@ -181,6 +181,8 @@ export interface BrainstormSession {
   devPlan?: DevPlan;
   /** One answer per plan version, oldest first. */
   planAnswers?: PlanAnswer[];
+  /** JARVIS M3: tasks ever handed to an agent; who has what now is in the log of each task (`server/jarvis/handoff.ts`). */
+  handoffs?: { plan: string; task: string; title: string; owner: DevOwner }[];
   /** JARVIS: ideas the parent put off until a day. */
   ideas?: DeferredIdea[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */

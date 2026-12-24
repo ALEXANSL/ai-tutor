@@ -127,7 +127,8 @@ export async function applyAssignment(store: AssignmentStore, actor: Actor, body
   return { status: "applied" as const, seq: event.seq, latest: { ...next, state } };
 }
 
-const type = "jarvis.assignment";
+export const ASSIGNMENT_TYPE = "jarvis.assignment";
+const type = ASSIGNMENT_TYPE;
 export function assignmentStore(familyId: string, caseId: string): AssignmentStore {
   const id = z.uuid().parse(caseId);
   const db = forFamily(z.uuid().parse(familyId));

@@ -9,6 +9,7 @@ import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
 import { linkRoom } from "@/server/jarvis/case";
+import { deleteHandoffs } from "@/server/jarvis/handoff";
 import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
@@ -62,6 +63,8 @@ export async function pauseBrainstormAction(sessionId: string): Promise<Brainsto
 export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return;
+  const s = await loadSession(familyId, sessionId);
+  if (s) await deleteHandoffs(familyId, s);
   await deleteSession(familyId, sessionId);
   redirect("/parent/brainstorm");
 }
