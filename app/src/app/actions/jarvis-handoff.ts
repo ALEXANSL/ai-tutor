@@ -3,9 +3,10 @@ import { z } from "zod";
 import type { DecisionResult } from "@/app/actions/brainstorm";
 import { MAX_DECISION_LENGTH } from "@/lib/brainstorm";
 import { GRANT_DAYS, GRANT_LIMITS, GRANT_MODES, StaleGrantError, changeGrant, type GrantChange } from "@/lib/grant";
+import { MAX_LESSON_LENGTH } from "@/lib/lesson";
 import { requireParentAccess } from "@/server/auth/guards";
 import { change } from "@/server/brainstorm/service";
-import { StaleHandoffError, acceptByRule, acceptWork, checkResults, handOver, returnWork, undoAccepted, withdraw } from "@/server/jarvis/handoff";
+import { StaleHandoffError, acceptByRule, acceptWork, checkResults, handOver, learn, returnWork, undoAccepted, withdraw } from "@/server/jarvis/handoff";
 
 const id = z.uuid();
 const seenSchema = z.strictObject({ plan: z.iso.datetime(), task: z.string().min(1).max(20), version: z.int().nonnegative() });
@@ -14,8 +15,8 @@ const answerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("accept") }),
   // The parent has checked himself that the agent stopped; the app cannot stop it.
   z.strictObject({ kind: z.literal("withdraw"), stopped: z.literal(true) }),
-  z.strictObject({ kind: z.literal("return"), remark: z.string().trim().min(3).max(MAX_DECISION_LENGTH) }),
-  z.strictObject({ kind: z.literal("undo"), remark: z.string().trim().min(3).max(MAX_DECISION_LENGTH) }),
+  z.strictObject({ kind: z.literal("return"), remark: z.string().trim().min(3).max(MAX_DECISION_LENGTH), lesson: z.boolean().optional() }),
+  z.strictObject({ kind: z.literal("undo"), remark: z.string().trim().min(3).max(MAX_DECISION_LENGTH), lesson: z.boolean().optional() }),
 ]);
 
 const failed = (e: unknown): DecisionResult => ({
@@ -28,12 +29,18 @@ export async function handoffAction(sessionId: string, seen: z.infer<typeof seen
   const input = z.object({ sessionId: id, seen: seenSchema, answer: answerSchema }).safeParse({ sessionId, seen, answer });
   if (!input.success) return { status: "error", message: "Перевір, що введено." };
   const { seen: at, answer: a } = input.data;
+  const teach = (a.kind === "return" || a.kind === "undo") && a.lesson ? a.remark : null;
+  if (teach && teach.length > MAX_LESSON_LENGTH) return { status: "error", message: `Правило має бути не довшим за ${MAX_LESSON_LENGTH} символів. Скороти зауваження або зніми позначку.` };
   try {
     if (a.kind === "handOver") await handOver(familyId, sessionId, at);
     else if (a.kind === "accept") await acceptWork(familyId, sessionId, at);
     else if (a.kind === "withdraw") await withdraw(familyId, sessionId, at);
     else if (a.kind === "undo") await undoAccepted(familyId, sessionId, at, a.remark);
     else await returnWork(familyId, sessionId, at, a.remark);
+    if (teach) {
+      try { await learn(familyId, sessionId, at, teach); }
+      catch (e) { console.error("lesson not saved", e); return { status: "error", stale: true, message: "Роботу повернуто, але правило не збережено. Додай його на сторінці «Уроки агентів»." }; }
+    }
     return { status: "ok" };
   } catch (e) { return failed(e); }
 }

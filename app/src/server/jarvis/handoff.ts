@@ -10,6 +10,7 @@ import { change, loadSession } from "@/server/brainstorm/service";
 import { forFamily } from "@/server/db/family-scope";
 import { ASSIGNMENT_TYPE, applyAssignment, assignmentStore, readAssignment } from "./assignment";
 import { withCase } from "./case";
+import { addLesson, rulesFor } from "./lessons";
 
 /**
  * JARVIS M3: tasks of an approved plan are handed to Claude Code or Codex one at a time, with a log of
@@ -19,7 +20,7 @@ import { withCase } from "./case";
 type Assignment = Awaited<ReturnType<typeof readAssignment>>;
 type Marker = NonNullable<BrainstormSession["handoffs"]>[number];
 const ACTIVE = new Set<HandoffPhase>(["delivered", "working", "review"]);
-const WITHDRAWN = "Відкликано власником, зупинку виконавця перевірено";
+export const WITHDRAWN = "Відкликано власником, зупинку виконавця перевірено";
 export class StaleHandoffError extends Error {}
 const stale = () => new StaleHandoffError("Стан завдання вже змінився. Перечитай і спробуй ще раз.");
 
@@ -67,19 +68,20 @@ function blockedBy(s: BrainstormSession, task: DevTask, all: Handoffs) {
 }
 
 /** Only what the agent needs: goal, limits, decisions in force, the task and how it is accepted. */
-function pack(s: BrainstormSession, task: DevTask, decisions: string[], words: string[], remark?: string) {
+function pack(s: BrainstormSession, task: DevTask, decisions: string[], lessons: string[], words: string[], remark?: string) {
   const tag = s.id.slice(0, 8);
   const lines = [
     `Ти — ${OWNER_NAME[task.owner]}. Виконай одне завдання з погодженого плану в репозиторії ALEXANSL/ai-tutor.`, "",
     `Мета плану: ${s.devPlan!.goal}`, `Версія плану: ${s.devPlan!.createdAt}`, "", taskMarkdown(task, tag).trim(), "",
     ...(remark ? ["## Зауваження до попереднього результату", "", remark, ""] : []),
+    ...(lessons.length ? ["## Правила з попередніх перевірок", "", ...lessons.map(l => `- ${l}`), ""] : []),
     ...(decisions.length ? ["## Чинні рішення власника", "", ...decisions.map(d => `- ${d}`), ""] : []),
     ...(s.devPlan!.needsAlex.length ? ["## Що залежить від власника", "", ...s.devPlan!.needsAlex.map(d => `- ${d}`), ""] : []),
     "## Межі", "",
     `- Працюй у своїй гілці \`${task.owner}/…\`, один PR з назвою \`[plan ${tag} ${task.id}] …\`. За цією назвою застосунок знайде результат.`,
     "- Не змінюй файли поза полем «Що змінює». Якщо без цього не обійтися, зупинись і поясни в PR.",
     "- Без платних сервісів, нових витрат, секретів і справжніх даних.",
-    "- Репозиторій публічний: не переноси рішення власника й цей текст у PR, коміти чи коментарі.",
+    "- Репозиторій публічний: не переноси рішення й правила власника та цей текст у PR, коміти чи коментарі.",
   ];
   return redactPublic(lines.join("\n"), words).text;
 }
@@ -90,13 +92,13 @@ export async function handoffs(familyId: string, s: BrainstormSession): Promise<
   const all = await read(familyId, s);
   const approved = planAnswer(s)?.status === "approved";
   const out = approved && all.current.some(h => h.phase === "delivered");
-  const [words, whole] = out ? await Promise.all([privateWords(familyId), withCase(s, id => loadSession(familyId, id))]) : [[], s];
+  const [words, whole, rules] = out ? await Promise.all([privateWords(familyId), withCase(s, id => loadSession(familyId, id)), rulesFor(familyId)]) : [[], s, () => []];
   const decisions = out ? [...currentDecisions(s).map(d => d.text), ...(whole.earlierDecisions ?? [])] : [];
   return { ...all, current: all.current.map((h, i) => {
     const task = s.devPlan!.tasks[i]!;
     return {
       ...h, blocked: blockedBy(s, task, all),
-      ...(approved && h.phase === "delivered" ? { pack: pack(s, task, decisions, words, h.remark) } : {}),
+      ...(approved && h.phase === "delivered" ? { pack: pack(s, task, decisions, rules(task.owner), words, h.remark) } : {}),
     };
   }) };
 }
@@ -167,6 +169,18 @@ export async function undoAccepted(familyId: string, sessionId: string, seen: Se
   await answer(familyId, sessionId, seen, ["verified"], a => {
     if (lastOf(a, "verify")?.actor !== "jarvis") throw stale();
     return [{ kind: "revise", instruction: a.state.instruction, reason: remark }];
+  });
+}
+
+/** The remark also becomes a standing rule for this agent. Called after the work was returned; a retry adds no second one. */
+export async function learn(familyId: string, sessionId: string, seen: Seen, remark: string) {
+  const s = await loadSession(familyId, sessionId);
+  const m = s?.handoffs?.find(x => x.plan === seen.plan && x.task === seen.task);
+  if (!s || !m || s.private) throw stale();
+  const pr = (await readAssignment(storeOf(familyId, s, m))).events.findLast(e => e.command.kind === "submit")?.command;
+  await addLesson(familyId, {
+    id: stableId(handoffId(s.id, m.plan, m.task), "lesson", seen.version), text: remark, owners: [m.owner],
+    source: { roomId: s.id, task: m.task, ...(pr?.kind === "submit" ? { pr: pr.pr } : {}) },
   });
 }
 
