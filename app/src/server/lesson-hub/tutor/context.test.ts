@@ -2,7 +2,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { deckContent } from "../versions";
 import { resolveTutorTurn } from "./context";
 
-const { access, actor } = vi.hoisted(() => ({ access: vi.fn(), actor: vi.fn() }));
+const { access, actor, publications } = vi.hoisted(() => ({ access: vi.fn(), actor: vi.fn(), publications: vi.fn() }));
+vi.mock("@/server/subjects/queries", () => ({ getSubjectDetail: vi.fn() }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => { const query: Record<string, unknown> = {}; for (const name of ["select", "eq", "order", "range"]) query[name] = () => query; query.returns = publications; return query; } }));
 vi.mock("@/server/decks/access", () => ({ accessibleDeck: access }));
 vi.mock("@/server/voice/service", () => ({ voiceActor: actor }));
 
@@ -20,6 +22,7 @@ function record(topicId: string | null = "topic") {
 beforeEach(() => {
   vi.resetAllMocks();
   access.mockResolvedValue(record());
+  publications.mockResolvedValue({ data: [], error: null });
   actor.mockResolvedValue({ child: { id: "child" } });
 });
 
@@ -98,4 +101,15 @@ it("marks truncated text and inventories", async () => {
   expect(context.slides).toHaveLength(128);
   expect(context.inventoryNotice).toBe("Перелік неповний");
   expect(context.narration).toContain("[фрагмент скорочено]");
+});
+
+it("talks in the chat of the Studio lesson that replaced this topic's lesson, and only in that case", async () => {
+  const project = (mode: string, topicId: string) => ({ id: mode, title: "Урок", requestTitle: "Урок", mode, baseTopicId: topicId, baseHref: null, state: "published", publicationRevision: false, publication: { subjectId: "subject", lessons: [{ id: "lesson", topicId: `${mode}-topic`, title: "Урок" }] } });
+  const topicOf = async () => { const result = await resolveTutorTurn(input); return result?.status === "ok" && result.thread.kind === "subject_topic" ? result.thread.topicId : null; };
+  publications.mockResolvedValue({ data: [project("extension", "topic"), project("revision", "other")], error: null });
+  expect(await topicOf()).toBe("topic");
+  publications.mockResolvedValue({ data: [project("revision", "topic")], error: null });
+  expect(await topicOf()).toBe("revision-topic");
+  publications.mockResolvedValue({ data: null, error: { message: "down" } });
+  await expect(resolveTutorTurn(input)).rejects.toThrow();
 });

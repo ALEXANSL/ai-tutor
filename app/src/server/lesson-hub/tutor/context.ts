@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { deckTargetSchema } from "@/lib/lesson-hub/contracts";
 import { accessibleDeck } from "@/server/decks/access";
+import { currentLessonTopic } from "@/server/studio/links";
 import { deckContent } from "../versions";
 import type { VoiceActor } from "@/server/voice/service";
 
@@ -46,7 +47,7 @@ export async function resolveDeckLocation(raw: unknown, actor?: VoiceActor) {
   const { child } = actor ?? await (await import("@/server/voice/service")).voiceActor(familyId);
   const base = { familyId, childProfileId: child.id, subjectId: deck.subjectId };
   const thread: TutorThread = deck.topicId
-    ? { ...base, kind: "subject_topic", topicId: deck.topicId }
+    ? { ...base, kind: "subject_topic", topicId: await currentLessonTopic(familyId, deck.subjectId, deck.topicId) }
     : { ...base, kind: "deck", deckId };
 
   // Do not serialize the deck, its author notes, generation plan, quiz or homework.

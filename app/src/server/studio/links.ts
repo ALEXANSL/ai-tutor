@@ -20,6 +20,11 @@ export async function studioPublicationsForSubject(familyId: string, subjectId: 
   }
   throw new Error("Каталог завеликий для поточного перегляду.");
 }
+/** The topic whose lesson the child opens now: a Studio revision replaces its base lesson and brings its own topic and chat. */
+export async function currentLessonTopic(familyId: string, subjectId: string, topicId: string): Promise<string> {
+  const revision = (await studioPublicationsForSubject(familyId, subjectId)).find(item => item.mode === "revision" && item.baseTopicId === topicId);
+  return revision?.lessons[0]?.topicId ?? topicId;
+}
 const TABLES: Record<string, string> = { "literature-v3": "literature_v3_lessons", "math-course-v2": "course_v2_lessons", "literature-course-v2": "literature_v2_lessons", literature: "literature_lessons", "course-lesson": "course_lessons" };
 /** The client sends a pathname, never a family, table, source text or return URL. */
 export async function studioLinksForPath(familyId: string, pathname: string): Promise<{ back: string | null; links: { title: string; href: string }[] }> {
