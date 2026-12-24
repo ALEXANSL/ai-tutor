@@ -7,6 +7,7 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { enqueueJob, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { keepAllChannelsTidy } from "@/server/youtube/agent";
+import { purgeGrowth } from "@/server/youtube-growth/store/batches";
 import { continueScenarioWork } from "@/server/scenarios/kick";
 
 /**
@@ -25,6 +26,8 @@ async function tick(request: Request) {
   }
   ensureJobHandlers();
   if (new URL(request.url).searchParams.get("sync") === "1") {
+    // YTGC T17: what must not be kept goes first and with every switch of the center off. A failure here stops nothing below.
+    await purgeGrowth(createServiceClient()).catch(e => console.error("youtube growth purge", { errorType: (e as Error).name }));
     await recoverDeckQueue().catch(() => console.warn("Presentation queue sweep deferred"));
     const { data } = await createServiceClient().from("families").select("id").returns<{ id: string }[]>();
     for (const f of data ?? []) await enqueueJob(f.id, JOB.sync, {}, { dedupeKey: JOB.sync });
