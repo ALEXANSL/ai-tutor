@@ -4,7 +4,7 @@ import { allowance, type priorities } from "@/lib/jarvis";
 import { RoomFocus } from "../RoomFocus";
 import { displayTitle, type BrainstormState } from "@/lib/brainstorm";
 import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
-import { Panel } from "../ui";
+import { Panel, parentButton, parentInput } from "../ui";
 
 
 const link = "inline-flex min-h-12 items-center font-bold text-p-primary";
@@ -20,6 +20,11 @@ export function JarvisOverview({ rooms, budget }: {
     <div id="jarvis" className="grid gap-x-5 lg:grid-cols-3">
       <div className="lg:col-span-2">
         <Panel title="Продовжити обговорення">
+          <form action="/parent/brainstorm" method="get" role="search" className="mb-3 flex flex-wrap gap-2">
+            <input type="hidden" name="view" value="all" />
+            <input name="q" type="search" required maxLength={200} aria-label="Знайти в пам’яті" placeholder="Знайти в пам’яті" className={`${parentInput} min-w-0 flex-1`} />
+            <button type="submit" className={parentButton}>Знайти</button>
+          </form>
           {!rooms ? <p role="status">Не вдалося прочитати обговорення. Онови сторінку.</p> : <>
             <p className="mb-2 text-sm text-p-muted">Серед останніх тем ({rooms.sampled}) поточних — {rooms.active}, із них на паузі — {rooms.waiting}.</p>
             {!rooms.recent.length && <p>Серед останніх тем немає поточних обговорень.</p>}

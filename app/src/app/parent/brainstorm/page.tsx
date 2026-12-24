@@ -2,6 +2,8 @@ import { RoomFocus } from "../RoomFocus";
 import Link from "next/link";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
+import { DEEP_SEARCH_LIMIT, searchableFragments } from "@/server/brainstorm/search";
+import { FRAGMENT_LABEL, bestFragments, excerpt } from "@/lib/brainstorm-search";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { NewBrainstormForm } from "@/components/parent/brainstorm/NewBrainstormForm";
 import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
@@ -35,12 +37,18 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
   const topic = TOPICS.includes(one(raw.topic) as Topic) ? one(raw.topic) : "";
   const fromId = /^[0-9a-f-]{36}$/i.test(one(raw.from)) ? one(raw.from) : "";
 
-  const [items, timeZone] = await Promise.all([listSessions(familyId).catch(() => []), getFamilyTimezone(forFamily(familyId))]);
+  const [items, timeZone, content] = await Promise.all([
+    listSessions(familyId).catch(() => []), getFamilyTimezone(forFamily(familyId)),
+    q ? searchableFragments(familyId).catch(() => null) : null,
+  ]);
+  const said = content?.byRoom;
   const from = fromId ? await loadSession(familyId, fromId).catch(() => null) : null;
   const showForm = one(raw.new) === "1" || Boolean(from) || items.length === 0;
   const counts = catalogCounts(items);
   const inView = filterCatalog(items, { view });
-  const list = filterCatalog(items, { view, q, topic });
+  const list = filterCatalog(items, { view, q, topic, said });
+  // An answer often sits in the archive, so an open tab never hides that it exists.
+  const elsewhere = q && view !== "all" ? filterCatalog(items, { view: "all", q, topic, said }).length - list.length : 0;
   const topicsHere = TOPICS.filter(t => inView.some(i => topicOf(i) === t));
   const href = (p: { view?: string; q?: string; topic?: string }) => {
     const u = new URLSearchParams();
@@ -89,7 +97,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
           <form action="/parent/brainstorm" method="get" role="search" className="mb-3 flex flex-wrap gap-2">
             {view !== "active" ? <input type="hidden" name="view" value={view} /> : null}
             {topic ? <input type="hidden" name="topic" value={topic} /> : null}
-            <input name="q" type="search" defaultValue={q} placeholder="Пошук: слово з питання, назви чи висновку" aria-label="Пошук обговорень" className={`${parentInput} min-w-0 flex-1`} />
+            <input name="q" type="search" defaultValue={q} placeholder="Пошук: слово з питання, висновку чи твого коментаря" aria-label="Пошук обговорень" className={`${parentInput} min-w-0 flex-1`} />
             <button type="submit" className={parentButton}>Знайти</button>
           </form>
 
@@ -103,6 +111,10 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
               ))}
             </div>
           ) : null}
+
+          {q && !content ? <p role="status" className="mb-3 text-sm font-bold">⚠ Зміст обговорень зараз недоступний, тож пошук іде лише за назвою, питанням і висновком.</p> : null}
+          {content?.limited ? <p className="mb-3 text-sm text-p-muted">У коментарях і домовленостях шукаємо серед {DEEP_SEARCH_LIMIT} найновіших обговорень.</p> : null}
+          {elsewhere > 0 ? <p className="mb-3 text-sm"><Link href={href({ view: "all" })} className="inline-flex min-h-11 items-center font-bold text-p-primary">Ще знайдено в інших розділах: {elsewhere} →</Link></p> : null}
 
           {list.length === 0 ? (
             <p className="py-3 text-sm text-p-muted">
@@ -125,7 +137,10 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
                           {TOPIC_LABEL[topicOf(s)]} · {STATE_LABEL[s.state as BrainstormState] ?? s.state}
                           {view === "all" && isArchived(s) ? " · в архіві" : ""} · {dateUk(s.updatedAt, timeZone)} · раундів: {s.round} · {money(s.costUsd)}
                         </span>
-                        {s.verdict ? <span className="mt-1 line-clamp-2 block text-[13px]">{s.verdict.replace(/\*\*/g, "")}</span> : null}
+                        {q ? bestFragments(said?.get(s.id) ?? [], q).map((f, i) => (
+                          <span key={i} className="mt-1 block border-l-2 border-p-primary pl-2 text-[13px] wrap-anywhere"><b>{FRAGMENT_LABEL[f.kind]}{f.at ? `, ${dateUk(f.at, timeZone)}` : ""}:</b> {excerpt(f.text, q)}</span>
+                        )) : null}
+                        {!q && s.verdict ? <span className="mt-1 line-clamp-2 block text-[13px]">{s.verdict.replace(/\*\*/g, "")}</span> : null}
                         {s.tags?.length ? (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {s.tags.map(t => <span key={t} className="rounded-full bg-p-bg px-2 py-0.5 text-[11px] text-p-muted">#{t}</span>)}
