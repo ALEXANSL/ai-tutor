@@ -153,7 +153,7 @@ describe("channel", () => {
     expect(checkReport(null, K)).toEqual({ ok: false, code: "invalid_data" });
   });
   const failed = { state: "failed", error: growthError("timeout", REQUEST) };
-  const overview = (sections: object = {}) => ({ ...K, period: week, cards: [], links: null, sections: { summary: { state: "ok", report: summary() }, previous: failed, days: { state: "ok", report: days() }, videos: failed, traffic: failed, ...sections } });
+  const overview = (sections: object = {}) => ({ ...K, period: week, cards: [], links: null, sections: { summary: { state: "ok", report: summary() }, previous: failed, days: { state: "ok", report: days() }, videos: failed, traffic: failed, reach: null, ...sections } });
   it("lets one part of an overview fail alone", () => expect(overviewSchema.safeParse(overview()).success).toBe(true));
   it("rejects a part of another channel, profile or period", () => {
     for (const report of [summary(A), days(), summary({ requested: previousPeriod(week), coverage: { ...previousPeriod(week), missingDays: [] } })])

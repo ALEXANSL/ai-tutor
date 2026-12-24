@@ -4,7 +4,7 @@ vi.mock("@/server/env", () => ({ getServerSecret: () => null }));
 import { completenessOf } from "@/lib/youtube-growth/contracts";
 import type { GrowthAccess } from "../auth/connection";
 import { queryReport } from "./client";
-import { impressionsAvailable, readDays, readRetention, readSummary, readTraffic, readVideos, sliceDays } from "./reports";
+import { readDays, readReach, readRetention, readSummary, readTraffic, readVideos, sliceDays } from "./reports";
 
 // All ids and numbers are made up.
 const access: GrowthAccess = { channel: { kind: "kids", channelId: "UC" + "k".repeat(22) }, version: "v", accessToken: "ACCESS" };
@@ -97,9 +97,14 @@ describe("failures", () => {
       await expect(queryReport("ACCESS", input, google(Response.json(body)).options)).rejects.toMatchObject({ code: "invalid_data" });
     await expect(readSummary(access, full, google(reply(BASIC, [["many", 1, 1, 1, 0, 0]])).options)).rejects.toMatchObject({ code: "invalid_data" });
   });
-  it("tells a missing impressions metric from a failure to ask", async () => {
-    expect(await impressionsAvailable(access, period, google(reply(["videoThumbnailImpressions", "videoThumbnailImpressionsClickRate"])).options)).toBe(true);
-    expect(await impressionsAvailable(access, period, google(failure(400, "badRequest")).options)).toBe(false);
-    await expect(impressionsAvailable(access, period, google(failure(403, "quotaExceeded")).options)).rejects.toMatchObject({ code: "quota_exceeded" });
+  it("tells thumbnails Google does not give from a failure to ask", async () => {
+    const REACH = ["videoThumbnailImpressions", "videoThumbnailImpressionsClickRate"], g = google(reply(REACH, [[1200, 4.5]]));
+    const given = await readReach(access, full, g.options);
+    expect(given!.columns.map(c => c.metric)).toEqual(["impressions", "impressionsCtr"]); expect(given!.rows[0]!.cells.map(c => c.value)).toEqual([1200, 4.5]);
+    expect(g.urls[0]!.searchParams.get("metrics")).toBe(REACH.join(","));
+    expect(await readReach(access, full, google(failure(400, "badRequest")).options)).toBeNull();
+    expect(await readReach(access, full, google(reply(["views"], [[3]])).options)).toBeNull();
+    await expect(readReach(access, full, google(failure(403, "quotaExceeded")).options)).rejects.toMatchObject({ code: "quota_exceeded" });
+    const idle = google(reply(REACH)); expect((await readReach(access, { period, coverage: null }, idle.options))!.rows).toEqual([]); expect(idle.urls).toHaveLength(0);
   });
 });

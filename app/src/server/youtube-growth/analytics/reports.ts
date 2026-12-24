@@ -52,10 +52,10 @@ function table(result: QueryResult, metrics: AnalyticsMetric[], dimension: strin
 
 const columns = (metrics: AnalyticsMetric[]) => metrics.map(metric => ({ metric, unit: metricInfo(metric).unit }));
 
-function finish<P extends LiveProfile>(access: GrowthAccess, profile: P, period: Period, coverage: Coverage, rows: unknown[], extra: { rowScope?: "top"; videoId?: string } = {}): ReportOf<P> {
+function finish<P extends LiveProfile>(access: GrowthAccess, profile: P, period: Period, coverage: Coverage, rows: unknown[], extra: { rowScope?: "top"; videoId?: string; metrics?: AnalyticsMetric[] } = {}): ReportOf<P> {
   const checked = checkReport({
     ...access.channel, profile, source: "analytics", requested: period, coverage, timezone: YOUTUBE_TIMEZONE, retrievedAt: new Date().toISOString(),
-    revision: { mode: "live" }, rowScope: extra.rowScope ?? "all", columns: columns(PROFILES[profile].metrics), rows,
+    revision: { mode: "live" }, rowScope: extra.rowScope ?? "all", columns: columns(extra.metrics ?? PROFILES[profile].metrics), rows,
     warnings: extra.rowScope === "top" ? ["top_rows_only"] : [], ...(extra.videoId ? { videoId: extra.videoId } : {}),
   }, access.channel);
   if (!checked.ok) throw new GrowthAuthError(checked.code);
@@ -110,15 +110,22 @@ export async function readRetention(access: GrowthAccess, total: Total, videoId:
   return finish(access, "retention", total.period, total.coverage, rows.map(r => ({ elapsedRatio: r.key, cells: r.cells })), { videoId });
 }
 
-/** Whether this channel's reports hold impressions and CTR at all. Asked once by hand after connecting, not with every page. */
-export async function impressionsAvailable(access: GrowthAccess, period: Period, options: QueryOptions = {}): Promise<boolean> {
-  const metrics = [API_NAME.impressions, API_NAME.impressionsCtr];
+const REACH: AnalyticsMetric[] = ["impressions", "impressionsCtr"];
+/**
+ * Thumbnail impressions and CTR of the whole channel, asked apart from the other totals: Google refuses a whole request
+ * over one metric it does not know. Null means that it does not give them to us, which is neither a zero nor a failure.
+ */
+export async function readReach(access: GrowthAccess, total: Total, options: QueryOptions = {}): Promise<ReportOf<"summary"> | null> {
+  if (!total.coverage) return finish(access, "summary", total.period, null, [], { metrics: REACH });
+  let result: QueryResult;
   try {
-    const { headers } = await queryReport(access.accessToken, { channelId: access.channel.channelId, startDate: period.from, endDate: period.to, metrics }, options);
-    return metrics.every(m => headers.includes(m));
+    result = await queryReport(access.accessToken, { channelId: access.channel.channelId, startDate: total.period.from, endDate: total.period.to, metrics: REACH.map(m => API_NAME[m]) }, options);
   } catch (e) {
     // "Unknown metric" is a plain 400. Any other failure says nothing about the metric.
-    if (e instanceof GrowthAuthError && e.code === "invalid_data") return false;
+    if (e instanceof GrowthAuthError && e.code === "invalid_data") return null;
     throw e;
   }
+  if (!result.headers.includes(API_NAME.impressions)) return null;
+  const rows = table(result, REACH, undefined, isPartial(total));
+  return finish(access, "summary", total.period, total.coverage, rows.map(r => ({ cells: r.cells })), { metrics: REACH });
 }
