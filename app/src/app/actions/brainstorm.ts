@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
 import { addMaterials, change, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
+import { advance } from "@/server/jarvis/handoff";
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
@@ -115,12 +116,12 @@ const planAnswerSchema = z.strictObject({
   plan: z.iso.datetime(), seen: z.enum(["pending", ...PLAN_ANSWERS]), status: z.enum(PLAN_ANSWERS), remark: z.string().trim().max(MAX_DECISION_LENGTH).optional(),
 });
 
-/** JARVIS M2: the parent answers one exact version of the plan. It starts no work, publication or payment. */
+/** JARVIS M2: the parent answers one exact version of the plan. An approval hands the tasks over; it publishes and pays for nothing. */
 export async function answerPlanAction(sessionId: string, input: z.input<typeof planAnswerSchema>): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
   const answer = planAnswerSchema.safeParse(input);
   if (!id.safeParse(sessionId).success || !answer.success) return { status: "error", message: "Не вдалося розпізнати відповідь. Онови сторінку." };
-  try { await change(familyId, sessionId, s => answerPlan(s, answer.data, new Date().toISOString())); return { status: "ok" }; }
+  try { await change(familyId, sessionId, s => answerPlan(s, answer.data, new Date().toISOString())); await moveOn(familyId, sessionId); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Відповідь не записано. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
 }
 
@@ -136,7 +137,7 @@ export async function linkDiscussionAction(sessionId: string, earlierId: string 
 export async function setPrivateAction(sessionId: string, on: boolean): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success || typeof on !== "boolean") return { status: "error", message: "Невідоме обговорення." };
-  try { await change(familyId, sessionId, s => ({ ...s, private: on || undefined, ...(on ? { acceptGrant: undefined } : {}) })); return { status: "ok" }; }
+  try { await change(familyId, sessionId, s => ({ ...s, private: on || undefined })); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
 }
 
@@ -159,11 +160,19 @@ export async function updateIdeaAction(sessionId: string, ideaId: string, due?: 
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
 }
 
+/** The plan or answer is saved either way; the next check hands over what could not move now. */
+const moveOn = (familyId: string, sessionId: string) => advance(familyId, sessionId).catch(e => { console.error("tasks not handed over", e); });
+async function planned(familyId: string, sessionId: string) {
+  const s = await planDevelopment(familyId, sessionId);
+  await moveOn(familyId, sessionId);
+  return (await loadSession(familyId, sessionId).catch(() => null)) ?? s;
+}
+
 /** D-167: «Почати розробку» — Claude and Codex agree who builds what. */
 export async function planDevelopmentAction(sessionId: string): Promise<BrainstormResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
-  try { return { status: "ok", session: await planDevelopment(familyId, sessionId) }; } catch (e) { return fail(e); }
+  try { return { status: "ok", session: await planned(familyId, sessionId) }; } catch (e) { return fail(e); }
 }
 
 /** D-168: rename, file under a topic, archive or restore a discussion. */

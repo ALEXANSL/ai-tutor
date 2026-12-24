@@ -78,6 +78,7 @@ export function EvidencePanel({ view, timeZone, actions }: {
           <button type="button" aria-haspopup="dialog" onClick={() => setSelected(idOf(e))} className="block min-h-11 w-full py-3 text-left hover:text-p-primary">
             <span className="line-clamp-3 font-semibold wrap-anywhere">{e.text}</span>
             <span className="mt-1 block text-[13px] text-p-muted">{KIND[e.kind]}{e.approval && e.approval !== "pending" ? ` · ${STATUS[e.approval]}` : ""} · {AUTHOR[e.author]} · {when(e.at, timeZone)}</span>
+            {e.approval === "pending" && <span className="mt-1 inline-flex min-h-11 items-center font-bold text-p-primary">Переглянути й відповісти →</span>}
           </button>
         </li>
       ))}
@@ -97,7 +98,7 @@ export function EvidencePanel({ view, timeZone, actions }: {
       )}
       <div className="grid items-start gap-x-4 min-[1100px]:grid-cols-2">
         <Panel title={`На погодження: ${approvals.length}`}>
-          <p className="mb-2 text-[13px] text-p-muted">Відповідь стосується лише показаної версії й сама нічого не запускає.</p>
+          <p className="mb-2 text-[13px] text-p-muted">Відповідь стосується лише показаної версії.</p>
           {approvals.length ? list(approvals) : <p>{complete ? "Немає запитів, які чекають на тебе." : "У доступних джерелах запитів немає."}</p>}
         </Panel>
         <Panel title={`Рішення й докази: ${evidence.length}`}>

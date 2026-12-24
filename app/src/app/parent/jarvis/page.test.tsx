@@ -47,13 +47,12 @@ it("shows what waits for the parent, stays quiet when nothing does, and never hi
   expect(html).toContain("Спершу курс");
 });
 
-it("keeps what was done by itself apart from what waits, and shows every given right", () => {
-  const show = (rights: React.ComponentProps<typeof JarvisOverview>["rights"], done = true) => renderToStaticMarkup(<JarvisOverview rights={rights} rooms={priorities([])} budget={null}
-    waiting={done ? [{ key: "a", roomId: "r1", room: "Тема", kind: "done", text: "T1. Крок", since: "2026-12-24" }] : []} />);
-  const html = show([{ roomId: "r1", room: "Тема", state: "active", used: 1, max: 5 }]);
+it("keeps what was done by itself apart from what waits, and says why it asks", () => {
+  const show = (waiting: React.ComponentProps<typeof JarvisOverview>["waiting"]) => renderToStaticMarkup(<JarvisOverview rooms={priorities([])} budget={null} waiting={waiting} />);
+  const item = { key: "a", roomId: "r1", room: "Тема", text: "T1. Крок", since: "2026-12-24" };
+  const html = show([{ ...item, kind: "done" }]);
   expect(html).not.toContain("Чекає на тебе");
   expect(html).toContain("Виконано самостійно");
-  expect(html).toContain('href="/parent/brainstorm/r1/memory#rights"');
-  expect(show(null, false)).toContain("Не вдалося прочитати твої дозволи");
-  expect(show([], false)).not.toContain("Виконано самостійно");
+  expect(show([])).not.toContain("Виконано самостійно");
+  expect(show([{ ...item, kind: "plan", reason: "Купити домен?" }])).toContain("Чому питаю: Купити домен?");
 });

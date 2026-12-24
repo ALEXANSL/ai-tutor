@@ -1,12 +1,11 @@
 "use server";
 import { z } from "zod";
 import type { DecisionResult } from "@/app/actions/brainstorm";
-import { MAX_DECISION_LENGTH } from "@/lib/brainstorm";
-import { GRANT_DAYS, GRANT_LIMITS, GRANT_MODES, StaleGrantError, changeGrant, type GrantChange } from "@/lib/grant";
+import { MAX_DECISION_LENGTH, approveBySelf } from "@/lib/brainstorm";
 import { MAX_LESSON_LENGTH } from "@/lib/lesson";
 import { requireParentAccess } from "@/server/auth/guards";
 import { change } from "@/server/brainstorm/service";
-import { StaleHandoffError, acceptByRule, acceptWork, checkResults, handOver, learn, returnWork, undoAccepted, withdraw } from "@/server/jarvis/handoff";
+import { StaleHandoffError, acceptByRule, advance, acceptWork, checkResults, handOver, learn, returnWork, undoAccepted, withdraw } from "@/server/jarvis/handoff";
 
 const id = z.uuid();
 const seenSchema = z.strictObject({ plan: z.iso.datetime(), task: z.string().min(1).max(20), version: z.int().nonnegative() });
@@ -20,7 +19,7 @@ const answerSchema = z.discriminatedUnion("kind", [
 ]);
 
 const failed = (e: unknown): DecisionResult => ({
-  status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз.", ...(e instanceof StaleHandoffError || e instanceof StaleGrantError ? { stale: true } : {}),
+  status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз.", ...(e instanceof StaleHandoffError ? { stale: true } : {}),
 });
 
 /** JARVIS M3: one step with one task of an approved plan. Starts no agent and costs nothing. */
@@ -37,10 +36,14 @@ export async function handoffAction(sessionId: string, seen: z.infer<typeof seen
     else if (a.kind === "withdraw") await withdraw(familyId, sessionId, at);
     else if (a.kind === "undo") await undoAccepted(familyId, sessionId, at, a.remark);
     else await returnWork(familyId, sessionId, at, a.remark);
+    let learned = true;
     if (teach) {
       try { await learn(familyId, sessionId, at, teach); }
-      catch (e) { console.error("lesson not saved", e); return { status: "error", stale: true, message: "Роботу повернуто, але правило не збережено. Додай його на сторінці «Уроки агентів»." }; }
+      catch (e) { console.error("lesson not saved", e); learned = false; }
     }
+    // The answer is saved; the next check picks up what could not move now.
+    if (a.kind !== "withdraw") await advance(familyId, sessionId).catch(e => console.error("next tasks not handed over", e));
+    if (!learned) return { status: "error", stale: true, message: "Роботу повернуто, але правило не збережено. Додай його на сторінці «Уроки агентів»." };
     return { status: "ok" };
   } catch (e) { return failed(e); }
 }
@@ -52,24 +55,22 @@ export async function checkResultsAction(sessionId: string): Promise<{ status: "
   try {
     const found = await checkResults(familyId, sessionId);
     await acceptByRule(familyId, sessionId);
+    await advance(familyId, sessionId);
     return { status: "ok", found };
   }
   catch (e) { return failed(e) as Extract<DecisionResult, { status: "error" }>; }
 }
 
-const grantSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("grant"), terms: z.strictObject({
-    mode: z.enum(GRANT_MODES), owners: z.array(z.enum(["claude", "codex"])).min(1).max(2),
-    days: z.literal(GRANT_DAYS), max: z.literal(GRANT_LIMITS),
-  }) }),
-  z.strictObject({ kind: z.literal("pause") }), z.strictObject({ kind: z.literal("resume") }), z.strictObject({ kind: z.literal("revoke") }), z.strictObject({ kind: z.literal("decline") }),
-]);
-
-/** JARVIS M3: only the parent gives, pauses or takes back the right to accept results without asking. */
-export async function grantAction(sessionId: string, seen: string | null, input: GrantChange): Promise<DecisionResult> {
+/** JARVIS goes on by itself, or asks about everything in this discussion. Turning it on moves only what is already approved. */
+export async function askAllAction(sessionId: string, on: boolean): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
-  const parsed = grantSchema.safeParse(input);
-  if (!id.safeParse(sessionId).success || !z.iso.datetime().nullable().safeParse(seen).success || !parsed.success) return { status: "error", message: "Перевір умови дозволу." };
-  try { await change(familyId, sessionId, s => changeGrant(s, parsed.data, seen, new Date())); return { status: "ok" }; }
-  catch (e) { return failed(e); }
+  if (!id.safeParse(sessionId).success || typeof on !== "boolean") return { status: "error", message: "Невідоме обговорення." };
+  try {
+    await change(familyId, sessionId, s => {
+      const next = { ...s, askAll: on || undefined };
+      return on ? next : approveBySelf(next, new Date().toISOString());
+    });
+    if (!on) { await acceptByRule(familyId, sessionId); await advance(familyId, sessionId); }
+    return { status: "ok" };
+  } catch (e) { return failed(e); }
 }

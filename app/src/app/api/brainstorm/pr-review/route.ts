@@ -1,7 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { planAnswer } from "@/lib/brainstorm";
 import { planRoomOf, reviewPr } from "@/server/brainstorm/pr-review";
-import { acceptByRule, checkResults } from "@/server/jarvis/handoff";
+import { acceptByRule, advance, checkResults } from "@/server/jarvis/handoff";
 
 /**
  * D-178: called by the GitHub Action `.github/workflows/ai-cross-review.yml` when a PR of a plan
@@ -25,8 +25,8 @@ export async function POST(request: NextRequest) {
     } catch (e) { console.error(`handoff result #${pr} failed`, e); }
     try { const r = await reviewPr(pr); console.warn(`pr review #${pr}: ${r.status === "done" ? r.review.verdict : r.reason}`); }
     catch (e) { console.error(`pr review #${pr} failed`, e); }
-    // After the review, because the parent's standing permission depends on its verdict.
-    try { if (plan) await acceptByRule(plan.familyId, plan.room.id); }
+    // After the review, because accepting depends on its verdict; then the tasks that waited for this one go out.
+    try { if (plan) { await acceptByRule(plan.familyId, plan.room.id); await advance(plan.familyId, plan.room.id); } }
     catch (e) { console.error(`acceptance by rule #${pr} failed`, e); }
   });
   return NextResponse.json({ accepted: true }, { status: 202 });

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { StalePlanError, addDecision, answerPlan, devPlanPrompt, newSession, planAnswer, type BrainstormSession, type DevPlan } from "./brainstorm";
+import { StalePlanError, addDecision, answerPlan, approveBySelf, devPlanPrompt, newSession, planAnswer, planQuestions, type BrainstormSession, type DevPlan } from "./brainstorm";
 
 const v1 = "2026-12-20T10:00:00.000Z", v2 = "2026-12-21T10:00:00.000Z", now = "2026-12-22T10:00:00.000Z";
 const plan = (createdAt: string): DevPlan => ({ goal: `Мета ${createdAt}`, tasks: [], needsAlex: [], notes: "", drafter: "a", reviewer: "b", costUsd: 0, createdAt });
@@ -34,4 +34,27 @@ it("gives the next version his remark and decisions; a new version waits for its
   const remade = { ...returned, devPlan: plan(v2) };
   expect(planAnswer(remade)).toBeUndefined();
   expect(answerPlan(remade, { ...approve, plan: v2 }, now).planAnswers).toHaveLength(2);
+});
+
+const reviewed = (o: Partial<DevPlan> = {}): DevPlan => ({ ...plan(v1), critique: [{ by: "gemini", model: "g", costUsd: 0, verdict: "approve", summary: "", findings: [] }], ...o });
+const withPlan = (devPlan: DevPlan, o: object = {}) => ({ ...newSession("00000000-0000-4000-8000-000000000001", "?", 3, now), devPlan, ...o });
+it("goes on by itself with a plan the AIs agreed on, once", () => {
+  const s = approveBySelf(withPlan(reviewed()), now);
+  expect(planAnswer(s)).toMatchObject({ status: "approved", by: "jarvis" });
+  expect(approveBySelf(s, now)).toBe(s);
+});
+it("asks when money or ethics is named, a blocker is open, the check is missing or the parent refused before", () => {
+  const blocker = reviewed().critique!.map(c => ({ ...c, findings: [{ severity: "blocker" as const, where: "", problem: "Втрата даних", fix: "" }] }));
+  for (const [s, why] of [
+    [withPlan(reviewed({ needsAlex: ["Платити $5?"] })), "Платити"], [withPlan(reviewed({ critique: blocker })), "Втрата даних"], [withPlan(reviewed({ critique: [] })), "Gemini"],
+    [withPlan(reviewed(), { planAnswers: [{ plan: "2026-12-01T10:00:00.000Z", goal: "", status: "returned", remark: "ні", at: now }] }), "попередню версію"],
+  ] as const) {
+    expect(planQuestions(s as never).join()).toContain(why);
+    expect(approveBySelf(s as never, now)).toBe(s);
+  }
+  const task = (id: string, owner: "claude" | "codex", dependsOn: string[]) => ({ id, title: id, owner, why: "", area: ["app/x"], dependsOn, acceptance: [] });
+  expect(planQuestions(withPlan(reviewed({ tasks: [task("T1", "claude", ["T9"])] }))).join()).toContain("не можна виконати");
+  // The agents settle shared files between themselves.
+  expect(planQuestions(withPlan(reviewed({ tasks: [task("T1", "claude", []), task("T2", "codex", [])] })))).toEqual([]);
+  for (const o of [{ private: true }, { askAll: true }]) { const s = withPlan(reviewed(), o); expect(approveBySelf(s as never, now)).toBe(s); }
 });
