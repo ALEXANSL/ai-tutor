@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CaseMemory } from "@/components/parent/jarvis/CaseMemory";
+import { CaseLinks } from "@/components/parent/jarvis/CaseLinks";
 import { DeferredIdeas } from "@/components/parent/jarvis/DeferredIdeas";
 import type { EvidenceView } from "@/components/parent/jarvis/EvidencePanel";
 import { localDate } from "@/lib/ai-news";
 import { displayTitle, planAnswer } from "@/lib/brainstorm";
 import { openIdeas, returned } from "@/lib/deferred-ideas";
 import { requireParentAccess } from "@/server/auth/guards";
-import { loadSession } from "@/server/brainstorm/service";
+import { listSessions, loadSession } from "@/server/brainstorm/service";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { roomMemory } from "@/server/jarvis/room-memory";
 import { PageTitle } from "../../../ui";
@@ -19,9 +20,10 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { familyId } = await requireParentAccess();
-  const [room, timeZone] = await Promise.all([
+  const [room, timeZone, others] = await Promise.all([
     loadSession(familyId, id).catch(() => undefined),
     getFamilyTimezone(forFamily(familyId)),
+    listSessions(familyId).catch(() => null),
   ]);
   if (room === null) notFound();
   const view: EvidenceView = room
@@ -36,7 +38,9 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
         Висновки, домовленості ШІ та розбіжності з цього обговорення й тих, які воно продовжує. Висновки ШІ — це поради, доки ти не прийняв їх як рішення. Твої коментарі поки видно лише в самому обговоренні.
       </p>
       <CaseMemory sessionId={id} view={view} timeZone={timeZone} />
-      {room && <DeferredIdeas sessionId={id} today={today} planOpen={planAnswer(room)?.status !== "approved"}
+      {room && <CaseLinks sessionId={id} earlier={room.basedOn?.title} isPrivate={room.private === true}
+        choices={others && others.filter(o => o.id !== id && !o.private).map(o => ({ id: o.id, title: displayTitle(o) || "Без назви" }))} />}
+      {room && !room.private && <DeferredIdeas sessionId={id} today={today} planOpen={planAnswer(room)?.status !== "approved"}
         ideas={openIdeas(room).map(i => ({ ...i, back: returned(i, room.planAnswers ?? null, today, timeZone) }))} />}
     </>
   );

@@ -109,13 +109,13 @@ export async function ask<S extends z.ZodType>(familyId: string, sessionId: stri
 /** D-168: the catalogue rows (no transcripts); filtering and search are pure rules in lib. */
 export async function listSessions(familyId: string): Promise<CatalogItem[]> {
   const { data, error } = await forFamily(familyId)
-    .select("jobs", "id, created_at, question:payload->>question, title:payload->>title, state:payload->>state, archived:payload->archived, topic:payload->>topic, tags:payload->tags, verdict:payload->summary->>verdict, forgotten:payload->forgotten, round:payload->round, cost:payload->costUsd, updated:payload->>updatedAt")
+    .select("jobs", "id, created_at, question:payload->>question, title:payload->>title, state:payload->>state, archived:payload->archived, topic:payload->>topic, tags:payload->tags, verdict:payload->summary->>verdict, forgotten:payload->forgotten, private:payload->private, round:payload->round, cost:payload->costUsd, updated:payload->>updatedAt")
     .eq("type", BRAINSTORM_TYPE).order("created_at", { ascending: false }).limit(500)
-    .returns<{ id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; topic: string | null; tags: unknown; verdict: string | null; forgotten: string[] | null; round: number | null; cost: number | null; updated: string | null }[]>();
+    .returns<{ id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; topic: string | null; tags: unknown; verdict: string | null; forgotten: string[] | null; private: boolean | null; round: number | null; cost: number | null; updated: string | null }[]>();
   if (error) throw new Error("Не вдалося прочитати сесії.");
   return (data ?? []).map(r => ({
-    id: r.id, question: r.question ?? "", title: r.title, state: r.state ?? "paused", archived: typeof r.archived === "boolean" ? r.archived : null,
-    topic: r.topic, tags: cleanTags(r.tags), verdict: r.verdict && rememberedSummary({ verdict: r.verdict }, r.forgotten).verdict, round: Number(r.round) || 0, costUsd: Number(r.cost) || 0,
+    id: r.id, question: r.question ?? "", title: r.title, state: r.state ?? "paused", archived: typeof r.archived === "boolean" ? r.archived : null, private: r.private === true,
+    topic: r.topic, tags: cleanTags(r.tags), verdict: r.private === true ? null : r.verdict && rememberedSummary({ verdict: r.verdict }, r.forgotten).verdict, round: Number(r.round) || 0, costUsd: Number(r.cost) || 0,
     createdAt: r.created_at, updatedAt: r.updated ?? r.created_at,
   }));
 }
@@ -134,7 +134,7 @@ async function save(familyId: string, s: BrainstormSession, expectUpdated: strin
   return (data?.length ?? 0) > 0;
 }
 
-export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean } = {}) {
+export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean; private?: boolean } = {}) {
   const id = randomUUID();
   let s = newSession(id, question, rounds, new Date().toISOString());
   // D-177: materials are read before round 1, so every AI starts from them.
@@ -144,9 +144,10 @@ export async function createSession(familyId: string, question: string, rounds: 
     if (read.errors.length) s.note = `Не вдалося прочитати: ${read.errors.join("; ")}`;
   }
   if (opts.library) s.libraryIndex = await libraryIndex(familyId).catch(() => undefined);
-  if (basedOnId) {
+  if (opts.private) s.private = true;
+  if (basedOnId && !opts.private) {
     const base = await loadSession(familyId, basedOnId);
-    if (base) {
+    if (base && !base.private) {
       s = { ...s, basedOn: { id: base.id, title: displayTitle(base), verdict: conclusionOf(base) } };
       if (base.topic) s.topic = base.topic;
     }
