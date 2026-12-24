@@ -849,3 +849,17 @@ body:has([data-step-nav]) [data-parent-icon] { display: inline; }
 @keyframes hub-hello { 50% { transform: translateY(-6px) rotate(-4deg); } }
 .hub-enter { animation: hub-enter 220ms ease-out; }
 .hub-hello { animation: hub-hello 600ms ease-out 200ms 1; }
+
+/* Jarvis's face (parent cabinet): the mood sets the movement; the reduced-motion rule above stops it. */
+.jarvis { overflow: visible; }
+.jarvis-head, .jarvis-eyes, .jarvis-mouth, .jarvis-light { transform-box: fill-box; transform-origin: center; }
+.jarvis-eyes { animation: jarvis-blink 4.5s infinite; }
+.jarvis[data-mood="listening"] .jarvis-head { transform: rotate(-6deg); }
+.jarvis[data-mood="listening"] .jarvis-light { animation: jarvis-glow 0.9s ease-in-out infinite; }
+.jarvis[data-mood="thinking"] .jarvis-head { animation: jarvis-sway 2.4s ease-in-out infinite alternate; }
+.jarvis[data-mood="thinking"] .jarvis-light { animation: jarvis-glow 1.4s ease-in-out infinite; }
+.jarvis-mouth { animation: jarvis-talk 0.42s ease-in-out infinite alternate; }
+@keyframes jarvis-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+@keyframes jarvis-glow { 50% { transform: scale(1.5); opacity: 0.6; } }
+@keyframes jarvis-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes jarvis-talk { from { transform: scale(1, 0.35); } to { transform: scale(0.85, 1.15); } }
