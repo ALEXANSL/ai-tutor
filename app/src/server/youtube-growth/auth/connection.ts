@@ -13,20 +13,21 @@ import { GrowthAuthError, growthAccessToken, revokeAtGoogle } from "./google";
 const rowType = (kind: Kind) => `youtube.growth.${kind}`;
 interface Stored { version: string; token: string; channelId: string; channelTitle: string; verifiedAt: string; needsAuth?: boolean }
 
-function rowId(familyId: string, kind: Kind) {
+/** Also the parent of every stored Google number: deleting this row deletes them. */
+export function connectionId(familyId: string, kind: Kind) {
   const h = createHash("sha256").update(`${familyId}:${rowType(kind)}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 async function read(familyId: string, kind: Kind): Promise<Stored | null> {
-  const { data, error } = await forFamily(familyId).select("jobs", "payload").eq("type", rowType(kind)).eq("id", rowId(familyId, kind)).maybeSingle<{ payload: Stored | null }>();
+  const { data, error } = await forFamily(familyId).select("jobs", "payload").eq("type", rowType(kind)).eq("id", connectionId(familyId, kind)).maybeSingle<{ payload: Stored | null }>();
   if (error) throw new GrowthAuthError("source_unavailable");
   return data?.payload?.token ? data.payload : null;
 }
 
 export async function saveConnection(familyId: string, kind: Kind, refreshToken: string, channel: { id: string; title: string }) {
   const payload: Stored = { version: randomUUID(), token: sealToken(refreshToken), channelId: channel.id, channelTitle: channel.title, verifiedAt: new Date().toISOString() };
-  const { error } = await forFamily(familyId).upsert("jobs", [{ id: rowId(familyId, kind), type: rowType(kind), status: "done", payload }], "id");
+  const { error } = await forFamily(familyId).upsert("jobs", [{ id: connectionId(familyId, kind), type: rowType(kind), status: "done", payload }], "id");
   if (error) throw new GrowthAuthError("source_unavailable");
 }
 
@@ -65,7 +66,7 @@ export async function openConnection(familyId: string, kind: Kind, fetchImpl: ty
 /** Only for the version that failed: a connection made in the meantime is left alone. */
 async function markNeedsAuth(familyId: string, kind: Kind, stored: Stored) {
   const { error } = await forFamily(familyId).update("jobs", { payload: { ...stored, needsAuth: true } })
-    .eq("type", rowType(kind)).eq("id", rowId(familyId, kind)).eq("payload->>version", stored.version);
+    .eq("type", rowType(kind)).eq("id", connectionId(familyId, kind)).eq("payload->>version", stored.version);
   if (error) console.error("growth connection: needs_auth was not saved");
 }
 
@@ -89,7 +90,7 @@ export async function disconnect(familyId: string, kind: Kind, input: Disconnect
     const refresh = openToken(stored.token);
     revokedAtGoogle = refresh !== null && await revokeAtGoogle(refresh, fetchImpl);
   }
-  const { error } = await forFamily(familyId).delete("jobs").eq("type", rowType(kind)).eq("id", rowId(familyId, kind)).eq("payload->>version", stored.version);
+  const { error } = await forFamily(familyId).delete("jobs").eq("type", rowType(kind)).eq("id", connectionId(familyId, kind)).eq("payload->>version", stored.version);
   if (error) throw new GrowthAuthError("source_unavailable");
   return { kind, mode: input.mode, erasedAt: new Date().toISOString(), revokedAtGoogle };
 }
