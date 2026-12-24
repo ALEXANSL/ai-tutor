@@ -363,9 +363,8 @@ function ExerciseCard({
           <img key={a.assetKey} src={a.url} alt={a.alt} className="course-exercise-asset" style={{ maxWidth: "100%", height: "auto" }} />
         ) : null,
       )}
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <ListenButton refTable="course_v2_exercises" refId={exercise.id} field="narration" text={exercise.narration} />
-        <ExplainButton subjectId={subjectId} topicId={topicId} stepText={exercise.displayMd} refTable="course_v2_exercises" refId={exercise.id} />
+      {/* #414: right under the task; below «Пояснити» they were hidden by its voice panel. */}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         {!revealed && (
           <button type="button" onClick={() => reveal(false)} disabled={busy} className="min-h-12 rounded-full border-2 border-line bg-surface px-3 text-xs font-bold disabled:opacity-60">
             {busy ? "…" : "💡 Підказка"}
@@ -376,9 +375,6 @@ function ExerciseCard({
           className="min-h-12 rounded-full border-2 border-line bg-surface px-4 text-sm font-bold disabled:opacity-60">
           {showSolution ? "Сховати розв'язання" : "Показати розв'язання"}
         </button>
-        {textbook && (
-          <OpenTextbookPageButton materialId={textbook.materialId} title={textbook.title} pageCount={textbook.pageCount} page={exercise.printedPage} numberKeywordHint="вправа" />
-        )}
       </div>
       {error && (
         <p role="alert" className="mt-1 text-xs font-bold text-danger">
@@ -393,7 +389,7 @@ function ExerciseCard({
         </div>
       )}
       {revealed && showSolution && (
-        <div className="mt-2 rounded-xl border border-line bg-surface-alt p-2.5 text-sm">
+        <div className="mt-2 rounded-xl border border-line bg-surface-alt p-3 text-base leading-loose">
           {revealed.hint.trim() && <p className="mb-1"><span className="font-bold">💡 Підказка: </span><MathText text={revealed.hint} /></p>}
           {revealed.sourceIssueWarning && <p className="course-warning">{revealed.sourceIssueWarning}</p>}
           {revealed.parts.map((p, i) => (
@@ -413,6 +409,13 @@ function ExerciseCard({
           ))}
         </div>
       )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <ListenButton refTable="course_v2_exercises" refId={exercise.id} field="narration" text={exercise.narration} />
+        <ExplainButton subjectId={subjectId} topicId={topicId} stepText={exercise.displayMd} refTable="course_v2_exercises" refId={exercise.id} />
+        {textbook && (
+          <OpenTextbookPageButton materialId={textbook.materialId} title={textbook.title} pageCount={textbook.pageCount} page={exercise.printedPage} numberKeywordHint="вправа" />
+        )}
+      </div>
     </li>
   );
 }
