@@ -2,8 +2,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const loadSession = vi.hoisted(() => vi.fn());
 vi.mock("@/server/brainstorm/service", () => ({ loadSession }));
-import { addDecision, answerPlan, newSession, withdrawDecision, type BrainstormSession, type DevPlan } from "@/lib/brainstorm";
-import { MAX_CASE_ROOMS, roomMemory } from "./room-memory";
+import { addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, newSession, withdrawDecision, type BrainstormSession, type DevPlan } from "@/lib/brainstorm";
+import { MAX_CASE_ROOMS } from "./case";
+import { roomMemory } from "./room-memory";
 
 // Synthetic discussions only.
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -111,4 +112,14 @@ it("submits a remade plan again and keeps the remark to the earlier one", async 
   expect(memory.approvals.map(a => [a.approval, a.fragmentId])).toEqual([["pending", `plan-${Date.parse(second)}`], ["returned", `earlier-plan-${Date.parse(first)}`]]);
   expect(memory.approvals[0]!.text).toContain("Твоє зауваження до попередньої версії: Менше задач");
   expect(memory.approvals[1]!.text).toContain("Мета один");
+});
+it("shows the corrected wording as a new version and nothing of what was forgotten", async () => {
+  const accepted = addDecision(room(1), { id: uuid(99), text: "Висновок 1", from: `${uuid(1)}-1-verdict-01` }, "2026-12-20T10:00:00Z");
+  const corrected = correctDecision(accepted, uuid(99), "Моє формулювання", 1, "2026-12-21T10:00:00Z");
+  const shown = (await roomMemory("family", corrected)).memory;
+  expect(shown.items[0]).toMatchObject({ text: "Моє формулювання", revision: 2 });
+  expect(shown.items.some(i => i.text === "Висновок 1")).toBe(false);
+  const { memory } = await roomMemory("family", forgetStatement(forgetDecision(corrected, uuid(99)), "Розбіжність 1"));
+  expect(memory.items.map(i => i.text)).toEqual(["Згода 1", "Крок 1"]);
+  expect(memory.unavailable).toBe(0);
 });

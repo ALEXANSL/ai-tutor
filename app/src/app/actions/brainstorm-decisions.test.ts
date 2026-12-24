@@ -8,7 +8,7 @@ vi.mock("@/server/brainstorm/materials", () => ({}));
 vi.mock("@/server/brainstorm/pr-review", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({}));
 import { newSession, type DevPlan } from "@/lib/brainstorm";
-import { addIdeaAction, answerPlanAction, recordDecisionAction, setAutoReviewAction, updateIdeaAction, withdrawDecisionAction } from "./brainstorm";
+import { addIdeaAction, answerPlanAction, correctDecisionAction, forgetAction, recordDecisionAction, setAutoReviewAction, updateIdeaAction, withdrawDecisionAction } from "./brainstorm";
 
 const room = "00000000-0000-4000-8000-000000000001", id = "00000000-0000-4000-8000-000000000002";
 beforeEach(() => { m.guard.mockReset().mockResolvedValue({ familyId: "family" }); m.change.mockReset().mockResolvedValue({}); });
@@ -81,5 +81,21 @@ it("lets only the parent put an idea off, with a real calendar day", async () =>
   m.guard.mockRejectedValue(new Error("denied"));
   await expect(addIdeaAction(room, idea)).rejects.toThrow("denied");
   await expect(updateIdeaAction(room, id)).rejects.toThrow("denied");
+  expect(m.change).not.toHaveBeenCalled();
+});
+it("lets only the parent correct or forget, and marks an outdated screen", async () => {
+  const before = { ...newSession(room, "Питання?", 3, createdAt), decisions: [{ id, text: "Старе", at: createdAt }] };
+  m.change.mockImplementation(async (_f, _s, apply) => apply(before));
+  expect(await correctDecisionAction(room, { id, text: "Нове", seen: 1 })).toEqual({ status: "ok" });
+  expect(await correctDecisionAction(room, { id, text: "Нове", seen: 2 })).toMatchObject({ status: "error", stale: true });
+  expect(await forgetAction(room, { decision: id })).toEqual({ status: "ok" });
+  expect(m.change.mock.calls.every(([familyId, sessionId]) => familyId === "family" && sessionId === room)).toBe(true);
+  expect((await forgetAction(room, { text: "Немає такого" })).status).toBe("error");
+  m.change.mockClear();
+  expect((await correctDecisionAction(room, { id, text: " ", seen: 1 })).status).toBe("error");
+  expect((await forgetAction(room, { decision: id, text: "x" } as { decision: string })).status).toBe("error");
+  m.guard.mockRejectedValue(new Error("denied"));
+  await expect(correctDecisionAction(room, { id, text: "Нове", seen: 1 })).rejects.toThrow("denied");
+  await expect(forgetAction(room, { decision: id })).rejects.toThrow("denied");
   expect(m.change).not.toHaveBeenCalled();
 });

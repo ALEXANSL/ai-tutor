@@ -2,10 +2,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ record: vi.fn(), withdraw: vi.fn(), answer: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ record: vi.fn(), withdraw: vi.fn(), answer: vi.fn(), correct: vi.fn(), forget: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
-vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: m.record, withdrawDecisionAction: m.withdraw, answerPlanAction: m.answer }));
+vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: m.record, withdrawDecisionAction: m.withdraw, answerPlanAction: m.answer, correctDecisionAction: m.correct, forgetAction: m.forget }));
 import type { Evidence, EvidenceView } from "./EvidencePanel";
 import { CaseMemory } from "./CaseMemory";
 
@@ -32,6 +32,7 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event("close")); };
   m.record.mockReset().mockResolvedValue({ status: "ok" }); m.answer.mockReset().mockResolvedValue({ status: "ok" }); m.withdraw.mockReset().mockResolvedValue({ status: "ok" }); m.refresh.mockReset();
+  m.correct.mockReset().mockResolvedValue({ status: "ok" }); m.forget.mockReset().mockResolvedValue({ status: "ok" });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root.render(<CaseMemory sessionId={room} view={view} timeZone="Europe/Helsinki" />));
@@ -115,4 +116,33 @@ it("lets him change his answer, but not answer an earlier version", async () => 
   expect(m.answer).toHaveBeenCalledWith(earlier, { plan: planAt, seen: "approved", status: "deferred" });
   await showPlan({ approval: "returned", author: "owner", revision: 2, fragmentId: `earlier-${planFragment}` });
   expect(host.querySelector("dialog form")).toBeNull();
+});
+it("corrects a decision against the version on the screen and keeps the text after a failure", async () => {
+  await click(button("Моє рішення"));
+  expect(button("Зберегти виправлення")!.disabled).toBe(true);
+  const area = () => host.querySelector<HTMLTextAreaElement>("dialog textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area(), "Нове рішення");
+    area().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  m.correct.mockRejectedValueOnce(new Error("network"));
+  const send = () => act(async () => { area().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await send();
+  expect(host.querySelector("dialog [role=alert]")!.textContent).toContain("Зв’язок перервався");
+  expect(area().value).toBe("Нове рішення");
+  await send();
+  expect(m.correct).toHaveBeenLastCalledWith(earlier, { id: "d1", text: "Нове рішення", seen: 1 });
+  expect(host.querySelector("dialog")!.open).toBe(false);
+});
+it("forgets only after a second, explained step", async () => {
+  await click(button("Порада раніше"));
+  await click(button("Забути"));
+  expect(m.forget).not.toHaveBeenCalled();
+  expect(host.querySelector("[role=group]")!.textContent).toContain("видали обговорення");
+  await click(button("Так, забути"));
+  expect(m.forget).toHaveBeenCalledWith(earlier, { text: "Порада раніше" });
+  await click(button("Моє рішення"));
+  await click(button("Забути"));
+  await click(button("Так, забути"));
+  expect(m.forget).toHaveBeenLastCalledWith(earlier, { decision: "d1" });
 });
