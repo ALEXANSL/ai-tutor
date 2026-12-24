@@ -4,7 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Vohnyk } from "@/components/brand/Vohnyk";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
-import { LessonVoicePanel } from "@/components/voice/LessonVoicePanel";
+import { deckHistoryAction, deckQuestionAction } from "@/app/actions/deck-tutor";
+import type { DialogueApi } from "@/lib/lesson-hub/dialogue";
+import { HubDialogue } from "./dialogue/HubDialogue";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 import type { HubStorage, MissionSlot } from "@/lib/lesson-hub/contracts";
 import { hubAvailability } from "@/lib/lesson-hub/policy";
@@ -146,9 +148,9 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: missionDone ? "Ще раз" : started ? "Продовжити" : "Почати", chat: "Запитати", homework: "До завдання" };
   const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: missionDone ? "done" : started ? "active" : "new", chat: "new", homework: "new" };
   const heading = slides[slide]?.heading;
-  const starters = seen
-    ? [heading ? `Поясни простіше: «${heading}»` : "Поясни цю тему простіше", heading ? `Наведи приклад із життя: «${heading}»` : "Наведи приклад із життя", "Постав мені запитання за цією темою"]
-    : ["Про що цей урок?", "Поясни цю тему простіше", "Наведи приклад із життя"];
+  // The question keeps the slide it was asked on, so the place comes with it, not from here.
+  const talk = (at: number) => ({ target: { kind: "deck" as const, deckId: id, slide: at }, contentVersion: storage.contentVersion });
+  const api: DialogueApi = { history: () => deckHistoryAction(talk(slide)), ask: ({ slide: at, ...turn }) => deckQuestionAction({ ...talk(at), ...turn }) };
 
   return <main className="mx-auto max-w-5xl space-y-4 p-4 pb-28">
     <nav aria-label="Навігація уроку" className="flex flex-wrap items-center gap-2">
@@ -193,7 +195,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
 
       {view === "mission" && <Mission deckId={id} quizRevision={storage.quizRevision} onSlots={setMission} onHomework={available.homework ? () => open("homework") : undefined} />}
 
-      {view === "chat" && data.dialogue && <LessonVoicePanel target={data.dialogue.target} textChat={{ subjectId: data.dialogue.subjectId, topicId: data.dialogue.topicId }} hub={{ starters }} />}
+      {view === "chat" && data.dialogue && progress && <HubDialogue {...talk(slide)} heading={heading ?? null} api={api} draftKey={storage.draftKey} />}
 
       {view === "homework" && data.homework && <div className="space-y-4">
         <HomeworkCards title="До цього уроку" items={data.homework.items.filter(item => item.own)} />
