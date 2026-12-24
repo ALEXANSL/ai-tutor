@@ -9,12 +9,13 @@ import { Sources } from "@/components/youtube-growth/connections/Sources";
 import { OverviewPanel } from "@/components/youtube-growth/dashboard/OverviewPanel";
 import { VideoDetail, Videos, type LinkTo } from "@/components/youtube-growth/dashboard/Videos";
 import { Decisions } from "@/components/youtube-growth/editorial/Decisions";
+import { Topics } from "@/components/youtube-growth/research/Topics";
 import { Field, Note, button, chosenButton, field } from "@/components/youtube-growth/ui";
 import { useOverview } from "@/components/youtube-growth/useOverview";
 
 const COOLDOWN_SECONDS = 60;
 const CHANNEL_TABS = [["kids", "Дитячий канал"], ["adult", "Дорослі курси"], ["both", "Обидва поруч"]] as const;
-const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ...(GROWTH_FLAGS.editorial ? [["decisions", "Рішення"] as const] : []), ["sources", "Джерела"]] as const;
+const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ...(GROWTH_FLAGS.editorial ? [["decisions", "Рішення"] as const] : []), ["topics", "Теми"], ["sources", "Джерела"]] as const;
 const SPAN_NAMES = [["7", "7 днів"], ["28", "28 днів"], ["90", "90 днів"], ["own", "Власні дати"]] as const;
 type Connections = Record<Kind, ConnectionView | null>;
 
@@ -72,6 +73,7 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
   if (!connection) return <Note tone="bad" title="Не вдалося перевірити підключення" action={<button type="button" className={button} onClick={onChanged}>Спробувати ще раз</button>}>Застосунок не зміг прочитати свій запис про цей канал. Показників не показуємо.</Note>;
   if (view.tab === "sources") return <Sources key={kind} connection={connection} when={when} onChanged={onChanged} />;
   if (view.tab === "decisions") return GROWTH_FLAGS.editorial ? <Decisions key={`${kind}|${view.video}`} kind={kind} videoId={view.video} canManage={connection.canManage} when={when} link={link} /> : <Note title="Рішення поки недоступні">Цей розділ ще вимкнено.</Note>;
+  if (view.tab === "topics") return <Topics key={kind} kind={kind} when={when} />;
   if (!connected) return <ConnectionNote connection={connection} />;
   if (!chosen.ok) return null;
   if (current.state === "loading") return <div aria-busy="true" className="grid gap-4"><p role="status">Отримуємо дані…</p>{[0, 1].map(i => <div key={i} className="h-24 rounded-2xl bg-p-line motion-safe:animate-pulse" />)}</div>;

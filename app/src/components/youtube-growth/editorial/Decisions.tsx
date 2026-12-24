@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action, Kind } from "@/lib/youtube-growth/contracts";
 import { dayName } from "@/lib/youtube-growth/view";
+import { OwnAccount } from "../connections/Connection";
 import { ask } from "../api";
 import type { LinkTo } from "../dashboard/Videos";
 import { Note, button, card } from "../ui";
@@ -35,7 +36,7 @@ export function Decisions({ kind, videoId, canManage, when, link }: { kind: Kind
       <h2 ref={title} tabIndex={-1} className="text-xl font-bold break-words outline-none">{last ? nameOf(last) : "Нове рішення"}</h2>
       {open ? <Editor key={open.id} action={open} canManage={canManage} when={when} onChanged={replace} reload={async () => (await load())?.find(a => a.id === open.id) ?? null} />
         : canManage ? <PlanForm kind={kind} videoId={videoId} onSaved={replace} />
-          : <p className="text-sm">Записати рішення можна, увійшовши своїм акаунтом Google, не з режиму тата.</p>}
+          : <OwnAccount to="Записати рішення" />}
       {mine.some(a => a !== open) && <section className={card}><h3 className="mb-2 font-bold">Попередні рішення про це відео</h3><ul className="grid grid-cols-1 gap-3">{mine.filter(a => a !== open).map(a => <Done key={a.id} a={a} when={when} />)}</ul></section>}
       <HistoryList key={list[0]?.updatedAt} kind={kind} videoId={videoId} when={when} />
     </div>;

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_IMPORT_BYTES, MAX_IMPORT_FILES, type ImportList, type ImportPreview, type ImportReceipt, type Kind } from "@/lib/youtube-growth/contracts";
 import { CHANNEL_NAME, dayName, number } from "@/lib/youtube-growth/view";
 import { Field, Note, button, card, field, mainButton } from "../ui";
+import { OwnAccount } from "../connections/Connection";
 import { ask } from "../api";
 import { StudioSet } from "./StudioSet";
 import { LEVEL, ROLE, problemText } from "./words";
@@ -90,7 +91,7 @@ export function StudioFiles({ kind, canManage, when }: { kind: Kind; canManage: 
           : preview?.state !== "unchanged" && preview?.state !== "rejected" && files.length > 0 && <button type="button" className={mainButton} disabled={!!busy || !answered || files.length > MAX_IMPORT_FILES || files.reduce((n, f) => n + f.size, 0) > MAX_IMPORT_BYTES} onClick={() => void read()}>{busy === "read" ? "Читаємо…" : question ? "Продовжити" : "Перевірити файли"}</button>}
         {files.length > 0 && <button type="button" className={button} disabled={busy === "save"} onClick={reset}>Скасувати</button>}
       </div>
-    </> : <p className="text-sm">Додати файли можна, увійшовши своїм акаунтом Google, не з режиму тата.</p>}
+    </> : <OwnAccount to="Додати файли" />}
     <div className="grid grid-cols-1 gap-2 border-t border-p-line pt-3"><h3 className="font-bold">Збережене</h3>
       {listError ? <Note tone="warn" title="Список недоступний" action={<button type="button" className={button} onClick={() => void load()}>Спробувати ще раз</button>}>{listError}</Note>
         : !list ? <p role="status" className="text-sm">Завантажуємо…</p> : !list.length ? <p className="text-sm text-p-muted">Ще нічого немає.</p>

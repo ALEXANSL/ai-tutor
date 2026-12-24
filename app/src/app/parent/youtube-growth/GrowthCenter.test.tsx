@@ -57,20 +57,24 @@ it("asks Google for nothing without a connection, and asks for the real state wh
 });
 
 describe("Q29: two different ways out", () => {
+  // The tab also reads the list of Studio files; only changing requests matter here.
+  const sent = () => waiting.filter(w => w.init?.method && w.init.method !== "GET");
   it("switches off with the current version and gives a receipt", async () => {
-    await show("tab=sources"); await click("Вимкнути аналітику"); expect(waiting).toHaveLength(0); await click("Вимкнути");
-    expect(JSON.parse(waiting[0]!.init!.body as string)).toEqual({ mode: "off", version: VERSION });
-    await waiting[0]!.reply({ data: { kind: "kids", mode: "off", erasedAt: "", revokedAtGoogle: false } });
+    await show("tab=sources"); await click("Вимкнути аналітику"); expect(sent()).toHaveLength(0); await click("Вимкнути");
+    expect(JSON.parse(sent()[0]!.init!.body as string)).toEqual({ mode: "off", version: VERSION });
+    await sent()[0]!.reply({ data: { kind: "kids", mode: "off", erasedAt: "", revokedAtGoogle: false } });
     expect(host.textContent).toContain("ключ стерто"); expect(nav.refresh).toHaveBeenCalledOnce();
   });
   it("names everything a revoke takes away and confirms it apart", async () => {
     await show("tab=sources"); await click("Відкликати доступ Google");
     expect(host.querySelector("dialog")!.textContent).toMatch(/YouTube.*Google Drive/);
-    await click("Скасувати"); expect(waiting).toHaveLength(0);
+    await click("Скасувати"); expect(sent()).toHaveLength(0);
     await click("Відкликати доступ Google"); await click("Відкликати все");
-    expect(JSON.parse(waiting[0]!.init!.body as string)).toEqual({ mode: "revoke", version: VERSION, confirmed: true });
+    expect(JSON.parse(sent()[0]!.init!.body as string)).toEqual({ mode: "revoke", version: VERSION, confirmed: true });
   });
   it("offers dad mode no key handling", async () => {
-    await show("tab=sources", connection("kids", "connected", false)); expect(host.querySelectorAll("main button, section button")).toHaveLength(0);
+    await show("tab=sources", connection("kids", "connected", false)); const names = [...host.querySelectorAll("button")].map(b => b.textContent);
+    expect(names).not.toContain("Вимкнути аналітику"); expect(names).not.toContain("Відкликати доступ Google");
+    expect(names).toContain("Увійти моїм акаунтом Google"); expect(sent()).toHaveLength(0);
   });
 });

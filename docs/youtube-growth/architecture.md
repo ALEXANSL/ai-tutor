@@ -44,8 +44,9 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 | POST sync, GET runs/{id} | профіль, період, Idempotency-Key | 202 з runId або попередній запуск |
 | GET overview, videos, videos/{id}, videos/{id}/retention | from, to, source, format, subject, language, course, cursor, limit до 100 | дані, профіль, фактичні межі, nextCursor, warnings |
 | POST actions, PATCH actions/{id}, POST actions/{id}/variants | target, reason, If-Match, ключ повтору | стан, revision, eventId |
-| GET history, digests, costs, research | фільтри й курсор | тільки дозволені рядки та джерела |
-| POST research, topics, digests | авторські дані або тиждень | чернетка з внутрішнім посиланням |
+| GET history, digests, costs | фільтри й курсор | тільки дозволені рядки та джерела |
+| GET, POST topics, PATCH topics/[id] | спостереження й тема уроку, version | одна картка: спостереження з темою, без окремого маршруту research |
+| POST digests | тиждень | чернетка з внутрішнім посиланням |
 
 Успіх має data та meta з source, coverage, fetchedAt, completeness, warnings, requestId. Помилка має code, безпечний message, retryable, requestId. 400 неправильні дати, 401 немає сесії, 403 немає прав, 404 чужий ресурс без підтвердження існування, 409 конфлікт версії чи каналу, 413 завеликий файл, 422 схема, 429 ліміт із Retry-After, 503 тимчасова недоступність. CSRF/Origin для змін. Валідація runtime, allowlist сортів, екранування недовіреного тексту. Зовнішні URL не завантажувати автоматично. Перед комітом worker повторно звіряє version і відкликання.
 
