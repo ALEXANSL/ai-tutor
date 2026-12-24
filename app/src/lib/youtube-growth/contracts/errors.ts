@@ -23,6 +23,7 @@ const ERRORS = {
   quota_exceeded: { http: 429, retryable: false, message: "Денний ліміт запитів до Google вичерпано. Спробуй завтра." },
   timeout: { http: 503, retryable: true, message: "Google не відповів вчасно." },
   source_unavailable: { http: 503, retryable: true, message: "Google тимчасово недоступний." },
+  storage_unavailable: { http: 503, retryable: true, message: "База застосунку не відповіла. Спробуй ще раз трохи пізніше." },
   feature_off: { http: 503, retryable: false, message: "Цю можливість поки вимкнено." },
 } as const satisfies Record<string, { http: number; retryable: boolean; message: string }>;
 

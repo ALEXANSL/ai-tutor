@@ -3,12 +3,13 @@ import { z } from "zod";
 import { checkReport, samePeriod, type Cell, type Channel, type GrowthErrorCode, type Period, type Profile, type Report, type Source } from "@/lib/youtube-growth/contracts";
 import { forFamily, type FamilyScope } from "@/server/db/family-scope";
 import { connectionId } from "../auth/connection";
+import { GrowthAuthError } from "../auth/google";
 
 /** What went wrong while storing. The message is ours and never holds data. */
-export class GrowthStoreError extends Error {
-  constructor(readonly code: Extract<GrowthErrorCode, "source_unavailable" | "invalid_data" | "wrong_channel">) { super(code); }
+export class GrowthStoreError extends GrowthAuthError {
+  constructor(code: Extract<GrowthErrorCode, "storage_unavailable" | "invalid_data" | "wrong_channel">) { super(code); }
 }
-const failed = (error: { code?: string } | null) => { if (error) { console.error(`growth store: ${error.code ?? "unknown"}`); throw new GrowthStoreError("source_unavailable"); } };
+const failed = (error: { code?: string } | null) => { if (error) { console.error(`growth store: ${error.code ?? "unknown"}`); throw new GrowthStoreError("storage_unavailable"); } };
 
 const PAGE = 1000;
 /** A video as Studio describes it. It is stored with the numbers and disappears with them. */
@@ -92,7 +93,7 @@ export async function stageBatch(familyId: string, input: NewBatch, scope: Famil
     await discardBatch(familyId, batchId, scope).catch(() => undefined);
     throw e;
   }
-  return { batchId, stagedUntil: data!.staged_until };
+  return { batchId, stagedUntil: new Date(data!.staged_until).toISOString() };
 }
 
 /** Only a batch that nobody has seen yet. */
@@ -119,7 +120,7 @@ export async function commitBatch(familyId: string, batchId: string, expected: n
   const { data, error } = await scope.client.rpc("growth_commit_batch", { p_family: familyId, p_batch: batchId, p_expected: expected, p_session: sessionRef });
   failed(error);
   const parsed = commitResult.safeParse(data);
-  if (!parsed.success) throw new GrowthStoreError("source_unavailable");
+  if (!parsed.success) throw new GrowthStoreError("storage_unavailable");
   return parsed.data;
 }
 
@@ -127,7 +128,7 @@ export interface StoredBatch { id: string; source: Source; period: Period; check
 interface BatchRow { id: string; source: Source; period_from: string; period_to: string; checksum: string; revision: number | null; retrieved_at: string; reports: Head[] }
 const COLUMNS = "id,source,period_from,period_to,checksum,revision,retrieved_at,reports";
 const toBatch = (r: BatchRow): StoredBatch => ({
-  id: r.id, source: r.source, period: { from: r.period_from, to: r.period_to }, checksum: r.checksum, revision: r.revision, retrievedAt: r.retrieved_at, heads: r.reports,
+  id: r.id, source: r.source, period: { from: r.period_from, to: r.period_to }, checksum: r.checksum, revision: r.revision, retrievedAt: new Date(r.retrieved_at).toISOString(), heads: r.reports,
 });
 
 /** The visible versions of one channel, the latest period first. Google data needs the connection it was read with. */
@@ -140,6 +141,20 @@ export async function listBatches(familyId: string, channel: Channel, source: So
   const { data, error } = await query.order("period_to", { ascending: false }).order("period_from", { ascending: false }).limit(100).returns<BatchRow[]>();
   failed(error);
   return (data ?? []).map(toBatch);
+}
+
+/** Whether these very files already belong to the family's other channel. */
+export async function importedElsewhere(familyId: string, channel: Channel, checksum: string, scope: FamilyScope = forFamily(familyId)): Promise<boolean> {
+  const { data, error } = await scope.select("growth_batches", "id").eq("checksum", checksum).eq("source", "studio").neq("status", "staged").neq("channel_id", channel.channelId).limit(1).returns<{ id: string }[]>();
+  failed(error);
+  return !!data?.length;
+}
+
+/** Whether a batch, seen or not, is of this channel. */
+export async function belongsTo(familyId: string, channel: Channel, batchId: string, scope: FamilyScope = forFamily(familyId)): Promise<boolean> {
+  const { data, error } = await scope.select("growth_batches", "id").eq("id", batchId).eq("kind", channel.kind).eq("channel_id", channel.channelId).maybeSingle<{ id: string }>();
+  failed(error);
+  return data !== null;
 }
 
 /** A preview, for the session that made it. */
