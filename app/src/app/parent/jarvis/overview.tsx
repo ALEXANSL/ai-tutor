@@ -28,7 +28,7 @@ export function JarvisOverview({ rooms, budget, waiting }: {
         className="block border-t border-p-line py-3 first-of-type:border-t-0 hover:text-p-primary">
         <strong className="line-clamp-2 wrap-anywhere">{w.text || "План розробки"}</strong>
         {w.reason && <span className="line-clamp-2 text-sm wrap-anywhere">Чому відкладено: {w.reason}</span>}
-        <span className="block text-sm text-p-muted wrap-anywhere">{w.kind === "plan" ? "План на погодження" : "Час повернутися до ідеї"} · {dayLabel(w.since)} · {w.room}</span>
+        <span className="block text-sm text-p-muted wrap-anywhere">{w.kind === "plan" ? "План на погодження" : w.planApproved ? "План погоджено, час повернутися до ідеї" : "Час повернутися до ідеї"} · {dayLabel(w.since)} · {w.room}</span>
       </Link>)}
       {waiting.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} найновіших. Решта з’явиться, коли відповіси на ці.</p>}
     </Panel>}

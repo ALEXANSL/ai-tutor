@@ -120,7 +120,7 @@ export async function answerPlanAction(sessionId: string, input: z.input<typeof 
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Відповідь не записано. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
 }
 
-const ideaSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_IDEA_LENGTH), reason: z.string().trim().max(MAX_IDEA_LENGTH).optional(), due: z.iso.date() });
+const ideaSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_IDEA_LENGTH), reason: z.string().trim().max(MAX_IDEA_LENGTH).optional(), due: z.iso.date(), after: z.literal("plan").optional() });
 
 /** JARVIS M2: put an idea off until a day. It only shows up again; nothing is started or sent. */
 export async function addIdeaAction(sessionId: string, input: z.input<typeof ideaSchema>): Promise<DecisionResult> {
