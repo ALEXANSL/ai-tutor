@@ -88,7 +88,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
   return (
     <Panel id="tasks" title="Передача завдань">
       <p className="mb-4 text-[14px] text-p-muted">
-        Кожне завдання має одного виконавця. Агенти забирають передані завдання самі. Хочеш швидше, встав текст завдання в Claude Code чи Codex.
+        Кожне завдання має одного виконавця. Передане завдання чекає, доки ти напишеш Claude чи Codex взяти його або вставиш їм текст завдання.
         Якщо для плану ввімкнено автоматичну перевірку PR, вона, як і раніше, витрачає бюджет ШІ.
       </p>
       {view.earlier.length > 0 && <>
