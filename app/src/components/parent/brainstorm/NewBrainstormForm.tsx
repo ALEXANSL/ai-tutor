@@ -3,8 +3,9 @@
 import { useActionState, useState } from "react";
 import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { DEFAULT_ROUNDS, MAX_ROUNDS_PER_CYCLE } from "@/lib/brainstorm";
+import { DEFAULT_ROUNDS } from "@/lib/brainstorm";
 import { MAX_ATTACHMENTS, type MaterialRequest } from "@/lib/brainstorm-materials";
+import { RoundsPicker } from "@/components/parent/jarvis/RoundsPicker";
 import { MaterialsPicker } from "./MaterialsPicker";
 
 const idle: CreateState = { status: "idle" };
@@ -12,6 +13,7 @@ const idle: CreateState = { status: "idle" };
 export function NewBrainstormForm({ fromId }: { fromId?: string }) {
   const [state, action, pending] = useActionState(createBrainstormAction, idle);
   const [materials, setMaterials] = useState<MaterialRequest[]>([]);
+  const [rounds, setRounds] = useState<number>(DEFAULT_ROUNDS);
   const files = materials.filter(m => m.kind === "file").length;
   return (
     <form action={action} className="space-y-3">
@@ -49,10 +51,7 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
         <MaterialsPicker disabled={pending || materials.length >= MAX_ATTACHMENTS} onAdd={list => { setMaterials(cur => [...cur, ...list].slice(0, MAX_ATTACHMENTS)); }} />
       </fieldset>
 
-      <label className="block text-sm font-bold">
-        Раундів до паузи
-        <input name="rounds" type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} defaultValue={DEFAULT_ROUNDS} className={`${parentInput} mt-1 block max-w-32`} />
-      </label>
+      <RoundsPicker value={rounds} onChange={setRounds} />
       {fromId ? null : (
         <label className="flex min-h-11 items-start gap-2 text-[14px]">
           <input type="checkbox" name="private" className="mt-1 size-5" />

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireParentAccess } from "@/server/auth/guards";
-import { addMaterials, change, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
+import { addMaterials, change, continueSession, createSession, updateCatalog, deleteSession, finishSession, loadSession, markSeen, pauseSession, planDevelopment, publishBacklog, removeMaterial, runRound, setLibraryAccess } from "@/server/brainstorm/service";
 import { advance } from "@/server/jarvis/handoff";
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
@@ -72,6 +72,12 @@ export async function finishBrainstormAction(sessionId: string): Promise<Brainst
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
   try { return { status: "ok", session: await finishSession(familyId, sessionId) }; } catch (e) { return fail(e); }
+}
+
+/** The room was opened: it leaves «Чекає на тебе». */
+export async function seenBrainstormAction(sessionId: string): Promise<void> {
+  const { familyId } = await requireParentAccess();
+  if (id.safeParse(sessionId).success) await markSeen(familyId, sessionId);
 }
 
 export async function pauseBrainstormAction(sessionId: string): Promise<BrainstormResult> {

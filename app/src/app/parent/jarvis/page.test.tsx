@@ -56,6 +56,9 @@ it("keeps what was done by itself apart from what waits, and says why it asks", 
   expect(html).toContain("Виконано самостійно");
   expect(show([])).not.toContain("Виконано самостійно");
   expect(show([{ ...item, kind: "plan", reason: "Купити домен?" }])).toContain("Чому питаю: Купити домен?");
+  const talk = show([{ ...item, kind: "talk", reason: "Висновок" }]);
+  expect(talk).toContain('href="/parent/brainstorm/r1?origin=jarvis"');
+  expect(talk).toContain("Поки тебе не було");
   // A plan is answered inside the conversation itself.
   expect(show([{ ...item, kind: "plan" }])).toContain('href="/parent/brainstorm/r1?origin=jarvis"');
 });

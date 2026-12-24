@@ -13,7 +13,7 @@ import { publishBacklogFiles } from "@/server/brainstorm/backlog";
 import { MAX_ATTACHMENTS } from "@/lib/brainstorm-materials";
 import { planCritiquePrompt, reviewSchema, type ReviewBy } from "@/lib/brainstorm-review";
 import {
-  AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, conclusionOf, rememberedSummary, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
+  AGENTS, BRAINSTORM_TYPE, MAX_ROUND_TRIES, TOPICS, coerceTurn, afterRound, cleanTags, conclusionOf, rememberedSummary, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
   devPlanPrompt, devPlanSchema, missingReplies, approveBySelf, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
 import { withCase } from "@/server/jarvis/case";
@@ -22,7 +22,8 @@ import { withCase } from "@/server/jarvis/case";
  * D-152: «Мозковий штурм ШІ». Sessions are `jobs` rows (type `brainstorm.session`, status "done",
  * so the job runner never claims them), like the catalog archive: no SQL migration.
  * One server call runs one round: the three AIs answer in parallel (each sees all earlier rounds),
- * so a round stays well inside the 300 s worker limit. The page calls the next round itself.
+ * so a round stays well inside the 300 s worker limit. An open page calls the next round itself; with the
+ * page closed `./away` does, up to the number of rounds the parent allowed.
  */
 
 type Model = { provider: "anthropic" | "openai" | "gemini"; model: string };
@@ -223,7 +224,8 @@ export async function deleteSession(familyId: string, id: string) {
 const ROUND_LEASE_MS = 290_000;
 
 /** Runs the next round if the session is running; returns the saved session. */
-export async function runRound(familyId: string, id: string): Promise<BrainstormSession> {
+/** `away`: the server goes on by itself, so what it stops at waits for the parent. */
+export async function runRound(familyId: string, id: string, away = false): Promise<BrainstormSession> {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state !== "running") return s;
@@ -231,7 +233,12 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   const known = await withCase(s, id => loadSession(familyId, id));
   // Claim the round first so a second tab does not start the same paid round.
   const claimedAt = new Date().toISOString();
-  const claimed: BrainstormSession = { ...s, busyUntil: new Date(Date.now() + ROUND_LEASE_MS).toISOString(), updatedAt: claimedAt };
+  const n = s.tries?.round === s.round + 1 ? s.tries.n + 1 : 1;
+  if (n > MAX_ROUND_TRIES) {
+    const stopped: BrainstormSession = { ...s, state: "paused", busyUntil: undefined, tries: undefined, ...(away ? { awaits: true as const } : {}), note: "Раунд двічі перервався, тож я зупинився, щоб не платити за повтори. Спробуй продовжити пізніше.", updatedAt: claimedAt };
+    return (await save(familyId, stopped, s.updatedAt)) ? stopped : (await loadSession(familyId, id)) ?? s;
+  }
+  const claimed: BrainstormSession = { ...s, tries: { round: s.round + 1, n }, busyUntil: new Date(Date.now() + ROUND_LEASE_MS).toISOString(), updatedAt: claimedAt };
   if (!(await save(familyId, claimed, s.updatedAt))) return (await loadSession(familyId, id)) ?? s;
   const round = s.round + 1;
   const turns = await Promise.all(AGENTS.map(async (agent): Promise<BrainstormMessage> => {
@@ -262,7 +269,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
     let next = afterRound({ ...base, busyUntil: undefined }, round, turns, cost);
     if (base.state !== "running" && next.state === "running") next = { ...next, state: base.state };
     if (next.state === "consensus" || (next.state === "finished" && !next.summary)) next = await withSummary(familyId, next);
-    next = { ...next, updatedAt: new Date().toISOString() };
+    next = { ...next, ...(away && base.state === "running" && next.state !== "running" ? { awaits: true as const } : {}), updatedAt: new Date().toISOString() };
     if (await save(familyId, next, base.updatedAt)) return published(next);
     const latest = await loadSession(familyId, id);
     if (!latest || latest.round !== s.round) return latest ?? next;
@@ -309,6 +316,12 @@ export async function finishSession(familyId: string, id: string) {
   const next: BrainstormSession = { ...done, state: done.summary ? "finished" : s.state, updatedAt: new Date().toISOString() };
   if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return published(next);
+}
+
+/** The parent opened it: nothing here waits for him any more. The version stays, so a round in flight is not disturbed. */
+export async function markSeen(familyId: string, id: string) {
+  const s = await loadSession(familyId, id);
+  if (s?.awaits) await save(familyId, { ...s, awaits: undefined }, s.updatedAt);
 }
 
 /** Pause: the current round finishes, no new round starts. */
