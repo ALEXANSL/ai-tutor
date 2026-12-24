@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_IMPORT_BYTES, MAX_IMPORT_FILES, type ImportList, type ImportPreview, type ImportReceipt, type Kind } from "@/lib/youtube-growth/contracts";
 import { CHANNEL_NAME, dayName, number } from "@/lib/youtube-growth/view";
 import { Field, Note, button, card, field, mainButton } from "../ui";
-import { ask } from "./api";
+import { ask } from "../api";
 import { StudioSet } from "./StudioSet";
 import { LEVEL, ROLE, problemText } from "./words";
 

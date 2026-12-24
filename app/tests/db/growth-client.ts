@@ -17,7 +17,7 @@ export function serviceClient(db: pg.Client, fail: { insertInto: string } = { in
   const value = (v: unknown) => (v && typeof v === "object" ? JSON.stringify(v) : v);
   const from = (table: string) => {
     const where: [string, string, unknown][] = [], orders: string[] = [];
-    let verb = "select", columns = "*", max = 1000, one = false, list: Record<string, unknown>[] = [];
+    let verb = "select", columns = "*", max = 1000, one = false, list: Record<string, unknown>[] = [], set: Record<string, unknown> = {};
     const run = () => {
       const args: unknown[] = [], put = (v: unknown) => { args.push(value(v)); return `$${args.length}`; };
       // Dates as text, the way PostgREST sends them.
@@ -28,12 +28,14 @@ export function serviceClient(db: pg.Client, fail: { insertInto: string } = { in
         const rows = list.map(r => `(${keys.map(k => put(r[k])).join(",")})`).join(",");
         return send(`insert into public.${table} (${keys.join(",")}) values ${rows}${columns === "*" ? "" : ` returning ${cols}`}`, args, rows => (one ? rows[0] : rows));
       }
+      const sets = Object.entries(set).map(([k, v]) => `${k} = ${put(v)}`).join(",");
       const filter = where.map(([k, op, v]) => `${k} ${op} ${put(v)}`).join(" and ");
-      return verb === "delete" ? send(`delete from public.${table} where ${filter}`, args)
+      return verb === "update" ? send(`update public.${table} set ${sets} where ${filter}${columns === "*" ? "" : ` returning ${cols}`}`, args)
+        : verb === "delete" ? send(`delete from public.${table} where ${filter}`, args)
         : send(`select ${cols} from public.${table} where ${filter}${orders.length ? ` order by ${orders.join(",")}` : ""} limit ${max}`, args, rows => (one ? rows[0] ?? null : rows));
     };
     const api = {
-      select(c: string) { columns = c; return api; }, insert(r: Record<string, unknown>[]) { verb = "insert"; list = r; return api; }, delete() { verb = "delete"; return api; },
+      select(c: string) { columns = c; return api; }, insert(r: Record<string, unknown>[]) { verb = "insert"; list = r; return api; }, delete() { verb = "delete"; return api; }, update(r: Record<string, unknown>) { verb = "update"; set = r; return api; },
       eq(k: string, v: unknown) { where.push([k, "=", v]); return api; }, neq(k: string, v: unknown) { where.push([k, "<>", v]); return api; }, gt(k: string, v: unknown) { where.push([k, ">", v]); return api; }, gte(k: string, v: unknown) { where.push([k, ">=", v]); return api; },
       order(k: string, o: { ascending: boolean }) { orders.push(`${k} ${o.ascending ? "asc" : "desc"}`); return api; }, limit(n: number) { max = n; return api; },
       returns: () => api, single() { one = true; return api; }, maybeSingle() { one = true; return api; },

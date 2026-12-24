@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ask } from "./api";
+import { ask } from "../api";
 import { problemText, studioValue } from "./words";
 
 const reply = (body: string, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status })));
