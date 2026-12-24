@@ -14,7 +14,9 @@ interface Source { kind: Kind; type: Exclude<ItemType, "short">; jobId: string; 
 export type KnownLesson = Source;
 /** A video this app put on YouTube, and what it was made from. */
 export interface KnownVideo extends Omit<Source, "type"> { videoId: string; type: ItemType; format: "long" | "short" | null }
-export interface Catalog { videos: Map<string, KnownVideo>; lessons: Map<string, KnownLesson> }
+/** Anything money was spent on. `lessons` are the presentations of a Studio project, made or not. */
+export interface Work { kind: Kind; title: string; lessons?: string[] }
+export interface Catalog { videos: Map<string, KnownVideo>; lessons: Map<string, KnownLesson>; works: Map<string, Work> }
 
 type Course = NonNullable<NonNullable<NarratedDeck["generated"]>["course"]>;
 interface DeckRow { id: string; title: string | null; digest: string | null; subjectId: string | null; youtube: { videoId?: string | null } | null; short: { videoId?: string } | null; course: Partial<Course> | null }
@@ -33,10 +35,11 @@ export async function readCatalog(familyId: string, scope: FamilyScope = forFami
     scope.select("subjects", "id,name:name_uk").returns<{ id: string; name: string }[]>(),
   ]);
   if (decks.error || series.error || news.error || projects.error || subjects.error) throw new GrowthStoreError("storage_unavailable");
-  const subjectName = new Map((subjects.data ?? []).map(s => [s.id, s.name.trim()])), courseName = new Map<string, string>();
+  const subjectName = new Map((subjects.data ?? []).map(s => [s.id, s.name.trim()])), courseName = new Map<string, string>(), works = new Map<string, Work>();
   // D-225: a module carries no link to its course; its id is made from the course's.
   for (const p of projects.data ?? []) {
     const modules = Number(p.lessonCount) || 0;
+    works.set(p.id, { kind: p.audience === "adult" ? "adult" : "kids", title: (p.title || p.requestTitle || "").trim(), lessons: p.output === "presentation" ? Array.from({ length: Math.max(1, modules) }, (_, i) => studioDeckId(familyId, p.id, i)) : [] });
     if (p.output !== "presentation" || (modules < 2 && p.audience !== "adult")) continue;
     for (let i = 0; i < Math.max(1, modules); i++) courseName.set(studioDeckId(familyId, p.id, i), (p.title || p.requestTitle || "").trim());
   }
@@ -49,20 +52,22 @@ export async function readCatalog(familyId: string, scope: FamilyScope = forFami
       type: d.course?.news ? "news" : d.course ? "course_module" : d.digest === "true" ? "other" : "lesson",
       group: (d.course?.news ? NEWS : adult ? courseName.get(d.id) : subject ?? courseName.get(d.id)) || null,
     };
-    lessons.set(d.id, source);
+    lessons.set(d.id, source); works.set(d.id, { kind: source.kind, title: source.title });
     add(d.youtube?.videoId, { ...source, format: "long" });
     add(d.short?.videoId, { ...source, type: "short", format: "short" });
   }
+  for (const s of series.data ?? []) works.set(s.id, { kind: "kids", title: s.request?.title ?? "" });
   for (const s of series.data ?? []) (s.episodes ?? []).forEach((e, i) => add(e.youtube?.videoId ?? youtubeId(e.videoUrl), {
     // The kids' channel is the only one series are uploaded to.
     kind: "kids", type: "other", jobId: s.id, title: `${s.request?.title ?? ""}: ${i + 1}`, group: null, language: "uk", format: null,
   }));
   for (const n of news.data ?? []) {
     const issue = { kind: "adult", type: "news", jobId: n.id, title: n.title ?? "", group: NEWS, format: null } as const;
+    works.set(n.id, { kind: "adult", title: issue.title });
     add(n.videoId, { ...issue, language: "uk" });
     for (const [language, reel] of Object.entries(n.reels ?? {})) add(reel?.videoId, { ...issue, language: language === "en" ? "en" : "uk" });
   }
-  return { videos, lessons };
+  return { videos, lessons, works };
 }
 export const knownVideos = async (familyId: string): Promise<Map<string, KnownVideo>> => (await readCatalog(familyId)).videos;
 

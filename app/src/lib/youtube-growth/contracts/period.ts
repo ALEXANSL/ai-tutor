@@ -23,12 +23,14 @@ export const previousPeriod = (p: Period): Period => ({ from: addDays(p.from, -p
 /** What a browser may ask for. */
 export const requestedPeriodSchema = periodSchema.refine(p => periodDays(p) <= MAX_PERIOD_DAYS, "period is longer than 90 days");
 
-/** The latest day that is over at YouTube. Its data can still arrive later. */
-export function lastFinishedDay(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: YOUTUBE_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+/** The calendar day at YouTube in that moment. */
+export function youtubeDay(at: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: YOUTUBE_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
   const part = (type: string) => parts.find(p => p.type === type)!.value;
-  return addDays(`${part("year")}-${part("month")}-${part("day")}`, -1);
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
+/** The latest day that is over at YouTube. Its data can still arrive later. */
+export const lastFinishedDay = (now: Date): string => addDays(youtubeDay(now), -1);
 export const lastDays = (days: number, now: Date): Period => {
   const to = lastFinishedDay(now);
   return { from: addDays(to, 1 - days), to };
