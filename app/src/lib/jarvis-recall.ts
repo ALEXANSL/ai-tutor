@@ -1,10 +1,11 @@
 import { WORD, normalize, type Fragment } from "./brainstorm-search";
+import { during, whenIn } from "./jarvis-when";
 
 /**
  * Finds the earlier discussion a new message goes on with: free, no AI. A wrong link would put foreign
  * decisions in front of the AIs, so without words like «продовжимо» the match has to be much stronger.
  */
-export interface RecallRoom { id: string; title: string; question: string; updatedAt: string; archived?: boolean; basedOnId?: string | null; said: readonly Pick<Fragment, "text">[] }
+export interface RecallRoom { id: string; title: string; question: string; updatedAt: string; archived?: boolean; basedOnId?: string | null; said: readonly Pick<Fragment, "text" | "at">[] }
 export interface RecallChoice { id: string; title: string; at: string; gist: string }
 export type Recall =
   | { kind: "one"; id: string } | { kind: "choose"; choices: RecallChoice[] }
@@ -28,11 +29,15 @@ const aboutSubject = (w: string) => (w.length >= 3 || /^\d+$/.test(w)) && !SMALL
 const stem = (w: string) => (w.length >= 5 && !/\d/.test(w) ? w.slice(0, Math.max(4, w.length - 2)) : w);
 const has = (text: readonly string[], key: string) => text.some(w => (key.length < 4 || /\d/.test(key) ? w === key : w.startsWith(key)));
 
-export function recall(message: string, rooms: readonly RecallRoom[]): Recall {
+export function recall(message: string, rooms: readonly RecallRoom[], now: Date, timeZone: string): Recall {
   const said = normalize(message);
   if (SEPARATE.test(said)) return { kind: "none", asked: false };
   const asked = GO_ON.test(said);
-  const keys = [...new Set(words(message).filter(aboutSubject).map(stem))];
+  // «Продовжимо вчорашню розмову»: only the discussions of those days. If there were none, the day is just a word.
+  const named = asked ? whenIn(message, now, timeZone) : null, inside = named && during(named, timeZone);
+  const then = inside ? rooms.filter(r => inside(r.updatedAt) || r.said.some(f => inside(f.at))) : [];
+  const when = then.length ? named : null, pool = when ? then : rooms;
+  const keys = [...new Set(words(when?.rest ?? message).filter(aboutSubject).map(stem))];
   const byId = new Map(rooms.map(r => [r.id, r]));
   const latest = [...rooms].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
@@ -50,13 +55,14 @@ export function recall(message: string, rooms: readonly RecallRoom[]): Recall {
 
   // «Продовжимо» with no subject: offer what was discussed last, never guess.
   if (!keys.length) {
+    if (when) return choose(latest.filter(r => pool.includes(r)).map(r => r.id));
     const recent = latest.filter(r => !r.archived).map(r => r.id);
     return asked && recent.length ? choose(recent, true) : { kind: "none", asked };
   }
 
-  const texts = rooms.map(r => ({ id: r.id, head: words(`${r.title}\n${r.question}`), body: words(r.said.map(f => f.text).join("\n")) }));
+  const texts = pool.map(r => ({ id: r.id, head: words(`${r.title}\n${r.question}`), body: words(r.said.map(f => f.text).join("\n")) }));
   // A word found in every discussion («курс») says little; one that was never used says it is a new subject.
-  const weight = new Map(keys.map(k => [k, Math.log(1 + rooms.length / Math.max(1, texts.filter(t => has(t.head, k) || has(t.body, k)).length))]));
+  const weight = new Map(keys.map(k => [k, Math.log(1 + pool.length / Math.max(1, texts.filter(t => has(t.head, k) || has(t.body, k)).length))]));
   const total = keys.reduce((sum, k) => sum + weight.get(k)!, 0);
   const found = texts.map(t => {
     const hits = keys.map(k => (has(t.head, k) ? 1 : has(t.body, k) ? 0.8 : 0) * weight.get(k)!);

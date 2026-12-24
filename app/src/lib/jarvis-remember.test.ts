@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import type { Fragment } from "./brainstorm-search";
-import { asksWhatWasDecided, remember, type MemoryRoom } from "./jarvis-remember";
+import { asksWhatWasDecided, remember as rememberAt, type MemoryRoom } from "./jarvis-remember";
+
+const remember = (message: string, all: readonly MemoryRoom[]) => rememberAt(message, all, new Date("2026-12-22T18:00:00Z"), "UTC");
 
 const room = (id: string, title: string, updatedAt: string, said: Fragment[]): MemoryRoom => ({ said, item: { id, title, question: title, state: "finished", round: 0, costUsd: 0, createdAt: updatedAt, updatedAt } });
 const d = (text: string, at: string): Fragment => ({ kind: "decision", text, at });
@@ -27,4 +29,19 @@ it("lists the latest own decisions without a subject", () => {
 it("never passes a guess for a decision", () => {
   expect(remember("що ми вирішили про домашні тварини", rooms)).toEqual([]);
   expect(remember("що ми вирішили про озвучення мультфільму", rooms)).toEqual([]);
+});
+it("understands days wherever they stand", () => {
+  for (const q of ["Що ми вирішили вчора?", "Що ми вчора вирішили про дроби?", "що ми обговорювали минулого тижня", "Про що ми говорили 20 грудня?"]) expect(asksWhatWasDecided(q), q).toBe(true);
+  for (const q of ["Що ми обговорювали", "Вчора бачив курс, зробимо такий?"]) expect(asksWhatWasDecided(q), q).toBe(false);
+});
+it("keeps to the asked days", () => {
+  expect(remember("Що ми вирішили вчора?", rooms).map(r => r.text)).toEqual(["Розв'язок під умовою"]);
+  expect(remember("Що ми вирішили 18 грудня про озвучення?", rooms).map(r => r.text)).toEqual(["Озвучення після сценарію"]);
+  expect(remember("Що ми вирішили вчора про озвучення?", rooms)).toEqual([]);
+  expect(remember("Що ми вирішили сьогодні?", rooms)).toMatchObject([{ id: "site", kind: "agreed" }]);
+  expect(remember("Що ми вирішили минулого місяця?", rooms)).toEqual([]);
+});
+it("lists what was discussed on those days", () => {
+  expect(remember("Що ми обговорювали позавчора?", rooms)).toEqual([{ id: "kids", title: "Курс для школярів", kind: "talk", text: "Курс для школярів", at: "2026-12-20" }]);
+  expect(remember("Що ми обговорювали про сайт на цьому тижні?", rooms).map(r => r.id)).toEqual(["site"]);
 });

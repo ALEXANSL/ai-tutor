@@ -1,6 +1,7 @@
 import { TOPIC_LABEL, displayTitle, topicOf, type CatalogItem } from "./brainstorm";
 import { WORD, normalize, type Fragment } from "./brainstorm-search";
 import { REQUEST, SMALL } from "./jarvis-recall";
+import { during, whenIn, type Period } from "./jarvis-when";
 
 /**
  * Finds earlier discussions by an ordinary question, best match first. Free, no AI and no index: the words
@@ -55,11 +56,14 @@ function eachLine(text: string, options: readonly Start[], hit: (from: number, t
 const formsOf = (w: string) => { const name = NAMES.find(n => n.some(x => w.startsWith(x))); return name ? [...new Set([w, ...name])] : [w]; };
 
 /** The words that name the subject; a question made only of small words is searched as it is. */
+const isSubject = (w: string) => !SMALL.has(w) && (!REQUEST.test(w) || formsOf(w).length > 1);
 function subject(q: string) {
   const all = [...new Set(wordsOf(flat(q)))];
-  const named = all.filter(w => !SMALL.has(w) && (!REQUEST.test(w) || formsOf(w).length > 1));
+  const named = all.filter(isSubject);
   return named.length ? named : all;
 }
+/** «Що ми обговорювали» names nothing; «про голос» does. */
+const namesSubject = (q: string) => wordsOf(flat(q)).some(isSubject);
 
 /** At most one letter added, lost, changed or swapped with its neighbour. */
 export function oneSlip(a: string, b: string) {
@@ -133,4 +137,24 @@ export function searchRooms(items: readonly CatalogItem[], q: string, said?: Rea
   const full = scored.filter(x => x.full);
   const list = (full.length ? full : scored.filter(x => x.share >= NEAR)).sort((a, b) => b.score - a.score);
   return { items: list.map(x => x.item), close: !full.length && list.length > 0, words: [...new Set(keys.flatMap(k => k.forms))].join(" ") || q };
+}
+
+export interface FoundWhen extends Found { /** The days the answer is limited to. */ when: Period | null; /** Days were asked about, but nothing fits them: the answer is from all days. */ missed: string | null }
+
+/** The same search for a question that may name its days: «що вирішили про голос минулого тижня». */
+export function searchWithDays(items: readonly CatalogItem[], q: string, said: ReadonlyMap<string, readonly Fragment[]> | undefined, now: Date, timeZone: string): FoundWhen {
+  const when = whenIn(q, now, timeZone);
+  if (!when) return { ...searchRooms(items, q, said), when: null, missed: null };
+  const inside = during(when, timeZone);
+  const then = items.filter(i => inside(i.createdAt) || inside(i.updatedAt) || said?.get(i.id)?.some(f => inside(f.at)));
+  const about = namesSubject(when.rest) ? when.rest : "";
+  const found = searchRooms(then, about, said);
+  // «Розклад на 11 січня»: the date may be what was talked about, not when.
+  const mentioned = when.dated ? searchRooms(items, q, said) : null;
+  if (mentioned && !mentioned.close && mentioned.items.length) {
+    const own = found.close ? [] : found.items;
+    return { items: [...new Set([...own, ...mentioned.items])], close: false, words: mentioned.words, when: null, missed: null };
+  }
+  if (found.items.length) return { ...found, when, missed: null };
+  return { ...(about ? searchRooms(items, about, said) : { items: [], close: false, words: "" }), when: null, missed: when.label };
 }

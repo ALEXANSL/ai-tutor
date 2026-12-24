@@ -4,7 +4,7 @@ import { fragmentsOf } from "@/lib/brainstorm-search";
 import { recall, type Recall } from "@/lib/jarvis-recall";
 import { remember, type Remembered } from "@/lib/jarvis-remember";
 import { DEEP_SEARCH_LIMIT } from "@/server/brainstorm/search";
-import { forFamily } from "@/server/db/family-scope";
+import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 
 type Row = {
   id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; updated: string | null; based: string | null;
@@ -27,10 +27,12 @@ async function readRooms(familyId: string) {
 
 /** The family's earlier discussion this message goes on with. Call only after the parent guard. */
 export async function recallFor(familyId: string, message: string): Promise<Recall> {
-  return recall(message, await readRooms(familyId));
+  const [rooms, timeZone] = await Promise.all([readRooms(familyId), getFamilyTimezone(forFamily(familyId))]);
+  return recall(message, rooms, new Date(), timeZone);
 }
 
 /** What was already decided about this. Call only after the parent guard. */
 export async function rememberFor(familyId: string, message: string): Promise<Remembered[]> {
-  return remember(message, (await readRooms(familyId)).map(({ said, ...r }) => ({ said, item: { ...r, round: 0, costUsd: 0 } })));
+  const [rooms, timeZone] = await Promise.all([readRooms(familyId), getFamilyTimezone(forFamily(familyId))]);
+  return remember(message, rooms.map(({ said, ...r }) => ({ said, item: { ...r, round: 0, costUsd: 0 } })), new Date(), timeZone);
 }
