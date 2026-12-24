@@ -67,7 +67,7 @@ export function StudioFiles({ kind, canManage, when }: { kind: Kind; canManage: 
   const answered = !question || ((!question.needs.includes("period") || (answers.from && answers.to && answers.from <= answers.to)) && (!question.needs.includes("channel") || answers.manualMatch));
   return <section className={`${card} grid grid-cols-1 gap-4`}>
     <div><h2 className="text-lg font-bold">Файли зі Studio</h2>
-      <p className="mt-1 text-sm text-p-muted">Запасний шлях, коли Google недоступний, і єдиний, де зараз є покази й CTR обкладинок. Ці числа лежать окремо й не змішуються з наживо прочитаними.</p></div>
+      <p className="mt-1 text-sm text-p-muted">Запасний шлях, коли Google недоступний, і єдиний, де є покази й CTR обкладинок окремих відео. Ці числа лежать окремо й не змішуються з наживо прочитаними.</p></div>
     {canManage ? <>
       <details className="text-sm"><summary className="min-h-11 cursor-pointer py-3 font-bold text-p-primary">Як отримати файл</summary>
         <ol className="grid list-decimal gap-1 pl-5"><li>Відкрий YouTube Studio, канал «{CHANNEL_NAME[kind]}».</li><li>«Аналітика», потім «Розширений режим».</li><li>Вибери дати, а внизу вкладку «Контент».</li><li>Стрілка вниз угорі праворуч, потім CSV. Завантажиться ZIP, розпаковувати його не треба.</li></ol></details>

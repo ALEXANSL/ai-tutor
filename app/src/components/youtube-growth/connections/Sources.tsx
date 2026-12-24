@@ -51,9 +51,9 @@ export function Sources({ connection, when, onChanged }: { connection: Connectio
     </section>
     {GROWTH_FLAGS.imports && <StudioFiles kind={connection.kind} canManage={connection.canManage} when={when} />}
     <section className={card}>
-      <h2 className="mb-2 text-lg font-bold">Поки недоступно</h2>
+      <h2 className="mb-2 text-lg font-bold">Що ще варто знати</h2>
       <ul className="grid list-disc gap-2 pl-5 text-sm">
-        <li><b>Покази й CTR обкладинок наживо.</b> Перевіряємо, чи Google віддає їх застосунку. Поки дивись у YouTube Studio{GROWTH_FLAGS.imports && " або додай файл звідти"}.</li>
+        <li><b>Покази й CTR обкладинок наживо.</b> Якщо Google їх віддає, вони є в «Огляді» для всього каналу. Для окремих відео дивись у YouTube Studio{GROWTH_FLAGS.imports && " або додай файл звідти"}.</li>
         {!GROWTH_FLAGS.imports && <li><b>Файли зі Studio.</b> Запасний шлях, наступний етап.</li>}
       </ul>
     </section>

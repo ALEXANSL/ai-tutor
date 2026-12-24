@@ -22,12 +22,14 @@ const BASIC = ["views", "estimatedMinutesWatched", "averageViewDuration", "avera
 const period = { from: "2026-12-01", to: "2026-12-07" };
 const lesson = { kind: "kids", jobId: "11111111-1111-4111-8111-111111111111", title: "Піраміди", group: "Історія", language: "uk" };
 const catalog = { lessons: new Map([[lesson.jobId, { ...lesson, type: "lesson" }]]), videos: new Map([["TEST0000001", { ...lesson, videoId: "TEST0000001", type: "short", format: "short" }], ["TEST0000002", { ...lesson, videoId: "TEST0000002", type: "lesson", format: "long" }]]) };
-const google = { videos: 3, lastDay: "2026-12-31", fail: "" as string, data: 200, slow: false };
+const google = { videos: 3, lastDay: "2026-12-31", fail: "" as string, data: 200, slow: false, reach: true };
 let asked: URL[] = [];
 const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
   const url = new URL(input), q = url.searchParams; asked.push(url);
   if (google.slow) return new Promise<Response>((_, no) => init!.signal!.addEventListener("abort", () => no(init!.signal!.reason)));
   if (url.pathname.endsWith("/videos")) return Response.json({ items: q.get("id")!.split(",").map((id, i) => ({ id, snippet: { title: `Відео ${id}`, publishedAt: "2026-11-01T10:00:00Z", channelId: i === 2 ? "UC" + "z".repeat(22) : "UC" + "k".repeat(22) }, contentDetails: { duration: "PT2M" } })) }, { status: google.data });
+  if (q.get("metrics")!.startsWith("videoThumbnail")) return !google.reach ? Response.json({ error: { errors: [{ reason: "badRequest" }] } }, { status: 400 })
+    : google.fail === "reach" ? Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 }) : Response.json({ columnHeaders: q.get("metrics")!.split(",").map(name => ({ name })), rows: [[1200, 4.5]] });
   const dimension = q.get("dimensions"), key = dimension ?? "summary";
   if (google.fail === key) return Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 });
   const rows = dimension === "day" ? listDays({ from: q.get("startDate")!, to: q.get("endDate")! }).filter(d => d <= google.lastDay).map(d => [d, 2, 3, 1, 1, 0, 0])
@@ -37,23 +39,23 @@ const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
 }) as unknown as typeof fetch;
 
 beforeEach(() => {
-  asked = []; Object.assign(google, { videos: 3, lastDay: "2026-12-31", fail: "", data: 200, slow: false });
+  asked = []; Object.assign(google, { videos: 3, lastDay: "2026-12-31", fail: "", data: 200, slow: false, reach: true });
   f.session = { kind: "user", role: "parent", familyId: "F1", appUserId: "U1" };
   f.catalog.mockReset().mockResolvedValue(catalog);
   f.still.mockReset().mockResolvedValue(undefined);
   f.open.mockReset().mockImplementation(async (_f: string, kind: string) => ({ channel: channel(kind), version: "v", accessToken: "ACCESS" }));
-  vi.stubGlobal("fetch", fetchImpl); vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubGlobal("fetch", fetchImpl); vi.spyOn(console, "error").mockImplementation(() => undefined); vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 const get = (kind: string, query = "from=2026-12-01&to=2026-12-07") => GET(new NextRequest(`https://app.test/x?${query}`), { params: Promise.resolve({ kind }) });
 const analytics = () => asked.filter(u => u.hostname.startsWith("youtubeanalytics"));
-const states = (o: Overview) => Object.fromEntries(Object.entries(o.sections).map(([k, s]) => [k, s.state]));
+const states = (o: Overview) => Object.fromEntries(Object.entries(o.sections).map(([k, s]) => [k, s?.state ?? null]));
 
 describe("overview", () => {
-  it("answers one channel within five and four requests, never stored on the way (Q28)", async () => {
+  it("answers one channel within six and four requests, never stored on the way (Q28)", async () => {
     google.videos = 200;
     const res = await get("kids"), body = await res.json();
     expect(res.status).toBe(200); expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(analytics()).toHaveLength(5); expect(asked).toHaveLength(9);
+    expect(analytics()).toHaveLength(6); expect(asked).toHaveLength(10);
     expect(vi.mocked(fetchImpl).mock.calls.every(c => c[1]?.cache === "no-store")).toBe(true);
     expect(body.data).toMatchObject({ kind: "kids", channelId: channel("kids").channelId, period });
     expect(body.data.sections.videos.report.rowScope).toBe("top");
@@ -63,7 +65,7 @@ describe("overview", () => {
     google.lastDay = "2026-12-31";
     const long = { from: addDays(period.to, -89), to: period.to };
     const { data } = await readOverview("F1", "kids", long, fetchImpl);
-    expect(states(data)).toEqual({ summary: "ok", previous: "ok", days: "ok", videos: "ok", traffic: "ok" });
+    expect(states(data)).toEqual({ summary: "ok", previous: "ok", days: "ok", videos: "ok", traffic: "ok", reach: "ok" });
     expect(analytics()[0]!.searchParams.get("startDate")).toBe(addDays(long.from, -90));
   });
   it("marks late days as missing and the totals as partial (Q09)", async () => {
@@ -79,6 +81,15 @@ describe("overview", () => {
     expect(states(data)).toMatchObject({ traffic: "failed", summary: "ok", videos: "ok" });
     expect(data.sections.traffic).toMatchObject({ error: { code: "quota_exceeded" } });
   });
+  it("shows the rest when Google gives no thumbnails, and logs that without a number", async () => {
+    google.reach = false;
+    expect(states((await readOverview("F1", "kids", period, fetchImpl)).data)).toMatchObject({ reach: null, summary: "ok" });
+    google.reach = true;
+    expect(states((await readOverview("F1", "adult", period, fetchImpl)).data)).toMatchObject({ reach: "ok" });
+    expect(vi.mocked(console.warn).mock.calls).toEqual([["youtube growth reach", { kind: "kids", given: false }], ["youtube growth reach", { kind: "adult", given: true }]]);
+    google.fail = "reach";
+    expect((await readOverview("F1", "kids", period, fetchImpl)).data.sections.reach).toMatchObject({ state: "failed", error: { code: "quota_exceeded" } });
+  });
   it("keeps the numbers when titles fail, and takes no title from another channel", async () => {
     const good = await readOverview("F1", "kids", period, fetchImpl);
     expect(good.data.cards.map(c => [c.videoId, c.format])).toEqual([["TEST0000001", "short"], ["TEST0000002", "long"]]);
@@ -88,7 +99,7 @@ describe("overview", () => {
   });
   it("reads a panel opened twice at once only once, and again the next time", async () => {
     const [a, b] = await Promise.all([readOverview("F1", "kids", period, fetchImpl), readOverview("F1", "kids", period, fetchImpl)]);
-    expect(a).toBe(b); expect(analytics()).toHaveLength(5);
+    expect(a).toBe(b); expect(analytics()).toHaveLength(6);
     await Promise.all([readOverview("F1", "kids", period, fetchImpl), readOverview("F2", "kids", period, fetchImpl), readOverview("F1", "adult", period, fetchImpl)]);
     expect(f.open).toHaveBeenCalledTimes(4);
   });

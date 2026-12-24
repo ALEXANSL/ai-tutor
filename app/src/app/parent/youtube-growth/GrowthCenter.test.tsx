@@ -49,6 +49,20 @@ describe("Q08: one channel never shows another one's numbers", () => {
   });
 });
 
+it("shows impressions, and CTR only when its scale is beyond doubt", async () => {
+  const reach = (ctr: number) => ({ state: "ok", report: { profile: "summary", columns: [{ metric: "impressions", unit: "count" }, { metric: "impressionsCtr", unit: "percent" }], rows: [{ cells: [{ quality: "available", value: 1200 }, { quality: "available", value: ctr }] }] } });
+  for (const [query, ctr, text] of [["", 4.5, "CTR обкладинок: 4,5 %"], ["kind=adult", 0.045, "CTR дивись у YouTube Studio"]] as const) {
+    await show(query); const asked = waiting.at(-1)!, body = answer(asked.url);
+    Object.assign(body.data.sections, { reach: reach(ctr) }); await asked.reply(body);
+    expect(host.textContent).toContain("Покази обкладинок"); expect(host.textContent).toContain(text);
+  }
+  await show("kind=kids"); const lone = waiting.at(-1)!, partly = answer(lone.url);
+  Object.assign(partly.data.sections, { reach: reach(4.5), summary: partly.data.sections.previous }); await lone.reply(partly);
+  expect(host.textContent).toContain("Підсумок: немає даних"); expect(host.textContent).toContain("CTR обкладинок: 4,5 %");
+  await show("kind=adult"); await waiting.at(-1)!.reply(answer(waiting.at(-1)!.url));
+  expect(host.textContent).toContain("Google не віддає їх застосунку");
+});
+
 it("asks Google for nothing without a connection, and asks for the real state when a key dies", async () => {
   for (const state of ["off", "no_channel", "not_connected", "needs_auth", "wrong_channel"] as const) await show("", connection("kids", state));
   expect(waiting).toHaveLength(0);

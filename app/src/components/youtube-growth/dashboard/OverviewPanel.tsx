@@ -28,14 +28,15 @@ export function OverviewPanel({ data, view, channel, onMetric, fetchedAt }: { da
   const total = now && cellOf(now, now.rows[0], "views")?.value;
   return <div className="grid min-w-0 gap-4">
     {total === 0 && <Note title="За цей період переглядів не було">Це справжній нуль від YouTube, а не пропуск.</Note>}
-    {summary.state === "failed" ? <Failed section={summary} what="Підсумок" /> : <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
-      {CARDS.map(metric => {
+    {summary.state === "failed" && <Failed section={summary} what="Підсумок" />}
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
+      {summary.state === "ok" && CARDS.map(metric => {
         const value = cellOf(summary.report, summary.report.rows[0], metric)?.value ?? null, old = before ? cellOf(before, before.rows[0], metric)?.value ?? null : null;
         return <div key={metric} className={card}><dt className="text-[13px] font-bold text-p-muted">{METRIC_NAME[metric]}</dt><dd className="text-[26px] font-bold tabular-nums">{show(metric, value)}</dd>
           <dd className="text-[13px] text-p-muted">{value === null ? "Google не віддав цього числа." : refused ? WHY[refused] : old === null ? "попереднього періоду немає" : `попередні ${count} дн.: ${show(metric, old)}`}</dd></div>;
       })}
-      <div className={card}><dt className="text-[13px] font-bold text-p-muted">Покази й CTR обкладинок</dt><dd className="text-[26px] font-bold">—</dd><dd className="text-[13px] text-p-muted">Тут поки немає. Дивись у YouTube Studio.</dd></div>
-    </dl>}
+      <Reach section={data.sections.reach} />
+    </dl>
     <section className={`${card} grid gap-3`}>
       <div className="flex flex-wrap items-end justify-between gap-3"><h3 className="text-lg font-bold">{METRIC_NAME[view.metric]} за днями</h3>
         {onMetric && <Field label="Показник"><select className={field} value={view.metric} onChange={e => onMetric(e.target.value as View["metric"])}>
@@ -44,6 +45,19 @@ export function OverviewPanel({ data, view, channel, onMetric, fetchedAt }: { da
     </section>
     {traffic.state === "failed" ? <Failed section={traffic} what="Звідки приходять глядачі" /> : <Traffic report={traffic.report} />}
   </div>;
+}
+
+/**
+ * Google describes CTR as a percentage, but does not say whether 0.7 means 0.7 % or 70 %. Above 1 there is no doubt,
+ * so only such a value is shown until the numbers are compared with Studio.
+ */
+function Reach({ section }: { section: Overview["sections"]["reach"] }) {
+  const read = (metric: "impressions" | "impressionsCtr") => section?.state === "ok" ? cellOf(section.report, section.report.rows[0], metric)?.value ?? null : null;
+  const shown = read("impressions"), ctr = read("impressionsCtr"), unclear = ctr !== null && ctr > 0 && ctr <= 1;
+  if (shown === null) return <div className={card}><dt className="text-[13px] font-bold text-p-muted">Покази й CTR обкладинок</dt><dd className="text-[26px] font-bold">—</dd>
+    <dd className="text-[13px] text-p-muted">{section?.state === "failed" ? section.error.message : section ? "Google не віддав цих чисел за вибрані дні." : "Google не віддає їх застосунку. Дивись у YouTube Studio."}</dd></div>;
+  return <div className={card}><dt className="text-[13px] font-bold text-p-muted">{METRIC_NAME.impressions}</dt><dd className="text-[26px] font-bold tabular-nums">{show("impressions", shown)}</dd>
+    <dd className="text-[13px] text-p-muted">{ctr === null || unclear ? "CTR дивись у YouTube Studio." : `CTR обкладинок: ${show("impressionsCtr", ctr)}`}</dd></div>;
 }
 
 function Traffic({ report }: { report: Extract<Section, { state: "ok" }>["report"] }) {

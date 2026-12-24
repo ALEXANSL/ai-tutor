@@ -15,19 +15,21 @@ const sectionSchema = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("ok"), report: reportSchema }),
   z.strictObject({ state: z.literal("failed"), error: errorSchema }),
 ]);
-const SECTIONS = { summary: "summary", previous: "summary", days: "day", videos: "video", traffic: "traffic" } as const;
+const SECTIONS = { summary: "summary", previous: "summary", days: "day", videos: "video", traffic: "traffic", reach: "summary" } as const;
 
 /** One channel. Each part fails on its own, and nothing here belongs to the other channel. */
 export const overviewSchema = z.strictObject({
   kind: kindSchema, channelId: channelIdSchema, period: requestedPeriodSchema,
-  sections: z.strictObject({ summary: sectionSchema, previous: sectionSchema, days: sectionSchema, videos: sectionSchema, traffic: sectionSchema }),
+  sections: z.strictObject({ summary: sectionSchema, previous: sectionSchema, days: sectionSchema, videos: sectionSchema, traffic: sectionSchema,
+    /** Thumbnail impressions and CTR. Null when Google does not give them to us at all. */
+    reach: sectionSchema.nullable() }),
   cards: z.array(videoCardSchema).max(200),
   /** What the videos were made from. Null when our own catalogue could not be read, which is not "nothing is linked". */
   links: z.array(videoLinkSchema).max(200).nullable(),
 }).superRefine((o, ctx) => {
   for (const name of Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]) {
     const section = o.sections[name];
-    if (section.state !== "ok") continue;
+    if (section?.state !== "ok") continue;
     const { report } = section, issue = (message: string) => ctx.addIssue({ code: "custom", path: ["sections", name], message });
     if (report.kind !== o.kind || report.channelId !== o.channelId) issue("report of another channel");
     if (report.profile !== SECTIONS[name]) issue(`expected the ${SECTIONS[name]} profile`);
