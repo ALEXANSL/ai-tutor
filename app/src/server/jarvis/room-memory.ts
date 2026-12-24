@@ -1,20 +1,30 @@
 import "server-only";
 import type { EvidenceSource } from "@/components/parent/jarvis/EvidencePanel";
-import { displayTitle, type BrainstormSession } from "@/lib/brainstorm";
+import { currentDecisions, displayTitle, type BrainstormSession } from "@/lib/brainstorm";
 import { loadSession } from "@/server/brainstorm/service";
 import { readMemory, type MemoryRecord } from "./memory";
 
 /** Longer chains are reported as incomplete instead of being cut silently. */
 export const MAX_CASE_ROOMS = 10;
 
-type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text">;
+type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text"> & Partial<Pick<MemoryRecord, "revision" | "state">>;
 
 /**
- * What a discussion proves today. The AIs' summary is advice, never the owner's decision or an
- * approval request (docs/brainstorm/README.md), so real rooms yield no "decision" or "approval" yet.
+ * What a discussion proves today. Only the parent's own record is a decision. The AIs' summary is
+ * advice, never a decision or an approval request (docs/brainstorm/README.md).
  * The parent's comments have no matching kind in the read model and are left out rather than mislabelled.
  */
 function entries(room: BrainstormSession): Entry[] {
+  const decisions = (room.decisions ?? []).map((d): Entry => ({
+    fragmentId: `decision-${d.id}`, kind: "decision", author: "owner", at: d.withdrawnAt ?? d.at, text: d.text,
+    revision: d.withdrawnAt ? 2 : 1, state: d.withdrawnAt ? "withdrawn" : "current",
+  }));
+  // Accepted advice is shown once, as the decision.
+  const accepted = new Set(currentDecisions(room).map(d => JSON.stringify([d.from, d.text])));
+  return [...decisions, ...advice(room).filter(e => !accepted.has(JSON.stringify([`${room.id}-${e.fragmentId}`, e.text.trim()])))];
+}
+
+function advice(room: BrainstormSession): Entry[] {
   const { summary } = room;
   if (!summary) return [{ fragmentId: "question", kind: "question", author: "owner", at: room.createdAt, text: room.question }];
   // Renaming or archiving moves `updatedAt`, so the last AI turn dates the conclusion.
@@ -58,8 +68,8 @@ export async function roomMemory(familyId: string, room: BrainstormSession) {
     // A summary changes only with new rounds, so the round is the version of the source.
     const version = Math.max(1, r.round);
     return entries(r).map((entry): MemoryRecord => ({
-      ...scope, ...entry, roomId: r.id, sourceVersion: version, itemId: `${r.id}-${entry.fragmentId}`,
-      revision: version, channel: "text", final: true, state: "current",
+      revision: version, state: "current", ...scope, ...entry, roomId: r.id, sourceVersion: version,
+      itemId: `${r.id}-${entry.fragmentId}`, channel: "text", final: true,
     }));
   });
   const memory = readMemory({

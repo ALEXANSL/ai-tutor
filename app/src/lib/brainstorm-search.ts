@@ -1,10 +1,10 @@
-import type { BrainstormMessage, Summary } from "./brainstorm";
+import type { BrainstormMessage, OwnerDecision, Summary } from "./brainstorm";
 
 /** Search inside discussions: free, no AI and no index. Pure rules; reading lives in `server/brainstorm/search`. */
 
-export type FragmentKind = "comment" | "verdict" | "agreed" | "next" | "disagreement";
+export type FragmentKind = "decision" | "comment" | "verdict" | "agreed" | "next" | "disagreement";
 export const FRAGMENT_LABEL: Record<FragmentKind, string> = {
-  comment: "Твій коментар", verdict: "Висновок ШІ", agreed: "Домовленість ШІ", next: "Наступний крок", disagreement: "Розбіжність",
+  decision: "Твоє рішення", comment: "Твій коментар", verdict: "Висновок ШІ", agreed: "Домовленість ШІ", next: "Наступний крок", disagreement: "Розбіжність",
 };
 export interface Fragment { kind: FragmentKind; text: string; at?: string }
 
@@ -31,11 +31,12 @@ export function matchesText(texts: readonly (string | null | undefined)[], q: st
   return words.length ? words.every(test => test(hay)) : hay.includes(normalize(q).trim());
 }
 
-/** The parent's comments first (own words outweigh the AIs' advice), then the summary. */
-export function fragmentsOf(room: { summary?: Partial<Summary> | null; messages?: readonly BrainstormMessage[] | null }): Fragment[] {
+/** The parent's decisions and comments first (own words outweigh the AIs' advice), then the summary. */
+export function fragmentsOf(room: { summary?: Partial<Summary> | null; messages?: readonly BrainstormMessage[] | null; decisions?: readonly OwnerDecision[] | null }): Fragment[] {
   const { summary } = room;
   const list = (kind: FragmentKind, texts: readonly string[] | undefined): Fragment[] => (texts ?? []).map(text => ({ kind, text }));
   return [
+    ...(room.decisions ?? []).filter(d => !d.withdrawnAt).reverse().map((d): Fragment => ({ kind: "decision", text: d.text, at: d.at })),
     ...(room.messages ?? []).filter(m => m.speaker === "alex").reverse().map((m): Fragment => ({ kind: "comment", text: m.text, at: m.at })),
     ...list("verdict", summary?.verdict ? [summary.verdict] : []),
     ...list("agreed", summary?.agreed),

@@ -131,6 +131,18 @@ export interface BrainstormMessage {
   at: string;
 }
 
+/** JARVIS: what the parent decided himself. Never written by an AI; a cancelled one keeps its text and date. */
+export interface OwnerDecision {
+  id: string;
+  text: string;
+  at: string;
+  /** The memory record (an AI's advice) he accepted, when it was not his own wording. */
+  from?: string;
+  withdrawnAt?: string;
+}
+export const MAX_DECISIONS = 100;
+export const MAX_DECISION_LENGTH = 2000;
+
 export type BrainstormState = "running" | "paused" | "consensus" | "finished" | "stopped";
 
 export interface BrainstormSession {
@@ -168,6 +180,7 @@ export interface BrainstormSession {
   libraryIndex?: string;
   /** D-177: the task backlog published to the public repository (tasks only, never the discussion). */
   backlog?: { path: string; url: string; publishedAt: string };
+  decisions?: OwnerDecision[];
   /** D-178: cross-reviews of the PRs that implement the plan, newest last. */
   prReviews?: PrReview[];
   createdAt: string;
@@ -264,6 +277,29 @@ export function round6(n: number) {
   return Math.round(n * 1e6) / 1e6;
 }
 
+/** Repeating the same request (a lost answer, a double tap) changes nothing. */
+export function addDecision(s: BrainstormSession, d: Pick<OwnerDecision, "id" | "text" | "from">, now: string): BrainstormSession {
+  const decisions = s.decisions ?? [];
+  if (decisions.some(x => x.id === d.id || (d.from && x.from === d.from && x.text === d.text.trim() && !x.withdrawnAt))) return s;
+  if (decisions.length >= MAX_DECISIONS) throw new Error(`У цьому обговоренні вже ${MAX_DECISIONS} рішень. Почніть нове на його основі.`);
+  return { ...s, decisions: [...decisions, { id: d.id, text: d.text.trim(), at: now, ...(d.from ? { from: d.from } : {}) }] };
+}
+
+export function withdrawDecision(s: BrainstormSession, id: string, now: string): BrainstormSession {
+  if (!s.decisions?.some(d => d.id === id)) throw new Error("Рішення не знайдено.");
+  return { ...s, decisions: s.decisions.map(d => (d.id === id && !d.withdrawnAt ? { ...d, withdrawnAt: now } : d)) };
+}
+
+export function currentDecisions(s: Pick<BrainstormSession, "decisions">) {
+  return (s.decisions ?? []).filter(d => !d.withdrawnAt);
+}
+
+/** The AIs must build on what is already decided instead of reopening it. */
+function decisionsContext(s: Pick<BrainstormSession, "decisions">) {
+  const list = currentDecisions(s);
+  return list.length ? `Чинні рішення Алекса (це вже вирішено, спирайся на них; якщо бачиш серйозний ризик, назви його окремо):\n${list.map(d => `- ${d.text}`).join("\n")}` : "";
+}
+
 /** The discussion so far, as plain text for the next prompt. */
 export function transcript(s: Pick<BrainstormSession, "messages">) {
   return s.messages
@@ -298,6 +334,7 @@ export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
     `Ти — ${AGENT_LABEL[agent]}. Інші учасники: ${others}.`,
     `Питання Алекса:\n${s.question}`,
     basedOnContext(s),
+    decisionsContext(s),
     materialsBlock(s.attachments, s.libraryIndex),
     history ? `Обговорення досі:\n\n${history}` : "",
     stage,
@@ -312,7 +349,7 @@ function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
 
 export function summaryPrompt(s: BrainstormSession) {
   const materials = materialsBlock(s.attachments, s.libraryIndex);
-  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${currentDecisions(s).length ? `${decisionsContext(s)}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {
@@ -355,6 +392,8 @@ export function sessionMarkdown(s: BrainstormSession) {
     s.question,
     "",
   ];
+  const decided = currentDecisions(s);
+  if (decided.length) lines.push("## Рішення Алекса", "", ...decided.map(d => `- ${d.text}`), "");
   if (s.summary) {
     const list = (title: string, items: string[]) => (items.length ? [`### ${title}`, "", ...items.map(x => `- ${x}`), ""] : []);
     lines.push("## Підсумок", "", s.summary.verdict, "", ...list("З чим погодились усі", s.summary.agreed),

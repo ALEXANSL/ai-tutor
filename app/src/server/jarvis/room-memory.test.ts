@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const loadSession = vi.hoisted(() => vi.fn());
 vi.mock("@/server/brainstorm/service", () => ({ loadSession }));
-import { newSession, type BrainstormSession } from "@/lib/brainstorm";
+import { addDecision, newSession, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
 import { MAX_CASE_ROOMS, roomMemory } from "./room-memory";
 
 // Synthetic discussions only.
@@ -70,4 +70,20 @@ it("stops on a loop and reports a chain that is too long", async () => {
   const { sources } = await roomMemory("family", chain.at(-1)!);
   expect(sources).toHaveLength(MAX_CASE_ROOMS + 1);
   expect(sources.at(-1)!.state).toBe("unavailable");
+});
+
+it("shows the parent's decision instead of the advice he accepted, until he cancels it", async () => {
+  const id = uuid(99);
+  const decided = addDecision(room(1), { id, text: " Висновок 1 ", from: `${uuid(1)}-1-verdict-01` }, "2026-12-20T10:00:00Z");
+  const { memory } = await roomMemory("family", decided);
+  expect(memory.items[0]).toMatchObject({ kind: "decision", author: "owner", text: "Висновок 1", itemId: `${uuid(1)}-decision-${id}` });
+  expect(memory.items.filter(i => i.text === "Висновок 1")).toHaveLength(1);
+  const cancelled = await roomMemory("family", withdrawDecision(decided, id, "2026-12-21T10:00:00Z"));
+  expect(cancelled.memory.items.filter(i => i.text === "Висновок 1").map(i => i.kind)).toEqual(["proposal"]);
+  expect(cancelled.memory.unavailable).toBe(0);
+});
+it("keeps a decision from an earlier discussion in the continued case", async () => {
+  put("family", addDecision(room(1), { id: uuid(99), text: "Без реклами" }, "2026-12-20T10:00:00Z"));
+  const { memory } = await roomMemory("family", room(2, after(1)));
+  expect(memory.items.find(i => i.kind === "decision")).toMatchObject({ text: "Без реклами", roomId: uuid(1) });
 });
