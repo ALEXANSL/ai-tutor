@@ -252,7 +252,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
       return { round, speaker: agent, text: result.message.trim(), position: result.position.trim(), agree: result.agree, consensus: result.agree ? result.consensus.trim() : "", replies: round > 1 ? result.replies.filter(r => r.point.trim()) : [], model, costUsd, at: at() };
     } catch (e) {
       console.error(`brainstorm ${agent} failed`, e);
-      return { round, speaker: agent, text: "", error: e instanceof Error ? e.message.slice(0, 200) : "помилка", at: at() };
+      return { round, speaker: agent, text: "", error: e instanceof Error ? `${e.message.slice(0, 200)}${e instanceof ProviderError && e.status === 402 ? " (402)" : ""}` : "помилка", at: at() };
     }
   }));
   const cost = turns.reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
