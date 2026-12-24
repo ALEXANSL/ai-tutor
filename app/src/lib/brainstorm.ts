@@ -1,3 +1,4 @@
+import type { DeferredIdea } from "./deferred-ideas";
 import { z } from "zod";
 import { matchesText } from "@/lib/brainstorm-search";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
@@ -178,6 +179,8 @@ export interface BrainstormSession {
   devPlan?: DevPlan;
   /** One answer per plan version, oldest first. */
   planAnswers?: PlanAnswer[];
+  /** JARVIS: ideas the parent put off until a day. */
+  ideas?: DeferredIdea[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
   title?: string;
   topic?: Topic;

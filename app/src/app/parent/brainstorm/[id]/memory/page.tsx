@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CaseMemory } from "@/components/parent/jarvis/CaseMemory";
+import { DeferredIdeas } from "@/components/parent/jarvis/DeferredIdeas";
 import type { EvidenceView } from "@/components/parent/jarvis/EvidencePanel";
+import { localDate } from "@/lib/ai-news";
 import { displayTitle } from "@/lib/brainstorm";
+import { openIdeas } from "@/lib/deferred-ideas";
 import { requireParentAccess } from "@/server/auth/guards";
 import { loadSession } from "@/server/brainstorm/service";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
@@ -32,6 +35,7 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
         Висновки, домовленості ШІ та розбіжності з цього обговорення й тих, які воно продовжує. Висновки ШІ — це поради, доки ти не прийняв їх як рішення. Твої коментарі поки видно лише в самому обговоренні.
       </p>
       <CaseMemory sessionId={id} view={view} timeZone={timeZone} />
+      {room && <DeferredIdeas sessionId={id} ideas={openIdeas(room)} today={localDate(new Date(), timeZone)} />}
     </>
   );
 }

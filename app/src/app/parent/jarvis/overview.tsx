@@ -3,6 +3,7 @@ import type { BudgetSnapshot } from "@/server/ai/store";
 import { allowance, type priorities } from "@/lib/jarvis";
 import { RoomFocus } from "../RoomFocus";
 import { displayTitle, type BrainstormState } from "@/lib/brainstorm";
+import { dayLabel, type WaitingItem } from "@/lib/deferred-ideas";
 import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
 import { Panel, parentButton, parentInput } from "../ui";
 
@@ -10,13 +11,27 @@ import { Panel, parentButton, parentInput } from "../ui";
 const link = "inline-flex min-h-12 items-center font-bold text-p-primary";
 const dollars = (n: number) => new Intl.NumberFormat("uk-UA", { style: "currency", currency: "USD" }).format(n);
 
-export function JarvisOverview({ rooms, budget }: {
+const SHOWN = 5;
+
+export function JarvisOverview({ rooms, budget, waiting }: {
+  waiting: WaitingItem[] | null;
   rooms: ReturnType<typeof priorities> | null;
   budget: Pick<BudgetSnapshot, "spentUsd" | "limitUsd" | "month"> | null;
 }) {
   const meter = budget && allowance(budget.spentUsd, budget.limitUsd);
   return <>
     <RoomFocus />
+    {/* Quiet when nothing waits; a failed read is never shown as "nothing waits". */}
+    {!waiting && <Panel title="Чекає на тебе"><p role="alert">Не вдалося прочитати, що чекає на твою відповідь. Онови сторінку.</p></Panel>}
+    {waiting && waiting.length > 0 && <Panel title={`Чекає на тебе: ${waiting.length}`}>
+      {waiting.slice(0, SHOWN).map(w => <Link key={w.key} href={`/parent/brainstorm/${w.roomId}/memory${w.kind === "idea" ? "#later" : ""}`}
+        className="block border-t border-p-line py-3 first-of-type:border-t-0 hover:text-p-primary">
+        <strong className="line-clamp-2 wrap-anywhere">{w.text || "План розробки"}</strong>
+        {w.reason && <span className="line-clamp-2 text-sm wrap-anywhere">Чому відкладено: {w.reason}</span>}
+        <span className="block text-sm text-p-muted wrap-anywhere">{w.kind === "plan" ? "План на погодження" : "Час повернутися до ідеї"} · {dayLabel(w.since)} · {w.room}</span>
+      </Link>)}
+      {waiting.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} найновіших. Решта з’явиться, коли відповіси на ці.</p>}
+    </Panel>}
     <div id="jarvis" className="grid gap-x-5 lg:grid-cols-3">
       <div className="lg:col-span-2">
         <Panel title="Продовжити обговорення">

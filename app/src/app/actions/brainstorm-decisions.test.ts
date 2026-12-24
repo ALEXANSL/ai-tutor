@@ -8,7 +8,7 @@ vi.mock("@/server/brainstorm/materials", () => ({}));
 vi.mock("@/server/brainstorm/pr-review", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({}));
 import { newSession, type DevPlan } from "@/lib/brainstorm";
-import { answerPlanAction, recordDecisionAction, setAutoReviewAction, withdrawDecisionAction } from "./brainstorm";
+import { addIdeaAction, answerPlanAction, recordDecisionAction, setAutoReviewAction, updateIdeaAction, withdrawDecisionAction } from "./brainstorm";
 
 const room = "00000000-0000-4000-8000-000000000001", id = "00000000-0000-4000-8000-000000000002";
 beforeEach(() => { m.guard.mockReset().mockResolvedValue({ familyId: "family" }); m.change.mockReset().mockResolvedValue({}); });
@@ -68,4 +68,18 @@ it("keeps the answer when automatic review is switched", async () => {
   const planAnswers = [{ plan: createdAt, goal: "Мета", status: "approved" as const, at: createdAt }];
   const next = m.change.mock.calls[0]![2]({ ...newSession(room, "Питання?", 3, createdAt), devPlan, planAnswers });
   expect(next).toMatchObject({ planAnswers, devPlan: { createdAt, autoReview: false } });
+});
+it("lets only the parent put an idea off, with a real calendar day", async () => {
+  const idea = { id, text: "Нічний режим", due: "2027-01-10" };
+  expect(await addIdeaAction(room, idea)).toEqual({ status: "ok" });
+  expect(await updateIdeaAction(room, id, "2027-01-17")).toEqual({ status: "ok" });
+  expect(await updateIdeaAction(room, id)).toEqual({ status: "ok" });
+  expect(m.change.mock.calls.every(([familyId, sessionId]) => familyId === "family" && sessionId === room)).toBe(true);
+  m.change.mockClear();
+  expect((await addIdeaAction(room, { ...idea, due: "2027-02-31" })).status).toBe("error");
+  expect((await updateIdeaAction(room, id, "завтра")).status).toBe("error");
+  m.guard.mockRejectedValue(new Error("denied"));
+  await expect(addIdeaAction(room, idea)).rejects.toThrow("denied");
+  await expect(updateIdeaAction(room, id)).rejects.toThrow("denied");
+  expect(m.change).not.toHaveBeenCalled();
 });

@@ -11,6 +11,7 @@ import { loadParentSettings } from "@/server/persona/service";
 import { listSchoolEntries } from "@/server/eschool/store";
 import { getBudget } from "@/server/ai/store";
 import { overviewRooms } from "@/server/jarvis/rooms";
+import { waitingForParent } from "@/server/jarvis/waiting";
 import { priorities } from "@/lib/jarvis";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
@@ -31,7 +32,7 @@ export default async function ParentDashboard() {
   // D-182: lessons placed in a course of their own before the fix move to their subject (in the background).
   after(() => tidyChildContentSoon(familyId));
   const scope = forFamily(familyId);
-  const [{ count: unread }, { data: child }, settings, access, homework, budget, rooms, studio] = await Promise.all([
+  const [{ count: unread }, { data: child }, settings, access, homework, budget, rooms, studio, waiting] = await Promise.all([
     scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     scope.select("child_profile", "nickname, tutor_name").limit(1).maybeSingle<Pick<ChildProfileRow, "nickname" | "tutor_name">>(),
     loadParentSettings(scope),
@@ -40,6 +41,7 @@ export default async function ParentDashboard() {
     getBudget(familyId).catch(() => null),
     overviewRooms(familyId).then(priorities).catch(() => null),
     studioCatalog(familyId, { q: "", subject: "", page: 0 }).catch(() => null),
+    waitingForParent(familyId).catch(() => null),
   ]);
   // Read-only: the overview never wakes or resumes Studio work.
   const requiresReview = (state: Parameters<typeof studioActive>[0]) => state === "ready" || state === "needs_changes";
@@ -83,7 +85,7 @@ export default async function ParentDashboard() {
       </PageTitle>
       {/* US-2.1 KP-2: the warning is shown in the cabinet, not only in "Мої книги". */}
       <FolderAccessBanner status={access} />
-      <JarvisOverview rooms={rooms} budget={budget} />
+      <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} />
 
       {/* Alex 2026-12-15 (D-199): the cabinet home is a set of section cards, like the subject
           tiles on the child's home — each with its colour, icon and the one thing that matters now. */}

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ guard: vi.fn(), load: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ notFound: () => { throw Error("not found"); }, useRouter: () => ({}) }));
-vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: vi.fn(), withdrawDecisionAction: vi.fn() }));
+vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: vi.fn(), withdrawDecisionAction: vi.fn(), answerPlanAction: vi.fn(), addIdeaAction: vi.fn(), updateIdeaAction: vi.fn() }));
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: m.guard }));
 vi.mock("@/server/brainstorm/service", () => ({ loadSession: m.load }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({}), getFamilyTimezone: async () => "Europe/Helsinki" }));
