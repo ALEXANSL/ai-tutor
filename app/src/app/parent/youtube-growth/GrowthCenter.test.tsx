@@ -56,7 +56,10 @@ it("shows impressions, and CTR only when its scale is beyond doubt", async () =>
     Object.assign(body.data.sections, { reach: reach(ctr) }); await asked.reply(body);
     expect(host.textContent).toContain("Покази обкладинок"); expect(host.textContent).toContain(text);
   }
-  await show("days=7"); await waiting.at(-1)!.reply(answer(waiting.at(-1)!.url));
+  await show("kind=kids"); const lone = waiting.at(-1)!, partly = answer(lone.url);
+  Object.assign(partly.data.sections, { reach: reach(4.5), summary: partly.data.sections.previous }); await lone.reply(partly);
+  expect(host.textContent).toContain("Підсумок: немає даних"); expect(host.textContent).toContain("CTR обкладинок: 4,5 %");
+  await show("kind=adult"); await waiting.at(-1)!.reply(answer(waiting.at(-1)!.url));
   expect(host.textContent).toContain("Google не віддає їх застосунку");
 });
 
