@@ -36,7 +36,7 @@ export function spokenGist(s: BrainstormSession): string {
 
 /** Usual price of one more round here; before the first round, the known range. */
 export function roundPrice(s: Pick<BrainstormSession, "round" | "costUsd">): [number, number] {
-  if (!s.round) return [0.1, 0.25];
+  if (!s.round || !s.costUsd) return [0.1, 0.25];
   const each = s.costUsd / s.round;
   return [each, each];
 }
