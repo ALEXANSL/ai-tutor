@@ -18,6 +18,8 @@ export interface Handoff {
   version: number;
   at?: string;
   pr?: number;
+  /** Accepted under the parent's standing permission, not by his own tap. */
+  byRule?: true;
   remark?: string;
   /** Why it cannot be handed over now. */
   blocked?: string;

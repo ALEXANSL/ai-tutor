@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { currentDecisions, planAnswer, type BrainstormSession, type DevOwner, type DevTask } from "@/lib/brainstorm";
 import { redactPublic, taskMarkdown } from "@/lib/brainstorm-materials";
+import { changeGrant, grantState, type Grant } from "@/lib/grant";
 import { OWNER_NAME, type Handoff, type HandoffPhase, type Handoffs } from "@/lib/handoff";
 import { privateWords } from "@/server/brainstorm/backlog";
 import { planEvidence, type PlanPr } from "@/server/brainstorm/pr-review";
@@ -42,7 +43,7 @@ function view(m: Marker, a: Assignment): Handoff {
   const phase = phaseOf(a);
   const revised = lastOf(a, "revise")?.command;
   const remark = revised?.kind === "revise" && revised.reason !== WITHDRAWN && phase !== "verified" ? revised.reason : undefined;
-  return { ...m, phase, version: a.version, at: a.events.at(-1)?.at, pr: a.state.pr, remark };
+  return { ...m, phase, version: a.version, at: a.events.at(-1)?.at, pr: a.state.pr, remark, ...(phase === "verified" && lastOf(a, "verify")?.actor === "jarvis" ? { byRule: true as const } : {}) };
 }
 
 /** Every task of the current plan, and the ones still out under an earlier version of it. */
@@ -160,6 +161,15 @@ export const withdraw = (familyId: string, sessionId: string, seen: Seen) =>
 export const returnWork = (familyId: string, sessionId: string, seen: Seen, remark: string) =>
   answer(familyId, sessionId, seen, ["review"], a => [{ kind: "revise", instruction: a.state.instruction, reason: remark }]);
 
+/** The parent disagrees with a result accepted by his rule: the rule stops first, then the task goes back. */
+export async function undoAccepted(familyId: string, sessionId: string, seen: Seen, remark: string) {
+  await change(familyId, sessionId, s => changeGrant(s, { kind: "pause" }, null, new Date()));
+  await answer(familyId, sessionId, seen, ["verified"], a => {
+    if (lastOf(a, "verify")?.actor !== "jarvis") throw stale();
+    return [{ kind: "revise", instruction: a.state.instruction, reason: remark }];
+  });
+}
+
 /** Accepting the work merges and publishes nothing. */
 export const acceptWork = (familyId: string, sessionId: string, seen: Seen) =>
   answer(familyId, sessionId, seen, ["review"], () => [{ kind: "verify" }]);
@@ -197,11 +207,51 @@ export async function checkResults(familyId: string, sessionId: string, fetchImp
   return found;
 }
 
-const CHUNK = 100;
-export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null }
+/** Merged into main, the newest work on the task, and approved by all three AIs at exactly this commit. */
+function sound(s: BrainstormSession, prs: PlanPr[], h: Handoff) {
+  const pr = prs.find(p => p.number === h.pr && p.taskId === h.task);
+  if (!pr?.merged || prs.some(p => p.taskId === h.task && p.number > pr.number)) return false;
+  const review = s.prReviews?.find(r => r.pr === pr.number && r.sha === pr.sha);
+  return review?.state === "done" && review.verdict === "approve" && !review.missed?.length;
+}
 
-/** Results to look at, and tasks still out though their plan was changed or lost its approval. Read-only. */
-export async function tasksForParent(familyId: string, rooms: readonly OutRoom[]) {
+/**
+ * Accepts results the parent has allowed to accept without asking; anything unusual is left to him.
+ * The right is checked and the use counted in one write right before accepting, so a revoked, paused,
+ * expired or spent right stops what was already on its way. Merges, publishes and spends nothing.
+ */
+export async function acceptByRule(familyId: string, sessionId: string, fetchImpl?: typeof fetch) {
+  const s = await loadSession(familyId, sessionId);
+  if (!s?.acceptGrant || s.acceptGrant.paused || s.private || planAnswer(s)?.status !== "approved") return 0;
+  const ready = (await read(familyId, s)).current.filter(h => h.phase === "review" && s.acceptGrant!.owners.includes(h.owner));
+  if (!ready.length) return 0;
+  const prs = await planEvidence(s, fetchImpl);
+  let accepted = 0;
+  for (const h of ready.filter(x => sound(s, prs, x))) {
+    const id = handoffId(s.id, h.plan, h.task), use = `${id}#${h.version}`;
+    let allowed = false;
+    await change(familyId, sessionId, cur => {
+      const g = cur.acceptGrant;
+      const state = g && grantState(g, new Date());
+      // Counted before a break: finishing it is the same use, not a new one.
+      const counted = g?.used.includes(use) ?? false;
+      allowed = Boolean(g && (state === "active" || (state === "spent" && counted)) && g.owners.includes(h.owner)
+        && !cur.private && cur.devPlan?.createdAt === h.plan && planAnswer(cur)?.status === "approved");
+      return allowed && !counted ? { ...cur, acceptGrant: { ...g!, used: [...g!.used, use] } } : cur;
+    });
+    if (!allowed) continue;
+    const r = await applyAssignment(storeOf(familyId, s, h), "jarvis", { kind: "verify", expected: h.version, requestId: stableId(id, "rule", h.version) });
+    if (r.status === "applied") accepted++;
+  }
+  return accepted;
+}
+
+const CHUNK = 100;
+const DONE_DAYS = 7;
+export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null; grant?: Grant | null }
+
+/** Results to look at, tasks still out though their plan was changed or lost its approval, and what was lately accepted by the parent's rule. Read-only. */
+export async function tasksForParent(familyId: string, rooms: readonly OutRoom[], now = new Date()) {
   const marks = rooms.flatMap(room => (room.handoffs ?? []).map(mark => ({ room, mark, id: handoffId(room.id, mark.plan, mark.task) })));
   const logs = new Map<string, unknown>();
   for (let i = 0; i < marks.length; i += CHUNK) {
@@ -213,10 +263,18 @@ export async function tasksForParent(familyId: string, rooms: readonly OutRoom[]
   const found = await Promise.all(marks.map(async ({ room, mark, id }) => {
     const h = view(mark, await readAssignment({ read: async () => logs.get(id) ?? null, commit: async () => false }));
     const allowed = room.approved && room.plan === mark.plan;
-    const kind = !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const : h.phase === "review" ? "result" as const : null;
+    const lately = h.byRule && h.at && now.getTime() - Date.parse(h.at) < DONE_DAYS * 86_400_000;
+    const kind = lately ? "done" as const : !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const : h.phase === "review" ? "result" as const : null;
     return kind && h.at ? { key: id, roomId: room.id, kind, text: `${h.task}. ${h.title}`, at: h.at } : null;
   }));
-  return found.filter(x => x !== null);
+  const all = found.filter(x => x !== null);
+  // "With an overview": one line for the discussion instead of one for every task.
+  const digests = rooms.filter(r => r.grant?.mode === "digest").flatMap(r => {
+    const done = all.filter(x => x.kind === "done" && x.roomId === r.id);
+    return done.length > 1 ? [{ ...done[0]!, key: `${r.id}-done`, text: `Прийнято завдань: ${done.length}`, at: done.map(x => x.at).sort().at(-1)!, of: done }] : [];
+  });
+  const folded = new Set(digests.flatMap(d => d.of));
+  return [...all.filter(x => !folded.has(x)), ...digests.map(({ of: _of, ...d }) => d)];
 }
 
 /** The logs belong to the discussion: deleting it deletes them too. */

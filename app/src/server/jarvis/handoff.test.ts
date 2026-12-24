@@ -25,7 +25,8 @@ vi.mock("./assignment", async load => ({
     },
   }),
 }));
-import { acceptWork, checkResults, handOver, handoffs, returnWork, tasksForParent, withdraw } from "./handoff";
+import { changeGrant } from "@/lib/grant";
+import { acceptByRule, acceptWork, checkResults, handOver, handoffs, returnWork, tasksForParent, undoAccepted, withdraw } from "./handoff";
 
 const id = "00000000-0000-4000-8000-000000000001", V1 = "2026-12-20T10:00:00.000Z", V2 = "2026-12-21T10:00:00.000Z";
 const task = (n: string, owner: "claude" | "codex", dependsOn: string[] = []) => ({ id: n, title: `Крок ${n}`, owner, why: "Бо Оля просила", area: ["app/x"], dependsOn, acceptance: ["є тест"] });
@@ -152,4 +153,102 @@ it("tells the parent about a result, and about a task that lost its approval", a
   expect(await ask({ approved: false })).toEqual([]);
   m.fail = true;
   await expect(ask()).rejects.toThrow("журнал");
+});
+
+const terms = { mode: "report", owners: ["codex"], days: 30, max: 5 } as const;
+const give = (o: object = {}) => { m.room = changeGrant(room(), { kind: "grant", terms: { ...terms, owners: ["codex"], ...o } }, room().acceptGrant?.at ?? null, new Date()); };
+const review = (o: object = {}) => ({ pr: 7, sha: "s", title: "", taskId: "T1", state: "done", reviews: [], verdict: "approve", costUsd: 0, at: V1, ...o });
+const merged = (o: object = {}) => pr({ sha: "s", merged: true, ...o });
+/** T1 has a merged result that all three AIs approved. */
+async function ready() {
+  await handOver("fam", id, await seen());
+  m.prs = [merged()];
+  await checkResults("fam", id);
+  m.room = { ...room(), prReviews: [review()] };
+}
+it("accepts a sound result once under the parent's permission, and says so in the log", async () => {
+  await ready();
+  expect(await acceptByRule("fam", id)).toBe(0);
+  give();
+  expect((await Promise.all([acceptByRule("fam", id), acceptByRule("fam", id)])).reduce((a, b) => a + b)).toBe(1);
+  expect(await acceptByRule("fam", id)).toBe(0);
+  expect(await state()).toMatchObject({ phase: "verified", byRule: true });
+  expect(room().acceptGrant!.used).toHaveLength(1);
+  expect((await state("T2"))).toMatchObject({ phase: "none", blocked: undefined });
+});
+it("does not mark the parent's own acceptance as done by itself", async () => {
+  await ready();
+  await acceptWork("fam", id, await seen());
+  expect((await state()).byRule).toBeUndefined();
+  await expect(undoAccepted("fam", id, await seen(), "Не те")).rejects.toThrow("Стан завдання");
+});
+it("leaves anything unusual to the parent", async () => {
+  await ready();
+  give();
+  for (const [prs, reviews] of [
+    [[merged({ merged: false })], [review()]], [[merged({ sha: "new" })], [review()]], [[merged(), merged({ number: 8 })], [review()]], [[], [review()]],
+    [[merged()], []], [[merged()], [review({ verdict: "changes" })]], [[merged()], [review({ missed: ["gemini"] })]], [[merged()], [review({ state: "running" })]],
+  ]) {
+    m.prs = prs!;
+    m.room = { ...room(), prReviews: reviews };
+    expect(await acceptByRule("fam", id)).toBe(0);
+  }
+  expect((await state()).phase).toBe("review");
+  expect(room().acceptGrant!.used).toEqual([]);
+});
+it("a revoked, paused, expired or spent right, or another worker's, accepts nothing", async () => {
+  await ready();
+  give();
+  const g = room().acceptGrant!;
+  for (const acceptGrant of [undefined, { ...g, paused: true as const }, { ...g, until: V1 }, { ...g, used: ["a", "b", "c", "d", "e"] }, { ...g, owners: ["claude" as const] }]) {
+    m.room = { ...room(), acceptGrant };
+    expect(await acceptByRule("fam", id)).toBe(0);
+  }
+  m.room = { ...room(), acceptGrant: g, planAnswers: answered("returned") };
+  expect(await acceptByRule("fam", id)).toBe(0);
+  m.room = { ...room(), planAnswers: answered("approved"), private: true };
+  expect(await acceptByRule("fam", id)).toBe(0);
+});
+it("stops an acceptance already on its way when the right is revoked meanwhile", async () => {
+  await ready();
+  give();
+  const { planEvidence } = await import("@/server/brainstorm/pr-review");
+  expect(await planEvidence(room())).toHaveLength(1);
+  // Revoked while GitHub was being read.
+  const prs = m.prs;
+  Object.defineProperty(m, "prs", { configurable: true, get() { m.room = changeGrant(room(), { kind: "revoke" }, null, new Date()); return prs; } });
+  try { expect(await acceptByRule("fam", id)).toBe(0); }
+  finally { Object.defineProperty(m, "prs", { configurable: true, writable: true, value: [] }); }
+  expect((await state()).phase).toBe("review");
+});
+it("finishes a counted acceptance after a break without counting it twice", async () => {
+  await ready();
+  give({ max: 5 });
+  const { handoffId } = await import("./handoff");
+  const use = `${handoffId(id, V1, "T1")}#${(await seen()).version}`;
+  m.room = { ...room(), acceptGrant: { ...room().acceptGrant!, max: 1, used: [use] } };
+  expect(await acceptByRule("fam", id)).toBe(1);
+  expect(room().acceptGrant!.used).toEqual([use]);
+});
+it("pauses the rule when the parent returns what it accepted", async () => {
+  await ready();
+  give();
+  await acceptByRule("fam", id);
+  await undoAccepted("fam", id, await seen(), "Зламано меню");
+  expect(await state()).toMatchObject({ phase: "assigned", remark: "Зламано меню" });
+  expect(room().acceptGrant!.paused).toBe(true);
+});
+it("shows what was accepted by the rule for a week, in one line for an overview", async () => {
+  await ready();
+  give();
+  await acceptByRule("fam", id);
+  const ask = (mode: "report" | "digest", now?: Date, tasks = ["T1"]) => tasksForParent("fam", [{ id, plan: V1, approved: true, grant: { ...room().acceptGrant!, mode }, handoffs: tasks.map(t => ({ plan: V1, task: t, title: `Крок ${t}`, owner: "codex" as const })) }], now);
+  expect(await ask("report")).toMatchObject([{ kind: "done", text: "T1. Крок T1" }]);
+  const { handoffId } = await import("./handoff");
+  m.rows.set(`fam/${handoffId(id, V1, "T2")}`, m.rows.get(`fam/${handoffId(id, V1, "T1")}`));
+  expect(await ask("report", undefined, ["T1", "T2"])).toHaveLength(2);
+  const digest = await ask("digest", undefined, ["T1", "T2"]);
+  expect(digest).toMatchObject([{ kind: "done", text: "Прийнято завдань: 2" }]);
+  expect(digest[0]).not.toHaveProperty("of");
+  expect(await ask("report", new Date(Date.now() + 8 * 86_400_000))).toEqual([]);
 });

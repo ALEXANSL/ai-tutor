@@ -136,7 +136,7 @@ export async function linkDiscussionAction(sessionId: string, earlierId: string 
 export async function setPrivateAction(sessionId: string, on: boolean): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success || typeof on !== "boolean") return { status: "error", message: "Невідоме обговорення." };
-  try { await change(familyId, sessionId, s => ({ ...s, private: on || undefined })); return { status: "ok" }; }
+  try { await change(familyId, sessionId, s => ({ ...s, private: on || undefined, ...(on ? { acceptGrant: undefined } : {}) })); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
 }
 
