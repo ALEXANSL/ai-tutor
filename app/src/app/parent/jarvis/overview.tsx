@@ -1,0 +1,53 @@
+import Link from "next/link";
+import type { BudgetSnapshot } from "@/server/ai/store";
+import { allowance, type priorities } from "@/lib/jarvis";
+import { RoomFocus } from "../RoomFocus";
+import { displayTitle, type BrainstormState } from "@/lib/brainstorm";
+import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
+import { Panel } from "../ui";
+
+
+const link = "inline-flex min-h-12 items-center font-bold text-p-primary";
+const dollars = (n: number) => new Intl.NumberFormat("uk-UA", { style: "currency", currency: "USD" }).format(n);
+
+export function JarvisOverview({ rooms, budget }: {
+  rooms: ReturnType<typeof priorities> | null;
+  budget: Pick<BudgetSnapshot, "spentUsd" | "limitUsd" | "month"> | null;
+}) {
+  const meter = budget && allowance(budget.spentUsd, budget.limitUsd);
+  return <>
+    <RoomFocus />
+    <div id="jarvis" className="grid gap-x-5 lg:grid-cols-3">
+      <div className="lg:col-span-2">
+        <Panel title="Продовжити обговорення">
+          {!rooms ? <p role="status">Не вдалося прочитати обговорення. Онови сторінку.</p> : <>
+            <p className="mb-2 text-sm text-p-muted">Серед останніх тем ({rooms.sampled}) поточних — {rooms.active}, із них на паузі — {rooms.waiting}.</p>
+            {!rooms.recent.length && <p>Серед останніх тем немає поточних обговорень.</p>}
+            {rooms.recent.map(s => <Link key={s.id} id={"room-" + s.id} href={"/parent/brainstorm/" + s.id + "?origin=jarvis"}
+              className="block scroll-mt-20 border-t border-p-line py-4 hover:text-p-primary">
+              <strong className="block wrap-anywhere">{displayTitle(s) || "Без назви"}</strong>
+              <span className="text-sm text-p-muted">{STATE_LABEL[s.state as BrainstormState] ?? "Стан невідомий"} · Раундів — {s.round}</span>
+            </Link>)}
+          </>}
+          <div className="flex flex-wrap justify-between gap-2">
+            <Link href="/parent/brainstorm?new=1#new" className={link}>＋ Нова тема</Link>
+            <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
+            <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
+          </div>
+        </Panel>
+      </div>
+      <div>
+        <Panel title="Бюджет AI-Tutor">
+          {meter && budget ? <>
+            <p role="status" className={meter.percent >= 90 ? "font-bold text-p-danger" : "font-bold"}>{meter.status}</p>
+            <p className="my-2 text-2xl font-bold">{dollars(meter.remaining)} залишилось</p>
+            <progress className="w-full" aria-label="Використано місячного бюджету" value={meter.percent} max={100} />
+            <p className="text-sm">{budget.month} · {dollars(budget.spentUsd)} з {dollars(budget.limitUsd)}</p>
+          </> : <p role="status">Дані бюджету недоступні. Перевір підключення й онови сторінку.</p>}
+          <p className="mt-2 text-sm text-p-muted">На час відкриття сторінки. Ліміти підписок Codex і Claude та баланс API тут не враховано.</p>
+          <Link href="/parent/budget" className={link}>Витрати за функціями →</Link>
+        </Panel>
+      </div>
+    </div>
+  </>;
+}

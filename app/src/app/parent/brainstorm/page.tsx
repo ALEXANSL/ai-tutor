@@ -1,3 +1,4 @@
+import { RoomFocus } from "../RoomFocus";
 import Link from "next/link";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
@@ -53,6 +54,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
 
   return (
     <>
+      <RoomFocus />
       <PageTitle action={showForm ? null : <Link href="/parent/brainstorm?new=1#new" className={parentButton}>＋ Нове обговорення</Link>}>
         Мозковий штурм ШІ
       </PageTitle>
@@ -117,7 +119,7 @@ export default async function BrainstormPage({ searchParams }: { searchParams: P
                 <ul className="divide-y divide-p-line">
                   {g.items.map(s => (
                     <li key={s.id}>
-                      <Link href={`/parent/brainstorm/${s.id}`} className="block py-3">
+                      <Link id={`room-${s.id}`} href={{ pathname: `/parent/brainstorm/${s.id}`, query: { origin: "catalog", view, q, topic } }} className="block scroll-mt-20 py-3">
                         <span className="block text-[15px] font-semibold">{displayTitle(s)}</span>
                         <span className="mt-0.5 block text-[12px] text-p-muted">
                           {TOPIC_LABEL[topicOf(s)]} · {STATE_LABEL[s.state as BrainstormState] ?? s.state}
