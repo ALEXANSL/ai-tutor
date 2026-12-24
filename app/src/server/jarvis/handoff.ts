@@ -264,23 +264,31 @@ const CHUNK = 100;
 const DONE_DAYS = 7;
 export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null; grant?: Grant | null }
 
+/** Existing logs by id; read-only. */
+export async function readLogs(familyId: string, ids: readonly string[]) {
+  const logs = new Map<string, Assignment>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { data, error } = await forFamily(familyId).select("jobs", "id, payload").eq("type", ASSIGNMENT_TYPE)
+      .in("id", ids.slice(i, i + CHUNK)).returns<{ id: string; payload: unknown }[]>();
+    if (error) throw new Error("Не вдалося прочитати журнал завдань.");
+    for (const row of data ?? []) logs.set(row.id, await readAssignment({ read: async () => row.payload, commit: async () => false }));
+  }
+  return logs;
+}
+
 /** Results to look at, tasks still out though their plan was changed or lost its approval, and what was lately accepted by the parent's rule. Read-only. */
 export async function tasksForParent(familyId: string, rooms: readonly OutRoom[], now = new Date()) {
   const marks = rooms.flatMap(room => (room.handoffs ?? []).map(mark => ({ room, mark, id: handoffId(room.id, mark.plan, mark.task) })));
-  const logs = new Map<string, unknown>();
-  for (let i = 0; i < marks.length; i += CHUNK) {
-    const { data, error } = await forFamily(familyId).select("jobs", "id, payload").eq("type", ASSIGNMENT_TYPE)
-      .in("id", marks.slice(i, i + CHUNK).map(x => x.id)).returns<{ id: string; payload: unknown }[]>();
-    if (error) throw new Error("Не вдалося прочитати журнал завдань.");
-    for (const row of data ?? []) logs.set(row.id, row.payload);
-  }
-  const found = await Promise.all(marks.map(async ({ room, mark, id }) => {
-    const h = view(mark, await readAssignment({ read: async () => logs.get(id) ?? null, commit: async () => false }));
+  const logs = await readLogs(familyId, marks.map(x => x.id));
+  const found = marks.map(({ room, mark, id }) => {
+    const log = logs.get(id);
+    if (!log) return null;
+    const h = view(mark, log);
     const allowed = room.approved && room.plan === mark.plan;
     const lately = h.byRule && h.at && now.getTime() - Date.parse(h.at) < DONE_DAYS * 86_400_000;
     const kind = lately ? "done" as const : !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const : h.phase === "review" ? "result" as const : null;
     return kind && h.at ? { key: id, roomId: room.id, kind, text: `${h.task}. ${h.title}`, at: h.at } : null;
-  }));
+  });
   const all = found.filter(x => x !== null);
   // "With an overview": one line for the discussion instead of one for every task.
   const digests = rooms.filter(r => r.grant?.mode === "digest").flatMap(r => {

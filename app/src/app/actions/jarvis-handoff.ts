@@ -62,7 +62,7 @@ const grantSchema = z.discriminatedUnion("kind", [
     mode: z.enum(GRANT_MODES), owners: z.array(z.enum(["claude", "codex"])).min(1).max(2),
     days: z.literal(GRANT_DAYS), max: z.literal(GRANT_LIMITS),
   }) }),
-  z.strictObject({ kind: z.literal("pause") }), z.strictObject({ kind: z.literal("resume") }), z.strictObject({ kind: z.literal("revoke") }),
+  z.strictObject({ kind: z.literal("pause") }), z.strictObject({ kind: z.literal("resume") }), z.strictObject({ kind: z.literal("revoke") }), z.strictObject({ kind: z.literal("decline") }),
 ]);
 
 /** JARVIS M3: only the parent gives, pauses or takes back the right to accept results without asking. */
