@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
-const f = vi.hoisted(() => ({ options: vi.fn(), link: vi.fn(), entries: vi.fn(), titles: vi.fn(), actor: vi.fn(), resume: vi.fn(), round: vi.fn(), slots: vi.fn(), subject: vi.fn() }));
+const f = vi.hoisted(() => ({ options: vi.fn(), link: vi.fn(), entries: vi.fn(), titles: vi.fn(), actor: vi.fn(), resume: vi.fn(), round: vi.fn(), slots: vi.fn(), subject: vi.fn(), deckChat: vi.fn() }));
 vi.mock("@/server/decks/placement", () => ({ deckLessonOptions: f.options }));
 vi.mock("./target", () => ({ lessonLinkFromHref: f.link }));
 vi.mock("@/server/eschool/store", () => ({ listSchoolEntries: f.entries }));
 vi.mock("@/server/homework/store", () => ({ listHomeworkTitles: f.titles }));
 vi.mock("@/server/voice/service", () => ({ voiceActor: f.actor }));
+vi.mock("@/server/lessons/deckChat", () => ({ deckChatAvailable: f.deckChat }));
 vi.mock("./playback", () => ({ readResumePoint: f.resume }));
 vi.mock("./practice", () => ({ buildRound: f.round, missionSlots: f.slots }));
 vi.mock("@/server/subjects/queries", () => ({ getSubjectDetail: f.subject }));
@@ -33,6 +34,13 @@ it("keeps the lesson and the other parts when one part fails (Q12)", async () =>
   const hub = await open();
   expect(hub.mission).toEqual([]); expect(hub.data.dialogue).not.toBeNull(); expect(hub.data.homework).toMatchObject({ items: [], works: [] }); expect(hub.data.failed).toBeUndefined();
   f.options.mockRejectedValue(new Error("down")); expect((await open()).data).toEqual({ lesson: null, dialogue: null, homework: null, failed: true });
+});
+it("offers the talk about the slides, and nothing else, in a lesson without a topic", async () => {
+  f.deckChat.mockResolvedValue(true);
+  const topicless = { ...deck, topicId: null, published: true, state: "ready" } as NarratedDeck;
+  expect((await open(topicless)).data).toEqual({ lesson: null, dialogue: { about: "deck" }, homework: null });
+  expect(f.deckChat).toHaveBeenCalledWith("family", "child", "deck");
+  f.deckChat.mockResolvedValue(false); expect((await open(topicless)).data.dialogue).toBeNull();
 });
 it("opens the presentation alone without a topic and when the hub is switched off (Q34)", async () => {
   expect((await open({ ...deck, topicId: null })).data).toEqual({ lesson: null, dialogue: null, homework: null });

@@ -18,7 +18,7 @@ const props: LessonHubProps = {
   mission: [{ slotId: "q1", status: "new" }],
   id: "deck", version: 1, title: "Дроби", subject: { id: "s", name: "Математика" },
   slides: [{ narration: "1", heading: "Вступ" }, { narration: "2", heading: "Скорочення" }],
-  data: { lesson: { href: "/text", title: "Дроби" }, dialogue: { target: { kind: "chapter", lessonId: "l", stepId: "s" }, subjectId: "s", topicId: "t" }, homework: { ownHref: "/homework?target=x", items: [], works: [] } },
+  data: { lesson: { href: "/text", title: "Дроби" }, dialogue: { about: "topic" }, homework: { ownHref: "/homework?target=x", items: [], works: [] } },
 };
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.stubGlobal("scrollTo", vi.fn()); localStorage.clear(); f.view = null; f.question.mockReset(); f.step.mockReset(); f.player = null; box = document.createElement("div"); document.body.append(box); root = createRoot(box); });
 afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });

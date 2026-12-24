@@ -6,6 +6,7 @@ import type { LessonVoiceContext } from "./lessonContext";
 import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
 import { askTopicChat, getOrCreateTopicChat } from "@/server/lessons/chat";
+import { getOrCreateDeckChat } from "@/server/lessons/deckChat";
 import { askFriendChat } from "@/server/lessons/friendChat";
 import { TUTOR_VOICE } from "@/lib/tutor-voice";
 import { isElevenLabsVoiceId } from "@/server/ai/providers/elevenlabs";
@@ -50,18 +51,21 @@ async function contextFor(actor: VoiceActor, raw: Record<string, unknown>, cache
   const { resolveDeckLocation } = await import("@/server/lesson-hub/tutor/context");
   const found = await resolveDeckLocation({ target, contentVersion }, actor, { cached });
   if (found?.status === "content_changed") throw Error("voice_content_changed");
-  if (!found || found.thread.kind !== "subject_topic") throw Error("voice_expired");
-  const { subjectId, topicId } = found.thread;
+  if (!found) throw Error("voice_expired");
+  const { thread } = found;
+  const { subjectId } = thread;
+  // A lesson without a topic is bound with `null`: a topic given to it later ends the conversation.
+  const topicId = thread.kind === "subject_topic" ? thread.topicId : null;
   if (raw.boundTopicId !== undefined && (raw.boundTopicId !== topicId || raw.boundSubjectId !== subjectId)) throw Error("voice_expired");
-  return { subjectId, topicId, context: found.stepContext };
+  return { subjectId, context: found.stepContext, ...(thread.kind === "deck" ? { deck: { id: thread.deckId, title: thread.title } } : { topicId: thread.topicId }) };
 }
 
 async function accessFor(actor: VoiceActor, raw: Record<string, unknown>, cached = false): Promise<LessonVoiceAccess> {
   const selector = targetFor(raw);
   if (selector.kind !== "deck") return assertLessonVoiceAccess(actor.familyId, actor.child.id, selector);
-  if (!raw.boundTopicId || !raw.boundSubjectId) throw Error("voice_expired");
-  const { subjectId, topicId } = await contextFor(actor, raw, cached);
-  return { subjectId, topicId };
+  if (raw.boundTopicId === undefined || !raw.boundSubjectId) throw Error("voice_expired");
+  const { subjectId, topicId, deck } = await contextFor(actor, raw, cached);
+  return { subjectId, topicId, ...(deck ? { deck } : {}) };
 }
 export async function manageVoice(actor: VoiceActor, raw: unknown) {
   const command = voiceSessionCommand.parse(raw);
@@ -82,8 +86,9 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     // so there is no longer a single one to get-or-create.
     const chatId = command.target.kind === "friend"
       ? command.target.chatId
+      : lesson.deck ? await getOrCreateDeckChat(actor.familyId, actor.child.id, lesson.subjectId!, lesson.deck)
       : await getOrCreateTopicChat(actor.familyId, actor.child.id, lesson.subjectId!, lesson.topicId!);
-    const binding = command.target.kind === "deck" ? { boundTopicId: lesson.topicId, boundSubjectId: lesson.subjectId } : {};
+    const binding = command.target.kind === "deck" ? { boundTopicId: lesson.topicId ?? null, boundSubjectId: lesson.subjectId } : {};
     const lease = await createLease(scope, actor.child.id, chatId, { ...command.target, ...binding, voiceId });
     return { id: lease.id, expiresAt: lease.expires_at };
   }
@@ -146,14 +151,14 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turn
       const [gender, { data: subject }, { data: topic }] = await Promise.all([
         getTutorGender(actor.familyId, actor.child),
         scope.select("subjects", "name_uk").eq("id", lesson.subjectId!).maybeSingle<{ name_uk: string }>(),
-        scope.select("topics", "title").eq("id", lesson.topicId!).maybeSingle<{ title: string }>(),
+        lesson.deck ? { data: { title: lesson.deck.title } } : scope.select("topics", "title").eq("id", lesson.topicId!).maybeSingle<{ title: string }>(),
       ]);
       if (!subject || !topic) throw new Error("voice_expired");
       // Hydration and metadata reads can outlast a stop/navigation. Recheck
       // immediately before starting the paid tutor response.
       await active();
       message = await askTopicChat(actor.familyId, actor.child.id, actor.child.nickname ?? "", actor.child.tutor_name ?? "", gender,
-        lesson.subjectId!, subject.name_uk, lesson.topicId!, topic.title, text, lesson.sessionId, { voice: true, stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) });
+        lesson.subjectId!, subject.name_uk, lesson.topicId ?? null, topic.title, text, lesson.sessionId, { voice: true, ...(lesson.deck ? { deck: lesson.deck } : {}), stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) });
     }
     const safetyEnd = message.content === URGENT_REPLY_UK;
     try { await active(); }

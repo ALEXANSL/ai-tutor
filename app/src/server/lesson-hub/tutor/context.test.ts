@@ -53,7 +53,7 @@ it("separates topicless decks and users", async () => {
   access.mockResolvedValue(record(null));
   const first = await resolveTutorTurn(input);
   if (first?.status !== "ok") throw Error("expected context");
-  expect(first.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "deck", deckId });
+  expect(first.thread).toEqual({ familyId: "family", childProfileId: "child", subjectId: "subject", kind: "deck", deckId, title: "Урок" });
   const other = await resolveTutorTurn({ ...input, target: { ...target, deckId: turnId } });
   if (other?.status !== "ok") throw Error("expected context");
   expect(other.thread).not.toEqual(first.thread);
