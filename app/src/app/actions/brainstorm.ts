@@ -8,14 +8,17 @@ import { advance } from "@/server/jarvis/handoff";
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
+import { excerpt } from "@/lib/brainstorm-search";
 import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { recallFor } from "@/server/jarvis/recall";
+import type { RecallChoice } from "@/lib/jarvis-recall";
 import { linkRoom } from "@/server/jarvis/case";
 import { deleteHandoffs } from "@/server/jarvis/handoff";
 import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
-export type CreateState = { status: "idle" | "error"; message?: string };
+export type CreateState = { status: "idle" | "error"; message?: string } | { status: "choose"; choices: RecallChoice[] };
 
 const id = z.string().uuid();
 const fail = (e: unknown): BrainstormResult => ({ status: "error", message: e instanceof Error ? e.message : "Дію не виконано. Спробуй ще раз." });
@@ -28,10 +31,19 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   if (question.length > 8000) return { status: "error", message: "Питання задовге: до 8000 символів." };
   let sessionId: string;
   const from = String(form.get("from") ?? "");
-  const basedOn = id.safeParse(from).success ? from : undefined;
+  let basedOn = id.safeParse(from).success ? from : undefined;
   const materials = parseMaterials(String(form.get("materials") ?? "[]"));
   if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Онови сторінку й додай файли ще раз." };
-  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on", private: form.get("private") === "on" })).id; }
+  // JARVIS M1: before anything is paid for, find what this message goes on with.
+  let note: string | undefined;
+  if (form.get("recall") === "on" && !basedOn && form.get("private") !== "on") {
+    const found = await recallFor(familyId, question).catch(() => null);
+    if (found?.kind === "choose") return { status: "choose", choices: found.choices.map(c => ({ ...c, gist: excerpt(c.gist, "", 110) })) };
+    if (found?.kind === "one") basedOn = found.id;
+    if (!found) note = "Не вдалося перевірити попередні розмови, тож ця почалась окремо. Під’єднати можна в пам’яті розмови.";
+    else if (found.kind === "none" && found.asked) note = "Не знайшов попередньої розмови про це, тож починаю нову. Під’єднати іншу можна в пам’яті розмови.";
+  }
+  try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on", private: form.get("private") === "on", note })).id; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося створити сесію." }; }
   redirect(`/parent/brainstorm/${sessionId}`);
 }

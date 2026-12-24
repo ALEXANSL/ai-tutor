@@ -15,10 +15,12 @@ export function AskJarvis() {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
   const [text, setText] = useState("");
   const voice = useDictation(said => setText(t => joined(t, said)));
-  const send = () => {
+  const send = (earlier?: string | null) => {
     const form = new FormData();
     form.set("question", text);
     form.set("library", "on");
+    // `null`: the parent said it is a separate case. Not chosen yet: Jarvis looks for the earlier discussion himself.
+    if (earlier) form.set("from", earlier); else if (earlier === undefined) form.set("recall", "on");
     startTransition(() => create(form));
   };
   return (
@@ -27,8 +29,16 @@ export function AskJarvis() {
         <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-16" />
         <h2 className="text-[17px] font-bold">Напиши Джарвісу</h2>
       </div>
-      <Composer text={text} onText={setText} onSend={send} sending={pending} placeholder="Ідея, питання чи завдання" voice={voice} />
+      <Composer text={text} onText={setText} onSend={() => send()} sending={pending} placeholder="Ідея, питання чи завдання" voice={voice} />
       {pending && <p role="status" className="mt-2 text-[13px] font-semibold">Відкриваю розмову…</p>}
+      {state.status === "choose" && !pending && <div role="group" aria-labelledby="ask-which" className="mt-3 space-y-2">
+        <p id="ask-which" role="status" className="text-[15px] font-bold">Яку розмову продовжуємо?</p>
+        {state.choices.map(c => <button key={c.id} type="button" onClick={() => send(c.id)} className="block w-full rounded-xl border border-p-line px-4 py-3 text-left">
+          <b className="block text-[15px] wrap-anywhere">{c.title}</b>
+          <span className="block text-[13px] text-p-muted wrap-anywhere">{new Date(c.at).toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}{c.gist && c.gist !== c.title ? ` · ${c.gist}` : ""}</span>
+        </button>)}
+        <button type="button" onClick={() => send(null)} className="min-h-11 w-full rounded-xl border border-p-line px-4 text-left text-[15px] font-bold">Це окрема справа</button>
+      </div>}
       {state.status === "error" && state.message && <p role="alert" className="mt-2 text-[13px] font-bold text-p-danger">{state.message}</p>}
       <p className="mt-2 text-[13px] text-p-muted">
         Обговорять Claude, ChatGPT і Gemini: до {DEFAULT_ROUNDS} раундів, приблизно $0,10–0,25 за кожен.{" "}

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, recordDecisionAction, runBrainstormRoundAction,
   type BrainstormResult,
+  linkDiscussionAction,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
 import { Sheet } from "@/components/parent/Sheet";
@@ -122,6 +123,17 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const decided = currentDecisions(s).some(d => d.text === verdict || d.versions?.[0]?.text === verdict);
   const gist = spokenGist(s);
 
+  // What this one goes on with. At the start it stays by the field, where a wrong guess is noticed; later it moves to the top.
+  const continues = s.basedOn && !s.private && <div className="flex flex-wrap items-center gap-x-4 text-[14px]">
+      <p className="wrap-anywhere">Продовжую <Link href={`/parent/brainstorm/${s.basedOn.id}`} className="inline-flex min-h-11 items-center font-bold text-p-primary">«{s.basedOn.title}»</Link></p>
+      <button type="button" disabled={busy !== null} className="min-h-11 font-bold underline disabled:opacity-50" onClick={async () => {
+        setBusy("decision"); setError(null);
+        const r = await linkDiscussionAction(s.id, null).catch(() => ({ status: "error" as const, message: "Зв’язок перервався. Спробуй ще раз." }));
+        setBusy(null);
+        if (r.status === "ok") { setS(cur => ({ ...cur, basedOn: undefined })); router.refresh(); } else setError(r.message);
+      }}>Це окрема справа</button>
+    </div>;
+
   return (
     <div className="mx-auto -mb-16 flex min-h-[calc(100dvh-8.5rem)] max-w-3xl flex-col">
       <header className="sticky top-14 z-20 -mx-4 mb-3 flex items-center gap-3 bg-p-bg px-4 py-2 min-[820px]:top-0 min-[820px]:mx-0 min-[820px]:px-0">
@@ -138,6 +150,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
       <h1 className="mb-4 text-[20px] font-bold wrap-anywhere">{displayTitle(s) || "Розмова"}</h1>
 
       <div className="flex-1 space-y-3" role="log" aria-label="Розмова">
+        {s.round > 1 && continues}
         {chatItems(s).map(item => <Item key={item.key} item={item} />)}
 
         {s.summary && <Bubble label={s.state === "consensus" ? "Згоди досягнуто" : "Висновок"}>
@@ -194,6 +207,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
       </div>
 
       <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-p-line bg-p-bg px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] min-[820px]:mx-0 min-[820px]:px-0">
+        {s.round <= 1 && continues}
         {!s.private && <button type="button" aria-haspopup="dialog" onClick={() => setSheet("memory")} className="flex min-h-11 w-full items-center text-left text-[13px] font-bold text-p-muted">
           {known ? `Враховано рішень: ${known.decisions.length}${known.open ? ` · відкритих питань: ${known.open}` : ""}` : "Не вдалося прочитати пам’ять"} ›
         </button>}

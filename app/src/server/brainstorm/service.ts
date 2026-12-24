@@ -134,7 +134,7 @@ async function save(familyId: string, s: BrainstormSession, expectUpdated: strin
   return (data?.length ?? 0) > 0;
 }
 
-export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean; private?: boolean } = {}) {
+export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean; private?: boolean; note?: string } = {}) {
   const id = randomUUID();
   let s = newSession(id, question, rounds, new Date().toISOString());
   // D-177: materials are read before round 1, so every AI starts from them.
@@ -145,6 +145,7 @@ export async function createSession(familyId: string, question: string, rounds: 
   }
   if (opts.library) s.libraryIndex = await libraryIndex(familyId).catch(() => undefined);
   if (opts.private) s.private = true;
+  if (opts.note) s.note = [s.note, opts.note].filter(Boolean).join(" ");
   if (basedOnId && !opts.private) {
     const base = await loadSession(familyId, basedOnId);
     if (base && !base.private) {
