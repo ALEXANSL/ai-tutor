@@ -5,6 +5,7 @@ import { createBrainstormAction, type CreateState } from "@/app/actions/brainsto
 import { Panel } from "@/app/parent/ui";
 import { DEFAULT_ROUNDS } from "@/lib/brainstorm";
 import { Composer, joined } from "./Composer";
+import { JarvisAvatar } from "./JarvisFace";
 import { useDictation } from "./useVoice";
 
 const idle: CreateState = { status: "idle" };
@@ -21,7 +22,11 @@ export function AskJarvis() {
     startTransition(() => create(form));
   };
   return (
-    <Panel title="Напиши Джарвісу">
+    <Panel>
+      <div className="mb-3.5 flex items-center gap-3">
+        <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-16" />
+        <h2 className="text-[17px] font-bold">Напиши Джарвісу</h2>
+      </div>
       <Composer text={text} onText={setText} onSend={send} sending={pending} placeholder="Ідея, питання чи завдання" voice={voice} />
       {pending && <p role="status" className="mt-2 text-[13px] font-semibold">Відкриваю розмову…</p>}
       {state.status === "error" && state.message && <p role="alert" className="mt-2 text-[13px] font-bold text-p-danger">{state.message}</p>}
