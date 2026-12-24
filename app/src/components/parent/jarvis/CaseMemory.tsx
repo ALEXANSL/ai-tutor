@@ -1,29 +1,58 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { recordDecisionAction, withdrawDecisionAction, type DecisionResult } from "@/app/actions/brainstorm";
+import { answerPlanAction, recordDecisionAction, withdrawDecisionAction, type DecisionResult } from "@/app/actions/brainstorm";
 import { Panel, parentButton, parentInput } from "@/app/parent/ui";
-import { MAX_DECISION_LENGTH } from "@/lib/brainstorm";
+import { MAX_DECISION_LENGTH, type PlanAnswerStatus } from "@/lib/brainstorm";
 import { EvidencePanel, type Evidence, type EvidenceView } from "./EvidencePanel";
 
-/** The memory of a case plus the parent's own decisions. Recording one starts no work and costs nothing. */
+const secondary = "min-h-11 rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
+
+/** The memory of a case plus the parent's own decisions and answers. Recording one starts no work and costs nothing. */
 export function CaseMemory({ sessionId, view, timeZone }: { sessionId: string; view: EvidenceView; timeZone: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [text, setText] = useState("");
-  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [message, setMessage] = useState<{ error: boolean; text: string; about?: string } | null>(null);
+  // Kept per plan version, so a lost answer never loses the text.
+  const [remarks, setRemarks] = useState<Record<string, string>>({});
   // One id per decision until it is saved: repeating after a lost answer does not record it twice.
   const requestId = useRef<string | null>(null);
   const writable = view.kind === "ready" && view.memory.status === "ready";
 
-  const run = (action: () => Promise<DecisionResult>, done: string, after?: () => void) => start(async () => {
+  const run = (action: () => Promise<DecisionResult>, done: string, after?: () => void, about?: string) => start(async () => {
     setMessage(null);
     const result = await action().catch((): DecisionResult => ({ status: "error", message: "Зв’язок перервався. Спробуй ще раз." }));
-    setMessage(result.status === "ok" ? { error: false, text: done } : { error: true, text: result.message });
+    setMessage(result.status === "ok" ? { error: false, text: done } : { error: true, text: result.message, about });
     if (result.status === "ok") { after?.(); router.refresh(); }
+    else if (result.stale) router.refresh();
   });
 
+  const planActions = (record: Evidence, close: () => void) => {
+    const seen = record.approval ?? "pending";
+    const remark = remarks[record.itemId] ?? "";
+    const answer = (status: PlanAnswerStatus, done: string) => run(() => answerPlanAction(record.roomId, {
+      plan: new Date(Number(record.fragmentId.slice("plan-".length))).toISOString(), seen, status, ...(status === "returned" ? { remark } : {}),
+    }), done, close, record.itemId);
+    return (
+      <div className="mt-4 space-y-3 border-t border-p-line pt-4">
+        {message?.error && message.about === record.itemId && <p role="alert" className="font-bold text-p-danger">{message.text}</p>}
+        <div className="flex flex-wrap gap-2">
+          {seen !== "approved" && <button type="button" disabled={pending} className={parentButton} onClick={() => answer("approved", "План погоджено.")}>Погодити</button>}
+          {seen !== "deferred" && <button type="button" disabled={pending} className={secondary} onClick={() => answer("deferred", "План відкладено.")}>Відкласти</button>}
+        </div>
+        <form className="space-y-2" onSubmit={event => { event.preventDefault(); answer("returned", "План повернуто із зауваженням."); }}>
+          <textarea aria-label="Зауваження до плану" placeholder="Що змінити в плані?" required maxLength={MAX_DECISION_LENGTH} rows={3} value={remark}
+            onChange={event => setRemarks(all => ({ ...all, [record.itemId]: event.target.value }))} className={`${parentInput} w-full py-2.5`} />
+          <button type="submit" disabled={pending || !remark.trim()} className={secondary}>Повернути із зауваженням</button>
+        </form>
+        <p className="text-[13px] text-p-muted">Відповідь нічого не запускає й нічого не коштує. Зауваження врахують, коли ти сам натиснеш «Скласти план заново» в обговоренні.</p>
+      </div>
+    );
+  };
+
   const actions = (record: Evidence, close: () => void) => {
+    if (record.kind === "approval") return /^plan-\d+$/.test(record.fragmentId) ? planActions(record, close) : null;
     const own = record.kind === "decision" && record.author === "owner";
     const advice = record.kind === "proposal" && record.author === "agent" && record.roomId === sessionId;
     if (!own && !advice) return null;
@@ -31,7 +60,7 @@ export function CaseMemory({ sessionId, view, timeZone }: { sessionId: string; v
       <div className="mt-4 border-t border-p-line pt-4">
         {advice && <button type="button" disabled={pending} className={parentButton}
           onClick={() => { close(); run(() => recordDecisionAction(sessionId, { id: crypto.randomUUID(), text: record.text, from: record.itemId }), "Пораду записано як твоє рішення."); }}>Прийняти як моє рішення</button>}
-        {own && <button type="button" disabled={pending} className="min-h-11 rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60"
+        {own && <button type="button" disabled={pending} className={secondary}
           onClick={() => { close(); run(() => withdrawDecisionAction(record.roomId, record.itemId.slice(`${record.roomId}-decision-`.length)), "Рішення скасовано."); }}>Скасувати рішення</button>}
         <p className="mt-2 text-[13px] text-p-muted">{own ? "Рішення зникне зі списку й пошуку." : "Це лише запис. Жодна робота чи оплата не почнеться."}</p>
       </div>

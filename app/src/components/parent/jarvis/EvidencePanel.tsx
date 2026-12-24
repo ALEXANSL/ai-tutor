@@ -97,7 +97,7 @@ export function EvidencePanel({ view, timeZone, actions }: {
       )}
       <div className="grid items-start gap-x-4 min-[1100px]:grid-cols-2">
         <Panel title={`На погодження: ${approvals.length}`}>
-          <p className="mb-2 text-[13px] text-p-muted">Лише перегляд. Погодити чи повернути запит тут поки не можна.</p>
+          <p className="mb-2 text-[13px] text-p-muted">Відповідь стосується лише показаної версії й сама нічого не запускає.</p>
           {approvals.length ? list(approvals) : <p>{complete ? "Немає запитів, які чекають на тебе." : "У доступних джерелах запитів немає."}</p>}
         </Panel>
         <Panel title={`Рішення й докази: ${evidence.length}`}>

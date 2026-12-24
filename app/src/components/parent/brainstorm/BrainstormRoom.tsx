@@ -7,7 +7,7 @@ import {
   type BrainstormResult,
 } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
-import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
+import { AGENTS, AGENT_LABEL, DEV_OWNERS, MAX_ROUNDS_PER_CYCLE, PLAN_ANSWER_LABEL, planAnswer, devPlanMarkdown, devPlanPath, exportPath, turnErrorReason, money, sessionMarkdown, type BrainstormMessage, type BrainstormSession, type Speaker } from "@/lib/brainstorm";
 import { CatalogHeader } from "./CatalogHeader";
 import { CrossReview, MaterialsPanel, TaskPackage } from "./RoomMaterials";
 
@@ -232,8 +232,14 @@ const OWNER_UK = { claude: "Claude Code", codex: "Codex" } as const;
 /** D-167: who does what, plus the one line Alex gives each agent. */
 function DevPlanView({ s }: { s: BrainstormSession }) {
   const plan = s.devPlan!;
+  const answer = planAnswer(s);
   return (
     <div className="mt-3 space-y-3" aria-label="План розробки">
+      <div className="text-[14px]">
+        <p><b>Ваша відповідь:</b> {answer ? PLAN_ANSWER_LABEL[answer.status] : "ще немає"}</p>
+        {answer?.remark ? <p className="whitespace-pre-wrap wrap-anywhere">Зауваження: {answer.remark}</p> : null}
+        <Link href={`/parent/brainstorm/${s.id}/memory`} className="inline-flex min-h-11 items-center font-bold text-p-primary">{answer ? "Змінити відповідь →" : "Погодити чи повернути план →"}</Link>
+      </div>
       <p className="text-[14px]"><b>Мета:</b> <Rich text={plan.goal} /></p>
       {plan.needsAlex.length ? (
         <div className="rounded-xl bg-p-warn/15 px-3 py-2 text-[13px]">

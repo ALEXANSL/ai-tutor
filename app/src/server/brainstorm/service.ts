@@ -347,8 +347,7 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
     cost += again.costUsd;
     if (planProblems(again.result).length < problems.length) review = again;
   }
-  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique, autoReview: s.devPlan?.autoReview ?? true };
-  const next: BrainstormSession = { ...s, devPlan: plan, costUsd: round6(s.costUsd + cost), updatedAt: new Date().toISOString() };
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
-  return published(next);
+  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique };
+  // The plan is already paid for, so an answer or decision saved meanwhile must not throw it away.
+  return published(await change(familyId, id, cur => ({ ...cur, devPlan: { ...plan, autoReview: cur.devPlan?.autoReview ?? true }, costUsd: round6(cur.costUsd + cost) })));
 }

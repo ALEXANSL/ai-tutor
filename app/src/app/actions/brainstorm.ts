@@ -7,7 +7,7 @@ import { addMaterials, change, continueSession, createSession, updateCatalog, de
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
-import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, addDecision, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
@@ -64,7 +64,8 @@ export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   redirect("/parent/brainstorm");
 }
 
-export type DecisionResult = { status: "ok" } | { status: "error"; message: string };
+/** `stale`: what is on the screen is out of date and must be read again. */
+export type DecisionResult = { status: "ok" } | { status: "error"; message: string; stale?: boolean };
 const decisionSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_DECISION_LENGTH), from: z.string().regex(/^[\w-]{1,128}$/).optional() });
 
 /** JARVIS M2: the parent records a decision. It starts nothing: no AI call, task, publication or payment. */
@@ -81,6 +82,19 @@ export async function withdrawDecisionAction(sessionId: string, decisionId: stri
   if (!id.safeParse(sessionId).success || !id.safeParse(decisionId).success) return { status: "error", message: "Невідоме рішення." };
   try { await change(familyId, sessionId, s => withdrawDecision(s, decisionId, new Date().toISOString())); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не скасовано. Спробуйте ще раз." }; }
+}
+
+const planAnswerSchema = z.strictObject({
+  plan: z.iso.datetime(), seen: z.enum(["pending", ...PLAN_ANSWERS]), status: z.enum(PLAN_ANSWERS), remark: z.string().trim().max(MAX_DECISION_LENGTH).optional(),
+});
+
+/** JARVIS M2: the parent answers one exact version of the plan. It starts no work, publication or payment. */
+export async function answerPlanAction(sessionId: string, input: z.input<typeof planAnswerSchema>): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  const answer = planAnswerSchema.safeParse(input);
+  if (!id.safeParse(sessionId).success || !answer.success) return { status: "error", message: "Не вдалося розпізнати відповідь. Онови сторінку." };
+  try { await change(familyId, sessionId, s => answerPlan(s, answer.data, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Відповідь не записано. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
 }
 
 /** D-167: «Почати розробку» — Claude and Codex agree who builds what. */

@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const loadSession = vi.hoisted(() => vi.fn());
 vi.mock("@/server/brainstorm/service", () => ({ loadSession }));
-import { addDecision, newSession, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { addDecision, answerPlan, newSession, withdrawDecision, type BrainstormSession, type DevPlan } from "@/lib/brainstorm";
 import { MAX_CASE_ROOMS, roomMemory } from "./room-memory";
 
 // Synthetic discussions only.
@@ -86,4 +86,29 @@ it("keeps a decision from an earlier discussion in the continued case", async ()
   put("family", addDecision(room(1), { id: uuid(99), text: "Без реклами" }, "2026-12-20T10:00:00Z"));
   const { memory } = await roomMemory("family", room(2, after(1)));
   expect(memory.items.find(i => i.kind === "decision")).toMatchObject({ text: "Без реклами", roomId: uuid(1) });
+});
+
+const plan = (createdAt: string, goal: string): DevPlan => ({
+  goal, tasks: [{ id: "T1", title: "Перша задача", owner: "codex", why: "", area: [], dependsOn: [], acceptance: [] }],
+  needsAlex: ["Вибрати назву"], notes: "Поділили за файлами", drafter: "a", reviewer: "b", costUsd: 0, createdAt,
+});
+const first = "2026-12-20T10:00:00.000Z", second = "2026-12-21T10:00:00.000Z";
+
+it("asks for approval of the development plan until the parent answers that version", async () => {
+  const waiting = room(1, { devPlan: plan(first, "Мета один") });
+  const { memory } = await roomMemory("family", waiting);
+  expect(memory.approvals).toMatchObject([{ kind: "approval", approval: "pending", author: "agent", fragmentId: `plan-${Date.parse(first)}`, at: first }]);
+  for (const part of ["Мета один", "Перша задача (Codex)", "Вибрати назву", "Поділили за файлами"]) expect(memory.approvals[0]!.text).toContain(part);
+  const answered = answerPlan(waiting, { plan: first, seen: "pending", status: "approved" }, "2026-12-20T11:00:00.000Z");
+  const after = (await roomMemory("family", answered)).memory;
+  expect(after.approvals).toMatchObject([{ approval: "approved", author: "owner", at: "2026-12-20T11:00:00.000Z" }]);
+  expect(after.unavailable).toBe(0);
+});
+it("submits a remade plan again and keeps the remark to the earlier one", async () => {
+  const returned = answerPlan(room(1, { devPlan: plan(first, "Мета один") }), { plan: first, seen: "pending", status: "returned", remark: "Менше задач" }, "2026-12-20T11:00:00.000Z");
+  expect((await roomMemory("family", returned)).memory.approvals[0]!.text).toContain("Твоє зауваження: Менше задач");
+  const { memory } = await roomMemory("family", { ...returned, devPlan: plan(second, "Мета два") });
+  expect(memory.approvals.map(a => [a.approval, a.fragmentId])).toEqual([["pending", `plan-${Date.parse(second)}`], ["returned", `earlier-plan-${Date.parse(first)}`]]);
+  expect(memory.approvals[0]!.text).toContain("Твоє зауваження до попередньої версії: Менше задач");
+  expect(memory.approvals[1]!.text).toContain("Мета один");
 });

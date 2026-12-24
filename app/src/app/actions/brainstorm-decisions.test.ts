@@ -7,8 +7,8 @@ vi.mock("@/server/brainstorm/service", () => ({ change: m.change }));
 vi.mock("@/server/brainstorm/materials", () => ({}));
 vi.mock("@/server/brainstorm/pr-review", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({}));
-import { newSession } from "@/lib/brainstorm";
-import { recordDecisionAction, withdrawDecisionAction } from "./brainstorm";
+import { newSession, type DevPlan } from "@/lib/brainstorm";
+import { answerPlanAction, recordDecisionAction, setAutoReviewAction, withdrawDecisionAction } from "./brainstorm";
 
 const room = "00000000-0000-4000-8000-000000000001", id = "00000000-0000-4000-8000-000000000002";
 beforeEach(() => { m.guard.mockReset().mockResolvedValue({ familyId: "family" }); m.change.mockReset().mockResolvedValue({}); });
@@ -36,4 +36,36 @@ it("rejects malformed input and reports a failed save", async () => {
   expect(m.change).not.toHaveBeenCalled();
   m.change.mockRejectedValue(new Error("Сесію не знайдено."));
   expect(await withdrawDecisionAction(room, id)).toEqual({ status: "error", message: "Сесію не знайдено." });
+});
+
+const createdAt = "2026-12-20T10:00:00.000Z";
+const devPlan: DevPlan = { goal: "Мета", tasks: [], needsAlex: [], notes: "", drafter: "a", reviewer: "b", costUsd: 0, createdAt };
+const approve = { plan: createdAt, seen: "pending", status: "approved" } as const;
+
+it("lets only the parent answer a plan, in his own family", async () => {
+  expect(await answerPlanAction(room, approve)).toEqual({ status: "ok" });
+  const [familyId, sessionId, apply] = m.change.mock.calls[0]!;
+  expect([familyId, sessionId]).toEqual(["family", room]);
+  const before = { ...newSession(room, "Питання?", 3, createdAt), devPlan };
+  const { planAnswers, ...rest } = apply(before);
+  expect(rest).toEqual(before);
+  expect(planAnswers).toMatchObject([{ plan: createdAt, status: "approved" }]);
+  m.change.mockClear();
+  m.guard.mockRejectedValue(new Error("denied"));
+  await expect(answerPlanAction(room, approve)).rejects.toThrow("denied");
+  expect(m.change).not.toHaveBeenCalled();
+});
+it("rejects a malformed answer and marks an outdated one", async () => {
+  for (const bad of [{ ...approve, plan: "x" }, { ...approve, status: "pending" }, { ...approve, remark: "а".repeat(2001) }]) {
+    expect((await answerPlanAction(room, bad as typeof approve)).status).toBe("error");
+  }
+  expect(m.change).not.toHaveBeenCalled();
+  m.change.mockImplementation(async (_f, _s, apply) => apply({ ...newSession(room, "Питання?", 3, createdAt), devPlan: { ...devPlan, createdAt: "2026-12-21T10:00:00.000Z" } }));
+  expect(await answerPlanAction(room, approve)).toMatchObject({ status: "error", stale: true });
+});
+it("keeps the answer when automatic review is switched", async () => {
+  await setAutoReviewAction(room, false);
+  const planAnswers = [{ plan: createdAt, goal: "Мета", status: "approved" as const, at: createdAt }];
+  const next = m.change.mock.calls[0]![2]({ ...newSession(room, "Питання?", 3, createdAt), devPlan, planAnswers });
+  expect(next).toMatchObject({ planAnswers, devPlan: { createdAt, autoReview: false } });
 });

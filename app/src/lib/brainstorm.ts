@@ -143,6 +143,18 @@ export interface OwnerDecision {
 export const MAX_DECISIONS = 100;
 export const MAX_DECISION_LENGTH = 2000;
 
+/** JARVIS: the parent's answer to one exact version of the development plan. It starts nothing. */
+export const PLAN_ANSWERS = ["approved", "returned", "deferred"] as const;
+export type PlanAnswerStatus = (typeof PLAN_ANSWERS)[number];
+export interface PlanAnswer {
+  /** `createdAt` of the plan: a plan made again is a new version and waits for a new answer. */
+  plan: string;
+  goal: string;
+  status: PlanAnswerStatus;
+  remark?: string;
+  at: string;
+}
+
 export type BrainstormState = "running" | "paused" | "consensus" | "finished" | "stopped";
 
 export interface BrainstormSession {
@@ -164,6 +176,8 @@ export interface BrainstormSession {
   busyUntil?: string;
   /** D-167: the development plan Claude and Codex agreed on after the discussion. */
   devPlan?: DevPlan;
+  /** One answer per plan version, oldest first. */
+  planAnswers?: PlanAnswer[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */
   title?: string;
   topic?: Topic;
@@ -292,6 +306,48 @@ export function withdrawDecision(s: BrainstormSession, id: string, now: string):
 
 export function currentDecisions(s: Pick<BrainstormSession, "decisions">) {
   return (s.decisions ?? []).filter(d => !d.withdrawnAt);
+}
+
+/** The version moved on, or another device answered first. The page must be read again. */
+export class StalePlanError extends Error {}
+
+/** The parent's answer to the current plan; undefined while it waits for him. */
+export function planAnswer(s: Pick<BrainstormSession, "devPlan" | "planAnswers">) {
+  return s.planAnswers?.find(a => a.plan === s.devPlan?.createdAt);
+}
+
+export const PLAN_ANSWER_LABEL: Record<PlanAnswerStatus, string> = { approved: "Погоджено", returned: "Повернуто на доопрацювання", deferred: "Відкладено" };
+
+/**
+ * `seen` is the answer the parent had on the screen: he may change his own answer, but never overwrite
+ * one he has not seen. Repeating the same answer changes nothing.
+ */
+export function answerPlan(s: BrainstormSession, a: { plan: string; seen: PlanAnswerStatus | "pending"; status: PlanAnswerStatus; remark?: string }, now: string): BrainstormSession {
+  if (!s.devPlan || s.devPlan.createdAt !== a.plan) throw new StalePlanError("План уже змінився. Перечитай нову версію й дай відповідь на неї.");
+  const remark = a.status === "returned" ? a.remark?.trim() : undefined;
+  if (a.status === "returned" && !remark) throw new Error("Напиши, що змінити в плані.");
+  const current = planAnswer(s);
+  if (current?.status === a.status && current.remark === remark) return s;
+  if ((current?.status ?? "pending") !== a.seen) {
+    throw new StalePlanError(current ? `На цей план уже є відповідь: «${PLAN_ANSWER_LABEL[current.status]}».` : "Стан плану змінився. Перечитай його.");
+  }
+  const answer: PlanAnswer = { plan: a.plan, goal: s.devPlan.goal, status: a.status, at: now, ...(remark ? { remark } : {}) };
+  return { ...s, planAnswers: [...(s.planAnswers ?? []).filter(x => x.plan !== a.plan), answer] };
+}
+
+/** The plan as an approval request: what is proposed, the risks named, and what an approval does. */
+export function planRequestText(s: BrainstormSession, plan: DevPlan) {
+  const list = (title: string, items: string[]) => (items.length ? `\n\n${title}\n${items.map(x => `• ${x}`).join("\n")}` : "");
+  const answer = planAnswer(s);
+  const earlier = (s.planAnswers ?? []).findLast(a => a.plan !== plan.createdAt && a.remark);
+  return `План розробки: ${plan.goal}`
+    + (answer?.remark ? `\n\nТвоє зауваження: ${answer.remark}` : "")
+    + list("Задачі:", plan.tasks.map(t => `${t.title} (${OWNER_LABEL[t.owner]})`))
+    + list("Потрібно від тебе до старту:", plan.needsAlex)
+    + list("Ризики, які назвав рецензент чернетки:", (plan.critique ?? []).flatMap(c => c.findings.map(f => f.problem)))
+    + (earlier ? `\n\nТвоє зауваження до попередньої версії: ${earlier.remark}` : "")
+    + (plan.notes ? `\n\nЯк домовились виконавці: ${plan.notes}` : "")
+    + "\n\nНаступний крок після погодження: передати план Claude Code і Codex зі сторінки обговорення.";
 }
 
 /** The AIs must build on what is already decided instead of reopening it. */
@@ -591,7 +647,11 @@ export function planProblems(plan: Pick<DevPlan, "tasks">) {
 
 export function devPlanPrompt(s: BrainstormSession) {
   const materials = materialsBlock(s.attachments, s.libraryIndex);
-  return `Питання Алекса:\n${s.question}\n\n${materials ? `${materials}\n\n` : ""}Підсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
+  const decided = decisionsContext(s);
+  const answer = planAnswer(s);
+  const returned = s.devPlan && answer?.status === "returned"
+    ? `Алекс повернув попередню версію плану. Його зауваження:\n${answer.remark}\n\nПопередня версія:\n${JSON.stringify({ goal: s.devPlan.goal, tasks: s.devPlan.tasks, needsAlex: s.devPlan.needsAlex })}\n\nВиправ план за зауваженням, а в notes скажи, що саме змінилось і як враховано зауваження.\n\n` : "";
+  return `Питання Алекса:\n${s.question}\n\n${materials ? `${materials}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${returned}Підсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
 }
 
 /** The plan both agents follow; Alex hands it over (download or copy), it is not stored in the repo. */
