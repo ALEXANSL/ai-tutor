@@ -7,7 +7,7 @@ import { addMaterials, change, continueSession, createSession, updateCatalog, de
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
-import { DEFAULT_ROUNDS, type BrainstormSession } from "@/lib/brainstorm";
+import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, addDecision, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
@@ -62,6 +62,25 @@ export async function deleteBrainstormAction(sessionId: string): Promise<void> {
   if (!id.safeParse(sessionId).success) return;
   await deleteSession(familyId, sessionId);
   redirect("/parent/brainstorm");
+}
+
+export type DecisionResult = { status: "ok" } | { status: "error"; message: string };
+const decisionSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_DECISION_LENGTH), from: z.string().regex(/^[\w-]{1,128}$/).optional() });
+
+/** JARVIS M2: the parent records a decision. It starts nothing: no AI call, task, publication or payment. */
+export async function recordDecisionAction(sessionId: string, input: { id: string; text: string; from?: string }): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  const decision = decisionSchema.safeParse(input);
+  if (!id.safeParse(sessionId).success || !decision.success) return { status: "error", message: `Напишіть рішення: від 3 до ${MAX_DECISION_LENGTH} символів.` };
+  try { await change(familyId, sessionId, s => addDecision(s, decision.data, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не записано. Спробуйте ще раз." }; }
+}
+
+export async function withdrawDecisionAction(sessionId: string, decisionId: string): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || !id.safeParse(decisionId).success) return { status: "error", message: "Невідоме рішення." };
+  try { await change(familyId, sessionId, s => withdrawDecision(s, decisionId, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не скасовано. Спробуйте ще раз." }; }
 }
 
 /** D-167: «Почати розробку» — Claude and Codex agree who builds what. */

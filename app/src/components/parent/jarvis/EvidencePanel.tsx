@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Panel } from "@/app/parent/ui";
 import type { ApprovalStatus, MemoryResult } from "@/server/jarvis/memory";
 
-type Evidence = MemoryResult["items"][number];
+export type Evidence = MemoryResult["items"][number];
 export type EvidenceSource = {
   roomId: string;
   label: string;
@@ -33,8 +33,10 @@ function when(iso: string | undefined, timeZone: string) {
   return new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone }).format(at);
 }
 
-/** Read-only: this panel has no approve, return or run action. */
-export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone: string }) {
+/** Shows records only; `actions` lets the page add what the parent may do with an opened one. */
+export function EvidencePanel({ view, timeZone, actions }: {
+  view: EvidenceView; timeZone: string; actions?: (record: Evidence, close: () => void) => React.ReactNode;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -127,6 +129,7 @@ export function EvidencePanel({ view, timeZone }: { view: EvidenceView; timeZone
             {source?.href?.startsWith("/parent/") && source.state !== "unavailable" && (
               <Link href={source.href} className="mt-3 inline-flex min-h-11 items-center font-bold text-p-primary">Відкрити джерело →</Link>
             )}
+            {actions?.(open, () => setSelected(null))}
           </div>
         )}
       </dialog>
