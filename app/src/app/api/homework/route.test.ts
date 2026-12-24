@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { homeworkFixture } from "@/server/homework/__fixtures__/work";
-const f = vi.hoisted(() => ({ access: vi.fn(), actor: vi.fn(), origin: vi.fn(), source: vi.fn(), uploads: vi.fn(), begin: vi.fn(), run: vi.fn(), after: vi.fn(), read: vi.fn(), recover: vi.fn(), assignment: vi.fn() }));
+const f = vi.hoisted(() => ({ access: vi.fn(), actor: vi.fn(), origin: vi.fn(), source: vi.fn(), uploads: vi.fn(), begin: vi.fn(), run: vi.fn(), after: vi.fn(), read: vi.fn(), recover: vi.fn(), assignment: vi.fn(), help: { on: true } }));
 vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: f.after }));
+vi.mock("@/lib/homework", async original => { const real = await original<typeof import("@/lib/homework")>(); return Object.defineProperty({ ...real }, "HOMEWORK_HELP", { get: () => f.help.on, enumerable: true }); });
 vi.mock("@/server/auth/guards", () => ({ requireLessonAccess: f.access }));
 vi.mock("@/server/voice/service", () => ({ voiceActor: f.actor }));
 vi.mock("@/server/voice/http", () => ({ sameOrigin: f.origin }));
@@ -45,7 +46,10 @@ it("remembers the teacher's text of a new work and keeps it for a started one af
   await POST(request()); expect(f.begin.mock.calls[1]![4].assignmentText).toBe("Стара умова");
   expect(f.begin.mock.calls[1]![3].context).toContain("Стара умова"); expect(f.begin.mock.calls[1]![3].context).not.toContain("Нова умова");
 });
-it("starts no explanation, check or example before the owner agrees to the spending", async () => {
-  for (const intent of ["explain", "check", "example"]) expect((await POST(request({ intent }))).status).toBe(400);
+it("starts an explanation, check or example, and none of them while the switch is off", async () => {
+  const intents = ["explain", "check", "example"];
+  f.help.on = false; for (const intent of intents) expect((await POST(request({ intent }))).status).toBe(400);
   expect(f.begin).not.toHaveBeenCalled(); expect(f.after).not.toHaveBeenCalled();
+  f.help.on = true; for (const intent of intents) expect((await POST(request({ intent }))).status).toBe(202);
+  expect(f.begin.mock.calls.map(call => call[4].intent)).toEqual(intents);
 });

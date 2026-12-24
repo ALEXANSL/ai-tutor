@@ -37,8 +37,8 @@ export function homeworkView(id: string, value: HomeworkWork): HomeworkView {
 }
 export function homeworkHref(target: VoiceTarget): string { return `/homework?target=${encodeURIComponent(JSON.stringify(target))}`; }
 
-/** Explanation, check and example are extra paid requests. They stay off until the owner agrees to the spending. */
-export const HOMEWORK_HELP = false;
+/** Explanation, check and example are extra paid requests. The owner agreed to the spending on 2026-12-24; `false` hides them again. */
+export const HOMEWORK_HELP: boolean = true;
 /** The steps this work has already passed, from its own turns. */
 export function homeworkSteps(work: Pick<HomeworkWork, "turns"> | null | undefined) {
   const answered = (intent: HomeworkIntent) => !!work?.turns.some(turn => (turn.intent ?? "make") === intent && turn.answer);
