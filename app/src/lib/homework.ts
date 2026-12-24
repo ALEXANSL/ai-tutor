@@ -3,6 +3,9 @@ import type { VoiceTarget } from "./voice";
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const homeworkFormatSchema = z.enum(["chat", "docx", "pptx"]);
 export type HomeworkFormat = z.infer<typeof homeworkFormatSchema>;
+/** What the child asked for. Everything but «make» helps without giving the finished answer (Child Hub T16). */
+export const homeworkIntentSchema = z.enum(["make", "explain", "check", "example"]);
+export type HomeworkIntent = z.infer<typeof homeworkIntentSchema>;
 export const homeworkTableSchema = z.object({ title: text(140), columns: z.array(text(80)).min(2).max(5), rows: z.array(z.array(text(250)).min(2).max(5)).min(1).max(8) }).strict();
 export const homeworkVisualSchema = z.object({ kind: z.enum(["sequence", "comparison", "timeline", "chart", "concept"]), title: text(140), caption: text(500), unit: z.string().max(30), items: z.array(z.object({ label: text(70), detail: z.string().max(180), value: z.number().finite().nullable() }).strict()).min(2).max(5) }).strict();
 export type HomeworkVisual = z.infer<typeof homeworkVisualSchema>;
@@ -18,7 +21,7 @@ export const homeworkResultSchema = z.object({
   }).strict().nullable(),
 }).strict();
 export type HomeworkResult = z.infer<typeof homeworkResultSchema>;
-export interface HomeworkTurn { requestId: string; question: string; format: HomeworkFormat; pages: number[]; files: string[]; answer: string | null; at: string; }
+export interface HomeworkTurn { requestId: string; question: string; /** Absent in works saved before T16: «make». */ intent?: HomeworkIntent; format: HomeworkFormat; pages: number[]; files: string[]; answer: string | null; at: string; }
 export interface HomeworkWork {
   version: 1; revision: number; assignmentId?: string;
   /** The teacher's text this work was started from; the diary may have a newer one. */
@@ -33,6 +36,16 @@ export function homeworkView(id: string, value: HomeworkWork): HomeworkView {
   return { id, work: work as HomeworkView["work"] };
 }
 export function homeworkHref(target: VoiceTarget): string { return `/homework?target=${encodeURIComponent(JSON.stringify(target))}`; }
+
+/** Explanation, check and example are extra paid requests. They stay off until the owner agrees to the spending. */
+export const HOMEWORK_HELP = false;
+/** The steps this work has already passed, from its own turns. */
+export function homeworkSteps(work: Pick<HomeworkWork, "turns"> | null | undefined) {
+  const answered = (intent: HomeworkIntent) => !!work?.turns.some(turn => (turn.intent ?? "make") === intent && turn.answer);
+  return { condition: !!work?.turns.length, explained: answered("explain"), tried: answered("check"), made: answered("make") };
+}
+/** Help has no place for a finished work: the schema leaves only the message. */
+export const homeworkHelpSchema = homeworkResultSchema.pick({ message: true });
 
 /** New generations require the fields; stored text-only works stay readable. */
 const artifactShape = homeworkResultSchema.shape.artifact.unwrap();
