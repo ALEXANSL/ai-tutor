@@ -27,7 +27,7 @@ beforeEach(() => {
 it("shows the AIs' conclusion as advice, never as an owner decision or an approval request", async () => {
   const { memory, sources } = await roomMemory("family", room(1));
   expect(memory.approvals).toEqual([]);
-  expect(memory.items.map(i => [i.kind, i.author, i.text]).sort()).toEqual([
+  expect(memory.items.map(i => [i.kind, i.author, i.text])).toEqual([
     ["proposal", "agent", "Висновок 1"], ["proposal", "agent", "Згода 1"], ["proposal", "agent", "Крок 1"], ["question", "agent", "Розбіжність 1"],
   ]);
   expect(new Set(memory.items.map(i => i.at))).toEqual(new Set(["2026-12-02T11:00:00Z"]));

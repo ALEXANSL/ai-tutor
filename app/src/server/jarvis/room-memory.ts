@@ -20,12 +20,13 @@ function entries(room: BrainstormSession): Entry[] {
   // Renaming or archiving moves `updatedAt`, so the last AI turn dates the conclusion.
   const at = room.messages.findLast(m => m.speaker !== "alex")?.at ?? room.updatedAt;
   const agent = (name: string, kind: Entry["kind"], texts: string[]) =>
-    texts.map((text, i): Entry => ({ fragmentId: `${name}-${i + 1}`, kind, author: "agent", at, text }));
+    texts.map((text, i): Entry => ({ fragmentId: `${name}-${String(i + 1).padStart(2, "0")}`, kind, author: "agent", at, text }));
+  // Records of one moment are listed by id, so the prefix puts the conclusion first.
   return [
-    ...agent("verdict", "proposal", [summary.verdict]),
-    ...agent("agreed", "proposal", summary.agreed),
-    ...agent("next", "proposal", summary.nextSteps),
-    ...agent("disagreement", "question", summary.disagreements),
+    ...agent("1-verdict", "proposal", [summary.verdict]),
+    ...agent("2-agreed", "proposal", summary.agreed),
+    ...agent("3-next", "proposal", summary.nextSteps),
+    ...agent("4-disagreement", "question", summary.disagreements),
   ];
 }
 
