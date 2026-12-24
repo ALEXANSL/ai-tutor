@@ -196,6 +196,16 @@ describe("T12 · narrated deck voice", () => {
     deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" } });
     await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
   });
+  it("records deck turn reservation as access time without starting duplicate paid stages", async () => {
+    const { voiceTiming } = await import("./timing");
+    let tick = 0;
+    const timing = voiceTiming(() => tick++);
+    deckMocks.reserve.mockResolvedValue(false);
+    await expect(voiceTurn(actor, id, audio, id, timing)).rejects.toThrow("voice_duplicate");
+    expect(timing.header()).toMatch(/^access;dur=3\.0, release;dur=1\.0, total;dur=[0-9.]+$/);
+    expect(m.stt).not.toHaveBeenCalled(); expect(m.chat).not.toHaveBeenCalled(); expect(m.tts).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledOnce();
+  });
   it("does not transcribe a duplicate or a request without a turn id", async () => {
     deckMocks.reserve.mockResolvedValue(false);
     await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_duplicate");
@@ -213,4 +223,14 @@ describe("T12 · narrated deck voice", () => {
     expect(m.stt).not.toHaveBeenCalled();
     expect(deckMocks.reserve).not.toHaveBeenCalled();
   });
+});
+
+it("reports per-turn numeric phases even if synthesis fails, without conversation data", async () => {
+  const { voiceTiming } = await import("./timing");
+  let tick = 0;
+  const timing = voiceTiming(() => tick++);
+  m.tts.mockRejectedValueOnce(new Error("private"));
+  expect(await voiceTurn(actor, id, audio, undefined, timing)).toMatchObject({ message: answer, audio: null });
+  expect(timing.header()).toBe("access;dur=6.0, stt;dur=1.0, context;dur=2.0, reply;dur=1.0, tts;dur=1.0, release;dur=1.0, total;dur=25.0");
+  expect(voiceTiming(() => 0).header()).toBe("total;dur=0.0");
 });

@@ -56,10 +56,22 @@ describe("voice route input and authority", () => {
     const form = new FormData(); form.set("id", "lease"); form.set("audio", new File(["test"], "turn.webm", { type: "audio/webm" }));
     const response = await turnPOST(request("/api/voice/turn", form));
     expect(response.status).toBe(200); expect(voiceActor).toHaveBeenCalledWith("auth-family");
-    expect(voiceTurn).toHaveBeenCalledWith(actor, "lease", expect.any(File), undefined);
+    expect(voiceTurn).toHaveBeenCalledWith(actor, "lease", expect.any(File), undefined, expect.objectContaining({ measure: expect.any(Function) }));
+    expect(response.headers.get("Server-Timing")).toMatch(/^auth;dur=[0-9.]+, upload;dur=[0-9.]+, actor;dur=[0-9.]+, total;dur=[0-9.]+$/);
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
     form.set("turnId", "turn"); await turnPOST(request("/api/voice/turn", form));
-    expect(voiceTurn).toHaveBeenLastCalledWith(actor, "lease", expect.any(File), "turn");
+    expect(voiceTurn).toHaveBeenLastCalledWith(actor, "lease", expect.any(File), "turn", expect.objectContaining({ measure: expect.any(Function) }));
   });
+});
+
+it("times a failed turn without reflecting submitted text or errors", async () => {
+  voiceTurn.mockRejectedValueOnce(new Error("sensitive-test-failure"));
+  const form = new FormData(); form.set("id", "lease"); form.set("audio", new File(["test"], "turn.webm", { type: "audio/webm" }));
+  const response = await turnPOST(request("/api/voice/turn", form));
+  expect(response.status).toBe(409);
+  expect(response.headers.get("Server-Timing")).not.toContain("sensitive-test-failure");
+  expect(response.headers.get("Server-Timing")).toMatch(/^auth;dur=[0-9.]+, upload;dur=[0-9.]+, actor;dur=[0-9.]+, total;dur=[0-9.]+$/);
+  expect(response.headers.get("Cache-Control")).toContain("no-store");
 });
 
 describe("safe voice error responses", () => {
