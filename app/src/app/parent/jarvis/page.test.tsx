@@ -13,7 +13,7 @@ it("guards the old URL before redirecting", async () => {
 });
 
 it("renders the alert independently of the catalog without a second section menu", () => {
-  const html = renderToStaticMarkup(<JarvisOverview rooms={null} budget={{ spentUsd: 92, limitUsd: 100, month: "2026-12" }} />);
+  const html = renderToStaticMarkup(<JarvisOverview waiting={[]} rooms={null} budget={{ spentUsd: 92, limitUsd: 100, month: "2026-12" }} />);
   expect(html).toContain("Не вдалося прочитати");
   expect(html).toContain("Залишилося до 10%");
   expect(html).not.toContain("Робочі розділи");
@@ -22,7 +22,7 @@ it("renders the alert independently of the catalog without a second section menu
 it("keeps rooms usable when the budget is missing", () => {
   const rooms = priorities([{ id: "abc", question: "Review", state: "paused", round: 1,
     createdAt: "2026-01-01", updatedAt: "2026-01-01", costUsd: 0 }]);
-  const html = renderToStaticMarkup(<JarvisOverview rooms={rooms} budget={null} />);
+  const html = renderToStaticMarkup(<JarvisOverview waiting={[]} rooms={rooms} budget={null} />);
   expect(html).toContain("Дані бюджету недоступні");
   expect(html).not.toContain("<progress");
   expect(html).toContain("/parent/brainstorm/abc?origin=jarvis");
@@ -30,9 +30,19 @@ it("keeps rooms usable when the budget is missing", () => {
 
 it("reserves the danger colour for the last 10% of the app budget", () => {
   const status = (spentUsd: number) => renderToStaticMarkup(
-    <JarvisOverview rooms={priorities([])} budget={{ spentUsd, limitUsd: 100, month: "2026-12" }} />
+    <JarvisOverview waiting={[]} rooms={priorities([])} budget={{ spentUsd, limitUsd: 100, month: "2026-12" }} />
   );
   expect(status(75)).toContain("Залишилося до 25%");
   expect(status(89)).not.toContain("text-p-danger");
   expect(status(90)).toContain("text-p-danger");
+});
+
+it("shows what waits for the parent, stays quiet when nothing does, and never hides a failed read", () => {
+  const show = (waiting: React.ComponentProps<typeof JarvisOverview>["waiting"]) => renderToStaticMarkup(<JarvisOverview waiting={waiting} rooms={priorities([])} budget={null} />);
+  expect(show([])).not.toContain("Чекає на тебе");
+  expect(show(null)).toContain("Не вдалося прочитати, що чекає");
+  const html = show([{ key: "a", roomId: "r1", room: "Тема", kind: "idea", text: "Нічний режим", reason: "Спершу курс", since: "2027-01-10" }]);
+  expect(html).toContain("Чекає на тебе: 1");
+  expect(html).toContain('href="/parent/brainstorm/r1/memory#later"');
+  expect(html).toContain("Спершу курс");
 });

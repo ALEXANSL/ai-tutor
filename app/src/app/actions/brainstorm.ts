@@ -8,6 +8,7 @@ import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
 import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
@@ -95,6 +96,25 @@ export async function answerPlanAction(sessionId: string, input: z.input<typeof 
   if (!id.safeParse(sessionId).success || !answer.success) return { status: "error", message: "Не вдалося розпізнати відповідь. Онови сторінку." };
   try { await change(familyId, sessionId, s => answerPlan(s, answer.data, new Date().toISOString())); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Відповідь не записано. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
+}
+
+const ideaSchema = z.strictObject({ id, text: z.string().trim().min(3).max(MAX_IDEA_LENGTH), reason: z.string().trim().max(MAX_IDEA_LENGTH).optional(), due: z.iso.date() });
+
+/** JARVIS M2: put an idea off until a day. It only shows up again; nothing is started or sent. */
+export async function addIdeaAction(sessionId: string, input: z.input<typeof ideaSchema>): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  const idea = ideaSchema.safeParse(input);
+  if (!id.safeParse(sessionId).success || !idea.success) return { status: "error", message: "Напиши ідею й вибери день." };
+  try { await change(familyId, sessionId, s => addIdea(s, idea.data, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Ідею не записано. Спробуй ще раз." }; }
+}
+
+/** With `due` the reminder moves; without it the idea is closed. */
+export async function updateIdeaAction(sessionId: string, ideaId: string, due?: string): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  if (!id.safeParse(sessionId).success || !id.safeParse(ideaId).success || !z.iso.date().optional().safeParse(due).success) return { status: "error", message: "Невідома ідея." };
+  try { await change(familyId, sessionId, s => updateIdea(s, ideaId, due, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз." }; }
 }
 
 /** D-167: «Почати розробку» — Claude and Codex agree who builds what. */
