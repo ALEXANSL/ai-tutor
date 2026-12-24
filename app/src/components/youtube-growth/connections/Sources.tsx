@@ -5,7 +5,7 @@ import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
 import { CHANNEL_NAME } from "@/lib/youtube-growth/view";
 import { Note, button, card, dangerButton, mainButton } from "../ui";
 import { StudioFiles } from "../imports/StudioFiles";
-import { ConnectionNote } from "./Connection";
+import { ConnectionNote, OwnAccount } from "./Connection";
 
 type Mode = DisconnectReceipt["mode"];
 const ASK: Record<Mode, { title: string; lines: string[]; yes: string }> = {
@@ -47,7 +47,7 @@ export function Sources({ connection, when, onChanged }: { connection: Connectio
       {connection.version && (connection.canManage ? <div className="flex flex-wrap gap-3">
         <button type="button" className={button} onClick={() => setAsk("off")}>Вимкнути аналітику</button>
         <button type="button" className={dangerButton} onClick={() => setAsk("revoke")}>Відкликати доступ Google</button>
-      </div> : <p className="text-sm">Підключити чи вимкнути аналітику можна, увійшовши своїм акаунтом Google, не з режиму тата.</p>)}
+      </div> : <OwnAccount to="Вимкнути аналітику" />)}
     </section>
     {GROWTH_FLAGS.imports && <StudioFiles kind={connection.kind} canManage={connection.canManage} when={when} />}
     <section className={card}>

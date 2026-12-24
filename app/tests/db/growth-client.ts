@@ -29,7 +29,7 @@ export function serviceClient(db: pg.Client, fail: { insertInto: string } = { in
         return send(`insert into public.${table} (${keys.join(",")}) values ${rows}${columns === "*" ? "" : ` returning ${cols}`}`, args, rows => (one ? rows[0] : rows));
       }
       const sets = Object.entries(set).map(([k, v]) => `${k} = ${put(v)}`).join(",");
-      const filter = where.map(([k, op, v]) => op === "in" ? `${k} in (${(v as unknown[]).map(put).join(",")})` : `${k} ${op} ${put(v)}`).join(" and ");
+      const filter = where.map(([key, op, v]) => [key.replace(/->>(\w+)$/, "->>'$1'"), op, v] as const).map(([k, op, v]) => op === "in" ? `${k} in (${(v as unknown[]).map(put).join(",")})` : `${k} ${op} ${put(v)}`).join(" and ");
       return verb === "update" ? send(`update public.${table} set ${sets} where ${filter}${columns === "*" ? "" : ` returning ${cols}`}`, args)
         : verb === "delete" ? send(`delete from public.${table} where ${filter}`, args)
         : send(`select ${cols} from public.${table} where ${filter}${orders.length ? ` order by ${orders.join(",")}` : ""} limit ${max}`, args, rows => (one ? rows[0] ?? null : rows));

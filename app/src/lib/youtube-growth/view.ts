@@ -2,7 +2,7 @@ import type { Kind } from "./contracts";
 import { requestedPeriodSchema, addDays, type Period } from "./contracts/period";
 
 /** What the address of the center says. Everything in it is checked, and none of it is private. */
-export const CHANNELS = ["kids", "adult", "both"] as const, TABS = ["overview", "videos", "decisions", "sources"] as const;
+export const CHANNELS = ["kids", "adult", "both"] as const, TABS = ["overview", "videos", "decisions", "topics", "sources"] as const;
 export const SPANS = ["7", "28", "90", "own"] as const, METRICS = ["views", "minutesWatched", "subscribersGained"] as const;
 export const FORMATS = ["", "long", "short", "unknown"] as const, SORTS = ["views", "minutesWatched", "title"] as const, LANGS = ["", "uk", "en"] as const;
 export type View = {
