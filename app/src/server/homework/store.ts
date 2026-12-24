@@ -23,3 +23,10 @@ export async function listHomework(familyId: string, childId: string, lessonKey:
   if (error) throw new Error("Не вдалося завантажити роботи.");
   return (data ?? []).filter(row => row.payload?.version === 1);
 }
+export interface HomeworkSummaryRow { id: string; title: string; state: HomeworkWork["state"] }
+/** The newest works of a lesson, by name only: neither texts nor answers leave the store. */
+export async function listHomeworkTitles(familyId: string, childId: string, lessonKey: string): Promise<HomeworkSummaryRow[]> {
+  const { data, error } = await forFamily(familyId).select("jobs", "id,title:payload->>title,state:payload->>state").eq("type", HOMEWORK_WORK).eq("payload->>childId", childId).eq("payload->>lessonKey", lessonKey).order("created_at", { ascending: false }).limit(6).returns<HomeworkSummaryRow[]>();
+  if (error) throw new Error("Не вдалося завантажити роботи.");
+  return data ?? [];
+}

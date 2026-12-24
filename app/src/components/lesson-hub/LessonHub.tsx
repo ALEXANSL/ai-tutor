@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Vohnyk } from "@/components/brand/Vohnyk";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
@@ -56,6 +56,7 @@ export interface LessonHubProps {
   resume?: ResumePoint | null;
 }
 export function LessonHub({ id, version, title, subject, slides, data, storage, mission: startSlots, resume = null }: LessonHubProps) {
+  const router = useRouter();
   const requested = hubView(useSearchParams().get("view"));
   const available = hubAvailability({ ...data, mission: startSlots });
   const tiles = (Object.keys(TITLES) as HubView[]).filter(view => available[view]);
@@ -137,16 +138,17 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
   const whole = seen >= slides.length, slide = progress?.slide ?? 0;
   const right = mission.filter(slot => slot.status === "mastered").length, started = mission.some(slot => slot.status !== "new");
   const ownTasks = data.homework?.items.filter(item => item.own).length ?? 0;
+  const works = data.homework?.works ?? [], unfinished = works.some(work => work.state === "running");
   const missionDone = mission.length > 0 && mission.every(isClosed);
   const brand = subjectBrand(subject.name);
   const note: Record<HubView, string> = {
     lesson: seen ? `${seen} з ${slides.length} слайдів` : `${slides.length} ${plural(slides.length, "слайд", "слайди", "слайдів")}`,
     mission: started ? `Правильно ${right} з ${mission.length}` : `${mission.length} ${questionsWord(mission.length)}`,
     chat: "Текст і голос",
-    homework: ownTasks ? `До цього уроку: ${ownTasks}` : data.homework?.items.length ? `У щоденнику: ${data.homework.items.length}` : "Своє завдання",
+    homework: unfinished ? "Відповідь готується" : ownTasks ? `До цього уроку: ${ownTasks}` : data.homework?.items.length ? `У щоденнику: ${data.homework.items.length}` : works.length ? `Моїх робіт: ${works.length}${works.length === 6 ? "+" : ""}` : "Своє завдання",
   };
-  const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: missionDone ? "Ще раз" : started ? "Продовжити" : "Почати", chat: "Запитати", homework: "До завдання" };
-  const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: missionDone ? "done" : started ? "active" : "new", chat: "new", homework: "new" };
+  const action: Record<HubView, string> = { lesson: whole ? "Ще раз" : seen ? "Продовжити" : "Почати", mission: missionDone ? "Ще раз" : started ? "Продовжити" : "Почати", chat: "Запитати", homework: works.length ? "Продовжити" : "До завдання" };
+  const state: Record<HubView, TileState> = { lesson: whole ? "done" : seen ? "active" : "new", mission: missionDone ? "done" : started ? "active" : "new", chat: "new", homework: works.length ? "active" : "new" };
   const heading = slides[slide]?.heading;
   // The question keeps the slide it was asked on, so the place comes with it, not from here.
   const talk = (at: number) => ({ target: { kind: "deck" as const, deckId: id, slide: at }, contentVersion: storage.contentVersion });
@@ -180,6 +182,7 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
     {view && <section key={view} ref={part} tabIndex={-1} aria-label={TITLES[view]} className="hub-enter space-y-4 outline-none"><ModuleBoundary>
       {view === "lesson" && <>
         <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
+        {data.failed && <div role="status" className="flex flex-wrap items-center gap-3 rounded-3xl bg-surface p-4"><p className="grow font-bold">Місія, діалог і домашня робота зараз не завантажилися. Урок можна дивитися.</p><button type="button" onClick={() => router.refresh()} className={chip}>Спробувати ще раз</button></div>}
         {progress && progress.slide > 0 && <button type="button" onClick={restart} className={chip}>↺ З початку</button>}
         {single && data.lesson && <Link href={data.lesson.href} className={chip}>📖 Текст уроку</Link>}
         {/* The saved slide is known only in the browser: the player waits for it instead of jumping. */}
@@ -198,6 +201,9 @@ export function LessonHub({ id, version, title, subject, slides, data, storage, 
       {view === "chat" && data.dialogue && progress && <HubDialogue {...talk(slide)} heading={heading ?? null} api={api} draftKey={storage.draftKey} />}
 
       {view === "homework" && data.homework && <div className="space-y-4">
+        {works.length > 0 && <section className="space-y-3"><h2 className="text-xl font-bold">Мої роботи</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">{works.map(work => <li key={work.id}><Link href={work.href} className="flex h-full min-h-12 flex-col gap-1 rounded-3xl border-2 border-line bg-surface p-4 transition hover:border-primary">
+            <span className="line-clamp-2 grow font-bold break-words">{work.title}</span><span className="font-bold text-muted">{work.state === "running" ? "Готується…" : work.state === "failed" ? "Потрібна увага" : "Збережено"}</span></Link></li>)}</ul></section>}
         <HomeworkCards title="До цього уроку" items={data.homework.items.filter(item => item.own)} />
         <HomeworkCards title={data.homework.items.some(item => item.own) ? "Інші завдання з предмета" : "Завдання з предмета. Обери своє"} items={data.homework.items.filter(item => !item.own)} />
         <section className="flex flex-wrap items-center gap-4 rounded-3xl bg-surface p-5">
