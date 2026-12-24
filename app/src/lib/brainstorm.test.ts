@@ -24,6 +24,23 @@ describe("brainstorm rules (D-152)", () => {
     expect(s.messages).toHaveLength(6);
   });
 
+  it("ends when the rest agree and one AI has been out for two rounds, instead of paying for repeats", () => {
+    const without = (round: number, agree: boolean) => [turn(round, "claude", agree), turn(round, "gpt", agree), turn(round, "gemini", false, { error: "Gemini request rejected (402)" })];
+    let s = newSession("x", "q", 8, now);
+    s = afterRound(s, 1, without(1, false), 0.1);
+    s = afterRound(s, 2, [...without(2, true).slice(1), turn(2, "claude", false)], 0.1);
+    expect(s.state).toBe("running");
+    s = afterRound(s, 3, without(3, true), 0.1);
+    expect(s.state).toBe("finished");
+    expect(s.note).toContain("Claude і ChatGPT дійшли згоди. Gemini не бере участі: на рахунку сервісу закінчились гроші");
+    // One missed round may be a hiccup, and a lone AI agrees with nobody.
+    let once = afterRound(newSession("x", "q", 8, now), 1, all(1), 0.1);
+    once = afterRound(once, 2, without(2, true), 0.1);
+    expect(once.state).toBe("running");
+    const lone = (round: number) => without(round, true).map(t => (t.speaker === "gpt" ? { ...t, error: "timeout" } : t));
+    expect(afterRound(afterRound(newSession("x", "q", 8, now), 1, lone(1), 0.1), 2, lone(2), 0.1).state).toBe("running");
+  });
+
   it("stops early on consensus, but never in the opening round", () => {
     let s = newSession("x", "q", 5, now);
     s = afterRound(s, 1, all(1, true), 0.15);

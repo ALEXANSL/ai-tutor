@@ -240,6 +240,18 @@ export function reachedConsensus(turns: BrainstormMessage[], round: number) {
   return AGENTS.every(a => own.some(t => t.speaker === a && t.agree === true && !t.error));
 }
 
+/**
+ * An AI that failed two rounds in a row (no money on its account, no access) can't agree, so waiting for it
+ * only pays the others to repeat themselves. Returns who is out when all the rest agree; two are needed.
+ */
+export function agreedWithout(turns: BrainstormMessage[], round: number): Agent[] | null {
+  if (round < MIN_CONSENSUS_ROUND) return null;
+  const turn = (a: Agent, r: number) => turns.find(t => t.round === r && t.speaker === a);
+  const out = AGENTS.filter(a => turn(a, round)?.error && turn(a, round - 1)?.error);
+  const rest = AGENTS.filter(a => !out.includes(a));
+  return out.length > 0 && rest.length >= 2 && rest.every(a => turn(a, round)?.agree === true && !turn(a, round)?.error) ? out : null;
+}
+
 /** D-179: rounds without movement before the discussion stops itself. */
 export const STALL_ROUNDS = 2;
 export const STALL_MIN_ROUND = 4;
@@ -290,6 +302,11 @@ export function afterRound(s: BrainstormSession, round: number, turns: Brainstor
   const base = { ...s, round, messages, costUsd, note: undefined };
   if (failed === AGENTS.length) return { ...base, state: "paused", note: "Жоден ШІ не відповів у цьому раунді. Спробуй продовжити пізніше." };
   if (reachedConsensus(messages, round)) return { ...base, state: "consensus" };
+  const out = agreedWithout(messages, round);
+  if (out) {
+    const why = out.map(a => `${AGENT_LABEL[a]} не бере участі: ${turnErrorReason(turns.find(t => t.speaker === a)!.error!)}`).join(". ");
+    return { ...base, state: "finished", note: `${AGENTS.filter(a => !out.includes(a)).map(a => AGENT_LABEL[a]).join(" і ")} дійшли згоди. ${why}. Думки трьох ШІ немає, тож перевір висновок уважніше.` };
+  }
   if (stalled(messages, round)) return { ...base, state: "finished", note: `Позиції не змінювались ${STALL_ROUNDS} раунди поспіль, тож обговорення зупинено й підсумовано, щоб не платити за повтори. Якщо хочеш копнути глибше, напиши повідомлення.` };
   if (costUsd >= s.costCapUsd) return { ...base, state: "paused", note: `Досягнуто ліміт сесії $${s.costCapUsd.toFixed(2)}. Продовження додасть ще стільки ж.` };
   if (round >= s.pauseAt) return { ...base, state: "paused" };
@@ -579,6 +596,7 @@ export function turnErrorReason(error: string) {
   if (/SCHEMA|JSON/i.test(error)) return "відповідь прийшла не в тому форматі";
   if (/REFUSAL/i.test(error)) return "модель відмовилась відповідати";
   if (/interrupted|timeout/i.test(error)) return "сервіс не встиг відповісти";
+  if (/\b402\b|quota/i.test(error)) return "на рахунку сервісу закінчились гроші";
   if (/rejected|429|quota|key|configured/i.test(error)) return "сервіс відхилив запит (ключ, ліміт або оплата)";
   return "сервіс недоступний";
 }
