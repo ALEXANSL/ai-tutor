@@ -53,4 +53,6 @@ export interface HubVersions {
 export interface HubStorage extends HubVersions {
   /** Opaque, scoped to the signed-in viewer, deck and narration. Never an access credential. */
   progressKey: string;
+  /** The same scope without the narration: her unsent question outlives an update of the lesson. */
+  draftKey: string;
 }

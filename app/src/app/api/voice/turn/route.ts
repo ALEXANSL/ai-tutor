@@ -11,6 +11,9 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const audio = form.get("audio");
     if (!(audio instanceof File)) throw new Error("voice_audio");
-    return NextResponse.json(await voiceTurn(await voiceActor(familyId), String(form.get("id")), audio));
+    const turnId = form.get("turnId");
+    const reply = await voiceTurn(await voiceActor(familyId), String(form.get("id")), audio,
+      typeof turnId === "string" ? turnId : undefined);
+    return NextResponse.json(reply, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return voiceError(error); }
 }
