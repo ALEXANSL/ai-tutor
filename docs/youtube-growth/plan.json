@@ -36,7 +36,7 @@
     {
       "id": "T2",
       "title": "Контракти джерел і типи",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Уніфікувати grain, одиниці, видимість і доступність",
       "area": [
         "app/src/lib/youtube-growth/contracts"
@@ -182,7 +182,7 @@
     {
       "id": "T10",
       "title": "Читання огляду та каталогу",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Дати UI пагіноване читання з атрибуцією",
       "area": [
         "app/src/server/youtube-growth/read",
@@ -258,7 +258,7 @@
     {
       "id": "T14",
       "title": "OAuth і політика очищення",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Перевірити scopes і прив’язку без регресії публікацій",
       "area": [
         "app/src/server/youtube-growth/auth",
@@ -281,7 +281,7 @@
     {
       "id": "T15",
       "title": "Адаптер Analytics API",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Розділити summary, day, video, traffic і retention",
       "area": [
         "app/src/server/youtube-growth/analytics"
