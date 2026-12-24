@@ -1,4 +1,5 @@
 import type { DeferredIdea } from "./deferred-ideas";
+import type { Grant } from "./grant";
 import { z } from "zod";
 import { matchesText } from "@/lib/brainstorm-search";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
@@ -183,6 +184,8 @@ export interface BrainstormSession {
   planAnswers?: PlanAnswer[];
   /** JARVIS M3: tasks ever handed to an agent; who has what now is in the log of each task (`server/jarvis/handoff.ts`). */
   handoffs?: { plan: string; task: string; title: string; owner: DevOwner }[];
+  /** JARVIS M3: the parent lets results of this plan's tasks be accepted without asking (`lib/grant.ts`). */
+  acceptGrant?: Grant;
   /** JARVIS: ideas the parent put off until a day. */
   ideas?: DeferredIdea[];
   /** D-168 catalogue: short name, topic and keywords (from the summary, or Alex's own). */

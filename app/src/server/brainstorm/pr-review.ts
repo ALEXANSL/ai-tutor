@@ -132,16 +132,16 @@ export async function planPrs(s: BrainstormSession, fetchImpl: typeof fetch = fe
   return data.items.filter(i => planTagOf(i.title)?.tag === tag).map(i => ({ number: i.number, title: i.title, url: i.html_url, state: i.pull_request?.merged_at ? "merged" : i.state }));
 }
 
-export interface PlanPr { number: number; taskId: string; branch: string; committedAt: string }
+export interface PlanPr { number: number; taskId: string; branch: string; committedAt: string; sha: string; /** Into the main branch. */ merged: boolean }
 
 /** Work on this plan's tasks: pull requests from this repository's own branches, except those closed without merging. */
 export async function planEvidence(s: BrainstormSession, fetchImpl: typeof fetch = fetch): Promise<PlanPr[]> {
   const listed = (await planPrs(s, fetchImpl)).filter(p => p.state !== "closed" && planTagOf(p.title)?.taskId);
   const found = await Promise.all(listed.map(async (p): Promise<PlanPr | null> => {
-    const pr = (await (await github(`/pulls/${p.number}`, undefined, fetchImpl)).json()) as { head: { sha: string; ref: string; repo: { full_name: string } | null } };
+    const pr = (await (await github(`/pulls/${p.number}`, undefined, fetchImpl)).json()) as { merged: boolean; base: { ref: string }; head: { sha: string; ref: string; repo: { full_name: string } | null } };
     if (pr.head.repo?.full_name !== REPO) return null;
     const commit = (await (await github(`/commits/${pr.head.sha}`, undefined, fetchImpl)).json()) as { commit: { committer: { date: string } | null } };
-    return { number: p.number, taskId: planTagOf(p.title)!.taskId!, branch: pr.head.ref, committedAt: commit.commit.committer?.date ?? "" };
+    return { number: p.number, taskId: planTagOf(p.title)!.taskId!, branch: pr.head.ref, committedAt: commit.commit.committer?.date ?? "", sha: pr.head.sha, merged: pr.merged && pr.base.ref === "main" };
   }));
   return found.filter(p => p !== null);
 }

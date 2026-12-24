@@ -39,7 +39,7 @@ it("adds results and tasks to recall, on the family's own day", async () => {
   m.reads = { "payload->handoffs": { data: [{ ...row, answers: [{ plan: row.plan_at, status: "approved", at: row.plan_at }], ideas: null, handoffs: [] }], error: null } };
   tasks.mockResolvedValue([{ key: "t", roomId: "r", kind: "result", text: "T1. Крок", at: "2026-12-24T22:30:00.000Z" }]);
   expect(await waitingForParent("family")).toEqual([{ key: "t", roomId: "r", room: "Питання", kind: "result", text: "T1. Крок", since: "2026-12-25" }]);
-  expect(tasks).toHaveBeenCalledWith("family", [expect.objectContaining({ id: "r", plan: row.plan_at, approved: true })]);
+  expect(tasks).toHaveBeenCalledWith("family", [expect.objectContaining({ id: "r", plan: row.plan_at, approved: true })], expect.any(Date));
   tasks.mockRejectedValue(new Error("db"));
   await expect(waitingForParent("family")).rejects.toThrow("db");
 });

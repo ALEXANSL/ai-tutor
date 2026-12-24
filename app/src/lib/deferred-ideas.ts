@@ -65,7 +65,8 @@ export function dayLabel(day: string) {
   return new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 }
 
-export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall"; text: string; reason?: string; since: string; planApproved?: boolean };
+/** `done` asks for nothing: it was accepted under the parent's standing permission. */
+export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall" | "done"; text: string; reason?: string; since: string; planApproved?: boolean };
 export type WaitingRow = {
   id: string; title: string; archived: boolean;
   plan: { createdAt: string; goal: string } | null;

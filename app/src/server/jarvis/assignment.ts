@@ -3,7 +3,8 @@ import { z } from "zod";
 import { forFamily } from "@/server/db/family-scope";
 
 const worker = z.enum(["codex", "claude"]);
-const actorSchema = z.enum(["parent", ...worker.options]);
+// `jarvis` only accepts results, and only under a right the parent has given (`acceptByRule`).
+const actorSchema = z.enum(["parent", "jarvis", ...worker.options]);
 type Actor = z.infer<typeof actorSchema>;
 const base = { requestId: z.uuid(), expected: z.int().nonnegative() };
 const instruction = z.string().trim().min(1).max(2000);
@@ -42,7 +43,7 @@ function transition(s: State, { actor, command: c }: Entry): State | null {
     case "deliver":
       return parent && s.phase === "assigned" ? { ...s, phase: "delivered" } : null;
     case "accept":
-      return actor !== "parent" && s.phase === "delivered" ? { ...s, phase: "accepted", owner: actor } : null;
+      return actor !== "parent" && actor !== "jarvis" && s.phase === "delivered" ? { ...s, phase: "accepted", owner: actor } : null;
     case "start":
       return actor === s.owner && s.phase === "accepted" ? { ...s, phase: "running" } : null;
     case "release":
@@ -58,7 +59,7 @@ function transition(s: State, { actor, command: c }: Entry): State | null {
     case "submit":
       return actor === s.owner && s.phase === "running" ? { ...s, phase: "review", pr: c.pr } : null;
     case "verify":
-      return parent && s.phase === "review" ? { ...s, phase: "verified" } : null;
+      return (parent || actor === "jarvis") && s.phase === "review" ? { ...s, phase: "verified" } : null;
     case "revise":
       if (!parent || ["empty", "accepted", "running"].includes(s.phase)) return null;
       return { phase: "assigned", revision: s.revision + 1, instruction: c.instruction };

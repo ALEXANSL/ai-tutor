@@ -43,7 +43,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
         <div>
           <p className="font-bold wrap-anywhere">{h.task}. {h.title}</p>
           <p className="text-[14px] text-p-muted">
-            {OWNER_NAME[h.owner]} · {HANDOFF_LABEL[h.phase]}
+            {OWNER_NAME[h.owner]} · {h.byRule ? "Прийнято за твоїм дозволом, без запиту" : HANDOFF_LABEL[h.phase]}
             {h.at && ` · ${new Date(h.at).toLocaleString("uk-UA", { timeZone, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`}
           </p>
           {h.pr && <a href={`${PR_URL}${h.pr}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-bold text-p-primary">Переглянути результат на GitHub (PR {h.pr})</a>}
@@ -58,9 +58,9 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
           <details><summary className="min-h-11 cursor-pointer py-2.5 text-[14px] font-bold">Текст завдання</summary>
             <pre className="max-h-96 overflow-auto rounded-xl bg-p-bg p-3 text-[13px] whitespace-pre-wrap wrap-anywhere">{h.pack}</pre></details>
         </>}
-        {ready && h.phase === "review" && <>
-          <button type="button" disabled={pending} className={parentButton} onClick={() => step(h, { kind: "accept" }, "Роботу прийнято.")}>Прийняти роботу</button>
-          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: "return", remark: remarks[key(h)] ?? "" }, "Роботу повернуто. Передай завдання ще раз, зауваження вже в ньому."); }}>
+        {ready && (h.phase === "review" || h.byRule) && <>
+          {h.phase === "review" && <button type="button" disabled={pending} className={parentButton} onClick={() => step(h, { kind: "accept" }, "Роботу прийнято.")}>Прийняти роботу</button>}
+          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: h.byRule ? "undo" : "return", remark: remarks[key(h)] ?? "" }, `Роботу повернуто. Передай завдання ще раз, зауваження вже в ньому.${h.byRule ? " Дозвіл приймати без запиту призупинено." : ""}`); }}>
             <textarea aria-label={`Зауваження до ${h.task}`} placeholder="Що виправити?" required minLength={3} maxLength={MAX_DECISION_LENGTH} rows={2} value={remarks[key(h)] ?? ""}
               onChange={event => setRemarks(all => ({ ...all, [key(h)]: event.target.value }))} className={`${parentInput} w-full py-2.5`} />
             <button type="submit" disabled={pending || (remarks[key(h)] ?? "").trim().length < 3} className={secondary}>Повернути із зауваженням</button>
