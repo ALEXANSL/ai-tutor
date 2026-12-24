@@ -4,8 +4,8 @@ import { CaseMemory } from "@/components/parent/jarvis/CaseMemory";
 import { DeferredIdeas } from "@/components/parent/jarvis/DeferredIdeas";
 import type { EvidenceView } from "@/components/parent/jarvis/EvidencePanel";
 import { localDate } from "@/lib/ai-news";
-import { displayTitle } from "@/lib/brainstorm";
-import { openIdeas } from "@/lib/deferred-ideas";
+import { displayTitle, planAnswer } from "@/lib/brainstorm";
+import { openIdeas, returned } from "@/lib/deferred-ideas";
 import { requireParentAccess } from "@/server/auth/guards";
 import { loadSession } from "@/server/brainstorm/service";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
@@ -27,6 +27,7 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
   const view: EvidenceView = room
     ? await roomMemory(familyId, room).then(r => ({ kind: "ready" as const, ...r })).catch(() => ({ kind: "failed" as const }))
     : { kind: "failed" };
+  const today = localDate(new Date(), timeZone);
   return (
     <>
       <PageTitle action={<Link href={`/parent/brainstorm/${id}`} className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">← До обговорення</Link>}>Пам’ять справи</PageTitle>
@@ -35,7 +36,8 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
         Висновки, домовленості ШІ та розбіжності з цього обговорення й тих, які воно продовжує. Висновки ШІ — це поради, доки ти не прийняв їх як рішення. Твої коментарі поки видно лише в самому обговоренні.
       </p>
       <CaseMemory sessionId={id} view={view} timeZone={timeZone} />
-      {room && <DeferredIdeas sessionId={id} ideas={openIdeas(room)} today={localDate(new Date(), timeZone)} />}
+      {room && <DeferredIdeas sessionId={id} today={today} planOpen={planAnswer(room)?.status !== "approved"}
+        ideas={openIdeas(room).map(i => ({ ...i, back: returned(i, room.planAnswers ?? null, today, timeZone) }))} />}
     </>
   );
 }

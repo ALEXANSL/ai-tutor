@@ -26,5 +26,5 @@ export async function waitingForParent(familyId: string, now = new Date()) {
   return waitingItems([...rows.values()].map(r => ({
     id: r.id, title: displayTitle({ title: r.title ?? undefined, question: r.question ?? "" }) || "Без назви", archived: r.archived === true,
     plan: r.plan_at ? { createdAt: r.plan_at, goal: r.goal ?? "" } : null, answers: r.answers, ideas: r.ideas,
-  })), localDate(now, timeZone));
+  })), localDate(now, timeZone), timeZone);
 }
