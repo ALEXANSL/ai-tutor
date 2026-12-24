@@ -1,4 +1,4 @@
-import type { BrainstormMessage, OwnerDecision, Summary } from "./brainstorm";
+import { rememberedSummary, type BrainstormMessage, type OwnerDecision, type Summary } from "./brainstorm";
 
 /** Search inside discussions: free, no AI and no index. Pure rules; reading lives in `server/brainstorm/search`. */
 
@@ -32,8 +32,8 @@ export function matchesText(texts: readonly (string | null | undefined)[], q: st
 }
 
 /** The parent's decisions and comments first (own words outweigh the AIs' advice), then the summary. */
-export function fragmentsOf(room: { summary?: Partial<Summary> | null; messages?: readonly BrainstormMessage[] | null; decisions?: readonly OwnerDecision[] | null }): Fragment[] {
-  const { summary } = room;
+export function fragmentsOf(room: { summary?: Partial<Summary> | null; messages?: readonly BrainstormMessage[] | null; decisions?: readonly OwnerDecision[] | null; forgotten?: readonly string[] | null }): Fragment[] {
+  const summary = room.summary && rememberedSummary(room.summary, room.forgotten);
   const list = (kind: FragmentKind, texts: readonly string[] | undefined): Fragment[] => (texts ?? []).map(text => ({ kind, text }));
   return [
     ...(room.decisions ?? []).filter(d => !d.withdrawnAt).reverse().map((d): Fragment => ({ kind: "decision", text: d.text, at: d.at })),

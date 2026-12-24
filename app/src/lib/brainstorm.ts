@@ -140,6 +140,8 @@ export interface OwnerDecision {
   /** The memory record (an AI's advice) he accepted, when it was not his own wording. */
   from?: string;
   withdrawnAt?: string;
+  /** Wordings he corrected, oldest first; `text` is the one in force. */
+  versions?: { text: string; at: string }[];
 }
 export const MAX_DECISIONS = 100;
 export const MAX_DECISION_LENGTH = 2000;
@@ -191,6 +193,8 @@ export interface BrainstormSession {
   archived?: boolean;
   /** Started from an earlier discussion: its conclusion is the context of this one. */
   basedOn?: { id: string; title: string; verdict: string };
+  /** The parent's decisions in force in the earlier discussions, newest first. Filled in for one prompt, never saved. */
+  earlierDecisions?: string[];
   /** D-177: Alex's files and library items the AIs read (text only; originals are not kept). */
   attachments?: Attachment[];
   /** D-177: overview of what the app already has (lessons, decks, videos, books), when Alex gave access. */
@@ -198,6 +202,8 @@ export interface BrainstormSession {
   /** D-177: the task backlog published to the public repository (tasks only, never the discussion). */
   backlog?: { path: string; url: string; publishedAt: string };
   decisions?: OwnerDecision[];
+  /** What the parent asked to forget: an AI's statement by its text, his own decision by `decision-<id>` (its text is erased). */
+  forgotten?: string[];
   /** D-178: cross-reviews of the PRs that implement the plan, newest last. */
   prReviews?: PrReview[];
   createdAt: string;
@@ -297,7 +303,8 @@ export function round6(n: number) {
 /** Repeating the same request (a lost answer, a double tap) changes nothing. */
 export function addDecision(s: BrainstormSession, d: Pick<OwnerDecision, "id" | "text" | "from">, now: string): BrainstormSession {
   const decisions = s.decisions ?? [];
-  if (decisions.some(x => x.id === d.id || (d.from && x.from === d.from && x.text === d.text.trim() && !x.withdrawnAt))) return s;
+  if (s.forgotten?.includes(`decision-${d.id}`)) return s;
+  if (decisions.some(x => x.id === d.id || (d.from && x.from === d.from && firstWording(x) === d.text.trim() && !x.withdrawnAt))) return s;
   if (decisions.length >= MAX_DECISIONS) throw new Error(`У цьому обговоренні вже ${MAX_DECISIONS} рішень. Почніть нове на його основі.`);
   return { ...s, decisions: [...decisions, { id: d.id, text: d.text.trim(), at: now, ...(d.from ? { from: d.from } : {}) }] };
 }
@@ -313,6 +320,61 @@ export function currentDecisions(s: Pick<BrainstormSession, "decisions">) {
 
 /** The version moved on, or another device answered first. The page must be read again. */
 export class StalePlanError extends Error {}
+
+/** The wording a decision was recorded with: accepted advice is recognised by it even after a correction. */
+export function firstWording(d: OwnerDecision) {
+  return d.versions?.[0]?.text ?? d.text;
+}
+
+export function decisionRevision(d: OwnerDecision) {
+  return 1 + (d.versions?.length ?? 0) + (d.withdrawnAt ? 1 : 0);
+}
+
+/** The new wording replaces the old one. `seen` is the revision on the screen, so a newer one is never overwritten blindly. */
+export function correctDecision(s: BrainstormSession, id: string, text: string, seen: number, now: string): BrainstormSession {
+  const decision = s.decisions?.find(d => d.id === id);
+  if (!decision || decision.withdrawnAt) throw new StalePlanError("Цього рішення вже немає серед чинних.");
+  const next = text.trim();
+  if (decision.text === next) return s;
+  if (decisionRevision(decision) !== seen) throw new StalePlanError("Рішення вже змінено на іншому пристрої. Перечитай його.");
+  const { at, ...rest } = decision;
+  const corrected: OwnerDecision = { ...rest, text: next, at: now, versions: [...(decision.versions ?? []), { text: decision.text, at }] };
+  return { ...s, decisions: s.decisions!.map(d => (d.id === id ? corrected : d)) };
+}
+
+/** A decision is erased with all its wordings; the advice it came from is forgotten too, or it would come back as a proposal. */
+export function forgetDecision(s: BrainstormSession, id: string): BrainstormSession {
+  const decision = s.decisions?.find(d => d.id === id);
+  if (!decision) return s;
+  const marks = [`decision-${id}`, ...(decision.from ? [firstWording(decision)] : [])];
+  return { ...s, decisions: s.decisions!.filter(d => d.id !== id), forgotten: [...new Set([...(s.forgotten ?? []), ...marks])] };
+}
+
+/** By text, not by position: a new summary that repeats the statement does not bring it back. */
+export function forgetStatement(s: BrainstormSession, text: string): BrainstormSession {
+  const { summary } = s;
+  if (s.forgotten?.includes(text.trim())) return s;
+  if (!summary || ![summary.verdict, ...summary.agreed, ...summary.nextSteps, ...summary.disagreements].some(x => x.trim() === text.trim())) {
+    throw new Error("Цього запису вже немає в підсумку. Онови сторінку.");
+  }
+  return { ...s, forgotten: [...(s.forgotten ?? []), text.trim()] };
+}
+
+/** The AIs' conclusion without what the parent asked to forget. */
+export function rememberedSummary<T extends Partial<Pick<Summary, "verdict" | "agreed" | "nextSteps" | "disagreements">>>(summary: T, forgotten: readonly string[] | null | undefined): T {
+  if (!forgotten?.length) return summary;
+  const keep = (texts: string[] | undefined) => texts?.filter(x => !forgotten.includes(x.trim()));
+  return {
+    ...summary, verdict: summary.verdict && forgotten.includes(summary.verdict.trim()) ? "" : summary.verdict,
+    agreed: keep(summary.agreed), nextSteps: keep(summary.nextSteps), disagreements: keep(summary.disagreements),
+  };
+}
+
+/** What a discussion that continues this one starts from. */
+export function conclusionOf(s: BrainstormSession) {
+  if (s.summary) return rememberedSummary(s.summary, s.forgotten).verdict || "—";
+  return s.messages.filter(m => m.position).slice(-3).map(m => m.position).join(" ") || "—";
+}
 
 /** The parent's answer to the current plan; undefined while it waits for him. */
 export function planAnswer(s: Pick<BrainstormSession, "devPlan" | "planAnswers">) {
@@ -354,9 +416,12 @@ export function planRequestText(s: BrainstormSession, plan: DevPlan) {
 }
 
 /** The AIs must build on what is already decided instead of reopening it. */
-function decisionsContext(s: Pick<BrainstormSession, "decisions">) {
+function decisionsContext(s: Pick<BrainstormSession, "decisions" | "earlierDecisions">) {
   const list = currentDecisions(s);
-  return list.length ? `Чинні рішення Алекса (це вже вирішено, спирайся на них; якщо бачиш серйозний ризик, назви його окремо):\n${list.map(d => `- ${d.text}`).join("\n")}` : "";
+  const earlier = s.earlierDecisions?.length
+    ? `Рішення Алекса з попередніх обговорень цієї справи, від новіших до старіших (теж чинні; якщо суперечать, переважає новіше, а рішення цього обговорення переважають усі):\n${s.earlierDecisions.map(d => `- ${d}`).join("\n")}` : "";
+  const own = list.length ? `Чинні рішення Алекса (це вже вирішено, спирайся на них; якщо бачиш серйозний ризик, назви його окремо):\n${list.map(d => `- ${d.text}`).join("\n")}` : "";
+  return [own, earlier].filter(Boolean).join("\n\n");
 }
 
 /** The discussion so far, as plain text for the next prompt. */
@@ -407,8 +472,9 @@ function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
 }
 
 export function summaryPrompt(s: BrainstormSession) {
+  const decided = decisionsContext(s);
   const materials = materialsBlock(s.attachments, s.libraryIndex);
-  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${currentDecisions(s).length ? `${decisionsContext(s)}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {
@@ -652,9 +718,10 @@ export function devPlanPrompt(s: BrainstormSession) {
   const materials = materialsBlock(s.attachments, s.libraryIndex);
   const decided = decisionsContext(s);
   const answer = planAnswer(s);
+  const summary = s.summary && rememberedSummary(s.summary, s.forgotten);
   const returned = s.devPlan && answer?.status === "returned"
     ? `Алекс повернув попередню версію плану. Його зауваження:\n${answer.remark}\n\nПопередня версія:\n${JSON.stringify({ goal: s.devPlan.goal, tasks: s.devPlan.tasks, needsAlex: s.devPlan.needsAlex })}\n\nВиправ план за зауваженням, а в notes скажи, що саме змінилось і як враховано зауваження.\n\n` : "";
-  return `Питання Алекса:\n${s.question}\n\n${materials ? `${materials}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${returned}Підсумок обговорення:\n${s.summary ? JSON.stringify({ verdict: s.summary.verdict, agreed: s.summary.agreed, nextSteps: s.summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
+  return `Питання Алекса:\n${s.question}\n\n${materials ? `${materials}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${returned}Підсумок обговорення:\n${summary ? JSON.stringify({ verdict: summary.verdict, agreed: summary.agreed, nextSteps: summary.nextSteps }) : "(немає)"}\n\nОбговорення:\n\n${transcript(s)}`;
 }
 
 /** The plan both agents follow; Alex hands it over (download or copy), it is not stored in the repo. */

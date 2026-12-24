@@ -1,11 +1,9 @@
 import "server-only";
 import type { EvidenceSource } from "@/components/parent/jarvis/EvidencePanel";
-import { currentDecisions, displayTitle, planAnswer, planRequestText, type BrainstormSession } from "@/lib/brainstorm";
+import { currentDecisions, decisionRevision, displayTitle, firstWording, planAnswer, planRequestText, rememberedSummary, type BrainstormSession } from "@/lib/brainstorm";
 import { loadSession } from "@/server/brainstorm/service";
+import { earlierRooms } from "./case";
 import { readMemory, type MemoryRecord } from "./memory";
-
-/** Longer chains are reported as incomplete instead of being cut silently. */
-export const MAX_CASE_ROOMS = 10;
 
 type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text"> & Partial<Pick<MemoryRecord, "revision" | "state" | "approval">>;
 
@@ -18,10 +16,10 @@ type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text"
 function entries(room: BrainstormSession): Entry[] {
   const decisions = (room.decisions ?? []).map((d): Entry => ({
     fragmentId: `decision-${d.id}`, kind: "decision", author: "owner", at: d.withdrawnAt ?? d.at, text: d.text,
-    revision: d.withdrawnAt ? 2 : 1, state: d.withdrawnAt ? "withdrawn" : "current",
+    revision: decisionRevision(d), state: d.withdrawnAt ? "withdrawn" : "current",
   }));
   // Accepted advice is shown once, as the decision.
-  const accepted = new Set(currentDecisions(room).map(d => JSON.stringify([d.from, d.text])));
+  const accepted = new Set(currentDecisions(room).map(d => JSON.stringify([d.from, firstWording(d)])));
   return [...decisions, ...plans(room), ...advice(room).filter(e => !accepted.has(JSON.stringify([`${room.id}-${e.fragmentId}`, e.text.trim()])))];
 }
 
@@ -41,7 +39,7 @@ function plans(room: BrainstormSession): Entry[] {
 }
 
 function advice(room: BrainstormSession): Entry[] {
-  const { summary } = room;
+  const summary = room.summary && rememberedSummary(room.summary, room.forgotten);
   if (!summary) return [{ fragmentId: "question", kind: "question", author: "owner", at: room.createdAt, text: room.question }];
   // Renaming or archiving moves `updatedAt`, so the last AI turn dates the conclusion.
   const at = room.messages.findLast(m => m.speaker !== "alex")?.at ?? room.updatedAt;
@@ -49,7 +47,7 @@ function advice(room: BrainstormSession): Entry[] {
     texts.map((text, i): Entry => ({ fragmentId: `${name}-${String(i + 1).padStart(2, "0")}`, kind, author: "agent", at, text }));
   // Records of one moment are listed by id, so the prefix puts the conclusion first.
   return [
-    ...agent("1-verdict", "proposal", [summary.verdict]),
+    ...agent("1-verdict", "proposal", summary.verdict ? [summary.verdict] : []),
     ...agent("2-agreed", "proposal", summary.agreed),
     ...agent("3-next", "proposal", summary.nextSteps),
     ...agent("4-disagreement", "question", summary.disagreements),
@@ -62,21 +60,10 @@ function advice(room: BrainstormSession): Entry[] {
  * another family reads as missing. Read-only, no AI calls.
  */
 export async function roomMemory(familyId: string, room: BrainstormSession) {
-  const rooms = [room];
-  const sources: EvidenceSource[] = [source(room)];
-  const seen = new Set([room.id.toLowerCase()]);
-  let previous = room.basedOn;
-  while (previous && !seen.has(previous.id.toLowerCase())) {
-    seen.add(previous.id.toLowerCase());
-    const earlier = rooms.length < MAX_CASE_ROOMS ? await loadSession(familyId, previous.id).catch(() => null) : null;
-    if (!earlier) {
-      sources.push({ roomId: previous.id, label: previous.title, state: "unavailable" });
-      break;
-    }
-    rooms.push(earlier);
-    sources.push(source(earlier));
-    previous = earlier.basedOn;
-  }
+  const { rooms: earlier, missing } = await earlierRooms(room, id => loadSession(familyId, id).catch(() => null));
+  const rooms = [room, ...earlier];
+  const sources: EvidenceSource[] = rooms.map(source);
+  if (missing) sources.push({ roomId: missing.id, label: missing.title, state: "unavailable" });
 
   // One family has one cabinet, so the family is also the owner here.
   const scope = { familyId, ownerId: familyId, projectId: "ai-tutor", caseId: rooms.at(-1)!.id };

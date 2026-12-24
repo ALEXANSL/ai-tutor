@@ -7,7 +7,7 @@ import { addMaterials, change, continueSession, createSession, updateCatalog, de
 import { libraryEntries } from "@/server/brainstorm/materials";
 import { planPrs, reviewPr } from "@/server/brainstorm/pr-review";
 import { backlogConfigured, backlogPreview, type BacklogPreview } from "@/server/brainstorm/backlog";
-import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
+import { DEFAULT_ROUNDS, MAX_DECISION_LENGTH, PLAN_ANSWERS, StalePlanError, addDecision, answerPlan, correctDecision, forgetDecision, forgetStatement, withdrawDecision, type BrainstormSession } from "@/lib/brainstorm";
 import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
@@ -83,6 +83,28 @@ export async function withdrawDecisionAction(sessionId: string, decisionId: stri
   if (!id.safeParse(sessionId).success || !id.safeParse(decisionId).success) return { status: "error", message: "Невідоме рішення." };
   try { await change(familyId, sessionId, s => withdrawDecision(s, decisionId, new Date().toISOString())); return { status: "ok" }; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не скасовано. Спробуйте ще раз." }; }
+}
+
+/** JARVIS M2: a new wording of the parent's own decision replaces the old one. */
+export async function correctDecisionAction(sessionId: string, input: { id: string; text: string; seen: number }): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  const next = z.strictObject({ id, text: decisionSchema.shape.text, seen: z.number().int().positive() }).safeParse(input);
+  if (!id.safeParse(sessionId).success || !next.success) return { status: "error", message: `Напиши рішення: від 3 до ${MAX_DECISION_LENGTH} символів.` };
+  const { id: decisionId, text, seen } = next.data;
+  try { await change(familyId, sessionId, s => correctDecision(s, decisionId, text, seen, new Date().toISOString())); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося зберегти. Спробуй ще раз.", ...(e instanceof StalePlanError ? { stale: true } : {}) }; }
+}
+
+const forgetSchema = z.union([z.strictObject({ decision: id }), z.strictObject({ text: z.string().trim().min(1).max(20_000) })]);
+
+/** JARVIS M2 «Забути»: out of the case memory, the search and what later discussions get. The transcript itself stays. */
+export async function forgetAction(sessionId: string, input: z.input<typeof forgetSchema>): Promise<DecisionResult> {
+  const { familyId } = await requireParentAccess();
+  const what = forgetSchema.safeParse(input);
+  if (!id.safeParse(sessionId).success || !what.success) return { status: "error", message: "Невідомий запис." };
+  const { data } = what;
+  try { await change(familyId, sessionId, s => ("decision" in data ? forgetDecision(s, data.decision) : forgetStatement(s, data.text))); return { status: "ok" }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося забути. Спробуй ще раз." }; }
 }
 
 const planAnswerSchema = z.strictObject({
