@@ -65,13 +65,16 @@ export function dayLabel(day: string) {
   return new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 }
 
-export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea"; text: string; reason?: string; since: string; planApproved?: boolean };
+export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall"; text: string; reason?: string; since: string; planApproved?: boolean };
 export type WaitingRow = {
   id: string; title: string; archived: boolean;
   plan: { createdAt: string; goal: string } | null;
   answers: BrainstormSession["planAnswers"] | null;
   ideas: DeferredIdea[] | null;
 };
+
+/** Newest first, in a stable order. */
+export const byWaiting = (a: WaitingItem, b: WaitingItem) => b.since.localeCompare(a.since) || a.key.localeCompare(b.key);
 
 /** What asks for the parent today: unanswered plans and ideas whose day has come. Each appears once, until he acts on it. */
 export function waitingItems(rows: readonly WaitingRow[], today: string, timeZone: string): WaitingItem[] {
@@ -86,5 +89,5 @@ export function waitingItems(rows: readonly WaitingRow[], today: string, timeZon
         return back ? [{ key: `${r.id}-${i.id}`, roomId: r.id, room: r.title, kind: "idea" as const, text: i.text, reason: i.reason, since: back.since, planApproved: back.plan }] : [];
       }),
     ];
-  }).sort((a, b) => b.since.localeCompare(a.since) || a.key.localeCompare(b.key));
+  }).sort(byWaiting);
 }

@@ -197,6 +197,28 @@ export async function checkResults(familyId: string, sessionId: string, fetchImp
   return found;
 }
 
+const CHUNK = 100;
+export interface OutRoom { id: string; plan: string | null; approved: boolean; handoffs: BrainstormSession["handoffs"] | null }
+
+/** Results to look at, and tasks still out though their plan was changed or lost its approval. Read-only. */
+export async function tasksForParent(familyId: string, rooms: readonly OutRoom[]) {
+  const marks = rooms.flatMap(room => (room.handoffs ?? []).map(mark => ({ room, mark, id: handoffId(room.id, mark.plan, mark.task) })));
+  const logs = new Map<string, unknown>();
+  for (let i = 0; i < marks.length; i += CHUNK) {
+    const { data, error } = await forFamily(familyId).select("jobs", "id, payload").eq("type", ASSIGNMENT_TYPE)
+      .in("id", marks.slice(i, i + CHUNK).map(x => x.id)).returns<{ id: string; payload: unknown }[]>();
+    if (error) throw new Error("Не вдалося прочитати журнал завдань.");
+    for (const row of data ?? []) logs.set(row.id, row.payload);
+  }
+  const found = await Promise.all(marks.map(async ({ room, mark, id }) => {
+    const h = view(mark, await readAssignment({ read: async () => logs.get(id) ?? null, commit: async () => false }));
+    const allowed = room.approved && room.plan === mark.plan;
+    const kind = !ACTIVE.has(h.phase) ? null : !allowed ? "recall" as const : h.phase === "review" ? "result" as const : null;
+    return kind && h.at ? { key: id, roomId: room.id, kind, text: `${h.task}. ${h.title}`, at: h.at } : null;
+  }));
+  return found.filter(x => x !== null);
+}
+
 /** The logs belong to the discussion: deleting it deletes them too. */
 export async function deleteHandoffs(familyId: string, s: Pick<BrainstormSession, "id" | "handoffs">) {
   if (!s.handoffs?.length) return;

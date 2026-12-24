@@ -24,11 +24,11 @@ export function JarvisOverview({ rooms, budget, waiting }: {
     {/* Quiet when nothing waits; a failed read is never shown as "nothing waits". */}
     {!waiting && <Panel title="Чекає на тебе"><p role="alert">Не вдалося прочитати, що чекає на твою відповідь. Онови сторінку.</p></Panel>}
     {waiting && waiting.length > 0 && <Panel title={`Чекає на тебе: ${waiting.length}`}>
-      {waiting.slice(0, SHOWN).map(w => <Link key={w.key} href={`/parent/brainstorm/${w.roomId}/memory${w.kind === "idea" ? "#later" : ""}`}
+      {waiting.slice(0, SHOWN).map(w => <Link key={w.key} href={`/parent/brainstorm/${w.roomId}/memory${w.kind === "idea" ? "#later" : w.kind === "plan" ? "" : "#tasks"}`}
         className="block border-t border-p-line py-3 first-of-type:border-t-0 hover:text-p-primary">
         <strong className="line-clamp-2 wrap-anywhere">{w.text || "План розробки"}</strong>
         {w.reason && <span className="line-clamp-2 text-sm wrap-anywhere">Чому відкладено: {w.reason}</span>}
-        <span className="block text-sm text-p-muted wrap-anywhere">{w.kind === "plan" ? "План на погодження" : w.planApproved ? "План погоджено, час повернутися до ідеї" : "Час повернутися до ідеї"} · {dayLabel(w.since)} · {w.room}</span>
+        <span className="block text-sm text-p-muted wrap-anywhere">{w.kind === "plan" ? "План на погодження" : w.kind === "result" ? "Перевір результат завдання" : w.kind === "recall" ? "План змінився або не погоджений: зупини виконавця й відклич завдання" : w.planApproved ? "План погоджено, час повернутися до ідеї" : "Час повернутися до ідеї"} · {dayLabel(w.since)} · {w.room}</span>
       </Link>)}
       {waiting.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} найновіших. Решта з’явиться, коли відповіси на ці.</p>}
     </Panel>}

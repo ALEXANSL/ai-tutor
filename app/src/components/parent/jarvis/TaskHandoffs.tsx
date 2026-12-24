@@ -32,7 +32,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
     () => setMessage({ error: true, text: "Не вдалося скопіювати. Виділи текст завдання вручну.", about: `${h.plan}#${h.task}` }),
   );
 
-  if (!view) return <Panel title="Передача завдань"><p role="alert">Не вдалося прочитати журнал завдань. Онови сторінку, перш ніж щось передавати.</p></Panel>;
+  if (!view) return <Panel id="tasks" title="Передача завдань"><p role="alert">Не вдалося прочитати журнал завдань. Онови сторінку, перш ніж щось передавати.</p></Panel>;
   if (!view.earlier.length && !approved && view.current.every(h => h.phase === "none")) return null;
 
   const row = (h: Handoff, old = false) => {
@@ -79,7 +79,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
   };
 
   return (
-    <Panel title="Передача завдань">
+    <Panel id="tasks" title="Передача завдань">
       <p className="mb-4 text-[14px] text-p-muted">
         Кожне завдання має одного виконавця. Застосунок не запускає агентів: він готує текст, а ти вставляєш його в Claude Code чи Codex. Прийняття роботи нічого не публікує.
         Якщо для плану ввімкнено автоматичну перевірку PR, вона, як і раніше, витрачає бюджет ШІ.
