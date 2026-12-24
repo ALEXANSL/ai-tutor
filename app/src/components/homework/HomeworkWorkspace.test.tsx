@@ -51,3 +51,14 @@ it("offers only the ordinary request while the paid help is off", async () => {
   act(() => root.render(<HomeworkWorkspace help={false} target={{} as never} lessonTitle="Дроби" backHref="/" pages={[]} initial={[explained]} initialId="ex" />));
   expect(box.textContent).not.toContain("Перевір мою спробу");
 });
+it("shows the parent's steps before a finished work and opens it when they are done (T23)", async () => {
+  const render = (gate: object, initial: HomeworkView[] = []) => act(() => root.render(<HomeworkWorkspace key={JSON.stringify([gate, initial])} help gate={gate} target={{} as never} lessonTitle="Дроби" backHref="/" pages={[]} initial={initial} initialId={initial[0]?.id} />));
+  const submit = () => box.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  render({ mission: { deckId: "d", left: 2 }, attempt: true }); await type("Знайди суму дробів");
+  expect(box.textContent).not.toContain("Що зробити спершу"); expect(submit().disabled).toBe(false);
+  await press("Потрібна готова робота"); expect(submit().disabled).toBe(true);
+  expect(box.querySelector('a[href="/presentations/d"]')!.textContent).toContain("залишилося питань — 2");
+  await press("Попроси пояснити"); expect(submit().disabled).toBe(false); expect(box.querySelector("textarea")!.value).toBe("Знайди суму дробів");
+  render({ explain: true }, [explained]); await press("Підготувати роботу");
+  expect(box.textContent).not.toContain("Що зробити спершу"); expect(submit().disabled).toBe(false);
+});

@@ -11,12 +11,14 @@ import { homeworkUploads, MAX_HOMEWORK_UPLOAD } from "@/server/homework/uploads"
 import { schoolAssignment, schoolAssignmentPrompt, attachSchoolWork } from "@/server/eschool/homework";
 import { beginHomework, recoverHomework, runHomework } from "@/server/homework/service";
 import { readHomework } from "@/server/homework/store";
+import { openSteps } from "@/lib/lesson-hub/rules";
+import { homeworkGate } from "@/server/lesson-hub/rules";
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 const command = z.object({ id: z.string().uuid(), requestId: z.string().uuid(), revision: z.number().int().min(0), question: z.string().trim().min(1).max(20000), intent: homeworkIntentSchema.default("make"), format: homeworkFormatSchema, pages: z.array(z.number().int().min(1).max(10000)).max(2), target: z.unknown(), assignmentId: z.string().uuid().optional() }).strict();
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ message: "Онови сторінку перед запитом." }, { status: 403 });
-  const { familyId } = await requireLessonAccess();
+  const { ctx, familyId } = await requireLessonAccess();
   try {
     if (Number(request.headers.get("content-length") ?? 0) > MAX_HOMEWORK_UPLOAD + 150000) throw new Error("Файли завеликі. Загальний розмір — до 3 МБ.");
     const form = await request.formData();
@@ -26,6 +28,11 @@ export async function POST(request: Request) {
     const source = await homeworkSource(familyId, actor.child.id, value.target);
     if (value.pages.some(page => !source.pages.includes(page))) throw new Error("Вибрана сторінка недоступна в підручнику цього уроку.");
     const existing = await readHomework(familyId, actor.child.id, value.id);
+    // A repeat of an accepted request is answered below, whatever the rules say now.
+    if (value.intent === "make" && !existing?.turns.some(turn => turn.requestId === value.requestId)) {
+      const steps = openSteps(await homeworkGate(familyId, ctx.appUserId, { subjectId: source.resolved.subjectId!, topicId: source.resolved.topicId! }), existing);
+      if (steps.length) throw new Error(`Перед готовою роботою ще треба: ${steps.map(step => step.text.toLowerCase()).join("; ")}.`);
+    }
     const assignmentId = value.assignmentId ?? existing?.assignmentId;
     let condition = value.question, assignmentText: string | undefined;
     if (assignmentId) {
