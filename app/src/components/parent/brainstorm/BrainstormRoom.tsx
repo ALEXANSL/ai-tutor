@@ -41,8 +41,9 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const [error, setError] = useState<string | null>(null);
   const [rounds, setRounds] = useState(initial.roundsPerCycle);
   const [sheet, setSheet] = useState<"menu" | "files" | "memory" | null>(null);
-  const [queued, setQueued] = useState(false);
   const [draft, setDraft] = useStored(`jarvis-draft-${s.id}`, !s.private);
+  // The exact words sent during a round. Kept like the draft: closing the page does not lose them.
+  const [queued, setQueued] = useStored(`jarvis-queued-${s.id}`, !s.private);
   const [aloud, setAloud] = useStored("jarvis-aloud");
   const speech = useSpeech();
   const voice = useDictation(said => setDraft(d => joined(d, said)));
@@ -92,24 +93,26 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
 
   const goOn = async (text: string) => {
     speech.stop();
-    const next = await act("continue", () => continueBrainstormAction(s.id, text, rounds));
-    if (next && text) setDraft("");
+    return act("continue", () => continueBrainstormAction(s.id, text, rounds));
   };
-  // Written during a round: it goes out once the round is saved, so the AIs surely read it.
+  const toDraft = (text: string) => setDraft(d => (d.trim() ? `${text}\n${d}` : text));
   const send = async () => {
-    if (!running) return goOn(draft);
-    setQueued(true);
-    if (!(await act("pause", () => pauseBrainstormAction(s.id)))) setQueued(false);
+    const text = draft;
+    setDraft("");
+    if (!running && !thinking) { if (!(await goOn(text))) toDraft(text); return; }
+    // Written during a round: it goes out once the round is saved, so the AIs surely read it.
+    setQueued(text);
+    if (running && !(await act("pause", () => pauseBrainstormAction(s.id)))) { setQueued(""); toDraft(text); }
   };
   useEffect(() => {
     if (!queued || running || thinking || busy) return;
-    const timer = setTimeout(() => { setQueued(false); void goOn(draft); }, 0);
+    const timer = setTimeout(async () => { setQueued(""); if (!(await goOn(queued))) toDraft(queued); }, 0);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queued, running, thinking, busy]);
 
   // A conversation opens and grows at its end.
-  const length = `${s.messages.length}-${s.state}-${s.devPlan?.createdAt ?? ""}-${Boolean(s.summary)}-${busy === "plan"}`;
+  const length = `${s.messages.length}-${s.state}-${s.devPlan?.createdAt ?? ""}-${Boolean(s.summary)}-${Boolean(queued)}-${busy === "plan"}`;
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [length]);
 
   const mood: JarvisMood = voice.listening ? "listening" : speech.speaking ? "speaking" : running || busy === "plan" || busy === "finish" ? "thinking" : "idle";
@@ -178,6 +181,10 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           {!queued && <button type="button" className={secondary} disabled={busy === "pause"} onClick={() => void act("pause", () => pauseBrainstormAction(s.id))}>Пауза</button>}
         </div>}
         {!running && thinking && <p role="status" className="px-1 text-[14px] text-p-muted">Закінчую цей раунд і зупиняюсь.</p>}
+        {queued && <div className="ml-auto w-fit max-w-[85%] text-right">
+          <p className="rounded-2xl rounded-tr-md bg-p-primary px-4 py-3 text-left text-[15px] whitespace-pre-wrap text-white opacity-70 wrap-anywhere">{queued}</p>
+          <p role="status" className="mt-1 text-[13px] text-p-muted">Надішлю, щойно завершиться цей раунд.</p>
+        </div>}
         {busy === "plan" && <p role="status" className="px-1 text-[14px] text-p-muted">Складаю план. Це 1–3 хвилини, не закривай сторінку.</p>}
         {s.note && <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p>}
         {error && <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">{error}{" "}
@@ -191,11 +198,11 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           {known ? `Враховано рішень: ${known.decisions.length}${known.open ? ` · відкритих питань: ${known.open}` : ""}` : "Не вдалося прочитати пам’ять"} ›
         </button>}
         {s.private && <p className="flex min-h-11 items-center text-[13px] font-bold text-p-muted">Приватна розмова без пам’яті</p>}
-        <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued} sending={busy === "continue"} voice={voice}
+        <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued !== ""} sending={false} voice={voice}
           placeholder="Напиши Джарвісу"
           before={<button type="button" aria-label="Додати файли" aria-haspopup="dialog" onClick={() => setSheet("files")} className="flex size-12 flex-none items-center justify-center rounded-full border border-p-line"><Icon d="M12 5v14M5 12h14" /></button>} />
-        <p className="mt-1.5 text-[12px] text-p-muted" role={queued ? "status" : undefined}>
-          {queued ? "Надішлю, щойно завершиться цей раунд." : `Відповідь: до ${rounds} раундів, приблизно ${low === high ? `$${low.toFixed(2).replace(".", ",")}` : "$0,10–0,25"} за кожен.`}
+        <p className="mt-1.5 text-[12px] text-p-muted">
+          {`Відповідь: до ${rounds} раундів, приблизно ${low === high ? `$${low.toFixed(2).replace(".", ",")}` : "$0,10–0,25"} за кожен.`}
         </p>
       </div>
 
