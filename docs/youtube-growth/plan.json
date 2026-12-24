@@ -1,0 +1,489 @@
+{
+  "schema": "ai-tutor.backlog/1",
+  "plan": "79ac0226",
+  "title": "YouTube Analytics & Growth Center",
+  "goal": "Ізольована аналітика kids та adult з перевіреною атрибуцією й редакційними рішеннями.",
+  "needsAlex": [
+    "Погодити обсяг і джерела перед реалізацією.",
+    "Окремо дозволити зовнішні гранти, витрати й production."
+  ],
+  "rules": [
+    "Only take your own tasks. Resolve paths from repository root.",
+    "Wait for every dependency to be merged into main.",
+    "One task per branch and PR. Use YTGC Tn until an app plan exists. Follow docs/pair-work.md.",
+    "Use synthetic data. No automatic publishing, paid calls or deployments.",
+    "Read docs/youtube-growth/tasks.md and acceptance.md. Include test evidence."
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Погодження і межі продукту",
+      "owner": "claude",
+      "why": "Зафіксувати погоджений обсяг, права, терміни та UX",
+      "area": [
+        "docs/01-requirements.md",
+        "docs/STATUS.md",
+        "docs/adr/youtube-growth.md"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Є окреме рішення для M1 і M2, матриця дозволів і перелік вимкнених можливостей",
+        "Підтверджено ролі, шляхи, приватність та регресійні перевірки без запуску сервісів",
+        "Додати докази для YT-01–14 за сценаріями Q03 Q23 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Контракти джерел і типи",
+      "owner": "codex",
+      "why": "Уніфікувати grain, одиниці, видимість і доступність",
+      "area": [
+        "app/src/lib/youtube-growth/contracts"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "acceptance": [
+        "Є runtime-схеми всіх профілів, помилок і revision",
+        "Контракт не дозволяє змішати нуль, пропуск, частковий період і чужий канал",
+        "Додати докази для YT-01 YT-02 за сценаріями Q04 Q09 Q12 Q25 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Прототип трьох контекстів",
+      "owner": "claude",
+      "why": "Погодити шлях від огляду до рішення до реалізації UI",
+      "area": [
+        "docs/design/youtube-growth"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "acceptance": [
+        "Є мобільний і настільний прототип для kids, adult і двох панелей",
+        "Показано порожній стан, конфлікт, часткові дані та недоступні операції",
+        "Додати докази для YT-02 YT-08 YT-09 за сценаріями Q08 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Сховище та ізоляція",
+      "owner": "codex",
+      "why": "Підготувати сховище, RLS, індекси і атомарні ревізії",
+      "area": [
+        "supabase/migrations/*growth*.sql",
+        "app/src/server/youtube-growth/store"
+      ],
+      "dependsOn": [
+        "T2"
+      ],
+      "acceptance": [
+        "Складені ключі й серверні перевірки відхиляють міжсімейний запис",
+        "Міграції тестуються локально з двома сім’ями, немає руйнівного rollback",
+        "Додати докази для YT-01 YT-14 за сценаріями Q01 Q06 Q11 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Парсер YouTube Studio",
+      "owner": "codex",
+      "why": "Розпізнати три ролі CSV і канонічний набір",
+      "area": [
+        "app/src/lib/youtube-growth/studio"
+      ],
+      "dependsOn": [
+        "T2"
+      ],
+      "acceptance": [
+        "Тести охоплюють BOM, лапки, десяткову кому, дублікати та небезпечні ZIP",
+        "Суми рівнів не додаються, неповні рядки зберігаються",
+        "Додати докази для YT-01 за сценаріями Q04 Q05 Q07 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "Каркас і батьківська навігація",
+      "owner": "claude",
+      "why": "Додати точку входу й стан контексту",
+      "area": [
+        "app/src/app/parent/youtube-growth",
+        "app/src/app/parent/youtube/page.tsx"
+      ],
+      "dependsOn": [
+        "T2",
+        "T3"
+      ],
+      "acceptance": [
+        "Вибір каналу скидає несумісні фільтри і скасовує запити",
+        "Пропонує доступний стан при вимкнених функціях, не торкається дитячого UI",
+        "Додати докази для YT-02 за сценаріями Q01 Q08 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "Імпорт з підтвердженням",
+      "owner": "codex",
+      "why": "З’єднати preview та commit із каталогом і TTL",
+      "area": [
+        "app/src/server/youtube-growth/imports",
+        "app/src/app/api/parent/youtube-growth/[kind]/imports"
+      ],
+      "dependsOn": [
+        "T4",
+        "T5"
+      ],
+      "acceptance": [
+        "Конфлікт ролей блокується, повтор ідемпотентний, помилка не псує активні дані",
+        "Оригінали гарантовано прибираються, preview належить сесії",
+        "Додати докази для YT-01 за сценаріями Q04 Q05 Q06 Q07 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "Каталог і зв’язки рендерів",
+      "owner": "codex",
+      "why": "Зіставити опубліковані уроки, версії, новини й Shorts за ID",
+      "area": [
+        "app/src/server/youtube-growth/catalog"
+      ],
+      "dependsOn": [
+        "T4"
+      ],
+      "acceptance": [
+        "Можливі кілька Shorts однієї версії, невідомі відео окремо",
+        "Ручна прив’язка перевіряє сім’ю, канал і ревізію, повернення журналюється",
+        "Додати докази для YT-07 YT-08 YT-09 за сценаріями Q14 Q21 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "Майстер імпорту",
+      "owner": "claude",
+      "why": "Показати поля та конфлікти до запису",
+      "area": [
+        "app/src/components/youtube-growth/imports"
+      ],
+      "dependsOn": [
+        "T6",
+        "T7"
+      ],
+      "acceptance": [
+        "Власник підтверджує канал, дати, заміну й неповне покриття",
+        "Збій, повтор або вихід не показані як успіх",
+        "Додати докази для YT-01 за сценаріями Q04 Q05 Q06 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "Читання огляду та каталогу",
+      "owner": "codex",
+      "why": "Дати UI пагіноване читання з атрибуцією",
+      "area": [
+        "app/src/server/youtube-growth/read",
+        "app/src/app/api/parent/youtube-growth/[kind]/overview",
+        "app/src/app/api/parent/youtube-growth/[kind]/videos/route.ts",
+        "app/src/app/api/parent/youtube-growth/[kind]/videos/[id]/route.ts"
+      ],
+      "dependsOn": [
+        "T4",
+        "T8"
+      ],
+      "acceptance": [
+        "Профіль не підмінюється сусіднім, є actual coverage, warnings і курсор",
+        "Підтверджені плани запитів на контрольному наборі",
+        "Додати докази для YT-02 YT-07 YT-08 YT-09 за сценаріями Q01 Q08 Q09 Q14 Q25 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "Панелі й деталізація",
+      "owner": "claude",
+      "why": "Відобразити порівнювані показники та переходи до роликів",
+      "area": [
+        "app/src/components/youtube-growth/dashboard"
+      ],
+      "dependsOn": [
+        "T6",
+        "T10"
+      ],
+      "acceptance": [
+        "Предмети, курси, мови, новини та формати розділені",
+        "Стан повернення і фокус зберігаються, незрівнянні інтервали позначено",
+        "Додати докази для YT-02 YT-07 YT-08 YT-09 за сценаріями Q08 Q09 Q14 Q21 Q24 Q25 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "Журнал і черга рішень",
+      "owner": "codex",
+      "why": "Реалізувати переходи G3, журнал і контроль паралельних змін",
+      "area": [
+        "app/src/server/youtube-growth/editorial",
+        "app/src/app/api/parent/youtube-growth/[kind]/actions",
+        "app/src/app/api/parent/youtube-growth/[kind]/history"
+      ],
+      "dependsOn": [
+        "T4",
+        "T8"
+      ],
+      "acceptance": [
+        "Ручний режим працює без дозволу на обчислення, автоматичний G1 закрито за замовчуванням",
+        "Одна активна картка, If-Match, підтверджений доказ для observed",
+        "Додати докази для YT-03 YT-04 YT-05 YT-14 за сценаріями Q13 Q17 Q18 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "Редактор варіантів",
+      "owner": "claude",
+      "why": "Дати власнику вибір назви чи обкладинки",
+      "area": [
+        "app/src/components/youtube-growth/editorial"
+      ],
+      "dependsOn": [
+        "T11",
+        "T12"
+      ],
+      "acceptance": [
+        "До трьох версій, mobile preview, reason, due_at і видимий конфлікт",
+        "Схвалення локальне без запису на YouTube, видно історію й критерії тесту",
+        "Додати докази для YT-03 YT-04 YT-05 YT-14 за сценаріями Q13 Q17 Q18 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "OAuth і політика очищення",
+      "owner": "codex",
+      "why": "Перевірити scopes і прив’язку без регресії публікацій",
+      "area": [
+        "app/src/server/youtube-growth/auth",
+        "app/src/app/api/parent/youtube-growth/[kind]/connect",
+        "app/src/app/api/parent/youtube-growth/[kind]/callback",
+        "app/src/app/api/parent/youtube-growth/[kind]/disconnect",
+        "app/src/app/api/parent/youtube-growth/[kind]/capabilities"
+      ],
+      "dependsOn": [
+        "T4"
+      ],
+      "acceptance": [
+        "Одноразовий callback, перевірка mine, контроль впливу revoke та тест стирання",
+        "Відмова не замінює чинний токен, журнал не містить секретів",
+        "Додати докази для YT-01 за сценаріями Q01 Q02 Q03 Q11 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T15",
+      "title": "Адаптер Analytics API",
+      "owner": "codex",
+      "why": "Розділити summary, day, video, traffic і retention",
+      "area": [
+        "app/src/server/youtube-growth/analytics"
+      ],
+      "dependsOn": [
+        "T14"
+      ],
+      "acceptance": [
+        "Розбирає columnHeaders, обробляє обрізання, права і невідомі метрики",
+        "Тести засвідчують правильний channel context та одну криву на videoId",
+        "Додати докази для YT-01 YT-02 YT-06 YT-07 за сценаріями Q09 Q10 Q12 Q16 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T16",
+      "title": "Адаптер Reporting API",
+      "owner": "codex",
+      "why": "Отримати нативні покази й CTR, де це можливо",
+      "area": [
+        "app/src/server/youtube-growth/reporting"
+      ],
+      "dependsOn": [
+        "T14"
+      ],
+      "acceptance": [
+        "Discovery без створення job, перевірені одиниці й повторні випуски звіту",
+        "Недоступний тип пропонує Studio і не породжує вигаданих значень",
+        "Додати докази для YT-01 YT-03 за сценаріями Q10 Q12 Q25 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T17",
+      "title": "Планувальник і відновлення",
+      "owner": "codex",
+      "why": "Під’єднати незалежні фонові цикли, стирання і виклик дайджесту за прапорцем",
+      "area": [
+        "app/src/server/youtube-growth/jobs",
+        "app/src/app/api/parent/youtube-growth/[kind]/sync",
+        "app/src/app/api/parent/youtube-growth/[kind]/runs",
+        "app/src/app/api/jobs/tick/route.ts",
+        "app/src/server/jobs/kick.ts"
+      ],
+      "dependsOn": [
+        "T7",
+        "T15",
+        "T16"
+      ],
+      "acceptance": [
+        "Lease, retry, quota, late data і скасування перевірені із замороженим часом",
+        "Регресійний тест захищає публікацію й відновлення очищення",
+        "Додати докази для YT-01 YT-13 за сценаріями Q06 Q10 Q11 Q20 Q23 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T18",
+      "title": "Керування джерелами",
+      "owner": "claude",
+      "why": "Пояснювати права, стан даних і виправлення помилок",
+      "area": [
+        "app/src/components/youtube-growth/connections"
+      ],
+      "dependsOn": [
+        "T6",
+        "T14",
+        "T17"
+      ],
+      "acceptance": [
+        "Відображені source coverage, pending, needs_auth, quota та повтор",
+        "Відключення підтверджується з описом наслідків і квитанцією",
+        "Додати докази для YT-01 за сценаріями Q02 Q03 Q08 Q10 Q11 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T19",
+      "title": "Маніфест та крива",
+      "owner": "codex",
+      "why": "Зафіксувати точні інтервали для перевіреної версії",
+      "area": [
+        "app/src/server/youtube-growth/timeline",
+        "app/src/app/api/parent/youtube-growth/[kind]/videos/[id]/retention"
+      ],
+      "dependsOn": [
+        "T8",
+        "T15"
+      ],
+      "acceptance": [
+        "Межі, паузи, завершення і невідповідність перевірені, за потреби адаптер знімка читає лише незмінний артефакт",
+        "Відсутній дозвіл чи таймінг безпечно відключає прив’язку",
+        "Додати докази для YT-06 за сценаріями Q15 Q16 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T20",
+      "title": "Перегляд утримання",
+      "owner": "claude",
+      "why": "Дати методисту шкалу, графік і навігацію з клавіатури",
+      "area": [
+        "app/src/components/youtube-growth/retention"
+      ],
+      "dependsOn": [
+        "T11",
+        "T19"
+      ],
+      "acceptance": [
+        "Суміжні сцени, пропуски і повторні перегляди відображені коректно",
+        "Видно межу між спостереженням і припущенням",
+        "Додати докази для YT-06 за сценаріями Q15 Q16 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T21",
+      "title": "Дослідження й теми",
+      "owner": "claude",
+      "why": "Оформити локальну нотатку як пропозицію уроку",
+      "area": [
+        "app/src/server/youtube-growth/research",
+        "app/src/app/api/parent/youtube-growth/[kind]/research",
+        "app/src/app/api/parent/youtube-growth/[kind]/topics",
+        "app/src/components/youtube-growth/research"
+      ],
+      "dependsOn": [
+        "T12"
+      ],
+      "acceptance": [
+        "Валідація URL і джерела, без автоматичного завантаження чи зовнішнього API",
+        "Тема містить мету й критерій, є відкладення і відмова",
+        "Додати докази для YT-10 YT-11 за сценаріями Q21 Q22 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T22",
+      "title": "Локальні витрати і дайджести",
+      "owner": "codex",
+      "why": "Підготувати внутрішні звіти за G4 і зареєструвати обробник через контракт T17",
+      "area": [
+        "app/src/server/youtube-growth/reports",
+        "app/src/app/api/parent/youtube-growth/[kind]/costs",
+        "app/src/app/api/parent/youtube-growth/[kind]/digests"
+      ],
+      "dependsOn": [
+        "T10",
+        "T12",
+        "T17"
+      ],
+      "acceptance": [
+        "Враховано дублікати, валюти, невідомі суми та права",
+        "Окрема версія на канал і тиждень без розсилки",
+        "Додати докази для YT-12 YT-13 за сценаріями Q19 Q20 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T23",
+      "title": "Огляд витрат і рішень",
+      "owner": "claude",
+      "why": "Вивести окремо локальні витрати, дослідження й офіційні факти",
+      "area": [
+        "app/src/components/youtube-growth/reports",
+        "app/src/components/youtube-growth/Center.tsx"
+      ],
+      "dependsOn": [
+        "T11",
+        "T21",
+        "T22"
+      ],
+      "acceptance": [
+        "Повнота, валюта, інтервал і походження завжди видимі",
+        "Із тижневого огляду відкривається саме потрібний канал і задача",
+        "Додати докази для YT-10 YT-11 YT-12 YT-13 за сценаріями Q19 Q20 Q22 Q24 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T24",
+      "title": "Регресійний пакет і експлуатація",
+      "owner": "codex",
+      "why": "Підтвердити весь шлях, відмови й відкат",
+      "area": [
+        "app/tests/e2e/youtube-growth",
+        "docs/runbooks/youtube-growth.md"
+      ],
+      "dependsOn": [
+        "T9",
+        "T13",
+        "T18",
+        "T20",
+        "T23"
+      ],
+      "acceptance": [
+        "Немає витоку, дублювання, зміни публікації чи втраченого очищення",
+        "Надані результати тестів, p95, інструкції для збоїв і перелік неперевірених інтеграцій",
+        "Додати докази для YT-01–14 за сценаріями Q01–Q25 відповідно до меж задачі."
+      ]
+    },
+    {
+      "id": "T25",
+      "title": "Приймання власником та релізний звіт",
+      "owner": "claude",
+      "why": "Зібрати незалежні докази для обох каналів",
+      "area": [
+        "docs/qa/youtube-growth.md"
+      ],
+      "dependsOn": [
+        "T24"
+      ],
+      "acceptance": [
+        "По кожному QA зазначено результат, відхилення й роль без приватних даних",
+        "Окреме рішення для M1–M4, блокери й вимкнені інтеграції, без production deploy",
+        "Додати докази для YT-01–14 за сценаріями Q01–Q25 відповідно до меж задачі."
+      ]
+    }
+  ]
+}
