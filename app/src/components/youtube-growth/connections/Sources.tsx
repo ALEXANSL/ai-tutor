@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionView, DisconnectReceipt, GrowthError } from "@/lib/youtube-growth/contracts";
+import { GROWTH_FLAGS } from "@/lib/youtube-growth/flags";
 import { CHANNEL_NAME } from "@/lib/youtube-growth/view";
 import { Note, button, card, dangerButton, mainButton } from "../ui";
+import { StudioFiles } from "../imports/StudioFiles";
 import { ConnectionNote } from "./Connection";
 
 type Mode = DisconnectReceipt["mode"];
@@ -35,23 +37,24 @@ export function Sources({ connection, when, onChanged }: { connection: Connectio
     finally { setBusy(false); dialog.current?.close(); }
   }
 
-  return <div className="grid gap-4">
+  return <div className="grid grid-cols-1 gap-4 break-words">
     <div ref={result} tabIndex={-1} role="status" className="outline-none">{receipt && <Note tone="ok" title="Готово">{receiptText(receipt)}</Note>}</div>
     {error && <div role="alert"><Note tone="bad" title="Не вдалося">{error}</Note></div>}
-    <section className={`${card} grid gap-3`}>
+    <section className={`${card} grid grid-cols-1 gap-3`}>
       <h2 className="text-lg font-bold">YouTube Analytics · {connection.channelTitle ?? CHANNEL_NAME[connection.kind]}</h2>
       {connection.state === "connected" ? <p>✓ Підключено{connection.verifiedAt && ` ${when(connection.verifiedAt)}`}.</p> : <ConnectionNote connection={connection} />}
-      <p className="text-sm text-p-muted">Дозвіл лише на читання статистики й списку відео. Показники не зберігаються в застосунку й не передаються моделям ШІ.</p>
+      <p className="text-sm text-p-muted">Дозвіл лише на читання статистики й списку відео. Прочитане наживо не зберігається в застосунку й не передається моделям ШІ.</p>
       {connection.version && (connection.canManage ? <div className="flex flex-wrap gap-3">
         <button type="button" className={button} onClick={() => setAsk("off")}>Вимкнути аналітику</button>
         <button type="button" className={dangerButton} onClick={() => setAsk("revoke")}>Відкликати доступ Google</button>
       </div> : <p className="text-sm">Підключити чи вимкнути аналітику можна, увійшовши своїм акаунтом Google, не з режиму тата.</p>)}
     </section>
+    {GROWTH_FLAGS.imports && <StudioFiles kind={connection.kind} canManage={connection.canManage} when={when} />}
     <section className={card}>
       <h2 className="mb-2 text-lg font-bold">Поки недоступно</h2>
       <ul className="grid list-disc gap-2 pl-5 text-sm">
-        <li><b>Покази й CTR обкладинок.</b> Перевіряємо, чи Google віддає їх застосунку. Поки дивись у YouTube Studio.</li>
-        <li><b>Файли зі Studio.</b> Запасний шлях, наступний етап.</li>
+        <li><b>Покази й CTR обкладинок наживо.</b> Перевіряємо, чи Google віддає їх застосунку. Поки дивись у YouTube Studio{GROWTH_FLAGS.imports && " або додай файл звідти"}.</li>
+        {!GROWTH_FLAGS.imports && <li><b>Файли зі Studio.</b> Запасний шлях, наступний етап.</li>}
         <li><b>Крива утримання.</b> Пізніше.</li>
       </ul>
     </section>

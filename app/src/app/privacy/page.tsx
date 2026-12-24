@@ -43,6 +43,7 @@ export default function PrivacyPage() {
           period, such as views, watch time, average view duration, subscribers gained and lost, and traffic sources. They are read from
           Google when the owner opens the page, shown to him and not stored. We store only a separate encrypted refresh token, the
           channel ID and title, and the time the connection was checked. Statistics are not sent to AI providers.</li>
+        <li>Files the owner exports from YouTube Studio and adds himself: we keep the numbers, dates and video titles from them, not the files.</li>
         <li>Google Drive (only if the owner connects it): files he chooses, used as study materials for lessons.</li>
         <li>Lesson content created in the app (texts, slides, narration, videos) and the child&apos;s study progress.</li>
       </ul>
@@ -84,7 +85,7 @@ export default function PrivacyPage() {
         AI-TUTOR — некомерційний сімейний проєкт. Застосунок закритий (лише для родини власника). Через YouTube API він
         працює тільки з власними каналами @AI-TUTOR-UA та @AI-TUTOR-EDU: завантажує уроки, оновлює назви, описи, обкладинки,
         субтитри й плейлисти. Якщо власник окремо підключить аналітику, застосунок лише читає статистику цих каналів, показує її
-        власнику й не зберігає. Ми не продаємо й не передаємо дані, не показуємо рекламу. Ключ доступу до YouTube зберігається
+        власнику й не зберігає. З файлів YouTube Studio, які власник додає сам, зберігаються лише числа, дати й назви відео. Ми не продаємо й не передаємо дані, не показуємо рекламу. Ключ доступу до YouTube зберігається
         зашифрованим; відключення YouTube у налаштуваннях застосунку одразу видаляє ключ і налаштування каналу. Аналітика вимикається окремо, публікація після цього працює далі. Доступ можна
         відкликати й на сторінці безпеки Google: тоді припиняться всі дозволи застосунку для цього акаунта. Решту даних видалимо протягом 30 днів на запит електронною поштою.
       </p>
