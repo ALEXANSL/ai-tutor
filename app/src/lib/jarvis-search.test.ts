@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { CatalogItem } from "./brainstorm";
-import { oneSlip, searchRooms } from "./jarvis-search";
+import { oneSlip, searchRooms, searchWithDays } from "./jarvis-search";
 
 /** Made-up discussions: id, title, question, what was said. Several are deliberately alike. */
 const ROOMS: [string, string, string, string[]][] = [
@@ -95,4 +95,18 @@ it("says when nothing has every word, and finds nothing for a new subject", () =
   expect(find("озвучення для подкасту про космос").close).toBe(false);
   expect(ids("рецепт борщу з пампушками")).toEqual([]);
   expect(find("дроби та кораблі").close).toBe(true);
+});
+
+it("keeps a question with days to those days, and says when there is nothing", () => {
+  const item = (id: string, title: string, at: string): CatalogItem => ({ id, title, question: title, state: "finished", round: 0, costUsd: 0, createdAt: at, updatedAt: at });
+  const list = [item("a", "Голос диктора", "2026-12-23T10:00:00Z"), item("b", "Голос для канікул", "2026-12-10T10:00:00Z"), item("c", "Сайт", "2026-12-23T12:00:00Z")];
+  const said = new Map([["b", [{ kind: "comment" as const, text: "Розклад на 11 січня скласти зараз", at: "2026-12-22T10:00:00Z" }]]]);
+  const ask = (q: string) => { const f = searchWithDays(list, q, said, new Date("2026-12-24T12:00:00Z"), "UTC"); return [f.items.map(i => i.id), f.when?.label ?? null, f.missed]; };
+  expect(ask("вчора")).toEqual([["c", "a"], "вчора", null]);
+  expect(ask("що ми обговорювали вчора про голос")).toEqual([["a"], "вчора", null]);
+  expect(ask("що казали позавчора про розклад")).toEqual([["b"], "позавчора", null]);
+  expect(ask("голос минулого місяця")).toEqual([["a", "b"], null, "минулого місяця"]);
+  expect(ask("минулого року")).toEqual([[], null, "минулого року"]);
+  expect(ask("розклад на 11 січня")).toEqual([["b"], null, null]);
+  expect(ask("голос")).toEqual([["a", "b"], null, null]);
 });

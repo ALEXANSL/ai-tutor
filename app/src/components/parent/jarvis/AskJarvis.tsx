@@ -44,10 +44,10 @@ export function AskJarvis() {
         <button type="button" onClick={() => send(null)} className="min-h-11 w-full rounded-xl border border-p-line px-4 text-left text-[15px] font-bold">Це окрема справа</button>
       </div>}
       {state.status === "remembered" && !pending && state.question === text.trim() && <section aria-labelledby="remembered" className="mt-3 space-y-2">
-        <p id="remembered" role="status" className="text-[15px] font-bold">{state.found.length ? "Ось що я пам’ятаю:" : "Не знайшов рішення про це."}</p>
+        <p id="remembered" role="status" className="text-[15px] font-bold">{state.found.length ? "Ось що я пам’ятаю:" : "Не пам’ятаю такого."}</p>
         {state.found.map((f, i) => <Link key={i} href={`/parent/brainstorm/${f.id}`} className="block rounded-xl border border-p-line px-4 py-3">
           <span className="block text-[15px] wrap-anywhere">{f.text}</span>
-          <span className="block text-[13px] text-p-muted wrap-anywhere">{FRAGMENT_LABEL[f.kind]} · {new Date(f.at).toLocaleDateString("uk-UA", { day: "numeric", month: "long" })} · {f.title}</span>
+          <span className="block text-[13px] text-p-muted wrap-anywhere">{f.kind === "talk" ? "Розмова" : FRAGMENT_LABEL[f.kind]} · {new Date(f.at).toLocaleDateString("uk-UA", { day: "numeric", month: "long" })} · {f.title}</span>
         </Link>)}
         <button type="button" onClick={() => send(undefined, true)} className="min-h-11 w-full rounded-xl border border-p-line px-4 text-left text-[15px] font-bold">Обговорити це з трьома ШІ</button>
       </section>}

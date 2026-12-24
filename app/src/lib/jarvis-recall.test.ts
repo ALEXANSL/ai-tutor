@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { recall, type RecallRoom } from "./jarvis-recall";
+import { recall as recallAt, type RecallRoom } from "./jarvis-recall";
+
+const recall = (message: string, all: readonly RecallRoom[]) => recallAt(message, all, new Date("2026-12-12T18:00:00Z"), "UTC");
 
 // Made-up discussions only.
 const room = (id: string, title: string, said: string[] = [], more: Partial<RecallRoom> = {}): RecallRoom =>
@@ -50,5 +52,18 @@ describe("recall", () => {
     expect(recall("Продовжимо про 12345", prs.slice(0, 1))).toEqual({ kind: "none", asked: true });
     const two = [room("1", "План на 45 хвилин"), room("2", "План на 450 хвилин")];
     expect(recall("Повернімося до плану на 45", two)).toEqual({ kind: "one", id: "1" });
+  });
+});
+
+describe("recall by days", () => {
+  it("goes on with the discussion of the named day", () => {
+    expect(recall("Продовжимо вчорашню розмову", rooms)).toEqual({ kind: "one", id: "11" });
+    expect(recall("Повернімося до курсу, що був позавчора", rooms)).toEqual({ kind: "one", id: "10" });
+  });
+  it("forgets the day when nothing was discussed then", () => {
+    expect(recall("Продовжимо курс з безпекою, що був тиждень тому", rooms)).toMatchObject({ kind: "one", id: "10" });
+  });
+  it("does not take a day of a new idea for a wish to go on", () => {
+    expect(recall("Вчора в школі була контрольна", rooms)).toEqual({ kind: "none", asked: false });
   });
 });
