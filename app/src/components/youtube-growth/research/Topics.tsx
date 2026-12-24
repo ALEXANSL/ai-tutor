@@ -10,7 +10,7 @@ const area = `${field} min-h-20 py-2`, today = () => new Date().toLocaleDateStri
 type Change<T = ChangeTopicInput> = T extends { version: number } ? Omit<T, "version"> : never;
 
 /** Ideas for lessons, from what the parent has seen. Nothing is opened, generated or created from here. */
-export function Topics({ kind, when }: { kind: Kind; when: (iso: string) => string }) {
+export function Topics({ kind, when, openId = "" }: { kind: Kind; when: (iso: string) => string; openId?: string }) {
   const [cards, setCards] = useState<TopicCard[] | null>(null), [error, setError] = useState(""), [adding, setAdding] = useState(false), [said, setSaid] = useState(""), status = useRef<HTMLDivElement>(null);
   const load = useCallback(async (signal?: AbortSignal) => {
     const answer = await ask<TopicCard[]>(`${kind}/topics`, { signal }).catch(() => null);
@@ -18,6 +18,8 @@ export function Topics({ kind, when }: { kind: Kind; when: (iso: string) => stri
     if (answer.ok) { setCards(answer.data); setError(""); } else setError(answer.message);
   }, [kind]);
   useEffect(() => { const c = new AbortController(); void Promise.resolve().then(() => load(c.signal)); return () => c.abort(); }, [load]);
+  // A report sends the parent to one idea, not just to the list.
+  useEffect(() => { if (openId && cards) document.getElementById(`topic-${openId}`)?.focus(); /* once, when it opens */ }, [openId, cards === null]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error && !cards) return <Note tone="bad" title="Теми не прочиталися" action={<button type="button" className={button} onClick={() => void load()}>Спробувати ще раз</button>}>{error}</Note>;
   if (!cards) return <p role="status" aria-busy="true">Завантажуємо теми…</p>;
   const saved = (c: TopicCard, text: string) => { setCards(all => all!.some(x => x.id === c.id) ? all!.map(x => x.id === c.id ? c : x) : [c, ...all!]); setAdding(false); setSaid(text); requestAnimationFrame(() => status.current?.focus()); };
@@ -27,6 +29,7 @@ export function Topics({ kind, when }: { kind: Kind; when: (iso: string) => stri
     <div ref={status} tabIndex={-1} role="status" className="outline-none">{said && <Note tone="ok" title="Збережено">{said}</Note>}</div>
     {adding ? <ResearchForm title="Нове спостереження" onCancel={() => setAdding(false)} onSave={async (research, key) => { const a = await ask<TopicCard>(`${kind}/topics`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, research }) }); if (a.ok) saved(a.data, "Спостереження додано."); return a.ok ? null : a.message; }} />
       : <div><button type="button" className={mainButton} onClick={() => { setSaid(""); setAdding(true); }}>Записати спостереження</button></div>}
+    {openId && !cards.some(c => c.id === openId) && <Note tone="warn" title="Цієї теми тут немає">Її могли записати на іншому каналі.</Note>}
     {open.length ? open.map(c => <Card key={c.id} c={c} when={when} onSaved={saved} reload={load} />) : !adding && <p className={`${card} text-sm`}>Відкритих тем ще немає.</p>}
     {rest.length > 0 && <><h2 className="text-lg font-bold">Відкладені й відхилені</h2>{rest.map(c => <Card key={c.id} c={c} when={when} onSaved={saved} reload={load} />)}</>}
   </div>;
@@ -45,7 +48,7 @@ function Card({ c, when, onSaved, reload }: { c: TopicCard; when: (iso: string) 
     return a.message;
   }
   const show = (f: typeof form) => { setError(""); setForm(f); };
-  return <article className={`${card} grid grid-cols-1 gap-3 break-words`}>
+  return <article id={`topic-${c.id}`} tabIndex={-1} className={`${card} scroll-mt-4 focus:ring-2 focus:ring-p-primary grid grid-cols-1 gap-3 break-words`}>
     <div><h3 className="text-lg font-bold">{t?.title ?? r.query}</h3><p className="text-sm"><b>{STATUS[c.status]}</b>{c.dueAt && ` до ${dayName(c.dueAt)}`}{last && <span className="text-p-muted"> · {when(last.at)}</span>}</p>{c.reason && <p className="text-sm">Причина: {c.reason}</p>}</div>
     {t && <dl className="grid grid-cols-1 gap-2 text-sm">{([["Для кого", t.audience], ["Чим відрізняється від наявних уроків", t.difference], ["Чого навчить", t.goal], ["Як перевіримо", t.check], ["Хто робить", t.owner]] as const).map(([k, v]) => <div key={k}><dt className="text-[13px] text-p-muted">{k}</dt><dd>{v}</dd></div>)}</dl>}
     <div className="text-sm"><p className="text-[13px] text-p-muted">Спостереження{t && `: «${r.query}»`}</p><p>{r.note}</p><p className="text-p-muted">{r.source}, {r.region}, {r.language === "uk" ? "українською" : "англійською"}, {dayName(r.day)}{r.estimate && " · оцінка сервісу, не дані YouTube"}</p>{r.url && <a href={r.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex min-h-11 max-w-full items-center font-bold break-all text-p-primary">Відкрити джерело ↗</a>}</div>

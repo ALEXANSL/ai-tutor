@@ -2,17 +2,19 @@ import type { Kind } from "./contracts";
 import { requestedPeriodSchema, addDays, type Period } from "./contracts/period";
 
 /** What the address of the center says. Everything in it is checked, and none of it is private. */
-export const CHANNELS = ["kids", "adult", "both"] as const, TABS = ["overview", "videos", "decisions", "topics", "sources"] as const;
+export const CHANNELS = ["kids", "adult", "both"] as const, TABS = ["overview", "videos", "decisions", "topics", "reports", "sources"] as const;
 export const SPANS = ["7", "28", "90", "own"] as const, METRICS = ["views", "minutesWatched", "subscribersGained"] as const;
 export const FORMATS = ["", "long", "short", "unknown"] as const, SORTS = ["views", "minutesWatched", "title"] as const, LANGS = ["", "uk", "en"] as const;
 export type View = {
   kind: (typeof CHANNELS)[number]; tab: (typeof TABS)[number]; video: string;
+  /** The idea to open on «Теми». */
+  topic: string;
   span: (typeof SPANS)[number]; from: string; to: string; metric: (typeof METRICS)[number];
   format: (typeof FORMATS)[number]; sort: (typeof SORTS)[number];
   /** A subject or a course, `-` for videos without one. */
   group: string; lang: (typeof LANGS)[number];
 };
-const DEFAULTS: View = { kind: "kids", tab: "overview", video: "", span: "28", from: "", to: "", metric: "views", format: "", sort: "views", group: "", lang: "" };
+const DEFAULTS: View = { kind: "kids", tab: "overview", video: "", topic: "", span: "28", from: "", to: "", metric: "views", format: "", sort: "views", group: "", lang: "" };
 
 const pick = <T extends string>(allowed: readonly T[], value: string | null, fallback: T): T => allowed.find(a => a === value) ?? fallback;
 export function readView(q: { get(name: string): string | null }): View {
@@ -20,6 +22,7 @@ export function readView(q: { get(name: string): string | null }): View {
   const tab = kind === "both" ? "overview" : pick(TABS, q.get("tab"), DEFAULTS.tab);
   return {
     kind, tab, video: (tab === "videos" || tab === "decisions") && /^[\w-]{11}$/.test(q.get("video") ?? "") ? q.get("video")! : "",
+    topic: tab === "topics" && /^[\da-f-]{36}$/.test(q.get("topic") ?? "") ? q.get("topic")! : "",
     span: pick(SPANS, q.get("span"), DEFAULTS.span), from: date("from"), to: date("to"), metric: pick(METRICS, q.get("metric"), DEFAULTS.metric),
     format: pick(FORMATS, q.get("format"), DEFAULTS.format), sort: pick(SORTS, q.get("sort"), DEFAULTS.sort),
     group: (q.get("group") ?? "").slice(0, 200), lang: pick(LANGS, q.get("lang"), DEFAULTS.lang),
