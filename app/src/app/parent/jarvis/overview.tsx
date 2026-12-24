@@ -73,6 +73,7 @@ export function JarvisOverview({ rooms, budget, waiting: items, rights = [] }: {
             <Link href="/parent/brainstorm?new=1#new" className={link}>＋ Нова тема</Link>
             <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
             <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
+            <Link href="/parent/jarvis/lessons" className={link}>Уроки агентів →</Link>
           </div>
         </Panel>
       </div>

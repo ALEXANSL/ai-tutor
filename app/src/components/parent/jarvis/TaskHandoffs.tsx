@@ -1,10 +1,12 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { DecisionResult } from "@/app/actions/brainstorm";
 import { checkResultsAction, handoffAction } from "@/app/actions/jarvis-handoff";
 import { Panel, parentButton, parentInput } from "@/app/parent/ui";
 import { MAX_DECISION_LENGTH } from "@/lib/brainstorm";
+import { MAX_LESSON_LENGTH } from "@/lib/lesson";
 import { HANDOFF_LABEL, OWNER_NAME, type Handoff, type Handoffs } from "@/lib/handoff";
 
 const secondary = "min-h-11 rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
@@ -16,6 +18,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ error: boolean; text: string; about?: string } | null>(null);
   const [remarks, setRemarks] = useState<Record<string, string>>({});
+  const [lessons, setLessons] = useState<Record<string, boolean>>({});
   const [stopped, setStopped] = useState<Record<string, boolean>>({});
 
   const key = (h: Handoff) => `${h.plan}#${h.task}#${h.version}`;
@@ -60,9 +63,13 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
         </>}
         {ready && (h.phase === "review" || h.byRule) && <>
           {h.phase === "review" && <button type="button" disabled={pending} className={parentButton} onClick={() => step(h, { kind: "accept" }, "Роботу прийнято.")}>Прийняти роботу</button>}
-          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: h.byRule ? "undo" : "return", remark: remarks[key(h)] ?? "" }, `Роботу повернуто. Передай завдання ще раз, зауваження вже в ньому.${h.byRule ? " Дозвіл приймати без запиту призупинено." : ""}`); }}>
+          <form className="space-y-2" onSubmit={event => { event.preventDefault(); step(h, { kind: h.byRule ? "undo" : "return", remark: remarks[key(h)] ?? "", lesson: lessons[key(h)] ?? false }, `Роботу повернуто. Передай завдання ще раз, зауваження вже в ньому.${h.byRule ? " Дозвіл приймати без запиту призупинено." : ""}`); }}>
             <textarea aria-label={`Зауваження до ${h.task}`} placeholder="Що виправити?" required minLength={3} maxLength={MAX_DECISION_LENGTH} rows={2} value={remarks[key(h)] ?? ""}
               onChange={event => setRemarks(all => ({ ...all, [key(h)]: event.target.value }))} className={`${parentInput} w-full py-2.5`} />
+            <label className="flex min-h-11 items-start gap-2 py-2 text-[14px]">
+              <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={lessons[key(h)] ?? false} onChange={event => setLessons(all => ({ ...all, [key(h)]: event.target.checked }))} />
+              <span>Це правило й на майбутнє: додавати до нових завдань для {OWNER_NAME[h.owner]} (до {MAX_LESSON_LENGTH} символів).</span>
+            </label>
             <button type="submit" disabled={pending || (remarks[key(h)] ?? "").trim().length < 3} className={secondary}>Повернути із зауваженням</button>
           </form>
         </>}
@@ -97,6 +104,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
           if (r.status === "ok" && r.found) router.refresh();
         })}>{pending ? "Перевіряю…" : "Перевірити результати на GitHub"}</button>
       )}
+      <Link href="/parent/jarvis/lessons" className="flex min-h-11 items-center text-[14px] font-bold text-p-primary">Уроки агентів →</Link>
       <p role={message?.error ? "alert" : "status"} className={message && !message.about ? `mt-2 font-bold ${message.error ? "text-p-danger" : ""}` : "sr-only"}>{message && !message.about ? message.text : ""}</p>
     </Panel>
   );
