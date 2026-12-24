@@ -4,11 +4,13 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 
 ## Дані
 
+У M1 сховища немає: дані читаються наживо й не зберігаються ([рішення T1](../adr/youtube-growth.md)). Таблиці нижче стосуються M2 і M3.
+
 Усі приватні записи мають family_id, kind, channel_id, created_at, updated_at. Унікальні ключі та зовнішні зв’язки включають цей контекст. kind ∈ kids, adult. Власник з сесії, channel_id з підтвердженої конфігурації. В API не довіряти family_id клієнта. Відеоідентифікатори регістрозалежні.
 
 | Логічна сутність | Дані, обмеження |
 |---|---|
-| growth_connection | Версія прив’язки, стан, grants, посилання на зашифрований секрет, verified_at. Один активний зв’язок на роль. Заборонений однаковий канал у двох ролях сім’ї |
+| growth_connection | З M1 це рядок jobs типу youtube.growth.{kind}, як чинні налаштування каналу (ADR-054), окрема таблиця не потрібна. Версія прив’язки, стан, grants, посилання на зашифрований секрет, verified_at. Один активний зв’язок на роль. Заборонений однаковий канал у двох ролях сім’ї |
 | growth_video | video_id, published_at, тривалість, формат і спосіб визначення, мова, lesson/deck/course/module/short/parent_video_id, render_revision. Унікальний video_id в контексті |
 | growth_batch | source, profile, requested_range, coverage, checksum, revision, status, expires_at, warnings, active. Атомарне перемикання видимої версії |
 | growth_fact | batch_id, grain, date_from/to, dimension_key, metric, decimal_value nullable, unit, quality. Унікально за batch + grain + межі + нормалізовані виміри + metric. Порожній вимір — явний sentinel |
@@ -29,7 +31,7 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 |---|---|---|
 | GET capabilities | роль | безпечний статус, дозволені профілі, обмеження, доступні інтервали |
 | POST connect, повернення на чинний GET /api/google/drive/callback | одноразовий state, окремий cookie потоку, сесія, role, TTL, PKCE за підтримки | перевірена прив’язка або відмова без перезапису |
-| POST disconnect | version, підтвердження | 202 та receipt очищення |
+| POST disconnect | version, mode off або revoke, підтвердження | off стирає лише ключ і дані аналітики. revoke відкликає весь доступ Google застосунку. Receipt очищення |
 | POST imports/preview, POST imports/commit | приватне посилання або файл, previewId, scope, revision | попередження, контрольні суми, підтверджена ревізія. Preview прив’язане до сесії й TTL |
 | POST sync, GET runs/{id} | профіль, період, Idempotency-Key | 202 з runId або попередній запуск |
 | GET overview, videos, videos/{id}, videos/{id}/retention | from, to, source, format, subject, language, course, cursor, limit до 100 | дані, профіль, фактичні межі, nextCursor, warnings |
@@ -42,6 +44,8 @@ Next.js, TypeScript, Supabase й чинний механізм завдань. �
 Окремого callback не створювати: у Google OAuth зареєстрований лише [чинний маршрут](../../app/src/app/api/google/drive/callback/route.ts), який уже розрізняє Drive і YouTube за cookie. Аналітика додає третій потік так само. Новий URI потребував би ручної зміни власником у Google Console.
 
 ## Синхронізація та експлуатація
+
+Розділ стосується M3 (T16, T17). У M1 є лише запит під час відкриття або оновлення сторінки з лімітами з рішення T1.
 
 - Стан queued → running → staged → committed. Виходи partial, retry_wait, needs_auth, cancelled, failed. Проміжна ревізія невидима. Незалежні профілі, канали й курсори. Відсутня серія не видаляє попередній успішний звіт. Кожен успішний профіль має власну свіжість.
 - Перший запит до 28 завершених днів. Добовий збір повторно запитує останні 7 днів для виправлень, щотижневий — усе збережене вікно, до 90 днів, щоб жоден рядок не був старшим за 30 днів від retrievedAt. Попередній період для порівняння запитувати на вимогу й зберігати за тим самим правилом. Рядок, який не вдалося перечитати вчасно, видалити, а період показати як неповний. Догрузка інтервалами з курсором. Не обіцяти звіт за неповний день. Досяжні межі з відповіді, не з годинника.
