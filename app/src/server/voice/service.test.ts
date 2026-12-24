@@ -179,10 +179,17 @@ describe("T12 · narrated deck voice", () => {
     expect(deckMocks.reserve).toHaveBeenCalledWith(expect.anything(), "child", id);
     expect(m.chat.mock.calls[0]!.at(-1)).toMatchObject({ voice: true, stepContext: "Slide two" });
   });
-  it("reads the large lesson record anew once per turn and reuses it for the later checks", async () => {
-    await voiceTurn(actor, id, audio, id);
-    const cached = deckMocks.location.mock.calls.slice(-20).map(call => call[2]?.cached);
-    expect(cached.filter(value => !value)).toHaveLength(1); expect(cached[0]).toBe(false); expect(cached.length).toBeGreaterThan(4);
+  it.each(["unpublished", "changed"])("stops before the paid answer and before speech when the lesson is %s mid-turn", async how => {
+    const ok = { status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" }, stepContext: "Slide two" };
+    const gone = how === "changed" ? { status: "content_changed" } : null;
+    m.stt.mockImplementation(async () => { deckMocks.location.mockResolvedValue(gone); return { result: "Чому?", audioSeconds: 2 }; });
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow(how === "changed" ? "voice_content_changed" : "voice_expired");
+    expect(m.chat).not.toHaveBeenCalled();
+    deckMocks.location.mockResolvedValue(ok);
+    m.stt.mockResolvedValue({ result: "Чому?", audioSeconds: 2 });
+    m.chat.mockImplementation(async () => { deckMocks.location.mockResolvedValue(gone); return answer; });
+    expect(await voiceTurn(actor, id, audio, id)).toMatchObject({ message: answer, audio: null, endConversation: true });
+    expect(m.tts).not.toHaveBeenCalled();
   });
   it("talks in the lesson's own chat when it has no topic, and stops once it gets one", async () => {
     const own = { ...lease, target: { ...scoped.target, boundTopicId: null } };

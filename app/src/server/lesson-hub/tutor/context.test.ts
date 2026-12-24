@@ -28,7 +28,7 @@ beforeEach(() => {
 
 it("projects only the selected narration and public inventory; one-based display", async () => {
   const result = await resolveTutorTurn(input);
-  expect(access).toHaveBeenCalledWith(deckId, false);
+  expect(access).toHaveBeenCalledWith(deckId, false, { reuseBody: true });
   expect(actor).toHaveBeenCalledWith("family");
   if (result?.status !== "ok") throw Error("expected context");
   expect(result.owner).toEqual({ familyId: "family", appUserId: "viewer", deckId });

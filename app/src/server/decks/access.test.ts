@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-const f = vi.hoisted(() => ({ parent: vi.fn(), lesson: vi.fn(), get: vi.fn(), subject: vi.fn() }));
+const f = vi.hoisted(() => ({ parent: vi.fn(), lesson: vi.fn(), get: vi.fn(), stamp: vi.fn(), subject: vi.fn() }));
 vi.mock("@/server/auth/guards", () => ({ requireLessonAccess: f.lesson, requireParentAccess: f.parent }));
 vi.mock("@/server/subjects/queries", () => ({ getSubjectDetail: f.subject }));
-vi.mock("./store", () => ({ getDeck: f.get }));
+vi.mock("./store", () => ({ getDeck: f.get, getDeckStamp: f.stamp }));
 import { accessibleDeck } from "./access";
 describe("slide and recording visibility", () => {
   it("requires publication and an active subject for student access", async () => {
@@ -38,4 +38,26 @@ it("excludes adult and news decks from the child player while retaining parent p
     expect(await accessibleDeck("deck", false)).toBeNull();
     expect(await accessibleDeck("deck", true)).not.toBeNull();
   }
+});
+
+it("reuses an unchanged lesson body but checks change, publication, subject and sign-in every time", async () => {
+  f.get.mockReset(); f.lesson.mockReset();
+  const session = { familyId: "family", ctx: { appUserId: "viewer" } };
+  const open = { published: true, state: "ready", subjectId: "s", title: "one" };
+  f.lesson.mockResolvedValue(session); f.subject.mockResolvedValue({ childVisible: true });
+  f.stamp.mockResolvedValue("t1"); f.get.mockResolvedValue(open);
+  const read = () => accessibleDeck("reused", false, { reuseBody: true });
+  for (let i = 0; i < 5; i++) expect((await read())?.deck.title).toBe("one");
+  expect(f.get).toHaveBeenCalledTimes(1);
+
+  f.subject.mockResolvedValueOnce({ childVisible: false }); expect(await read()).toBeNull();
+  f.stamp.mockResolvedValue("t2"); f.get.mockResolvedValue({ ...open, title: "two" });
+  expect((await read())?.deck.title).toBe("two");
+  f.stamp.mockResolvedValue("t3"); f.get.mockResolvedValue({ ...open, published: false }); expect(await read()).toBeNull();
+  f.stamp.mockResolvedValue(null); expect(await read()).toBeNull();
+  f.stamp.mockRejectedValueOnce(new Error("db")); await expect(read()).rejects.toThrow("db");
+  f.lesson.mockRejectedValueOnce(new Error("signed out")); await expect(read()).rejects.toThrow("signed out");
+
+  f.stamp.mockResolvedValue("t1"); f.get.mockClear(); f.lesson.mockResolvedValue({ ...session, familyId: "other" });
+  await read(); expect(f.get).toHaveBeenCalledWith("other", "reused");
 });
