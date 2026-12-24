@@ -70,7 +70,7 @@
     {
       "id": "T4",
       "title": "Сховище та ізоляція",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Підготувати сховище, RLS, індекси і атомарні ревізії",
       "area": [
         "supabase/migrations/*growth*.sql",
@@ -88,7 +88,7 @@
     {
       "id": "T5",
       "title": "Парсер YouTube Studio",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Розпізнати три ролі CSV і канонічний набір",
       "area": [
         "app/src/lib/youtube-growth/studio"
@@ -124,7 +124,7 @@
     {
       "id": "T7",
       "title": "Імпорт з підтвердженням",
-      "owner": "codex",
+      "owner": "claude",
       "why": "З’єднати preview та commit із каталогом і TTL",
       "area": [
         "app/src/server/youtube-growth/imports",
@@ -145,7 +145,7 @@
     {
       "id": "T8",
       "title": "Каталог і зв’язки рендерів",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Зіставити опубліковані уроки, версії, новини й Shorts за ID",
       "area": [
         "app/src/server/youtube-growth/catalog"
@@ -218,7 +218,7 @@
     {
       "id": "T12",
       "title": "Журнал і черга рішень",
-      "owner": "codex",
+      "owner": "claude",
       "why": "Реалізувати переходи G3, журнал і контроль паралельних змін",
       "area": [
         "app/src/server/youtube-growth/editorial",
