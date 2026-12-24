@@ -56,7 +56,9 @@ describe("voice route input and authority", () => {
     const form = new FormData(); form.set("id", "lease"); form.set("audio", new File(["test"], "turn.webm", { type: "audio/webm" }));
     const response = await turnPOST(request("/api/voice/turn", form));
     expect(response.status).toBe(200); expect(voiceActor).toHaveBeenCalledWith("auth-family");
-    expect(voiceTurn).toHaveBeenCalledWith(actor, "lease", expect.any(File));
+    expect(voiceTurn).toHaveBeenCalledWith(actor, "lease", expect.any(File), undefined);
+    form.set("turnId", "turn"); await turnPOST(request("/api/voice/turn", form));
+    expect(voiceTurn).toHaveBeenLastCalledWith(actor, "lease", expect.any(File), "turn");
   });
 });
 

@@ -2,17 +2,19 @@
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ view: null as string | null, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void }, lastWords: null as object | null }));
+const f = vi.hoisted(() => ({ view: null as string | null, history: vi.fn(), ask: vi.fn(), dialogue: null as null | HubDialogueProps, question: vi.fn(), step: vi.fn(), player: null as null | { start: number; onSlide: (i: number) => void; onFinished: () => void; startMs?: number; onPlayback: (heard: object) => void }, lastWords: null as object | null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(f.view ? { view: f.view } : {}) }));
 vi.mock("@/app/actions/lesson-hub", () => ({ missionQuestionAction: f.question, missionStepAction: f.step }));
 vi.mock("@/components/decks/DeckPlayer", () => ({ DeckPlayer: function DeckPlayer(props: NonNullable<typeof f.player>) { f.player = props; const { onPlayback } = props; useEffect(() => () => { if (f.lastWords) { const words = f.lastWords; f.lastWords = null; onPlayback(words); } }, [onPlayback]); return <div>player</div>; } }));
-vi.mock("@/components/voice/LessonVoicePanel", () => ({ LessonVoicePanel: ({ hub }: { hub: { starters: string[] } }) => <div>chat {hub.starters.join("|")}</div> }));
+vi.mock("@/app/actions/deck-tutor", () => ({ deckHistoryAction: f.history, deckQuestionAction: f.ask }));
+vi.mock("./dialogue/HubDialogue", () => ({ HubDialogue: (props: HubDialogueProps) => { f.dialogue = props; return <div>chat</div>; } }));
 vi.mock("@/components/shared/MathText", () => ({ MathText: ({ text }: { text: string }) => <span>{text}</span> }));
+import type { HubDialogueProps } from "./dialogue/HubDialogue";
 import { LessonHub, type LessonHubProps } from "./LessonHub";
 let root: Root, box: HTMLDivElement;
 const question = { id: "q1", displayMd: "Скільки?", narration: "", maxPoints: 1, options: [{ id: "a", displayMd: "Один" }, { id: "b", displayMd: "Два" }] };
 const props: LessonHubProps = {
-  storage: { progressKey: "scoped", contentVersion: "content", quizRevision: "quiz" },
+  storage: { progressKey: "scoped", draftKey: "draft", contentVersion: "content", quizRevision: "quiz" },
   mission: [{ slotId: "q1", status: "new" }],
   id: "deck", version: 1, title: "Дроби", subject: { id: "s", name: "Математика" },
   slides: [{ narration: "1", heading: "Вступ" }, { narration: "2", heading: "Скорочення" }],
@@ -50,7 +52,11 @@ it("continues from the last slide, asks about it and suggests the next step at t
   render("lesson");
   expect(f.player?.start).toBe(1);
   render("chat");
-  expect(box.textContent).toContain("Поясни простіше: «Скорочення»");
+  const place = { target: { kind: "deck", deckId: "deck", slide: 1 }, contentVersion: "content" };
+  expect(f.dialogue).toMatchObject({ ...place, heading: "Скорочення", draftKey: "draft" });
+  void f.dialogue!.api.history(); expect(f.history).toHaveBeenCalledWith(place);
+  void f.dialogue!.api.ask({ turnId: "t", text: "Чому?", slide: 0 });
+  expect(f.ask).toHaveBeenCalledWith({ ...place, target: { ...place.target, slide: 0 }, turnId: "t", text: "Чому?" });
   render("lesson");
   act(() => f.player!.onFinished());
   expect(box.textContent).toContain("Урок переглянуто!");
