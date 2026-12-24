@@ -45,6 +45,9 @@ describe("recall", () => {
     for (const [q, id] of [["Продовжимо про відео", "1"], ["Продовжимо про температуру", "2"], ["Продовжимо про центр", "3"]] as const) expect(recall(q, two)).toEqual({ kind: "one", id });
   });
   it("tells numbers apart", () => {
+    const prs = [room("1", "PR 1234"), room("2", "PR 12345")];
+    expect(recall("Продовжимо про 12345", prs)).toEqual({ kind: "one", id: "2" });
+    expect(recall("Продовжимо про 12345", prs.slice(0, 1))).toEqual({ kind: "none", asked: true });
     const two = [room("1", "План на 45 хвилин"), room("2", "План на 450 хвилин")];
     expect(recall("Повернімося до плану на 45", two)).toEqual({ kind: "one", id: "1" });
   });

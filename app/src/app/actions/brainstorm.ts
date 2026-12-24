@@ -18,7 +18,7 @@ import { MAX_IDEA_LENGTH, addIdea, updateIdea } from "@/lib/deferred-ideas";
 import { MAX_ATTACHMENTS, findLibrary, materialRequestSchema, type LibraryEntry, type MaterialRequest } from "@/lib/brainstorm-materials";
 
 export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { status: "error"; message: string };
-export type CreateState = { status: "idle" | "error"; message?: string } | { status: "choose"; choices: RecallChoice[] };
+export type CreateState = { status: "idle" | "error"; message?: string } | { status: "choose"; question: string; choices: RecallChoice[] };
 
 const id = z.string().uuid();
 const fail = (e: unknown): BrainstormResult => ({ status: "error", message: e instanceof Error ? e.message : "Дію не виконано. Спробуй ще раз." });
@@ -38,7 +38,7 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   let note: string | undefined;
   if (form.get("recall") === "on" && !basedOn && form.get("private") !== "on") {
     const found = await recallFor(familyId, question).catch(() => null);
-    if (found?.kind === "choose") return { status: "choose", choices: found.choices.map(c => ({ ...c, gist: excerpt(c.gist, "", 110) })) };
+    if (found?.kind === "choose") return { status: "choose", question, choices: found.choices.map(c => ({ ...c, gist: excerpt(c.gist, "", 110) })) };
     if (found?.kind === "one") basedOn = found.id;
     if (!found) note = "Не вдалося перевірити попередні розмови, тож ця почалась окремо. Під’єднати можна в пам’яті розмови.";
     else if (found.kind === "none" && found.asked) note = "Не знайшов попередньої розмови про це, тож починаю нову. Під’єднати іншу можна в пам’яті розмови.";

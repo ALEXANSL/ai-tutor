@@ -26,8 +26,9 @@ const SMALL = new Set(("тема теми тему темі темою спра�
   "як що чи між далі нам нас вам вас ми ви ти він тут там треба скажи").split(" "));
 const aboutSubject = (w: string) => (w.length >= 3 || /^\d+$/.test(w)) && !SMALL.has(w) && !REQUEST.test(w);
 
-const stem = (w: string) => (w.length >= 5 ? w.slice(0, Math.max(4, w.length - 2)) : w);
-const has = (text: readonly string[], key: string) => text.some(w => (key.length < 4 || /^\d+$/.test(key) ? w === key : w.startsWith(key)));
+/** Numbers and codes («12345», «s47b») are compared whole. */
+const stem = (w: string) => (w.length >= 5 && !/\d/.test(w) ? w.slice(0, Math.max(4, w.length - 2)) : w);
+const has = (text: readonly string[], key: string) => text.some(w => (key.length < 4 || /\d/.test(key) ? w === key : w.startsWith(key)));
 
 export function recall(message: string, rooms: readonly RecallRoom[]): Recall {
   const said = normalize(message);

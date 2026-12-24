@@ -31,7 +31,8 @@ export function AskJarvis() {
       </div>
       <Composer text={text} onText={setText} onSend={() => send()} sending={pending} placeholder="Ідея, питання чи завдання" voice={voice} />
       {pending && <p role="status" className="mt-2 text-[13px] font-semibold">Відкриваю розмову…</p>}
-      {state.status === "choose" && !pending && <div role="group" aria-labelledby="ask-which" className="mt-3 space-y-2">
+      {/* Found for these exact words: after an edit the earlier discussions are looked for again. */}
+      {state.status === "choose" && !pending && state.question === text.trim() && <div role="group" aria-labelledby="ask-which" className="mt-3 space-y-2">
         <p id="ask-which" role="status" className="text-[15px] font-bold">Яку розмову продовжуємо?</p>
         {state.choices.map(c => <button key={c.id} type="button" onClick={() => send(c.id)} className="block w-full rounded-xl border border-p-line px-4 py-3 text-left">
           <b className="block text-[15px] wrap-anywhere">{c.title}</b>
