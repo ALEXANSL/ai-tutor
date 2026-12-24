@@ -145,3 +145,11 @@ export async function planEvidence(s: BrainstormSession, fetchImpl: typeof fetch
   }));
   return found.filter(p => p !== null);
 }
+
+/** The plan's discussion a pull request belongs to; null for a stranger's or unknown one. */
+export async function planRoomOf(prNumber: number, fetchImpl: typeof fetch = fetch) {
+  const pr = (await (await github(`/pulls/${prNumber}`, undefined, fetchImpl)).json()) as Pr;
+  const tag = pr.head.repo?.full_name === REPO ? planTagOf(pr.title) : null;
+  const found = tag && await sessionByTag(tag.tag);
+  return found ? { familyId: found.familyId, room: found.s } : null;
+}

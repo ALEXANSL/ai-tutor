@@ -6,7 +6,9 @@ const m = vi.hoisted(() => ({ rows: new Map<string, unknown>(), room: null as un
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/brainstorm/backlog", () => ({ privateWords: async () => ["Оля"] }));
 vi.mock("@/server/brainstorm/pr-review", () => ({ planEvidence: async () => m.prs }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({}) }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: (family: string) => ({ select: () => ({ eq: () => ({ in: (_: string, ids: string[]) => ({
+  returns: async () => ({ data: ids.filter(i => m.rows.has(`${family}/${i}`)).map(i => ({ id: i, payload: m.rows.get(`${family}/${i}`) })), error: m.fail ? {} : null }),
+}) }) }) }) }));
 vi.mock("@/server/brainstorm/service", () => ({
   loadSession: async () => m.room,
   change: async (_f: string, _i: string, apply: (s: unknown) => unknown) => (m.room = await apply(m.room)),
@@ -23,7 +25,7 @@ vi.mock("./assignment", async load => ({
     },
   }),
 }));
-import { acceptWork, checkResults, handOver, handoffs, returnWork, withdraw } from "./handoff";
+import { acceptWork, checkResults, handOver, handoffs, returnWork, tasksForParent, withdraw } from "./handoff";
 
 const id = "00000000-0000-4000-8000-000000000001", V1 = "2026-12-20T10:00:00.000Z", V2 = "2026-12-21T10:00:00.000Z";
 const task = (n: string, owner: "claude" | "codex", dependsOn: string[] = []) => ({ id: n, title: `Крок ${n}`, owner, why: "Бо Оля просила", area: ["app/x"], dependsOn, acceptance: ["є тест"] });
@@ -135,4 +137,19 @@ it("withdraws a task whose result was recorded only half way", async () => {
   await handOver("fam", id, await seen());
   expect((await state()).phase).toBe("delivered");
   expect(await state()).toMatchObject({ version: 6 });
+});
+it("tells the parent about a result, and about a task that lost its approval", async () => {
+  const ask = (o: object = {}) => tasksForParent("fam", [{ id, plan: V1, approved: true, handoffs: room().handoffs, ...o }]);
+  await handOver("fam", id, await seen());
+  expect(await ask()).toEqual([]);
+  expect(await ask({ approved: false })).toMatchObject([{ kind: "recall", text: "T1. Крок T1", roomId: id }]);
+  expect(await ask({ plan: V2 })).toMatchObject([{ kind: "recall" }]);
+  m.prs = [pr()];
+  await checkResults("fam", id);
+  expect(await ask()).toMatchObject([{ kind: "result" }]);
+  await acceptWork("fam", id, await seen());
+  expect(await ask()).toEqual([]);
+  expect(await ask({ approved: false })).toEqual([]);
+  m.fail = true;
+  await expect(ask()).rejects.toThrow("журнал");
 });
