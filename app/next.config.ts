@@ -22,9 +22,11 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  experimental: { agentUpgrade: false, serverActions: { bodySizeLimit: "4mb" } },
   reactStrictMode: true,
   poweredByHeader: false,
+  // `next dev` must not write its own AGENTS.md / CLAUDE.md into the repository.
+  agentRules: false,
   // Native argon2 binding must stay a server-side external module. `unpdf`/`pdfjs-dist`
   // must stay external too: unpdf resolves its cMap/standard-font data files via
   // `import.meta.resolve("pdfjs-dist/package.json")` at runtime (see extract-pdf.ts) — if

@@ -1,0 +1,99 @@
+/** Made-up family for the demo stand (stand.mjs). Nothing here comes from the real database. */
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import { Mp3Encoder } from "@breezystack/lamejs";
+import { chromium } from "playwright";
+import { APP_URL, EMAILS, GATEWAY_URL } from "./config.mjs";
+
+const must = ({ data, error }, what) => { if (error) throw new Error(`${what}: ${error.message}`); return data; };
+
+/** Cloud containers ship their own Chromium; elsewhere Playwright uses its own. */
+export const launchBrowser = () => chromium.launch(existsSync("/opt/pw-browsers/chromium") ? { executablePath: "/opt/pw-browsers/chromium" } : {});
+
+/** Two quiet seconds: the player gets a real MP3 without any paid voice. */
+function silentMp3() {
+  const encoder = new Mp3Encoder(1, 44100, 64);
+  return Buffer.concat([encoder.encodeBuffer(new Int16Array(88200)), encoder.flush()].map((part) => Buffer.from(part)));
+}
+
+const LESSONS = [
+  { subject: "history", title: "Афіни та Спарта", slides: ["Два міста Стародавньої Греції", "Як жили в Афінах", "Як виховували у Спарті", "Що запам’ятати"] },
+  { subject: "math", title: "Звичайні дроби", slides: ["Що таке дріб", "Чисельник і знаменник", "Порівнюємо дроби"] },
+  { subject: "geography", title: "Материки й океани", slides: ["Шість материків", "П’ять океанів", "Знайди на карті"] },
+];
+const TOPICS = {
+  math: ["Звичайні дроби", "Додавання дробів", "Відсотки"],
+  history: ["Афіни та Спарта", "Олімпійські ігри"],
+  geography: ["Материки й океани", "Гори та рівнини"],
+  ukrainian_language: ["Іменник", "Прикметник"],
+};
+
+async function slidesPdf(browser, lesson) {
+  const page = await browser.newPage();
+  await page.setContent(`<style>@page{size:1280px 720px;margin:0}body{margin:0;font-family:sans-serif}section{width:1280px;height:720px;box-sizing:border-box;padding:90px;page-break-after:always;background:#fff7ec}
+    h1{font-size:64px;color:#2f2a6b}p{font-size:32px}</style>${lesson.slides.map((text, i) => `<section><p>${lesson.title}</p><h1>${text}</h1><p>Демо-слайд ${i + 1} з ${lesson.slides.length}</p></section>`).join("")}`);
+  const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
+  await page.close();
+  return pdf;
+}
+
+export async function seed({ secrets }) {
+  const db = createClient(GATEWAY_URL, secrets.service, { auth: { persistSession: false, autoRefreshToken: false } });
+  const defaults = JSON.parse(readFileSync(new URL("../../config/family-defaults.json", import.meta.url), "utf8"));
+  let family = "", childUser = "";
+  for (const role of ["parent", "child"]) {
+    const { user } = must(await db.auth.admin.createUser({ email: EMAILS[role], password: secrets.userPassword, email_confirm: true }), `create ${role}`);
+    const row = must(await db.rpc("register_app_user", { p_auth_user_id: user.id, p_role: role, p_defaults: defaults }).single(), `register ${role}`);
+    family = row.family_id;
+    if (role === "child") childUser = row.app_user_id;
+  }
+  const profile = must(await db.from("child_profile").update({ nickname: "Демо", tutor_name: "Ліра", tutor_name_source: "suggested", onboarding_completed_at: new Date().toISOString() })
+    .eq("app_user_id", childUser).select("id").single(), "child profile");
+  must(await db.from("subjects").update({ active: true }).eq("owner_family_id", family).eq("is_stub", false), "subjects");
+  const subjects = Object.fromEntries(must(await db.from("subjects").select("id,code").eq("owner_family_id", family), "subjects").map((s) => [s.code, s.id]));
+  must(await db.from("topics").insert(Object.entries(TOPICS).flatMap(([code, titles]) => titles.map((title, i) => ({
+    owner_family_id: family, subject_id: subjects[code], title, sort_order: i, is_current: i === 0, grade: 6 })))), "topics");
+
+  // Homework in the school diary: today and the day after tomorrow.
+  const day = (shift) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev" }).format(new Date(Date.now() + shift * 86_400_000));
+  const homework = [["math", "Математика", "Вправи 1–3 на додавання дробів", 0], ["history", "Історія", "Намалювати план Афін", 2]];
+  must(await db.from("jobs").insert(homework.map(([code, subject, text, due], i) => ({
+    family_id: family, type: "eschool.entry", status: "done", payload: {
+      version: 1, revision: 1, childId: profile.id, identity: { schoolId: 1, pupilId: 1, classLabel: "6-Демо" },
+      source: { externalId: `homework:${i + 1}`, kind: "homework", appointmentId: i + 1, subjectExternalId: null, subject, lessonDate: day(-1), dueDate: day(due), topic: "", text, attachments: 0, cancelled: false },
+      capturedAt: new Date().toISOString(), syncedAt: new Date().toISOString(), status: "todo", changed: false, subjectId: subjects[code], topicId: null, lessonHref: null, workHref: null,
+    } }))), "homework");
+
+  // Published narrated presentations with real slides and silent sound.
+  if (!must(await db.storage.listBuckets(), "buckets").some((b) => b.id === "audiobooks")) must(await db.storage.createBucket("audiobooks", { public: false }), "audio bucket");
+  const browser = await launchBrowser(), sound = silentMp3();
+  try {
+    for (const lesson of LESSONS) {
+      const id = randomUUID();
+      const slides = lesson.slides.map((text) => ({ notes: text, narration: `${lesson.title}. ${text}.`, ready: true }));
+      must(await db.storage.from("course_assets").upload(`${family}/presentations/${id}/slides.pdf`, await slidesPdf(browser, lesson), { contentType: "application/pdf" }), "slides");
+      for (const { narration } of slides) {
+        const key = createHash("sha256").update(narration).digest("hex");
+        must(await db.storage.from("audiobooks").upload(`${family}/${id}/${key}.mp3`, sound, { contentType: "audio/mpeg" }), "sound");
+      }
+      must(await db.from("jobs").insert({ id, family_id: family, type: "presentation.deck", status: "done", payload: {
+        title: lesson.title, subjectId: subjects[lesson.subject], topicId: null, driveId: "", slides, state: "ready", published: true, revision: 1, error: "" } }), "lesson");
+    }
+  } finally { await browser.close(); }
+}
+
+/** Signs both demo users in and keeps the cookies as Playwright `storageState` files. */
+export async function signIn({ secrets, dir }) {
+  for (const role of ["parent", "child"]) {
+    const jar = new Map();
+    const auth = createServerClient(GATEWAY_URL, secrets.anon, { cookies: { getAll: () => [], setAll: (list) => list.forEach(({ name, value }) => value && jar.set(name, value)) } });
+    must(await auth.auth.signInWithPassword({ email: EMAILS[role], password: secrets.userPassword }), `sign in ${role}`);
+    const host = new URL(APP_URL).hostname;
+    const cookies = [...jar].map(([name, value]) => ({ name, value, domain: host, path: "/", expires: Math.floor(Date.now() / 1000) + 30 * 86400, httpOnly: false, secure: false, sameSite: "Lax" }));
+    if (!cookies.length) throw new Error(`sign in ${role}: no session cookie`);
+    writeFileSync(path.join(dir, `${role}.json`), JSON.stringify({ cookies, origins: [] }), { mode: 0o600 });
+  }
+}
