@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireLessonAccess } from "@/server/auth/guards";
 import { voiceActor } from "@/server/voice/service";
 import { sameOrigin } from "@/server/voice/http";
-import { homeworkFormatSchema, homeworkView } from "@/lib/homework";
+import { HOMEWORK_HELP, homeworkFormatSchema, homeworkIntentSchema, homeworkView } from "@/lib/homework";
 import { exerciseSource, MISSING_CONDITION } from "@/lib/homework-condition";
 import { homeworkSource } from "@/server/homework/source";
 import { homeworkUploads, MAX_HOMEWORK_UPLOAD } from "@/server/homework/uploads";
@@ -13,7 +13,7 @@ import { beginHomework, recoverHomework, runHomework } from "@/server/homework/s
 import { readHomework } from "@/server/homework/store";
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
-const command = z.object({ id: z.string().uuid(), requestId: z.string().uuid(), revision: z.number().int().min(0), question: z.string().trim().min(1).max(20000), format: homeworkFormatSchema, pages: z.array(z.number().int().min(1).max(10000)).max(2), target: z.unknown(), assignmentId: z.string().uuid().optional() }).strict();
+const command = z.object({ id: z.string().uuid(), requestId: z.string().uuid(), revision: z.number().int().min(0), question: z.string().trim().min(1).max(20000), intent: homeworkIntentSchema.default("make"), format: homeworkFormatSchema, pages: z.array(z.number().int().min(1).max(10000)).max(2), target: z.unknown(), assignmentId: z.string().uuid().optional() }).strict();
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ message: "Онови сторінку перед запитом." }, { status: 403 });
   const { familyId } = await requireLessonAccess();
@@ -21,6 +21,7 @@ export async function POST(request: Request) {
     if (Number(request.headers.get("content-length") ?? 0) > MAX_HOMEWORK_UPLOAD + 150000) throw new Error("Файли завеликі. Загальний розмір — до 3 МБ.");
     const form = await request.formData();
     const value = command.parse(JSON.parse(String(form.get("command"))));
+    if (!HOMEWORK_HELP && value.intent !== "make") throw new Error("Пояснення перед роботою ще не ввімкнено.");
     const actor = await voiceActor(familyId);
     const source = await homeworkSource(familyId, actor.child.id, value.target);
     if (value.pages.some(page => !source.pages.includes(page))) throw new Error("Вибрана сторінка недоступна в підручнику цього уроку.");
