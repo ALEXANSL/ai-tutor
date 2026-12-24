@@ -18,19 +18,19 @@ export type BrainstormResult = { status: "ok"; session: BrainstormSession } | { 
 export type CreateState = { status: "idle" | "error"; message?: string };
 
 const id = z.string().uuid();
-const fail = (e: unknown): BrainstormResult => ({ status: "error", message: e instanceof Error ? e.message : "Дію не виконано. Спробуйте ще раз." });
+const fail = (e: unknown): BrainstormResult => ({ status: "error", message: e instanceof Error ? e.message : "Дію не виконано. Спробуй ще раз." });
 
 /** D-152: a new brainstorm; the session page starts the rounds. */
 export async function createBrainstormAction(_: CreateState, form: FormData): Promise<CreateState> {
   const { familyId } = await requireParentAccess();
   const question = String(form.get("question") ?? "").trim();
-  if (question.length < 5) return { status: "error", message: "Напишіть питання або ідею (хоча б кілька слів)." };
+  if (question.length < 5) return { status: "error", message: "Напиши питання або ідею (хоча б кілька слів)." };
   if (question.length > 8000) return { status: "error", message: "Питання задовге: до 8000 символів." };
   let sessionId: string;
   const from = String(form.get("from") ?? "");
   const basedOn = id.safeParse(from).success ? from : undefined;
   const materials = parseMaterials(String(form.get("materials") ?? "[]"));
-  if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Оновіть сторінку й додайте файли ще раз." };
+  if (!materials) return { status: "error", message: "Список матеріалів пошкоджено. Онови сторінку й додай файли ще раз." };
   try { sessionId = (await createSession(familyId, question, Number(form.get("rounds") ?? DEFAULT_ROUNDS), basedOn, { materials, library: form.get("library") === "on", private: form.get("private") === "on" })).id; }
   catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Не вдалося створити сесію." }; }
   redirect(`/parent/brainstorm/${sessionId}`);
@@ -78,16 +78,16 @@ const decisionSchema = z.strictObject({ id, text: z.string().trim().min(3).max(M
 export async function recordDecisionAction(sessionId: string, input: { id: string; text: string; from?: string }): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
   const decision = decisionSchema.safeParse(input);
-  if (!id.safeParse(sessionId).success || !decision.success) return { status: "error", message: `Напишіть рішення: від 3 до ${MAX_DECISION_LENGTH} символів.` };
+  if (!id.safeParse(sessionId).success || !decision.success) return { status: "error", message: `Напиши рішення: від 3 до ${MAX_DECISION_LENGTH} символів.` };
   try { await change(familyId, sessionId, s => addDecision(s, decision.data, new Date().toISOString())); return { status: "ok" }; }
-  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не записано. Спробуйте ще раз." }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не записано. Спробуй ще раз." }; }
 }
 
 export async function withdrawDecisionAction(sessionId: string, decisionId: string): Promise<DecisionResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success || !id.safeParse(decisionId).success) return { status: "error", message: "Невідоме рішення." };
   try { await change(familyId, sessionId, s => withdrawDecision(s, decisionId, new Date().toISOString())); return { status: "ok" }; }
-  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не скасовано. Спробуйте ще раз." }; }
+  catch (e) { return { status: "error", message: e instanceof Error ? e.message : "Рішення не скасовано. Спробуй ще раз." }; }
 }
 
 /** JARVIS M2: a new wording of the parent's own decision replaces the old one. */
@@ -213,7 +213,7 @@ export async function setBrainstormLibraryAction(sessionId: string, on: boolean)
 export async function searchBrainstormLibraryAction(q: string): Promise<{ status: "ok"; items: LibraryEntry[] } | { status: "error"; message: string }> {
   const { familyId } = await requireParentAccess();
   try { return { status: "ok", items: findLibrary(await libraryEntries(familyId), q.slice(0, 200), 15) }; }
-  catch { return { status: "error", message: "Не вдалося прочитати бібліотеку. Спробуйте ще раз." }; }
+  catch { return { status: "error", message: "Не вдалося прочитати бібліотеку. Спробуй ще раз." }; }
 }
 
 /** D-177: exactly what would go to GitHub (tasks only), before Alex confirms. */
@@ -239,7 +239,7 @@ export async function planPrsAction(sessionId: string): Promise<{ status: "ok"; 
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
   const s = await loadSession(familyId, sessionId).catch(() => null);
   if (!s) return { status: "error", message: "Сесію не знайдено." };
-  try { return { status: "ok", prs: await planPrs(s) }; } catch { return { status: "error", message: "GitHub зараз не відповідає. Спробуйте за хвилину." }; }
+  try { return { status: "ok", prs: await planPrs(s) }; } catch { return { status: "error", message: "GitHub зараз не відповідає. Спробуй за хвилину." }; }
 }
 
 /** D-178: Claude, ChatGPT and Gemini review one PR now (the same check the GitHub Action starts). */

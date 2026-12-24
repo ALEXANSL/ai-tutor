@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { BudgetSnapshot } from "@/server/ai/store";
 import { allowance, type priorities } from "@/lib/jarvis";
+import { AskJarvis } from "@/components/parent/jarvis/AskJarvis";
 import { RoomFocus } from "../RoomFocus";
 import { displayTitle, type BrainstormState } from "@/lib/brainstorm";
 import { dayLabel, type WaitingItem } from "@/lib/deferred-ideas";
@@ -23,10 +24,11 @@ export function JarvisOverview({ rooms, budget, waiting: items }: {
   const done = (items ?? []).filter(w => w.kind === "done");
   return <>
     <RoomFocus />
+    <AskJarvis />
     {/* Quiet when nothing waits; a failed read is never shown as "nothing waits". */}
     {!waiting && <Panel title="Чекає на тебе"><p role="alert">Не вдалося прочитати, що чекає на твою відповідь. Онови сторінку.</p></Panel>}
     {waiting && waiting.length > 0 && <Panel title={`Чекає на тебе: ${waiting.length}`}>
-      {waiting.slice(0, SHOWN).map(w => <Link key={w.key} href={`/parent/brainstorm/${w.roomId}/memory${w.kind === "idea" ? "#later" : w.kind === "plan" ? "" : "#tasks"}`}
+      {waiting.slice(0, SHOWN).map(w => <Link key={w.key} href={w.kind === "plan" ? `/parent/brainstorm/${w.roomId}?origin=jarvis` : `/parent/brainstorm/${w.roomId}/memory${w.kind === "idea" ? "#later" : "#tasks"}`}
         className="block border-t border-p-line py-3 first-of-type:border-t-0 hover:text-p-primary">
         <strong className="line-clamp-2 wrap-anywhere">{w.text || "План розробки"}</strong>
         {w.reason && <span className="line-clamp-2 text-sm wrap-anywhere">{w.kind === "plan" ? "Чому питаю" : "Чому відкладено"}: {w.reason}</span>}
@@ -59,7 +61,6 @@ export function JarvisOverview({ rooms, budget, waiting: items }: {
             </Link>)}
           </>}
           <div className="flex flex-wrap justify-between gap-2">
-            <Link href="/parent/brainstorm?new=1#new" className={link}>＋ Нова тема</Link>
             <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
             <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
             <Link href="/parent/jarvis/lessons" className={link}>Уроки агентів →</Link>

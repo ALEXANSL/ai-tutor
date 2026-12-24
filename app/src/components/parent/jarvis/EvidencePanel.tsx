@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Panel } from "@/app/parent/ui";
+import { sheetClass } from "@/components/parent/Sheet";
 import type { ApprovalStatus, MemoryResult } from "@/server/jarvis/memory";
 
 export type Evidence = MemoryResult["items"][number];
@@ -110,7 +111,7 @@ export function EvidencePanel({ view, timeZone, actions }: {
         aria-labelledby={titleId}
         onClose={() => setSelected(null)}
         onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
-        className="mx-0 mt-auto mb-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-p-line bg-p-surface text-p-text backdrop:bg-black/60 min-[820px]:my-0 min-[820px]:mr-0 min-[820px]:ml-auto min-[820px]:h-dvh min-[820px]:max-h-none min-[820px]:w-[440px] min-[820px]:rounded-none"
+        className={sheetClass}
       >
         {open && (
           <div className="p-5">

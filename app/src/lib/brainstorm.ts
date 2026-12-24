@@ -175,6 +175,8 @@ export interface BrainstormSession {
   costUsd: number;
   messages: BrainstormMessage[];
   summary?: Pick<Summary, "verdict" | "agreed" | "disagreements" | "nextSteps"> & { model: string; costUsd: number };
+  /** Conclusions that a later message reopened: shown in the conversation, never given to the AIs. */
+  pastSummaries?: { round: number; verdict: string }[];
   /** Why it paused (shown to Alex), when not the regular end of a cycle. */
   note?: string;
   /** A round is in flight until then (two tabs never start the same round). */
@@ -286,9 +288,9 @@ export function afterRound(s: BrainstormSession, round: number, turns: Brainstor
   const costUsd = round6(s.costUsd + cost);
   const failed = turns.filter(t => t.error).length;
   const base = { ...s, round, messages, costUsd, note: undefined };
-  if (failed === AGENTS.length) return { ...base, state: "paused", note: "Жоден ШІ не відповів у цьому раунді. Спробуйте продовжити пізніше." };
+  if (failed === AGENTS.length) return { ...base, state: "paused", note: "Жоден ШІ не відповів у цьому раунді. Спробуй продовжити пізніше." };
   if (reachedConsensus(messages, round)) return { ...base, state: "consensus" };
-  if (stalled(messages, round)) return { ...base, state: "finished", note: `Позиції не змінювались ${STALL_ROUNDS} раунди поспіль, тож обговорення зупинено й підсумовано, щоб не платити за повтори. Якщо хочете копнути глибше, напишіть коментар і продовжте.` };
+  if (stalled(messages, round)) return { ...base, state: "finished", note: `Позиції не змінювались ${STALL_ROUNDS} раунди поспіль, тож обговорення зупинено й підсумовано, щоб не платити за повтори. Якщо хочеш копнути глибше, напиши повідомлення.` };
   if (costUsd >= s.costCapUsd) return { ...base, state: "paused", note: `Досягнуто ліміт сесії $${s.costCapUsd.toFixed(2)}. Продовження додасть ще стільки ж.` };
   if (round >= s.pauseAt) return { ...base, state: "paused" };
   return { ...base, state: "running" };
@@ -301,7 +303,8 @@ export function continueWith(s: BrainstormSession, comment: string, rounds: numb
   const messages = text ? [...s.messages, { round: s.round, speaker: "alex" as const, text, at: now }] : s.messages;
   // A cap that was reached grows by one more cap, so continuing never stops at once.
   const costCapUsd = s.costUsd >= s.costCapUsd ? round6(s.costCapUsd + DEFAULT_COST_CAP_USD) : s.costCapUsd;
-  return { ...s, messages, state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
+  const pastSummaries = s.summary ? [...(s.pastSummaries ?? []), { round: s.round, verdict: s.summary.verdict }] : s.pastSummaries;
+  return { ...s, messages, ...(pastSummaries ? { pastSummaries } : {}), state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
 }
 
 export function round6(n: number) {
@@ -313,7 +316,7 @@ export function addDecision(s: BrainstormSession, d: Pick<OwnerDecision, "id" | 
   const decisions = s.decisions ?? [];
   if (s.forgotten?.includes(`decision-${d.id}`)) return s;
   if (decisions.some(x => x.id === d.id || (d.from && x.from === d.from && firstWording(x) === d.text.trim() && !x.withdrawnAt))) return s;
-  if (decisions.length >= MAX_DECISIONS) throw new Error(`У цьому обговоренні вже ${MAX_DECISIONS} рішень. Почніть нове на його основі.`);
+  if (decisions.length >= MAX_DECISIONS) throw new Error(`У цьому обговоренні вже ${MAX_DECISIONS} рішень. Почни нове на його основі.`);
   return { ...s, decisions: [...decisions, { id: d.id, text: d.text.trim(), at: now, ...(d.from ? { from: d.from } : {}) }] };
 }
 

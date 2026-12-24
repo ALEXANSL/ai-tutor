@@ -168,7 +168,7 @@ export async function updateCatalog(familyId: string, id: string, change: { titl
     if (change.archived !== undefined) next.archived = change.archived;
     if (await save(familyId, next, s.updatedAt)) return next;
   }
-  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+  throw new Error("Сесія щойно змінилась. Спробуй ще раз.");
 }
 
 /** Saves a change on the latest version (retries if a round saved meanwhile). */
@@ -179,7 +179,7 @@ export async function change(familyId: string, id: string, apply: (s: Brainstorm
     const next = { ...(await apply(s)), updatedAt: new Date().toISOString() };
     if (await save(familyId, next, s.updatedAt)) return next;
   }
-  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+  throw new Error("Сесія щойно змінилась. Спробуй ще раз.");
 }
 
 /** D-177: Alex adds files or library items; the AIs read them from the next round. */
@@ -267,7 +267,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
     if (!latest || latest.round !== s.round) return latest ?? next;
     base = latest;
   }
-  throw new Error("Не вдалося зберегти раунд. Оновіть сторінку.");
+  throw new Error("Не вдалося зберегти раунд. Онови сторінку.");
 }
 
 /**
@@ -285,7 +285,7 @@ async function withSummary(familyId: string, s: BrainstormSession): Promise<Brai
     return withCatalog({ ...s, summary: { ...summary, model, costUsd }, costUsd: round6(s.costUsd + costUsd) }, { title, topic, tags });
   } catch (e) {
     console.error("brainstorm summary failed", e);
-    return { ...s, note: "Підсумок не вдався. Натисніть «Завершити й підсумувати» ще раз." };
+    return { ...s, note: "Підсумок не вдався. Натисни «Підсумуй» ще раз." };
   }
 }
 
@@ -294,7 +294,7 @@ export async function continueSession(familyId: string, id: string, comment: str
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state === "running") return s;
   const next = continueWith(s, comment, rounds, new Date().toISOString());
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return next;
 }
 
@@ -302,11 +302,11 @@ export async function continueSession(familyId: string, id: string, comment: str
 export async function finishSession(familyId: string, id: string) {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
-  if (s.state === "running") throw new Error("Дочекайтеся кінця раунду або натисніть «Пауза».");
+  if (s.state === "running") throw new Error("Дочекайся кінця раунду або натисни «Пауза».");
   if (!s.messages.some(m => m.speaker !== "alex" && !m.error)) return s;
   const done = await withSummary(familyId, s);
   const next: BrainstormSession = { ...done, state: done.summary ? "finished" : s.state, updatedAt: new Date().toISOString() };
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return published(next);
 }
 
@@ -315,7 +315,7 @@ export async function pauseSession(familyId: string, id: string) {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state !== "running") return s;
-  const next: BrainstormSession = { ...s, state: "paused", pauseAt: s.round, note: "Пауза на ваше прохання.", updatedAt: new Date().toISOString() };
+  const next: BrainstormSession = { ...s, state: "paused", pauseAt: s.round, note: "Пауза на твоє прохання.", updatedAt: new Date().toISOString() };
   // A round in flight keeps its answers and then respects the pause (see runRound).
   if (!(await save(familyId, next, s.updatedAt))) return pauseSession(familyId, id);
   return next;
@@ -330,7 +330,7 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state === "running") throw new Error("Спершу дочекайтеся паузи або підсумку.");
-  if (!s.summary) throw new Error("Спершу натисніть «Завершити й підсумувати»: план будується з підсумку.");
+  if (!s.summary) throw new Error("Спершу натисни «Підсумуй»: план будується з підсумку.");
   const base = devPlanPrompt(await withCase(s, id => loadSession(familyId, id)));
   const draft = await ask(familyId, id, "plan_draft", base, devPlanSchema);
   let cost = draft.costUsd;
