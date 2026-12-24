@@ -1,17 +1,18 @@
 import "server-only";
 import type { EvidenceSource } from "@/components/parent/jarvis/EvidencePanel";
-import { currentDecisions, displayTitle, type BrainstormSession } from "@/lib/brainstorm";
+import { currentDecisions, displayTitle, planAnswer, planRequestText, type BrainstormSession } from "@/lib/brainstorm";
 import { loadSession } from "@/server/brainstorm/service";
 import { readMemory, type MemoryRecord } from "./memory";
 
 /** Longer chains are reported as incomplete instead of being cut silently. */
 export const MAX_CASE_ROOMS = 10;
 
-type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text"> & Partial<Pick<MemoryRecord, "revision" | "state">>;
+type Entry = Pick<MemoryRecord, "fragmentId" | "kind" | "author" | "at" | "text"> & Partial<Pick<MemoryRecord, "revision" | "state" | "approval">>;
 
 /**
  * What a discussion proves today. Only the parent's own record is a decision. The AIs' summary is
- * advice, never a decision or an approval request (docs/brainstorm/README.md).
+ * advice, never a decision or an approval request (docs/brainstorm/README.md). The development plan
+ * is a request: it waits until the parent answers that exact version.
  * The parent's comments have no matching kind in the read model and are left out rather than mislabelled.
  */
 function entries(room: BrainstormSession): Entry[] {
@@ -21,7 +22,22 @@ function entries(room: BrainstormSession): Entry[] {
   }));
   // Accepted advice is shown once, as the decision.
   const accepted = new Set(currentDecisions(room).map(d => JSON.stringify([d.from, d.text])));
-  return [...decisions, ...advice(room).filter(e => !accepted.has(JSON.stringify([`${room.id}-${e.fragmentId}`, e.text.trim()])))];
+  return [...decisions, ...plans(room), ...advice(room).filter(e => !accepted.has(JSON.stringify([`${room.id}-${e.fragmentId}`, e.text.trim()])))];
+}
+
+/** `plan-<time>` is the current version, the only one that can be answered. */
+function plans(room: BrainstormSession): Entry[] {
+  const { devPlan } = room;
+  const answer = planAnswer(room);
+  const current: Entry[] = devPlan ? [{
+    fragmentId: `plan-${Date.parse(devPlan.createdAt)}`, kind: "approval", approval: answer?.status ?? "pending",
+    author: answer ? "owner" : "agent", revision: answer ? 2 : 1, at: answer?.at ?? devPlan.createdAt, text: planRequestText(room, devPlan),
+  }] : [];
+  const earlier = (room.planAnswers ?? []).filter(a => a !== answer).map((a): Entry => ({
+    fragmentId: `earlier-plan-${Date.parse(a.plan)}`, kind: "approval", approval: a.status, author: "owner", revision: 2, at: a.at,
+    text: `Попередня версія плану: ${a.goal}${a.remark ? `\n\nТвоє зауваження: ${a.remark}` : ""}`,
+  }));
+  return [...current, ...earlier];
 }
 
 function advice(room: BrainstormSession): Entry[] {

@@ -2,10 +2,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ record: vi.fn(), withdraw: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ record: vi.fn(), withdraw: vi.fn(), answer: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
-vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: m.record, withdrawDecisionAction: m.withdraw }));
+vi.mock("@/app/actions/brainstorm", () => ({ recordDecisionAction: m.record, withdrawDecisionAction: m.withdraw, answerPlanAction: m.answer }));
 import type { Evidence, EvidenceView } from "./EvidencePanel";
 import { CaseMemory } from "./CaseMemory";
 
@@ -31,7 +31,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event("close")); };
-  m.record.mockReset().mockResolvedValue({ status: "ok" }); m.withdraw.mockReset().mockResolvedValue({ status: "ok" }); m.refresh.mockReset();
+  m.record.mockReset().mockResolvedValue({ status: "ok" }); m.answer.mockReset().mockResolvedValue({ status: "ok" }); m.withdraw.mockReset().mockResolvedValue({ status: "ok" }); m.refresh.mockReset();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root.render(<CaseMemory sessionId={room} view={view} timeZone="Europe/Helsinki" />));
@@ -65,4 +65,54 @@ it("cancels a decision in the discussion where it was recorded", async () => {
 it("offers no form when the memory could not be read", async () => {
   await act(async () => root.render(<CaseMemory sessionId={room} view={{ kind: "failed" }} timeZone="Europe/Helsinki" />));
   expect(host.querySelector("form")).toBeNull();
+});
+
+const planAt = "2026-12-20T09:00:00.000Z", planFragment = `plan-${Date.parse(planAt)}`;
+const withPlan = (changes: Partial<Evidence> = {}): EvidenceView => {
+  const plan = item(`${earlier}-${planFragment}`, { text: "План розробки", kind: "approval", approval: "pending", roomId: earlier, fragmentId: planFragment, ...changes });
+  return { kind: "ready", sources: [], memory: { status: "ready", items: [plan], approvals: [plan], conflicts: [], unavailable: 0 } };
+};
+const showPlan = async (changes?: Partial<Evidence>) => {
+  await act(async () => root.render(<CaseMemory sessionId={room} view={withPlan(changes)} timeZone="Europe/Helsinki" />));
+  await click(button("План розробки"));
+};
+const typeRemark = (text: string) => act(async () => {
+  const area = host.querySelector("dialog textarea")!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const submitRemark = () => act(async () => { host.querySelector("dialog form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+
+it("approves exactly the plan version on the screen, in the discussion it belongs to", async () => {
+  await showPlan();
+  await click(button("Погодити"));
+  expect(m.answer).toHaveBeenCalledWith(earlier, { plan: planAt, seen: "pending", status: "approved" });
+  expect(host.querySelector("dialog")!.open).toBe(false);
+  expect(m.refresh).toHaveBeenCalledTimes(1);
+});
+it("keeps the remark on the screen when the answer is lost", async () => {
+  m.answer.mockRejectedValueOnce(new Error("network"));
+  await showPlan();
+  expect((button("Повернути із зауваженням") as HTMLButtonElement).disabled).toBe(true);
+  await typeRemark("Менше задач");
+  await submitRemark();
+  expect(host.querySelector("dialog [role=alert]")!.textContent).toContain("Зв’язок перервався");
+  expect(host.querySelector<HTMLTextAreaElement>("dialog textarea")!.value).toBe("Менше задач");
+  await submitRemark();
+  expect(m.answer).toHaveBeenLastCalledWith(earlier, { plan: planAt, seen: "pending", status: "returned", remark: "Менше задач" });
+});
+it("reads the page again when another device answered first", async () => {
+  m.answer.mockResolvedValue({ status: "error", message: "На цей план уже є відповідь: «Погоджено».", stale: true });
+  await showPlan();
+  await click(button("Відкласти"));
+  expect(host.textContent).toContain("уже є відповідь");
+  expect(m.refresh).toHaveBeenCalledTimes(1);
+});
+it("lets him change his answer, but not answer an earlier version", async () => {
+  await showPlan({ approval: "approved", author: "owner", revision: 2 });
+  expect(button("Погодити")).toBeUndefined();
+  await click(button("Відкласти"));
+  expect(m.answer).toHaveBeenCalledWith(earlier, { plan: planAt, seen: "approved", status: "deferred" });
+  await showPlan({ approval: "returned", author: "owner", revision: 2, fragmentId: `earlier-${planFragment}` });
+  expect(host.querySelector("dialog form")).toBeNull();
 });
