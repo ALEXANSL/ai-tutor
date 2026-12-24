@@ -54,7 +54,7 @@ export async function reviewPr(prNumber: number, opts: { familyId?: string; fetc
   const tag = planTagOf(pr.title);
   if (!tag) return { status: "skip", reason: "у назві PR немає [plan …]" };
   const found = await sessionByTag(tag.tag);
-  if (!found || !found.s.devPlan) return { status: "skip", reason: "план не знайдено" };
+  if (!found || !found.s.devPlan || found.s.private) return { status: "skip", reason: "план не знайдено" };
   const { familyId, s } = found;
   if (opts.familyId && opts.familyId !== familyId) return { status: "skip", reason: "план не знайдено" };
   if (!opts.familyId && s.devPlan!.autoReview === false) return { status: "skip", reason: "автоматичну перевірку вимкнено" };
@@ -130,4 +130,26 @@ export async function planPrs(s: BrainstormSession, fetchImpl: typeof fetch = fe
   if (!res.ok) throw new Error(`GitHub ${res.status}`);
   const data = (await res.json()) as { items: { number: number; title: string; html_url: string; state: string; pull_request?: { merged_at: string | null } }[] };
   return data.items.filter(i => planTagOf(i.title)?.tag === tag).map(i => ({ number: i.number, title: i.title, url: i.html_url, state: i.pull_request?.merged_at ? "merged" : i.state }));
+}
+
+export interface PlanPr { number: number; taskId: string; branch: string; committedAt: string; sha: string; /** Into the main branch. */ merged: boolean }
+
+/** Work on this plan's tasks: pull requests from this repository's own branches, except those closed without merging. */
+export async function planEvidence(s: BrainstormSession, fetchImpl: typeof fetch = fetch): Promise<PlanPr[]> {
+  const listed = (await planPrs(s, fetchImpl)).filter(p => p.state !== "closed" && planTagOf(p.title)?.taskId);
+  const found = await Promise.all(listed.map(async (p): Promise<PlanPr | null> => {
+    const pr = (await (await github(`/pulls/${p.number}`, undefined, fetchImpl)).json()) as { merged: boolean; base: { ref: string }; head: { sha: string; ref: string; repo: { full_name: string } | null } };
+    if (pr.head.repo?.full_name !== REPO) return null;
+    const commit = (await (await github(`/commits/${pr.head.sha}`, undefined, fetchImpl)).json()) as { commit: { committer: { date: string } | null } };
+    return { number: p.number, taskId: planTagOf(p.title)!.taskId!, branch: pr.head.ref, committedAt: commit.commit.committer?.date ?? "", sha: pr.head.sha, merged: pr.merged && pr.base.ref === "main" };
+  }));
+  return found.filter(p => p !== null);
+}
+
+/** The plan's discussion a pull request belongs to; null for a stranger's or unknown one. */
+export async function planRoomOf(prNumber: number, fetchImpl: typeof fetch = fetch) {
+  const pr = (await (await github(`/pulls/${prNumber}`, undefined, fetchImpl)).json()) as Pr;
+  const tag = pr.head.repo?.full_name === REPO ? planTagOf(pr.title) : null;
+  const found = tag && await sessionByTag(tag.tag);
+  return found ? { familyId: found.familyId, room: found.s } : null;
 }

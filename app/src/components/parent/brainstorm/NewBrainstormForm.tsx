@@ -53,6 +53,12 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
         Раундів до паузи
         <input name="rounds" type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} defaultValue={DEFAULT_ROUNDS} className={`${parentInput} mt-1 block max-w-32`} />
       </label>
+      {fromId ? null : (
+        <label className="flex min-h-11 items-start gap-2 text-[14px]">
+          <input type="checkbox" name="private" className="mt-1 size-5" />
+          <span>Приватна розмова без пам’яті <span className="text-p-muted">(її висновки не потраплять у пам’ять справ, пошук за змістом і нагадування)</span></span>
+        </label>
+      )}
       <button type="submit" disabled={pending} className={parentButton}>{pending ? (files ? "ШІ читає файли й створює обговорення…" : "Створюю…") : "Почати обговорення"}</button>
       {state.status === "error" && state.message ? <p role="alert" className="text-[13px] font-bold text-p-danger">{state.message}</p> : null}
     </form>

@@ -34,6 +34,8 @@ export interface LessonVoiceContext {
   /** Absent only for `{ kind: "friend" }` — no subject/topic exists to attach to. */
   subjectId?: string;
   topicId?: string;
+  /** Set instead of `topicId` for a narrated lesson without a textbook topic. */
+  deck?: { id: string; title: string };
   context: string;
   sessionId?: string;
   lessonRef?: LessonVoiceLessonRef;

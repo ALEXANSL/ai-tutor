@@ -1,14 +1,15 @@
 # D-178: PRs of tasks from a brainstorm plan ("[plan <id> T…]" in the title) are cross-reviewed by
 # Claude, ChatGPT and Gemini in the app. This only tells the app the PR number; the app re-checks
 # everything on GitHub and posts the review as a PR comment. No secrets are used.
+# A merge is reported too: the app never reviews a closed PR, it only records that the task's work is in main.
 name: AI cross-review
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
 permissions: {}
 jobs:
   notify:
-    if: contains(github.event.pull_request.title, '[plan ') && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    if: contains(github.event.pull_request.title, '[plan ') && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (github.event.action != 'closed' || github.event.pull_request.merged)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

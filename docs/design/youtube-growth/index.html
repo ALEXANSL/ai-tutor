@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Прототип · Аналітика та розвиток YouTube</title>
+<!-- YTGC T3. Static prototype: no network requests, no real channel data. States: README.md. -->
+<style>
+:root{--bg:#f5f6f8;--surface:#fff;--text:#1d1f24;--muted:#5b6270;--primary:#2f6fed;--link:#1f5bd0;--success:#1fa97e;--warn:#d98a1e;--danger:#d6403f;--line:#e2e4e9;--ctl:#868d9a;--focus:#1d6fe0;color-scheme:light}
+:root[data-theme=dark]{--bg:#111318;--surface:#1a1d24;--text:#edeef2;--muted:#a5acb8;--link:#8ab4ff;--success:#34d399;--warn:#f0b95a;--danger:#ff6b6e;--line:#2a2e38;--ctl:#7b8291;--focus:#5b9cff;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.5 Inter,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+a{color:var(--link)}h1,h2,h3,p,ul,dl,dd{margin:0}ul{padding:0;list-style:none}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
+h1{font-size:24px;line-height:1.25}h2{font-size:18px;line-height:1.3}h3{font-size:15px}
+.muted{color:var(--muted)}.small{font-size:13px}.num{font-variant-numeric:tabular-nums}
+.demo{background:#1d1f24;color:#edeef2;font-size:13px;padding:8px 16px}
+.demo summary{cursor:pointer;min-height:28px}.demo a{color:#8ab4ff}
+.demo div{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}
+.demo label{display:grid;gap:4px;min-width:0}.demo select{max-width:100%;min-height:44px;background:#2a2e38;color:#fff;border:1px solid #7b8291;border-radius:8px;padding:0 8px;font:inherit}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:20px 14px;display:grid;gap:4px;align-content:start}
+.side b{padding:0 12px 16px}.side span,.side a{padding:10px 12px;border-radius:12px;font-weight:600;font-size:14px;color:var(--muted);text-decoration:none}
+.side a{background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--link)}
+main{overflow-wrap:anywhere;padding:24px 26px 64px;max-width:1172px;width:100%;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.between{justify-content:space-between}
+.stack{display:grid;gap:16px;min-width:0}.stack>*{min-width:0}
+.stack{grid-template-columns:minmax(0,1fr)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;min-width:0}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg a,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--ctl);background:var(--surface);color:var(--text);font:600 14px/1.3 inherit;font-family:inherit;text-decoration:none;cursor:pointer;text-align:center}
+.seg a[aria-current]{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary);background:color-mix(in srgb,var(--primary) 12%,var(--surface))}
+.btn.main{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.bad{border-color:var(--danger)}.btn[disabled]{opacity:.65;cursor:not-allowed}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 20px;border-bottom:1px solid var(--line)}
+.tabs a{min-height:44px;display:inline-flex;align-items:center;color:var(--muted);font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
+.tabs a[aria-current]{color:var(--text);border-color:var(--primary)}
+label.f{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:13px;font-weight:600;min-width:0}
+select,input,textarea{min-width:0;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--ctl);border-radius:12px;min-height:44px;padding:8px 12px;max-width:100%;width:100%}
+select:disabled{color:var(--muted);border-style:dashed}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px}
+.kpi>div{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--surface);min-width:0}
+.kpi dt{font-size:13px;font-weight:600;color:var(--muted)}.kpi dd.v{font-size:26px;font-weight:700;line-height:1.3}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.note{border:1px solid var(--line);border-left:4px solid var(--primary);border-radius:12px;padding:12px 14px;background:var(--surface)}
+.note.warn{border-left-color:var(--warn)}.note.bad{border-left-color:var(--danger)}.note.ok{border-left-color:var(--success)}
+.note .row{margin-top:10px}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600;background:var(--bg)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--muted);font-size:12px}
+.chart{position:relative}.tip{min-height:24px;font-size:13px}
+.bar{height:12px;border-radius:0 4px 4px 0;background:var(--primary);min-width:2px}
+.traffic li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0}.traffic .bar{grid-column:1/-1}
+.sk{height:96px;border-radius:14px;background:var(--line)}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);max-width:min(520px,calc(100vw - 32px));padding:20px}dialog::backdrop{background:#0008}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:1099px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:819px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none}main{padding:16px 16px 56px}
+ .vt thead{display:none}.vt,.vt tbody,.vt tr,.vt td,.vt th{display:block;width:100%}.vt tr{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}.vt td,.vt th{border:0;padding:3px 0}.vt td.n{display:flex;justify-content:space-between;gap:12px}.vt td.n::before{content:attr(data-l);color:var(--muted);text-align:left}}
+@media(prefers-reduced-motion:no-preference){.sk{animation:p 1.2s infinite alternate}@keyframes p{to{opacity:.5}}}
+</style>
+</head>
+<body>
+<details class="demo"><summary>Прототип із вигаданими даними. Керування станами</summary>
+ <div>
+  <label>Стан даних<select id="d-state"></select></label>
+  <label>Етап<select id="d-step"><option value="1">M1 · лише живе читання</option><option value="2">M2 · зв’язки уроків і рішення</option></select></label>
+  <label>Тема<select id="d-theme"><option value="light">Світла</option><option value="dark">Темна</option></select></label>
+ </div></details>
+<div class="shell">
+ <nav class="side" aria-label="Меню кабінету"><b>AI-TUTOR</b><span>Огляд</span><span>Майстерня ШІ</span><a href="#/kids/overview">Майстерня YouTube</a><span>Бюджет і моделі</span><span>Налаштування</span></nav>
+ <main id="main"></main>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-t"></dialog>
+<div class="vh" id="live" role="status"></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),main=$("#main"),dlg=$("#dlg");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const n=v=>v==null?"—":new Intl.NumberFormat("uk-UA",{maximumFractionDigits:1}).format(v);
+const dur=s=>s==null?"—":Math.floor(s/60)+":"+String(Math.round(s%60)).padStart(2,"0");
+const LAST=Date.UTC(2026,11,21),DAY=864e5,iso=t=>new Date(t).toISOString().slice(0,10);
+const dm=t=>new Intl.DateTimeFormat("uk-UA",{day:"numeric",month:"short",timeZone:"UTC"}).format(t);
+const STATES={ok:"Звичайний",none:"Канал не підключено",empty:"Підключено, переглядів ще немає",partial:"Часткові дані",slow:"Google не відповів",auth:"Доступ Google закінчився",quota:"Ліміт запитів Google",wrong:"Конфлікт: вибрано інший канал",version:"Конфлікт: рішення змінено в іншій вкладці (M2)",tablet:"Режим тата на планшеті",off:"Функцію вимкнено"};
+$("#d-state").innerHTML=Object.entries(STATES).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+const CH={kids:{name:"Дитячий канал",handle:"@AI-TUTOR-UA",base:46,
+ videos:[["k1","Площа круга: як її знайти","long","Математика","6","uk",300,86,7.2],["k2","Температура і тиск повітря","long","Географія","6","uk",290,71,5.7],["k3","Дієприкметник без помилок","long","Українська мова","6","uk",238,52,3.4],["k4","Чому дме вітер? Коротко","short","Географія","6","uk",190,null,1.3],["k5","Держави Стародавнього Сходу","long","Історія","6","uk",164,64,2.9],["k6","Число π за одну хвилину","short","Математика","6","uk",121,null,.8],["k7","Від автора: нові уроки тижня","long",null,null,"uk",38,41,.4]]},
+ adult:{name:"Дорослі курси",handle:"@AI-TUTOR-EDU",base:19,
+ videos:[["a1","Модуль 1. Перша розмова з ChatGPT","long","ChatGPT для початківців",null,"uk",176,142,6.9],["a2","Module 1. Your First ChatGPT Conversation","long","ChatGPT for Beginners",null,"en",131,118,4.3],["a3","Новини ШІ за тиждень","news",null,null,"uk",97,33,.9],["a4","Модуль 2. Як ставити чіткий запит","long","ChatGPT для початківців",null,"uk",84,155,3.6],["a5","Один запит замість п’яти","short","ChatGPT для початківців",null,"uk",60,null,.4]]}};
+const FMT={long:"Повне відео",short:"Short",news:"Новини"};
+const METRIC={views:["Перегляди","переглядів"],hours:["Час перегляду","год"],subs:["Нові підписники","підписок"]};
+let demo={state:"ok",step:"1"},seq=0,loading=false,shown=null,back=null,decision={rev:1,saved:false},cool={},off={};
+const defaults={p:"28",m:"views",fmt:"",sub:"",lang:"",sort:"views",from:"",to:""};
+function route(){const [path,q]=(location.hash.slice(2)||"kids/overview").split("?");let [ch,tab,id]=path.split("/");
+ if(!["kids","adult","both"].includes(ch))ch="kids";if(!["overview","videos","video","decisions","sources"].includes(tab))tab="overview";
+ const o={...defaults};for(const [k,v] of new URLSearchParams(q||""))if(k in o)o[k]=v;
+ if(!["7","28","90","own"].includes(o.p))o.p="28";if(!(o.m in METRIC))o.m="views";return{ch,tab,id,...o}}
+function url(r,ch){const q=new URLSearchParams();for(const k in defaults)if(r[k]!==defaults[k])q.set(k,r[k]);
+ return `#/${r.ch}/${r.tab}${r.id?"/"+r.id:""}${q.size?"?"+q:""}`}
+// A channel change keeps only the dates and metric: video, format, subject and language never cross channels.
+const toChannel=(r,ch)=>url({...defaults,ch,tab:r.tab==="video"||(ch==="both")?(ch==="both"?"overview":"videos"):r.tab,p:r.p,m:r.m,from:r.from,to:r.to});
+function range(r){let to=LAST,days=+r.p||28,err="";
+ if(r.p==="own"){const a=Date.parse(r.from),b=Date.parse(r.to);if(!a||!b)err="Вкажи обидві дати.";else if(a>b)err="Початок пізніше за кінець.";else if((b-a)/DAY+1>90)err="Найбільше 90 днів. Скороти період.";else if(b>LAST)err="Google ще не має даних за ці дні. Останній доступний день — "+dm(LAST)+".";else{to=b;days=(b-a)/DAY+1}}
+ return{days,to,from:to-(days-1)*DAY,err}}
+function series(ch,m,rg,shift=0){const c=CH[ch];return Array.from({length:rg.days},(_,i)=>{const t=rg.from+(i-shift)*DAY,k=Math.round(t/DAY),w=[1.3,1.4,1.2,1,.8,.6,1.1][k%7];
+ const v=Math.round(c.base*w*(1+((k*37)%11-5)/18));return{t,v:demo.state==="empty"?0:m==="views"?v:m==="hours"?Math.round(v*(ch==="kids"?2.17:3.64))/100:(k*7)%5===0?1:0}})}
+const sum=a=>a.reduce((x,y)=>x+(y.v??0),0);
+const conn=ch=>off[ch]||demo.state==="none"&&ch!=="kids"||demo.state==="none"&&route().ch!=="both";
+function note(kind,title,text,btns=""){return `<div class="note ${kind}"><h3>${title}</h3><p>${text}</p>${btns?`<div class="row">${btns}</div>`:""}</div>`}
+const CONNECT='<button class="btn main" data-a="connect">Підключити аналітику</button>';
+function blocker(ch){const s=demo.state;
+ if(s==="off")return note("","Аналітику вимкнено","Функція ще не відкрита. Публікація уроків працює як завжди.");
+ if(conn(ch))return note("","Немає джерела",`Канал ${CH[ch].handle} ще не підключено до аналітики. Застосунок лише читатиме статистику: він не зможе нічого змінити чи викласти.`,CONNECT);
+ if(s==="auth")return note("bad","Google просить увійти ще раз","Доступ до статистики закінчився. Публікація уроків працює окремо.",'<button class="btn main" data-a="connect">Увійти знову</button>');
+ if(s==="wrong")return note("bad","Вибрано інший канал",`У вікні Google вибрано не ${CH[ch].handle}. Нічого не збережено, попереднє підключення не змінилось. Спробуй ще раз і вибери потрібний канал.`,'<button class="btn main" data-a="connect">Вибрати канал знову</button>');
+ if(s==="quota")return note("warn","Google тимчасово обмежив запити","Денний ліміт вичерпано. Публікацію це не зупиняє. Спробуй пізніше.",'<button class="btn" data-a="retry">Спробувати ще раз</button>');
+ if(s==="slow")return note("bad","Google не відповів","Чекали 15 секунд. Показників немає, тому нулі не показуємо.",'<button class="btn main" data-a="retry">Спробувати ще раз</button>');
+ return ""}
+function head(r){const both=r.ch==="both",rg=range(r),seg=[["kids","Дитячий канал"],["adult","Дорослі курси"],["both","Обидва поруч"]];
+ const wait=Math.max(0,Math.ceil(((cool[r.ch]||0)-Date.now())/1e3));
+ return `<p class="small"><a href="#/kids/overview">Майстерня YouTube</a> / Аналітика та розвиток</p>
+ <div class="row between"><h1 tabindex="-1" id="h1">Аналітика та розвиток</h1>${r.tab==="decisions"?"":`<button class="btn" id="refresh" data-a="refresh" ${wait?"disabled":""}>${wait?`Оновити через ${wait} с`:"Оновити"}</button>`}</div>
+ <nav class="seg" aria-label="Канал">${seg.map(([k,t])=>`<a id="ch-${k}" href="${toChannel(r,k)}" ${r.ch===k?'aria-current="true"':""}>${t}</a>`).join("")}</nav>
+ ${both?"":`<nav class="tabs" aria-label="Розділи">${[["overview","Огляд"],["videos","Відео"],["decisions","Рішення"],["sources","Джерела"]].map(([k,t])=>`<a id="tab-${k}" href="${url({...r,tab:k,id:""})}" ${r.tab===k||k==="videos"&&r.tab==="video"?'aria-current="page"':""}>${t}</a>`).join("")}</nav>`}
+ ${r.tab==="sources"||r.tab==="decisions"?"":`<div class="filters"><label class="f">Період<select id="f-p">${[["7","7 днів"],["28","28 днів"],["90","90 днів"],["own","Власні дати"]].map(([k,t])=>`<option value="${k}" ${r.p===k?"selected":""}>${t}</option>`).join("")}</select></label>
+ ${r.p==="own"?`<label class="f">Від<input type="date" id="f-from" value="${esc(r.from)}" max="${iso(LAST)}" ${rg.err?'aria-describedby="date-err" aria-invalid="true"':""}></label><label class="f">До<input type="date" id="f-to" value="${esc(r.to)}" max="${iso(LAST)}" ${rg.err?'aria-describedby="date-err" aria-invalid="true"':""}></label>`:""}</div>
+ ${rg.err?`<p id="date-err" role="alert">⚠ ${rg.err}</p>`:""}`}`}
+function meta(rg){const p=demo.state==="partial";return `<p class="small muted">${dm(rg.from)} – ${dm(rg.to)}, дати за часом YouTube (Каліфорнія). Джерело: YouTube Analytics. Отримано щойно. ${p?"":`Останній день із даними: ${dm(LAST)}`}</p>`}
+const chartW=()=>{const w=main.clientWidth-(innerWidth>=820?52:32),two=route().ch==="both"&&innerWidth>=1100;return Math.max(120,(two?(w-20)/2:w)-42)};
+function chart(ch,m,rg,pts){const W=chartW(),H=200,L=44,B=24,vals=pts.map(p=>p.v).filter(v=>v!=null),raw=Math.max(1,...vals),step=[1,2,5,10,20,50,100,200].find(s=>s*4>=raw)||500,max=step*Math.ceil(raw/step);
+ const x=i=>L+(W-L-8)*(pts.length>1?i/(pts.length-1):.5),y=v=>8+(H-B-8)*(1-v/max);let d="",pen=false;pts.forEach((p,i)=>{if(p.v==null){pen=false;return}d+=(pen?"L":"M")+x(i).toFixed(1)+" "+y(p.v).toFixed(1);pen=true});
+ const ticks=[];for(let v=0;v<=max;v+=step)ticks.push(v);const xl=[0,Math.floor((pts.length-1)/2),pts.length-1].filter((v,i,a)=>a.indexOf(v)===i);
+ if(W<240)xl.splice(1);
+ return `<div class="chart" data-chart="${ch}" data-w="${W}"><div class="tip num" id="tip-${ch}" aria-live="polite">Вибери день на графіку або клавішами ← →</div>
+ <svg viewBox="0 0 ${W} ${H}" id="svg-${ch}" tabindex="0" role="img" aria-label="${METRIC[m][0]} за днями, ${CH[ch].name}. Таблиця з тими самими числами нижче.">
+ ${ticks.map(v=>`<line x1="${L}" x2="${W-8}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`).join("")}
+ ${xl.map((i,k)=>`<text x="${x(i)}" y="${H-4}" text-anchor="${k===0?"start":i===pts.length-1?"end":"middle"}">${dm(pts[i].t)}</text>`).join("")}
+ <path d="${d}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round"/><g class="cur"></g><rect x="${L}" y="0" width="${W-L}" height="${H-B}" fill="transparent"/></svg>
+ <details><summary class="small">Показати таблицею</summary><div class="scroll"><table><thead><tr><th>День</th><th class="n">${METRIC[m][0]}</th></tr></thead><tbody>${pts.map(p=>`<tr><td>${dm(p.t)}</td><td class="n">${p.v==null?"— немає даних":n(p.v)}</td></tr>`).join("")}</tbody></table></div></details></div>`}
+function overview(ch,r,compact){const rg=range(r);if(rg.err)return "";const b=blocker(ch);if(b)return b;const part=demo.state==="partial",zero=demo.state==="empty";
+ const pts=series(ch,r.m,rg).map((p,i,a)=>part&&i>=a.length-2?{...p,v:null}:p);
+ const tot=k=>sum(series(ch,k,rg).map((p,i,a)=>part&&i>=a.length-2?{v:0}:p)),prev=k=>part?null:sum(series(ch,k,rg,rg.days));
+ const cards=[["Перегляди",n(tot("views")),n(prev("views"))],["Час перегляду, год",n(tot("hours")),n(prev("hours"))],["Нові підписники",n(tot("subs")),n(prev("subs"))],["Середня тривалість перегляду",zero?"—":dur(ch==="kids"?78:131),zero||part?"—":dur(ch==="kids"?74:126)],["Покази й CTR обкладинок","—",null]];
+ const tr=[["Пропоновані відео",56],["Пошук YouTube",21],["Зовнішні сайти",14],["Плейлисти",9]].map(([t,s])=>[t,Math.round(tot("views")*s/100)]);
+ return `<div class="stack">${zero?note("","За цей період переглядів не було","Це справжній нуль від YouTube, а не пропуск."):""}${part?note("warn","Дані неповні",`Google ще не віддав останні 2 дні. Є ${rg.days-2} з ${rg.days} днів, тому порівняння вимкнено. Джерела трафіку не отримано.`,'<button class="btn" data-a="retry">Дозавантажити</button>'):""}
+ <dl class="kpi">${cards.map(([t,v,p])=>`<div><dt>${t}</dt><dd class="v num">${v}</dd><dd class="small muted">${p===null?"Тут поки немає. Дивись у YouTube Studio.":part?"попередній період не порівнюємо":`попередні ${rg.days} дн.: ${p}`}</dd></div>`).join("")}</dl>
+ <section class="panel stack"><div class="row between"><h2>${METRIC[r.m][0]} за днями</h2>${compact?"":`<label class="f">Показник<select id="f-m">${Object.entries(METRIC).map(([k,v])=>`<option value="${k}" ${r.m===k?"selected":""}>${v[0]}</option>`).join("")}</select></label>`}</div>${chart(ch,r.m,rg,pts)}</section>
+ <section class="panel"><h2>Звідки приходять глядачі</h2>${part?'<p class="muted">Немає даних: цей звіт не надійшов.</p>':zero?'<p class="muted">Переглядів не було.</p>':`<ul class="traffic">${tr.map(([t,v])=>`<li><span>${t}</span><span class="num">${n(v)} переглядів</span><span class="bar" style="width:${v/tr[0][1]*100}%"></span></li>`).join("")}</ul>`}</section>
+ ${compact?`<p><a href="${url({...r,ch,tab:"videos"})}">Відео каналу</a></p>`:""}${meta(rg)}</div>`}
+function videos(r){const rg=range(r);if(rg.err)return "";const b=blocker(r.ch);if(b)return b;const m2=demo.step==="2",k=r.ch==="kids",all=CH[r.ch].videos,scale=rg.days/28;
+ const subs=[...new Set(all.map(v=>v[3]))];let list=all.filter(v=>(!r.fmt||v[2]===r.fmt)&&(!m2||!r.sub||(v[3]||"none")===r.sub)&&(!m2||!r.lang||v[5]===r.lang));if(demo.state==="empty")list=[];
+ list=[...list].sort((a,c)=>r.sort==="title"?a[1].localeCompare(c[1],"uk"):r.sort==="hours"?c[8]-a[8]:c[6]-a[6]);const lock=m2?"":'disabled aria-describedby="lock"';
+ const opt=(v,t,s)=>`<option value="${esc(v)}" ${s===v?"selected":""}>${esc(t)}</option>`;
+ return `<div class="stack"><div class="filters"><label class="f">Формат<select id="f-fmt">${opt("","Усі формати",r.fmt)}${Object.entries(FMT).filter(([f])=>!k||f!=="news").map(([f,t])=>opt(f,t,r.fmt)).join("")}</select></label>
+ <label class="f">${k?"Предмет":"Курс"}<select id="f-sub" ${lock}>${opt("",k?"Усі предмети":"Усі курси",r.sub)}${m2?subs.map(s=>opt(s||"none",s||"Не зіставлено",r.sub)).join(""):""}</select></label>
+ <label class="f">Мова<select id="f-lang" ${lock}>${opt("","Усі мови",r.lang)}${m2?opt("uk","Українська",r.lang)+(k?"":opt("en","Англійська",r.lang)):""}</select></label>
+ <label class="f">Спершу<select id="f-sort">${opt("views","Більше переглядів",r.sort)}${opt("hours","Більше часу перегляду",r.sort)}${opt("title","За назвою",r.sort)}</select></label></div>
+ ${m2?"":`<p class="small muted" id="lock">Фільтри «${k?"Предмет":"Курс"}» і «Мова» з’являться, коли відео буде зв’язано з уроками застосунку.</p>`}
+ ${demo.state==="partial"?note("warn","Дані неповні","Немає останніх 2 днів. Порядок у списку ще може змінитися."):""}
+ ${list.length?`<table class="vt"><caption class="vh">Відео каналу ${CH[r.ch].handle}</caption><thead><tr><th scope="col">Відео</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Час, год</th><th scope="col" class="n">Сер. тривалість</th></tr></thead><tbody>${list.map(v=>`<tr><th scope="row"><a id="v-${v[0]}" href="${url({...r,tab:"video",id:v[0]})}">${esc(v[1])}</a><br><span class="tag">${FMT[v[2]]}</span> ${m2?`<span class="tag">${esc(v[3]||"Не зіставлено")}</span> <span class="tag">${v[5]==="uk"?"UA":"EN"}</span>`:""}</th><td class="n" data-l="Перегляди">${n(Math.round(v[6]*scale))}</td><td class="n" data-l="Час, год">${n(v[8]*scale)}</td><td class="n" data-l="Сер. тривалість">${dur(v[7])}</td></tr>`).join("")}</tbody></table><p class="small muted">Найбільші за переглядами, до 200 відео. Це не повний список каналу.</p>`
+ :`<div class="panel"><p>${demo.state==="empty"?"За цей період жодне відео не дивились.":"За цими фільтрами відео немає."}</p>${demo.state==="empty"?"":'<div class="row"><button class="btn" data-a="reset">Скинути фільтри</button></div>'}</div>`}${meta(rg)}</div>`}
+function video(r){const b=blocker(r.ch);if(b)return b;const v=CH[r.ch].videos.find(x=>x[0]===r.id);if(!v)return note("bad","Такого відео на цьому каналі немає","Можливо, посилання з іншого каналу.",`<a class="btn" href="${url({...r,tab:"videos",id:""})}">До списку відео</a>`);
+ const rg=range(r);if(rg.err)return "";const s=rg.days/28,m2=demo.step==="2";
+ return `<div class="stack"><p><a id="back" href="${url({...r,tab:"videos",id:""})}">← До списку відео</a></p><h2 id="vt" tabindex="-1">${esc(v[1])}</h2>
+ <p class="row"><span class="tag">${FMT[v[2]]}</span>${m2?`<span class="tag">${esc(v[3]||"Не зіставлено")}</span>${v[4]?`<span class="tag">${v[4]} клас</span>`:""}`:""}</p>
+ <dl class="kpi">${[["Перегляди",n(Math.round(v[6]*s))],["Час перегляду, год",n(v[8]*s)],["Середня тривалість перегляду",dur(v[7])]].map(([t,x])=>`<div><dt>${t}</dt><dd class="v num">${x}</dd>${x==="—"?'<dd class="small muted">Google не віддав цей показник для цього відео.</dd>':""}</div>`).join("")}</dl>
+ <section class="panel stack"><h2>Що перевірити</h2>${m2?`<p>Подивись на обкладинку й назву очима глядача. Якщо щось варто змінити, запиши одну ідею. На YouTube нічого не зміниться.</p><div class="row"><a class="btn main" href="${url({...r,tab:"decisions"})}">Записати рішення</a></div>`:'<p class="muted">Записувати рішення про назву чи обкладинку можна буде на наступному етапі.</p>'}</section>
+ <section class="panel"><h2>Де зупиняють перегляд</h2><p class="muted">Ще недоступно. Крива утримання з’явиться пізніше. Середня тривалість її не замінює.</p></section>${meta(rg)}</div>`}
+function decisions(r){if(demo.state==="off")return blocker(r.ch);if(demo.step==="1")return note("","Рішення ще недоступні","Тут буде черга ідей щодо назв і обкладинок. Вона не змінюватиме відео на YouTube.");
+ const v=CH[r.ch].videos.find(x=>x[0]===r.id);
+ if(!v)return `<div class="panel stack"><h2>Черга рішень</h2>${decision.saved&&decision.ch===r.ch?`<ul><li class="row between"><span><b>${esc(decision.title)}</b><br><span class="small muted">Чернетка, версія ${decision.rev}. На YouTube не застосовано.</span></span><a class="btn" href="#/${r.ch}/decisions/${decision.id}">Відкрити</a></li></ul>`:`<p>Черга порожня. Відкрий відео й натисни «Записати рішення».</p><div class="row"><a class="btn" href="${url({...r,tab:"videos",id:""})}">До списку відео</a></div>`}</div>`;
+ const clash=demo.state==="version";
+ return `<form class="panel stack" id="form"><p><a href="${url({...r,tab:"video"})}">← До відео</a></p><h2>Рішення: ${esc(v[1])}</h2><div id="form-msg"></div>
+ <label class="f">Що змінити<select id="g-what"><option>Обкладинка</option><option>Назва</option></select></label>
+ <label class="f">Нова ідея<textarea id="g-idea" rows="3" aria-describedby="g-err">${esc(decision.id===v[0]?decision.idea||"":"")}</textarea></label><p id="g-err" class="small"></p>
+ <label class="f">Коли перевірити<input type="date" id="g-due" value="2027-01-12"></label>
+ <p class="small muted">Одна зміна за раз, інакше не зрозуміти, що допомогло. Збережеться лише чернетка в застосунку.</p>
+ <div class="row"><button class="btn main" type="submit">Зберегти чернетку</button></div>${clash?'<p class="small muted">Стан прототипу: інша вкладка вже зберегла новішу версію.</p>':""}</form>`}
+function sources(r){if(demo.state==="off")return blocker(r.ch);const c=CH[r.ch],t=demo.state==="tablet",bad=blocker(r.ch);
+ return `<div class="stack">${t?note("","Керувати доступом можна зі свого акаунта","На планшеті в режимі тата видно статистику. Щоб підключити чи вимкнути, увійди своїм акаунтом Google."):""}
+ <section class="panel stack"><h2>YouTube Analytics · ${c.handle}</h2>${bad||`<p>✓ Підключено. Останній день із даними: ${dm(LAST)}</p>`}<p class="small muted">Дозвіл лише на читання статистики й списку відео. Показники не зберігаються в застосунку й не передаються моделям ШІ.</p>
+ ${t||conn(r.ch)?"":'<div class="row"><button class="btn" id="b-off" data-a="off">Вимкнути аналітику</button><button class="btn bad" id="b-rev" data-a="revoke">Відкликати доступ Google</button></div>'}</section>
+ <section class="panel"><h2>Поки недоступно</h2><ul class="stack"><li><b>Покази й CTR обкладинок.</b> Перевіряємо, чи Google віддає їх застосунку. Поки дивись у YouTube Studio.</li><li><b>Імпорт файлів зі Studio.</b> Запасний шлях, наступний етап.</li><li><b>Крива утримання.</b> Пізніше.</li></ul></section></div>`}
+function body(r){if(loading)return '<div class="stack" aria-busy="true"><p>Отримуємо дані…</p><div class="sk"></div><div class="sk"></div></div>';
+ if(r.ch==="both")return `<p class="small muted">Ті самі дати для обох каналів. Числа не додаються: це різні аудиторії.</p><div class="two">${["kids","adult"].map(c=>`<section aria-label="${CH[c].name}" class="stack"><h2>${CH[c].name} <span class="muted small">${CH[c].handle}</span></h2>${overview(c,r,true)}</section>`).join("")}</div>`;
+ return{overview:()=>overview(r.ch,r),videos:()=>videos(r),video:()=>video(r),decisions:()=>decisions(r),sources:()=>sources(r)}[r.tab]()}
+function draw(focus){const r=route(),id=focus||document.activeElement?.id;main.innerHTML=`<div class="stack">${head(r)}${body(r)}</div>`;document.title=`Прототип · ${r.ch==="both"?"Обидва канали":CH[r.ch].name}`;main.querySelectorAll("[data-chart]").forEach(el=>hover(el,r));if(id&&main.querySelector("#"+CSS.escape(id)))main.querySelector("#"+CSS.escape(id)).focus({preventScroll:!focus})}
+function load(focus){const my=++seq,r=route();loading=true;draw(focus);
+ // The slower kids answer must never replace the adult screen (Q08): only the latest request may draw.
+ setTimeout(()=>{if(my!==seq)return;loading=false;shown=r.ch;const f=focus||(back&&r.tab==="videos"?"v-"+back.id:null);draw(f);if(back&&r.tab==="videos"){scrollTo(0,back.y);back=null}$("#live").textContent=r.ch==="both"?"Показано обидва канали":"Показано: "+CH[r.ch].name},r.ch==="kids"?450:200)}
+function hover(el,r){const ch=el.dataset.chart,rg=range(r),part=demo.state==="partial",pts=series(ch,r.m,rg).map((p,i,a)=>part&&i>=a.length-2?{...p,v:null}:p),svg=el.querySelector("svg"),g=el.querySelector(".cur"),tip=el.querySelector(".tip");let i=pts.length-1;
+ const W=+el.dataset.w;const show=k=>{i=Math.max(0,Math.min(pts.length-1,k));const p=pts[i],x=44+(W-52)*(pts.length>1?i/(pts.length-1):.5);g.innerHTML=`<line x1="${x}" x2="${x}" y1="8" y2="176" stroke="var(--ctl)"/>`;tip.textContent=`${dm(p.t)}: ${p.v==null?"немає даних":n(p.v)+" "+METRIC[r.m][1]}`};
+ svg.addEventListener("pointermove",e=>{const b=svg.getBoundingClientRect();show(Math.round(((e.clientX-b.left)/b.width*W-44)/(W-52)*(pts.length-1)))});svg.addEventListener("pointerdown",e=>svg.dispatchEvent(new PointerEvent("pointermove",e)));
+ svg.addEventListener("keydown",e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(i+d)}})}
+function ask(title,html,yes,cls,fn){const from=document.activeElement?.id;dlg.innerHTML=`<div class="stack"><h2 id="dlg-t">${title}</h2>${html}<div class="row"><button class="btn" id="dlg-no">Скасувати</button><button class="btn ${cls}" id="dlg-yes">${yes}</button></div></div>`;dlg.showModal();$("#dlg-no").focus();$("#dlg-no").onclick=()=>dlg.close();$("#dlg-yes").onclick=()=>{const keep=fn();if(!keep)dlg.close()};dlg.onclose=()=>{const e=from&&document.getElementById(from);(e||$("#h1")).focus()}}
+function receipt(ch,text){off[ch]=true;draw("h1");main.firstElementChild.insertAdjacentHTML("beforeend",note("ok","Готово",text));$("#live").textContent="Готово. "+text}
+main.addEventListener("click",e=>{const v=e.target.closest('a[id^="v-"]');if(v)back={id:v.id.slice(2),y:scrollY};const a=e.target.closest("[data-a]")?.dataset.a;if(!a)return;const r=route();
+ if(a==="refresh"){cool[r.ch]=Date.now()+6e4;load("h1");const t=setInterval(()=>{const b=$("#refresh"),w=Math.ceil(((cool[route().ch]||0)-Date.now())/1e3);if(b&&!loading){b.disabled=w>0;b.textContent=w>0?`Оновити через ${w} с`:"Оновити"}if(w<=0)clearInterval(t)},1e3)}
+ if(a==="retry")load("h1");if(a==="reset")location.hash=url({...r,fmt:"",sub:"",lang:""});
+ if(a==="connect")ask("Підключити аналітику","<p>Відкриється вікно Google. Вибери саме цей канал. Застосунок просить лише читати статистику й список відео.</p><p>Він не зможе викладати, змінювати чи видаляти відео.</p>","Перейти до Google","main",()=>{if(r.ch==="both")off={};else off[r.ch]=false;demo.state="ok";$("#d-state").value="ok";load("h1")});
+ if(a==="off")ask("Вимкнути аналітику?","<p>Застосунок забуде ключ до статистики цього каналу. Публікація уроків і Google Drive працюватимуть далі.</p>","Вимкнути","main",()=>receipt(r.ch,"Ключ аналітики стерто. Публікація уроків працює."));
+ if(a==="revoke")ask("Відкликати весь доступ Google?","<p>Це зупинить не лише статистику:</p><ul class='stack'><li>⚠ публікацію уроків на YouTube</li><li>⚠ книги з Google Drive</li></ul><p>Щоб повернути, доведеться підключити все знову.</p><label class='row'><input type='checkbox' id='dlg-ok' style='width:24px;min-height:24px'> Розумію, публікація зупиниться</label><p id='dlg-err' role='alert'></p>","Відкликати все","bad",()=>{if(!$("#dlg-ok").checked){$("#dlg-err").textContent="⚠ Спершу постав позначку.";$("#dlg-ok").focus();return true}receipt(r.ch,"Доступ Google відкликано. Публікація й Drive зупинені, доки не підключиш їх знову.")})});
+main.addEventListener("change",e=>{const k=e.target.id.match(/^f-(.+)/)?.[1];if(!k)return;const r=route();r[k]=e.target.value;if(k==="p"&&r.p==="own"&&!r.from){r.from=iso(LAST-13*DAY);r.to=iso(LAST)}if(k==="p"&&r.p!=="own")r.from=r.to="";location.hash=url(r)});
+main.addEventListener("submit",e=>{e.preventDefault();const r=route(),idea=$("#g-idea").value.trim(),v=CH[r.ch].videos.find(x=>x[0]===r.id);
+ if(!idea){$("#g-err").textContent="⚠ Запиши, що саме змінити.";$("#g-idea").setAttribute("aria-invalid","true");$("#g-idea").focus();return}
+ if(demo.state==="version"){$("#form-msg").innerHTML=note("bad","Це рішення вже змінили в іншій вкладці","Твій текст лишився у формі, нічого не перезаписано. У новішій версії: «Крупніше слово “круг”, менше тексту».",'<button type="button" class="btn" id="c-new">Взяти новішу</button><button type="button" class="btn" id="c-mine">Зберегти мою як наступну</button>');
+  const done=(t)=>{demo.state="ok";$("#d-state").value="ok";decision={rev:3,saved:true,id:r.id,ch:r.ch,title:v[1],idea:t};location.hash=`#/${r.ch}/decisions`};$("#c-new").onclick=()=>done("Крупніше слово “круг”, менше тексту");$("#c-mine").onclick=()=>done(idea);$("#c-new").focus();return}
+ decision={rev:decision.id===r.id?decision.rev+1:1,saved:true,id:r.id,ch:r.ch,title:v[1],idea};location.hash=`#/${r.ch}/decisions`});
+let last="";addEventListener("hashchange",()=>{const r=route(),key=r.ch+r.tab+r.id,moved=key!==last;last=key;load(moved?(document.activeElement?.id?.match(/^(ch|tab)-/)?document.activeElement.id:r.tab==="videos"&&back?null:"h1"):null)});
+addEventListener("resize",()=>{if(!loading&&!main.contains(document.activeElement))draw()});
+$("#d-state").onchange=e=>{demo.state=e.target.value;off={};load()};$("#d-step").onchange=e=>{demo.step=e.target.value;load()};$("#d-theme").onchange=e=>{document.documentElement.dataset.theme=e.target.value};
+{const r=route();last=r.ch+r.tab+r.id}load();
+</script>
+</body>
+</html>

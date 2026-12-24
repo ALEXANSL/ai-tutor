@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTOR_VOICE } from "@/lib/tutor-voice";
 import type { ChildProfileRow } from "@/server/db/types";
 import { URGENT_REPLY_UK } from "@/server/safety/urgentReplyUk";
-const m = vi.hoisted(() => ({ budget: vi.fn(), access: vi.fn(), context: vi.fn(), gender: vi.fn(), seed: vi.fn(), create: vi.fn(), read: vi.fn(), renew: vi.fn(), stop: vi.fn(), claim: vi.fn(), release: vi.fn(), stt: vi.fn(), tts: vi.fn(), chat: vi.fn(), topicChat: vi.fn(), friendChat: vi.fn() }));
+const m = vi.hoisted(() => ({ budget: vi.fn(), access: vi.fn(), context: vi.fn(), gender: vi.fn(), seed: vi.fn(), create: vi.fn(), read: vi.fn(), renew: vi.fn(), stop: vi.fn(), claim: vi.fn(), release: vi.fn(), stt: vi.fn(), tts: vi.fn(), chat: vi.fn(), topicChat: vi.fn(), deckChat: vi.fn(), friendChat: vi.fn() }));
 vi.mock("@/server/voice/lessonContext", async importOriginal => ({ ...await importOriginal<typeof import("./lessonContext")>(), resolveLessonVoiceTarget: m.context }));
 vi.mock("@/server/voice/lessonAccess", () => ({ assertLessonVoiceAccess: m.access }));
 vi.mock("@/server/voice/leases", () => ({ createLease: m.create, readLease: m.read, renewLease: m.renew, stopLease: m.stop, claimLease: m.claim, releaseLease: m.release }));
@@ -13,6 +13,7 @@ vi.mock("@/server/ai/store", () => ({ getBudgetState: m.budget }));
 vi.mock("@/server/env", () => ({ getServerSecret: () => "test-key" }));
 vi.mock("@/server/persona/queries", () => ({ getTutorGender: m.gender }));
 vi.mock("@/server/lessons/chat", () => ({ askTopicChat: m.chat, getOrCreateTopicChat: m.topicChat }));
+vi.mock("@/server/lessons/deckChat", () => ({ getOrCreateDeckChat: m.deckChat }));
 vi.mock("@/server/lessons/friendChat", () => ({ askFriendChat: m.friendChat }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: (familyId: string) => ({ familyId, select: (table: string) => {
   const self = { eq: () => self, maybeSingle: async () => ({ data: table === "subjects" ? { name_uk: "Географія" } : table === "topics" ? { title: "Форма Землі" } : null }) }; return self;
@@ -158,12 +159,78 @@ it("hands off to exact prepared library audio and stops listening before book pl
   expect(m.tts.mock.calls[0]![1].text).toBe("Знайшла готове аудіо.");
 });
 
+const deckMocks = vi.hoisted(() => ({ location: vi.fn(), reserve: vi.fn() }));
+vi.mock("@/server/lesson-hub/tutor/context", () => ({ resolveDeckLocation: deckMocks.location }));
+vi.mock("@/server/lesson-hub/tutor/claim", () => ({ claimTutorTurn: deckMocks.reserve }));
+
+describe("T12 · narrated deck voice", () => {
+  const slide = { kind: "deck", deckId: id, slide: 1, contentVersion: "a".repeat(64) };
+  const scoped = { ...lease, target: { ...slide, voiceId: TUTOR_VOICE.f, boundTopicId: "earth", boundSubjectId: "geography" } };
+  beforeEach(() => {
+    m.claim.mockResolvedValue(scoped);
+    m.read.mockResolvedValue(scoped);
+    deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" }, stepContext: "Slide two" });
+    deckMocks.reserve.mockResolvedValue(true);
+  });
+  it("opens the topic thread and passes only server-resolved slide content", async () => {
+    await manageVoice(actor, { target: slide });
+    expect(m.topicChat).toHaveBeenCalledWith("family", "child", "geography", "earth");
+    await voiceTurn(actor, id, audio, id);
+    expect(deckMocks.reserve).toHaveBeenCalledWith(expect.anything(), "child", id);
+    expect(m.chat.mock.calls[0]!.at(-1)).toMatchObject({ voice: true, stepContext: "Slide two" });
+  });
+  it("reads the large lesson record anew once per turn and reuses it for the later checks", async () => {
+    await voiceTurn(actor, id, audio, id);
+    const cached = deckMocks.location.mock.calls.slice(-20).map(call => call[2]?.cached);
+    expect(cached.filter(value => !value)).toHaveLength(1); expect(cached[0]).toBe(false); expect(cached.length).toBeGreaterThan(4);
+  });
+  it("talks in the lesson's own chat when it has no topic, and stops once it gets one", async () => {
+    const own = { ...lease, target: { ...scoped.target, boundTopicId: null } };
+    m.claim.mockResolvedValue(own); m.read.mockResolvedValue(own); m.deckChat.mockResolvedValue("deck-chat");
+    deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "deck", subjectId: "geography", deckId: id, title: "Космос" }, stepContext: "Slide two" });
+    await manageVoice(actor, { target: slide });
+    expect(m.topicChat).not.toHaveBeenCalled();
+    expect(m.create.mock.calls[0]!.slice(2)).toEqual(["deck-chat", { ...slide, boundTopicId: null, boundSubjectId: "geography", voiceId: TUTOR_VOICE.f }]);
+    await voiceTurn(actor, id, audio, id);
+    expect(m.chat.mock.calls[0]!.slice(7)).toEqual([null, "Космос", expect.any(String), undefined, { voice: true, deck: { id, title: "Космос" }, stepContext: "Slide two" }]);
+    deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" } });
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+  });
+  it("records deck turn reservation as access time without starting duplicate paid stages", async () => {
+    const { voiceTiming } = await import("./timing");
+    let tick = 0;
+    const timing = voiceTiming(() => tick++);
+    deckMocks.reserve.mockResolvedValue(false);
+    await expect(voiceTurn(actor, id, audio, id, timing)).rejects.toThrow("voice_duplicate");
+    expect(timing.header()).toMatch(/^access;dur=3\.0, release;dur=1\.0, total;dur=[0-9.]+$/);
+    expect(m.stt).not.toHaveBeenCalled(); expect(m.chat).not.toHaveBeenCalled(); expect(m.tts).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledOnce();
+  });
+  it("does not transcribe a duplicate or a request without a turn id", async () => {
+    deckMocks.reserve.mockResolvedValue(false);
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_duplicate");
+    await expect(voiceTurn(actor, id, audio)).rejects.toThrow();
+    expect(m.stt).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledTimes(2);
+  });
+  it("refuses a changed version, lost topic or moved lesson before transcription", async () => {
+    deckMocks.location.mockResolvedValueOnce({ status: "content_changed" })
+      .mockResolvedValueOnce({ status: "ok", thread: { kind: "deck" } })
+      .mockResolvedValueOnce({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "other" } });
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_content_changed");
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+    expect(m.stt).not.toHaveBeenCalled();
+    expect(deckMocks.reserve).not.toHaveBeenCalled();
+  });
+});
+
 it("reports per-turn numeric phases even if synthesis fails, without conversation data", async () => {
   const { voiceTiming } = await import("./timing");
   let tick = 0;
   const timing = voiceTiming(() => tick++);
   m.tts.mockRejectedValueOnce(new Error("private"));
-  expect(await voiceTurn(actor, id, audio, timing)).toMatchObject({ message: answer, audio: null });
+  expect(await voiceTurn(actor, id, audio, undefined, timing)).toMatchObject({ message: answer, audio: null });
   expect(timing.header()).toBe("access;dur=6.0, stt;dur=1.0, context;dur=2.0, reply;dur=1.0, tts;dur=1.0, release;dur=1.0, total;dur=25.0");
   expect(voiceTiming(() => 0).header()).toBe("total;dur=0.0");
 });

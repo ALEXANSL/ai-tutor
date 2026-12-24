@@ -19,7 +19,7 @@ async function stage(file: File): Promise<MaterialRequest> {
   const client = getBrowserSupabaseStorageClient();
   if (!client) throw new Error("Завантаження тимчасово недоступне.");
   const { error } = await client.storage.from("course_import_staging").uploadToSignedUrl(path, token, file);
-  if (error) throw new Error(`${file.name}: не передався, перевірте з'єднання`);
+  if (error) throw new Error(`${file.name}: не передався, перевір з'єднання`);
   return { kind: "file", path, name: file.name };
 }
 
@@ -92,7 +92,7 @@ export function MaterialsPicker({ onAdd, disabled }: { onAdd: (m: MaterialReques
                   </li>
                 ))}
               </ul>
-            ) : <p className="mt-2 text-[13px] text-p-muted">Нічого не знайдено. Спробуйте інше слово.</p>
+            ) : <p className="mt-2 text-[13px] text-p-muted">Нічого не знайдено. Спробуй інше слово.</p>
           ) : null}
         </div>
       ) : null}

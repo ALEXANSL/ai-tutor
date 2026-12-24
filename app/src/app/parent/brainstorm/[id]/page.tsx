@@ -1,29 +1,23 @@
-import Link from "next/link";
+import { roomBack } from "@/lib/jarvis";
 import { notFound } from "next/navigation";
 import { requireParentAccess } from "@/server/auth/guards";
 import { loadSession } from "@/server/brainstorm/service";
 import { BrainstormRoom } from "@/components/parent/brainstorm/BrainstormRoom";
-import { PageTitle } from "../../ui";
+import { roomMemory } from "@/server/jarvis/room-memory";
 
 export const dynamic = "force-dynamic";
 /** One round = three AI calls in parallel (up to ~2.5 min); the actions run on this page. */
 export const maxDuration = 300;
 
-export default async function BrainstormSessionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BrainstormSessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { familyId } = await requireParentAccess();
   const session = await loadSession(familyId, id);
   if (!session) notFound();
-  return (
-    <>
-      <PageTitle action={
-        <span className="flex flex-wrap items-center gap-4">
-          <Link href="/parent/brainstorm" className="text-sm font-bold text-p-primary">← Усі обговорення</Link>
-          <Link href="/parent/brainstorm?new=1#new" className="text-sm font-bold text-p-primary">＋ Нове</Link>
-        </span>
-      }>Мозковий штурм ШІ</PageTitle>
-      <BrainstormRoom initial={session} />
-    </>
-  );
+  const back = roomBack(id, await searchParams);
+  const known = session.private ? { decisions: [], open: 0 } : await roomMemory(familyId, session).then(({ memory }) => memory.status !== "ready" ? null : {
+    decisions: memory.items.filter(i => i.kind === "decision").map(i => i.text), open: memory.items.filter(i => i.kind === "question" && i.author === "agent").length,
+  }).catch(() => null);
+  return <BrainstormRoom key={id} initial={session} known={known} back={back} />;
 }

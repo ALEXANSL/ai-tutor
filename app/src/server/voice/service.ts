@@ -1,9 +1,13 @@
 import "server-only";
 import { voiceTiming } from "./timing";
 import { z } from "zod";
+import { deckTargetSchema } from "@/lib/lesson-hub/contracts";
+import { claimTutorTurn } from "@/server/lesson-hub/tutor/claim";
+import type { LessonVoiceContext } from "./lessonContext";
 import { forFamily } from "@/server/db/family-scope";
 import type { ChildProfileRow } from "@/server/db/types";
 import { askTopicChat, getOrCreateTopicChat } from "@/server/lessons/chat";
+import { getOrCreateDeckChat } from "@/server/lessons/deckChat";
 import { askFriendChat } from "@/server/lessons/friendChat";
 import { TUTOR_VOICE } from "@/lib/tutor-voice";
 import { isElevenLabsVoiceId } from "@/server/ai/providers/elevenlabs";
@@ -19,8 +23,10 @@ import { createLease, readLease, renewLease, stopLease, claimLease, releaseLease
 import { ensureLessonVoiceConfig } from "./config";
 import type { VoiceTurn } from "@/lib/voice";
 
+const deckSession = deckTargetSchema.extend({ contentVersion: z.string().regex(/^[a-f0-9]{64}$/) });
+const voiceSelector = z.union([lessonVoiceTargetSchema, deckSession]);
 export const voiceSessionCommand = z.union([
-  z.object({ target: lessonVoiceTargetSchema }).strict(),
+  z.object({ target: voiceSelector }).strict(),
   z.object({ id: z.string().uuid(), action: z.enum(["renew", "stop"]) }).strict(),
 ]);
 export type VoiceActor = { familyId: string; child: ChildProfileRow };
@@ -35,10 +41,32 @@ async function budgetAllowed(familyId: string, existing = false) {
 }
 function targetFor(raw: Record<string, unknown>) {
   const selector = { ...raw }; delete selector.voiceId;
-  return lessonVoiceTargetSchema.parse(selector);
+  delete selector.boundTopicId;
+  delete selector.boundSubjectId;
+  return voiceSelector.parse(selector);
 }
-async function contextFor(actor: VoiceActor, raw: Record<string, unknown>) {
-  return resolveLessonVoiceTarget(actor.familyId, actor.child.id, targetFor(raw));
+async function contextFor(actor: VoiceActor, raw: Record<string, unknown>, cached = false): Promise<LessonVoiceContext> {
+  const selector = targetFor(raw);
+  if (selector.kind !== "deck") return resolveLessonVoiceTarget(actor.familyId, actor.child.id, selector);
+  const { contentVersion, ...target } = selector;
+  const { resolveDeckLocation } = await import("@/server/lesson-hub/tutor/context");
+  const found = await resolveDeckLocation({ target, contentVersion }, actor, { cached });
+  if (found?.status === "content_changed") throw Error("voice_content_changed");
+  if (!found) throw Error("voice_expired");
+  const { thread } = found;
+  const { subjectId } = thread;
+  // A lesson without a topic is bound with `null`: a topic given to it later ends the conversation.
+  const topicId = thread.kind === "subject_topic" ? thread.topicId : null;
+  if (raw.boundTopicId !== undefined && (raw.boundTopicId !== topicId || raw.boundSubjectId !== subjectId)) throw Error("voice_expired");
+  return { subjectId, context: found.stepContext, ...(thread.kind === "deck" ? { deck: { id: thread.deckId, title: thread.title } } : { topicId: thread.topicId }) };
+}
+
+async function accessFor(actor: VoiceActor, raw: Record<string, unknown>, cached = false): Promise<LessonVoiceAccess> {
+  const selector = targetFor(raw);
+  if (selector.kind !== "deck") return assertLessonVoiceAccess(actor.familyId, actor.child.id, selector);
+  if (raw.boundTopicId === undefined || !raw.boundSubjectId) throw Error("voice_expired");
+  const { subjectId, topicId, deck } = await contextFor(actor, raw, cached);
+  return { subjectId, topicId, ...(deck ? { deck } : {}) };
 }
 export async function manageVoice(actor: VoiceActor, raw: unknown) {
   const command = voiceSessionCommand.parse(raw);
@@ -59,8 +87,10 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     // so there is no longer a single one to get-or-create.
     const chatId = command.target.kind === "friend"
       ? command.target.chatId
+      : lesson.deck ? await getOrCreateDeckChat(actor.familyId, actor.child.id, lesson.subjectId!, lesson.deck)
       : await getOrCreateTopicChat(actor.familyId, actor.child.id, lesson.subjectId!, lesson.topicId!);
-    const lease = await createLease(scope, actor.child.id, chatId, { ...command.target, voiceId });
+    const binding = command.target.kind === "deck" ? { boundTopicId: lesson.topicId ?? null, boundSubjectId: lesson.subjectId } : {};
+    const lease = await createLease(scope, actor.child.id, chatId, { ...command.target, ...binding, voiceId });
     return { id: lease.id, expiresAt: lease.expires_at };
   }
   if (command.action === "stop") {
@@ -68,11 +98,11 @@ export async function manageVoice(actor: VoiceActor, raw: unknown) {
     return { id: lease.id, expiresAt: lease.expires_at };
   }
   const current = await readLease(scope, actor.child.id, command.id);
-  await Promise.all([assertLessonVoiceAccess(actor.familyId, actor.child.id, targetFor(current.target)), budgetAllowed(actor.familyId, true)]);
+  await Promise.all([accessFor(actor, current.target), budgetAllowed(actor.familyId, true)]);
   const lease = await renewLease(scope, actor.child.id, command.id);
   return { id: lease.id, expiresAt: lease.expires_at };
 }
-export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timing = voiceTiming()): Promise<VoiceTurn | { text: "" }> {
+export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turnId?: string, timing = voiceTiming()): Promise<VoiceTurn | { text: "" }> {
   z.string().uuid().parse(id);
   if (!getServerSecret("OPENAI_API_KEY")) throw new Error("voice_unavailable");
   if (!audio.size || audio.size > 1_000_000 || !/^audio\/(webm|mp4|ogg|wav|mpeg)(;|$)/.test(audio.type)) throw new Error("voice_audio");
@@ -83,7 +113,8 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timi
     const current = await readLease(scope, actor.child.id, id);
     if (current.claim !== lease.claim) throw new Error("voice_expired");
     const [access] = await Promise.all([
-      assertLessonVoiceAccess(actor.familyId, actor.child.id, targetFor(current.target)),
+      // One turn checks access several times: the first reads the lesson anew, the rest reuse it.
+      accessFor(actor, current.target, !!expectedAccess),
       budgetAllowed(actor.familyId, true),
     ]);
     if (expectedAccess && (access.subjectId !== expectedAccess.subjectId || access.topicId !== expectedAccess.topicId || access.sessionId !== expectedAccess.sessionId)) throw new Error("voice_expired");
@@ -92,6 +123,11 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timi
   });
   try {
     const access = await active();
+    if (lease.target.kind === "deck") {
+      const key = z.uuid().parse(turnId);
+      if (!await timing.measure("access", () => claimTutorTurn(scope, actor.child.id, key))) throw Error("voice_duplicate");
+      await active();
+    }
     const ctx = { familyId: actor.familyId, ...(access.sessionId ? { sessionId: access.sessionId } : { ref: { table: "messages", id } }), sessionStartedBeforeBudget: true };
     const transcript = await timing.measure("stt", () => transcribeAudio(audio, ctx));
     if (transcript.audioSeconds > 30) {
@@ -101,7 +137,7 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timi
     const text = transcript.result.trim().slice(0, 800);
     if (!text) return { text: "" };
     const currentAccess = await active();
-    const lesson = await timing.measure("context", () => contextFor(actor, lease.target));
+    const lesson = await timing.measure("context", () => contextFor(actor, lease.target, true));
     if (lesson.subjectId !== currentAccess.subjectId || lesson.topicId !== currentAccess.topicId || lesson.sessionId !== currentAccess.sessionId
       || lesson.subjectId !== access.subjectId || lesson.topicId !== access.topicId || lesson.sessionId !== access.sessionId) throw new Error("voice_expired");
     const parsedTarget = targetFor(lease.target);
@@ -116,14 +152,14 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, timi
       const [gender, { data: subject }, { data: topic }] = await timing.measure("context", () => Promise.all([
         getTutorGender(actor.familyId, actor.child),
         scope.select("subjects", "name_uk").eq("id", lesson.subjectId!).maybeSingle<{ name_uk: string }>(),
-        scope.select("topics", "title").eq("id", lesson.topicId!).maybeSingle<{ title: string }>(),
+        lesson.deck ? { data: { title: lesson.deck.title } } : scope.select("topics", "title").eq("id", lesson.topicId!).maybeSingle<{ title: string }>(),
       ]));
       if (!subject || !topic) throw new Error("voice_expired");
       // Hydration and metadata reads can outlast a stop/navigation. Recheck
       // immediately before starting the paid tutor response.
       await active();
       message = await timing.measure("reply", () => askTopicChat(actor.familyId, actor.child.id, actor.child.nickname ?? "", actor.child.tutor_name ?? "", gender,
-        lesson.subjectId!, subject.name_uk, lesson.topicId!, topic.title, text, lesson.sessionId, { voice: true, stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) }));
+        lesson.subjectId!, subject.name_uk, lesson.topicId ?? null, topic.title, text, lesson.sessionId, { voice: true, ...(lesson.deck ? { deck: lesson.deck } : {}), stepContext: lesson.context, ...(lesson.lessonRef ? { lessonRef: lesson.lessonRef } : {}) }));
     }
     const safetyEnd = message.content === URGENT_REPLY_UK;
     try { await active(); }

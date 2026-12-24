@@ -19,6 +19,7 @@ import type { LessonVoiceLessonRef } from "@/server/voice/lessonContext";
 import { extractLessonExerciseRequest, isLessonExerciseFollowUp, resolveLessonExerciseContext } from "./lessonExerciseContext";
 import { URGENT_REPLY_UK } from "@/server/safety/urgentReplyUk";
 import { ExplanationUnavailableError } from "./explanationError";
+import { getOrCreateDeckChat, type DeckChatRef } from "./deckChat";
 
 /**
  * Topic chat (US-8.1, 8.2): one chat per subject+topic per child; answers
@@ -517,14 +518,16 @@ export async function askTopicChat(
   tutorGender: TutorGender,
   subjectId: string,
   subjectName: string,
-  topicId: string,
+  /** `null` only with `options.deck`: a narrated lesson without a textbook topic. */
+  topicId: string | null,
   topicTitle: string,
   question: string,
   sessionId?: string,
-  options: { voice?: boolean; stepContext?: string; lessonRef?: LessonVoiceLessonRef; documents?: VisionDocument[]; attachmentContext?: string; sourcePages?: number[] } = {},
+  options: { deck?: DeckChatRef; voice?: boolean; requireTranscript?: boolean; stepContext?: string; lessonRef?: LessonVoiceLessonRef; documents?: VisionDocument[]; attachmentContext?: string; sourcePages?: number[] } = {},
 ): Promise<ChatMessageView> {
   const scope = forFamily(familyId);
-  const chatId = await getOrCreateTopicChat(familyId, childProfileId, subjectId, topicId);
+  if (!topicId && !options.deck) throw new Error("lesson_chat_without_topic");
+  const chatId = topicId ? await getOrCreateTopicChat(familyId, childProfileId, subjectId, topicId) : await getOrCreateDeckChat(familyId, childProfileId, subjectId, options.deck!);
   const cleanQuestion = z.string().trim().min(1).max(MAX_LESSON_QUESTION_CHARS).parse(question);
 
   // NFR-SAFE-4, US-12.1: moderate the child's own message before answering it
@@ -535,7 +538,7 @@ export async function askTopicChat(
   const focusReset = /(?:поверн(?:імося|імось|емося|утися|утись|и)|продовж(?:имо|уй)|назад)[^.!?]{0,40}(?:урок|тем|крок|пояснен)|забудь[^.!?]{0,20}задач/iu.test(cleanQuestion);
   const lessonMeta = options.lessonRef ? { kind: "lesson_tutor_turn", lessonKind: options.lessonRef.kind, lessonId: options.lessonRef.lessonId, currentItemId: options.lessonRef.currentItemId, focusReset, ...(options.sourcePages?.length ? { sourcePages: options.sourcePages } : {}) } : undefined;
   const { error: transcriptError } = await scope.client.from("messages").insert({ family_id: familyId, chat_id: chatId, session_id: sessionId ?? null, author: "child", type: options.voice ? "voice_transcript" : "text", content: cleanQuestion, ...(lessonMeta ? { meta: lessonMeta } : {}) });
-  if (options.voice && transcriptError) throw new Error("saving voice transcript failed");
+  if (transcriptError && (options.voice || options.requireTranscript)) throw new Error(options.voice ? "saving voice transcript failed" : "saving deck question failed");
 
   // Exact library reading is a retrieval/playback action, never a model's invented continuation.
   if (isLibraryReadingRequest(cleanQuestion) && !options.documents?.length) {
@@ -551,14 +554,14 @@ export async function askTopicChat(
   // over the plain Q&A path below — same chat, same message box (ADR-028
   // §3's "без нового виду чату"), dispatched purely from this chat's own
   // `messages.meta` history, never a new table.
-  const homework = options.stepContext ? null : await homeworkProblemFlow(scope, familyId, chatId, childProfileId, subjectId, topicId, tutorName, tutorGender, cleanQuestion, moderation, sessionId);
+  const homework = options.stepContext || !topicId ? null : await homeworkProblemFlow(scope, familyId, chatId, childProfileId, subjectId, topicId, tutorName, tutorGender, cleanQuestion, moderation, sessionId);
   if (homework) return homework;
 
   const [{ data: chunkRows }, { data: history }] = await Promise.all([
-    scope.client.from("chunks")
+    topicId ? scope.client.from("chunks")
       .select("page, text, materials(title, name, kind)")
       .eq("owner_family_id", familyId).eq("topic_id", topicId)
-      .order("ordinal").limit(12).returns<ChatChunkRow[]>(),
+      .order("ordinal").limit(12).returns<ChatChunkRow[]>() : { data: null },
     scope.select("messages", "author, content, meta")
       .eq("chat_id", chatId).order("created_at", { ascending: false })
       .limit(20).returns<TopicHistoryRow[]>(),
@@ -580,7 +583,7 @@ export async function askTopicChat(
       if (extractLessonExerciseRequest(message.content)) { previousFocus = message.content; break; }
     }
   }
-  const exerciseContext = options.lessonRef
+  const exerciseContext = options.lessonRef && topicId
     ? await resolveLessonExerciseContext(familyId, subjectId, topicId, previousFocus ?? cleanQuestion, options.lessonRef)
       .catch(() => "Пошук задачі зараз недоступний. Не роби висновку, що задачі немає; попроси повторити умову або сторінку.")
     : null;

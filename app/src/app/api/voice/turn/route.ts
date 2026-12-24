@@ -17,7 +17,9 @@ export async function POST(request: Request) {
     const audio = form.get("audio");
     if (!(audio instanceof File)) throw new Error("voice_audio");
     const actor = await timing.measure("actor", () => voiceActor(familyId));
-    response = NextResponse.json(await voiceTurn(actor, String(form.get("id")), audio, timing));
+    const turnId = form.get("turnId");
+    response = NextResponse.json(await voiceTurn(actor, String(form.get("id")), audio,
+      typeof turnId === "string" ? turnId : undefined, timing));
   } catch (error) { response = voiceError(error); }
   response.headers.set("Server-Timing", timing.header());
   response.headers.set("Cache-Control", "private, no-store");

@@ -13,9 +13,10 @@ import { publishBacklogFiles } from "@/server/brainstorm/backlog";
 import { MAX_ATTACHMENTS } from "@/lib/brainstorm-materials";
 import { planCritiquePrompt, reviewSchema, type ReviewBy } from "@/lib/brainstorm-review";
 import {
-  AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
-  devPlanPrompt, devPlanSchema, missingReplies, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
+  AGENTS, BRAINSTORM_TYPE, TOPICS, coerceTurn, afterRound, cleanTags, conclusionOf, rememberedSummary, displayTitle, withCatalog, type CatalogItem, type Topic, continueWith, newSession, roundPrompt, round6, summaryPrompt, summarySchema, turnSchema,
+  devPlanPrompt, devPlanSchema, missingReplies, approveBySelf, planProblems, type Agent, type DevPlan, type BrainstormMessage, type BrainstormSession,
 } from "@/lib/brainstorm";
+import { withCase } from "@/server/jarvis/case";
 
 /**
  * D-152: «Мозковий штурм ШІ». Sessions are `jobs` rows (type `brainstorm.session`, status "done",
@@ -108,13 +109,13 @@ export async function ask<S extends z.ZodType>(familyId: string, sessionId: stri
 /** D-168: the catalogue rows (no transcripts); filtering and search are pure rules in lib. */
 export async function listSessions(familyId: string): Promise<CatalogItem[]> {
   const { data, error } = await forFamily(familyId)
-    .select("jobs", "id, created_at, question:payload->>question, title:payload->>title, state:payload->>state, archived:payload->archived, topic:payload->>topic, tags:payload->tags, verdict:payload->summary->>verdict, round:payload->round, cost:payload->costUsd, updated:payload->>updatedAt")
+    .select("jobs", "id, created_at, question:payload->>question, title:payload->>title, state:payload->>state, archived:payload->archived, topic:payload->>topic, tags:payload->tags, verdict:payload->summary->>verdict, forgotten:payload->forgotten, private:payload->private, round:payload->round, cost:payload->costUsd, updated:payload->>updatedAt")
     .eq("type", BRAINSTORM_TYPE).order("created_at", { ascending: false }).limit(500)
-    .returns<{ id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; topic: string | null; tags: unknown; verdict: string | null; round: number | null; cost: number | null; updated: string | null }[]>();
+    .returns<{ id: string; created_at: string; question: string | null; title: string | null; state: string | null; archived: boolean | null; topic: string | null; tags: unknown; verdict: string | null; forgotten: string[] | null; private: boolean | null; round: number | null; cost: number | null; updated: string | null }[]>();
   if (error) throw new Error("Не вдалося прочитати сесії.");
   return (data ?? []).map(r => ({
-    id: r.id, question: r.question ?? "", title: r.title, state: r.state ?? "paused", archived: typeof r.archived === "boolean" ? r.archived : null,
-    topic: r.topic, tags: cleanTags(r.tags), verdict: r.verdict, round: Number(r.round) || 0, costUsd: Number(r.cost) || 0,
+    id: r.id, question: r.question ?? "", title: r.title, state: r.state ?? "paused", archived: typeof r.archived === "boolean" ? r.archived : null, private: r.private === true,
+    topic: r.topic, tags: cleanTags(r.tags), verdict: r.private === true ? null : r.verdict && rememberedSummary({ verdict: r.verdict }, r.forgotten).verdict, round: Number(r.round) || 0, costUsd: Number(r.cost) || 0,
     createdAt: r.created_at, updatedAt: r.updated ?? r.created_at,
   }));
 }
@@ -133,7 +134,7 @@ async function save(familyId: string, s: BrainstormSession, expectUpdated: strin
   return (data?.length ?? 0) > 0;
 }
 
-export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean } = {}) {
+export async function createSession(familyId: string, question: string, rounds: number, basedOnId?: string, opts: { materials?: MaterialRequest[]; library?: boolean; private?: boolean } = {}) {
   const id = randomUUID();
   let s = newSession(id, question, rounds, new Date().toISOString());
   // D-177: materials are read before round 1, so every AI starts from them.
@@ -143,10 +144,11 @@ export async function createSession(familyId: string, question: string, rounds: 
     if (read.errors.length) s.note = `Не вдалося прочитати: ${read.errors.join("; ")}`;
   }
   if (opts.library) s.libraryIndex = await libraryIndex(familyId).catch(() => undefined);
-  if (basedOnId) {
+  if (opts.private) s.private = true;
+  if (basedOnId && !opts.private) {
     const base = await loadSession(familyId, basedOnId);
-    if (base) {
-      s = { ...s, basedOn: { id: base.id, title: displayTitle(base), verdict: base.summary?.verdict || base.messages.filter(m => m.position).slice(-3).map(m => m.position).join(" ") || "—" } };
+    if (base && !base.private) {
+      s = { ...s, basedOn: { id: base.id, title: displayTitle(base), verdict: conclusionOf(base) } };
       if (base.topic) s.topic = base.topic;
     }
   }
@@ -166,7 +168,7 @@ export async function updateCatalog(familyId: string, id: string, change: { titl
     if (change.archived !== undefined) next.archived = change.archived;
     if (await save(familyId, next, s.updatedAt)) return next;
   }
-  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+  throw new Error("Сесія щойно змінилась. Спробуй ще раз.");
 }
 
 /** Saves a change on the latest version (retries if a round saved meanwhile). */
@@ -177,7 +179,7 @@ export async function change(familyId: string, id: string, apply: (s: Brainstorm
     const next = { ...(await apply(s)), updatedAt: new Date().toISOString() };
     if (await save(familyId, next, s.updatedAt)) return next;
   }
-  throw new Error("Сесія щойно змінилась. Спробуйте ще раз.");
+  throw new Error("Сесія щойно змінилась. Спробуй ще раз.");
 }
 
 /** D-177: Alex adds files or library items; the AIs read them from the next round. */
@@ -225,6 +227,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state !== "running") return s;
   if (s.busyUntil && Date.parse(s.busyUntil) > Date.now()) return s;
+  const known = await withCase(s, id => loadSession(familyId, id));
   // Claim the round first so a second tab does not start the same paid round.
   const claimedAt = new Date().toISOString();
   const claimed: BrainstormSession = { ...s, busyUntil: new Date(Date.now() + ROUND_LEASE_MS).toISOString(), updatedAt: claimedAt };
@@ -233,7 +236,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
   const turns = await Promise.all(AGENTS.map(async (agent): Promise<BrainstormMessage> => {
     const at = () => new Date().toISOString();
     try {
-      const prompt = roundPrompt(s, agent, round);
+      const prompt = roundPrompt(known, agent, round);
       let { result, model, costUsd } = await ask(familyId, id, agent, prompt, turnSchema);
       // A turn that ignored the others gets one more try with the exact gap named (Gemini tended to
       // restate its own idea to Alex instead of answering Claude and ChatGPT).
@@ -264,7 +267,7 @@ export async function runRound(familyId: string, id: string): Promise<Brainstorm
     if (!latest || latest.round !== s.round) return latest ?? next;
     base = latest;
   }
-  throw new Error("Не вдалося зберегти раунд. Оновіть сторінку.");
+  throw new Error("Не вдалося зберегти раунд. Онови сторінку.");
 }
 
 /**
@@ -277,12 +280,12 @@ async function published(s: BrainstormSession) {
 
 async function withSummary(familyId: string, s: BrainstormSession): Promise<BrainstormSession> {
   try {
-    const { result, model, costUsd } = await ask(familyId, s.id, "summary", summaryPrompt(s), summarySchema);
+    const { result, model, costUsd } = await ask(familyId, s.id, "summary", summaryPrompt(await withCase(s, id => loadSession(familyId, id))), summarySchema);
     const { title, topic, tags, ...summary } = result;
     return withCatalog({ ...s, summary: { ...summary, model, costUsd }, costUsd: round6(s.costUsd + costUsd) }, { title, topic, tags });
   } catch (e) {
     console.error("brainstorm summary failed", e);
-    return { ...s, note: "Підсумок не вдався. Натисніть «Завершити й підсумувати» ще раз." };
+    return { ...s, note: "Підсумок не вдався. Натисни «Підсумуй» ще раз." };
   }
 }
 
@@ -291,7 +294,7 @@ export async function continueSession(familyId: string, id: string, comment: str
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state === "running") return s;
   const next = continueWith(s, comment, rounds, new Date().toISOString());
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return next;
 }
 
@@ -299,11 +302,11 @@ export async function continueSession(familyId: string, id: string, comment: str
 export async function finishSession(familyId: string, id: string) {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
-  if (s.state === "running") throw new Error("Дочекайтеся кінця раунду або натисніть «Пауза».");
+  if (s.state === "running") throw new Error("Дочекайся кінця раунду або натисни «Пауза».");
   if (!s.messages.some(m => m.speaker !== "alex" && !m.error)) return s;
   const done = await withSummary(familyId, s);
   const next: BrainstormSession = { ...done, state: done.summary ? "finished" : s.state, updatedAt: new Date().toISOString() };
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
+  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return published(next);
 }
 
@@ -312,7 +315,7 @@ export async function pauseSession(familyId: string, id: string) {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state !== "running") return s;
-  const next: BrainstormSession = { ...s, state: "paused", pauseAt: s.round, note: "Пауза на ваше прохання.", updatedAt: new Date().toISOString() };
+  const next: BrainstormSession = { ...s, state: "paused", pauseAt: s.round, note: "Пауза на твоє прохання.", updatedAt: new Date().toISOString() };
   // A round in flight keeps its answers and then respects the pause (see runRound).
   if (!(await save(familyId, next, s.updatedAt))) return pauseSession(familyId, id);
   return next;
@@ -327,8 +330,8 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state === "running") throw new Error("Спершу дочекайтеся паузи або підсумку.");
-  if (!s.summary) throw new Error("Спершу натисніть «Завершити й підсумувати»: план будується з підсумку.");
-  const base = devPlanPrompt(s);
+  if (!s.summary) throw new Error("Спершу натисни «Підсумуй»: план будується з підсумку.");
+  const base = devPlanPrompt(await withCase(s, id => loadSession(familyId, id)));
   const draft = await ask(familyId, id, "plan_draft", base, devPlanSchema);
   let cost = draft.costUsd;
   // D-178: Gemini (who writes no code) checks the architecture and method before anyone builds.
@@ -347,8 +350,7 @@ export async function planDevelopment(familyId: string, id: string): Promise<Bra
     cost += again.costUsd;
     if (planProblems(again.result).length < problems.length) review = again;
   }
-  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique, autoReview: s.devPlan?.autoReview ?? true };
-  const next: BrainstormSession = { ...s, devPlan: plan, costUsd: round6(s.costUsd + cost), updatedAt: new Date().toISOString() };
-  if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Оновіть сторінку.");
-  return published(next);
+  const plan: DevPlan = { ...review.result, drafter: draft.model, reviewer: review.model, costUsd: round6(cost), createdAt: new Date().toISOString(), critique };
+  // The plan is already paid for, so an answer or decision saved meanwhile must not throw it away.
+  return published(await change(familyId, id, cur => approveBySelf({ ...cur, devPlan: { ...plan, autoReview: cur.devPlan?.autoReview ?? true }, costUsd: round6(cur.costUsd + cost) }, new Date().toISOString())));
 }

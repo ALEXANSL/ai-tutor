@@ -15,7 +15,7 @@ export async function homeworkSource(familyId: string, childId: string, raw: unk
   ]);
   if (subject.error || topic.error || !subject.data || !topic.data) throw new Error("Предмет або тема недоступні.");
   let context = resolved.context;
-  let pages: number[] = [];
+  let pages: number[] = [], exercises: string[] = [];
   let lessonTitle = topic.data.title;
   if (target.kind === "chapter") {
     const lesson = await getLiteratureV3LessonView(familyId, target.lessonId, { includeIllustrations: false });
@@ -32,10 +32,11 @@ export async function homeworkSource(familyId: string, childId: string, raw: unk
       scope.select(math ? "course_v2_exercises" : "literature_v2_tasks", math ? "original_number,display_md" : "original_label,prompt_display").eq("lesson_id", resolved.lessonRef.lessonId).limit(100).returns<{ original_number?: string; original_label?: string; display_md?: string; prompt_display?: string }[]>(),
     ]);
     if (screens.error || tasks.error) throw new Error("Не вдалося отримати матеріали уроку.");
+    exercises = (tasks.data ?? []).map(row => row.original_number ?? row.original_label ?? "").filter(Boolean);
     const full = [...(screens.data ?? []).map(row => row.display_md ?? row.content_display ?? ""), ...(tasks.data ?? []).map(row => `${row.original_number ?? row.original_label ?? ""}: ${row.display_md ?? row.prompt_display ?? ""}`)].join("\n\n");
     context += `\nМАТЕРІАЛИ УРОКУ:\n${full.slice(0, 40000)}${full.length > 40000 ? "\nМатеріал скорочено." : ""}`;
   }
   const ref = resolved.lessonRef;
   const backHref = ref.kind === "chapter" ? `/literature-v3/${ref.lessonId}` : ref.kind === "session" ? `/lesson/${ref.lessonId}` : ref.kind === "math" ? `/math-course-v2/${ref.lessonId}` : `/literature-course-v2/${ref.lessonId}`;
-  return { target: target as VoiceTarget, resolved, lessonKey: `${ref.kind}:${ref.lessonId}`, lessonTitle, backHref, subject: subject.data.name, topic: topic.data.title, context, pages: [...new Set(pages)].sort((a, b) => a - b) };
+  return { target: target as VoiceTarget, resolved, lessonKey: `${ref.kind}:${ref.lessonId}`, lessonTitle, backHref, subject: subject.data.name, topic: topic.data.title, context, exercises, pages: [...new Set(pages)].sort((a, b) => a - b) };
 }

@@ -5,6 +5,7 @@ import { TutorAvatar, type VoiceState } from "@/components/TutorAvatar";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 import { uk } from "@/i18n/uk";
 import type { VoiceTarget, VoiceTurn } from "@/lib/voice";
+import type { DeckVoiceTarget } from "@/lib/lesson-hub/dialogue";
 import { documentAllowsMicrophone } from "./microphonePolicy";
 import { playWaitingFeedback } from "./waitingFeedback";
 
@@ -30,17 +31,22 @@ const AVATAR_STATE: Record<Phase, VoiceState> = {
 interface VoiceLease { id: string; expiresAt: string }
 interface WaitingState { acknowledgement: ReturnType<typeof setTimeout>; tick: ReturnType<typeof setInterval>; stopSound?: () => void }
 interface Props {
-  target: VoiceTarget;
+  target: VoiceTarget | DeckVoiceTarget;
   onTurn: (turn: VoiceTurn) => void;
   onActiveChange?: (active: boolean) => void;
+  /** A phrase was sent, but its answer did not come back here: a server code, or "interrupted". It may still be in the history. */
+  onUnfinished?: (code: string) => void;
+  /** Lesson screen: the mascot leads, shorter words, no settings before the start. */
+  hub?: boolean;
 }
+class VoiceProblem extends Error { constructor(message: string, readonly code: string) { super(message); } }
 
 /** A new target always owns a new microphone lifecycle, even without a caller-supplied key. */
 export function VoiceConversation(props: Props) {
   return <VoiceSession key={JSON.stringify(props.target)} {...props} />;
 }
 
-function VoiceSession({ target, onTurn, onActiveChange }: Props) {
+function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = false }: Props) {
   const t = uk.child.voice;
   const owner = useId();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -56,8 +62,8 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
   const [isMuted, setIsMuted] = useState(false);
   const muted = useRef(false);
   const needsResume = useRef(false);
-  const callbacks = useRef({ onTurn, onActiveChange });
-  useEffect(() => { callbacks.current = { onTurn, onActiveChange }; }, [onTurn, onActiveChange]);
+  const callbacks = useRef({ onTurn, onActiveChange, onUnfinished });
+  useEffect(() => { callbacks.current = { onTurn, onActiveChange, onUnfinished }; }, [onTurn, onActiveChange, onUnfinished]);
   const mounted = useRef(true);
   const active = useRef(false);
   const generation = useRef(0);
@@ -87,6 +93,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
 
   const stop = useCallback((message = "") => {
     const wasActive = active.current;
+    if (waiting.current) callbacks.current.onUnfinished?.("interrupted");
     endWaiting();
     generation.current += 1;
     active.current = false;
@@ -164,7 +171,7 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
       const data: unknown = await response.json().catch(() => { throw new Error(t.unavailable); });
       if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(t.unavailable);
       const problem = data as { error?: unknown; message?: unknown };
-      if (!response.ok || problem.error) throw new Error(typeof problem.message === "string" ? problem.message : t.unavailable);
+      if (!response.ok || problem.error) throw new VoiceProblem(typeof problem.message === "string" ? problem.message : t.unavailable, typeof problem.error === "string" ? problem.error : "voice_unavailable");
       return data as T;
     } finally {
       clearTimeout(item.timeout);
@@ -308,6 +315,8 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
         waiting.current = pending;
         const form = new FormData();
         form.set("id", session.current.id);
+        // One id per phrase: a repeated delivery is never answered twice (Child Hub T12).
+        if (target.kind === "deck") form.set("turnId", crypto.randomUUID());
         form.set("audio", blob, mimeType.includes("mp4") ? "voice.mp4" : mimeType.includes("ogg") ? "voice.ogg" : "voice.webm");
         try {
           const turn = await jsonRequest<VoiceTurn | { text: "" }>("/api/voice/turn", form, false, 120_000);
@@ -335,7 +344,9 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
           };
           playback.start();
         } catch (error) {
+          const unanswered = waiting.current === pending;
           endWaiting(pending);
+          if (valid() && unanswered) callbacks.current.onUnfinished?.(error instanceof VoiceProblem ? error.code : "interrupted");
           if (valid()) stop(safetyEnding.current ? t.safetyStop : error instanceof Error && error.name !== "AbortError" ? error.message : t.connectionLost);
         }
       };
@@ -396,6 +407,21 @@ function VoiceSession({ target, onTurn, onActiveChange }: Props) {
       listening.current?.();
     }
   }
+
+  if (hub) return <section aria-label={t.title} className="flex flex-col items-center gap-3 rounded-3xl border-2 border-line bg-surface p-4 text-center">
+    <TutorAvatar size="lg" state={AVATAR_STATE[phase]} badge={false} />
+    <p className="text-lg font-bold" role="status" aria-live="polite">{notice || t.hubPhases[phase]}</p>
+    {phase === "thinking" && waitSeconds >= 12 && <p role="status">{t.waitSlow}</p>}
+    <div className="flex flex-wrap justify-center gap-2">
+      {policyBlocked && <button type="button" onClick={() => window.location.reload()} className="min-h-12 rounded-full border-2 border-line px-5 font-bold">Оновити сторінку</button>}
+      {phase === "idle" ? <button type="button" onClick={() => void start()} className="min-h-14 rounded-full bg-primary px-8 text-lg font-bold text-white transition-transform active:scale-[0.97] disabled:opacity-60">{t.hubStart}</button> : <>
+        {phase === "speaking" && !ending && <button type="button" onClick={interrupt} className="min-h-12 rounded-full bg-primary px-5 font-bold text-white">{t.hubInterrupt}</button>}
+        {!ending && phase !== "connecting" && <button type="button" onClick={toggleMute} className="min-h-12 rounded-full border-2 border-line px-5 font-bold">{isMuted ? t.unmute : t.mute}</button>}
+        <button type="button" onClick={() => stop()} className="min-h-12 rounded-full border-2 border-line px-5 font-bold">{t.hubStop}</button>
+      </>}
+    </div>
+    {phase === "idle" && <p className="text-muted">{t.hubHint}</p>}
+  </section>;
 
   return (
     <section className="my-3 rounded-2xl border border-line bg-surface p-3.5" aria-label={t.title}>

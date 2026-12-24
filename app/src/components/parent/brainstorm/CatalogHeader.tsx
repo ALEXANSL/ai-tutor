@@ -66,8 +66,6 @@ export function CatalogHeader({ s, onSaved }: { s: BrainstormSession; onSaved: (
           Продовження обговорення <Link href={`/parent/brainstorm/${s.basedOn.id}`} className="font-bold text-p-primary underline">«{s.basedOn.title}»</Link>
         </p>
       ) : null}
-      <p className="mt-3 mb-1 text-[12px] font-bold text-p-muted">Питання</p>
-      <p className="whitespace-pre-wrap text-[15px] font-semibold">{s.question}</p>
     </section>
   );
 }

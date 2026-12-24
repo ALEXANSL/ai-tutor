@@ -1,40 +1,37 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ role: "child", question: null as unknown, key: null as unknown, insert: vi.fn(), messages: vi.fn(), scope: vi.fn() }));
-const chain = (data: () => unknown) => { const q: Record<string, unknown> = {}; q.eq = () => q; q.maybeSingle = async () => ({ data: data(), error: null }); return q; };
-vi.mock("@/server/auth/guards", () => ({ requireLessonAccess: async () => ({ ctx: { role: f.role }, familyId: "family" }) }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: (id: string) => { f.scope(id); return { select: () => chain(() => f.question) }; } }));
-vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ select: () => chain(() => f.key), insert: f.insert }) }) }));
-vi.mock("@/server/voice/lessonAccess", () => ({ assertLessonVoiceAccess: async () => ({ subjectId: "s", topicId: "t" }) }));
-vi.mock("@/server/voice/service", () => ({ voiceActor: async () => ({ child: { id: "child" } }) }));
-vi.mock("@/server/lessons/chat", () => ({ listChatMessages: f.messages }));
-import { answerMissionAction, lessonHistoryAction } from "./lesson-hub";
+const f = vi.hoisted(() => ({ found: null as unknown, round: vi.fn(), question: vi.fn(), step: vi.fn(), insert: vi.fn() }));
+vi.mock("@/server/auth/guards", () => ({ requireLessonAccess: async () => ({ familyId: "family" }) }));
+vi.mock("@/server/decks/access", () => ({ accessibleDeck: async () => f.found }));
+vi.mock("@/server/lesson-hub/practice", () => ({ currentRound: f.round, missionQuestion: f.question, missionStep: f.step }));
+vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ insert: f.insert }) }) }));
+import { missionQuestionAction, missionStepAction } from "./lesson-hub";
 const questionId = "11111111-1111-4111-8111-111111111111";
+const page = { deckId: questionId, quizRevision: "a".repeat(64) };
+const step = { ...page, requestId: questionId, slotId: questionId, questionId, action: "answer", optionId: "a" };
+const viewer = (role: string) => ({ familyId: "family", appUserId: "viewer", role, deck: {} });
 beforeEach(() => {
-  vi.clearAllMocks(); f.role = "child"; f.insert.mockResolvedValue({ error: null });
-  f.question = { id: questionId, options: [{ id: "a" }, { id: "b" }] };
-  f.key = { correct_option_id: "a", explanation_md: "Бо так.", hint: "Подумай." };
+  vi.clearAllMocks(); f.insert.mockResolvedValue({ error: null }); f.found = viewer("child");
+  f.round.mockResolvedValue({}); f.step.mockResolvedValue({ reply: { status: "ok" }, recorded: { action: "answer", questionId, optionId: "a", correct: true } });
 });
 
-it("keeps the answer secret after the first mistake and explains after the last", async () => {
-  expect(await answerMissionAction({ questionId, optionId: "b", lastTry: false })).toEqual({ status: "ok", correct: false, hint: "Подумай." });
-  expect(await answerMissionAction({ questionId, optionId: "b", lastTry: true })).toEqual({ status: "ok", correct: false, correctOptionId: "a", explanation: "Бо так." });
-  expect(await answerMissionAction({ questionId, optionId: "a", lastTry: false })).toMatchObject({ correct: true, correctOptionId: "a" });
-  expect(f.insert).toHaveBeenCalledTimes(3);
-  expect(f.scope).toHaveBeenCalledWith("family");
+it("takes the viewer from the session and refuses anything else the browser claims", async () => {
+  await missionQuestionAction(page);
+  expect(f.question).toHaveBeenCalledWith({ familyId: "family", appUserId: "viewer", deckId: questionId }, {}, undefined);
+  for (const extra of [{ correct: true }, { appUserId: "other" }, { familyId: "other" }]) expect((await missionStepAction({ ...step, ...extra })).status).toBe("error");
+  expect(f.step).not.toHaveBeenCalled();
 });
-it("does not write a parent's tries into the child's attempts", async () => {
-  f.role = "parent";
-  await answerMissionAction({ questionId, optionId: "a", lastTry: false });
-  expect(f.insert).not.toHaveBeenCalled();
+it("adds the child's answer to the question's history once, a parent's never", async () => {
+  await missionStepAction(step);
+  expect(f.insert).toHaveBeenCalledTimes(1);
+  f.found = viewer("parent"); await missionStepAction(step);
+  f.found = viewer("child"); f.step.mockResolvedValue({ reply: { status: "ok" }, recorded: null }); await missionStepAction(step);
+  expect(f.insert).toHaveBeenCalledTimes(1);
 });
-it("refuses another family's question and an unknown option", async () => {
-  expect((await answerMissionAction({ questionId, optionId: "z", lastTry: true })).status).toBe("error");
-  f.question = null;
-  expect((await answerMissionAction({ questionId, optionId: "a", lastTry: true })).status).toBe("error");
-  expect(f.insert).not.toHaveBeenCalled();
-});
-it("pairs questions with answers for the history", async () => {
-  f.messages.mockResolvedValue({ messages: [{ id: "1", author: "child", content: "Чому?" }, { id: "2", author: "ai", content: "Тому." }] });
-  expect(await lessonHistoryAction({ kind: "chapter", lessonId: questionId, stepId: "step1" })).toMatchObject([{ text: "Чому?", message: { id: "2" } }]);
-  expect(await lessonHistoryAction({ kind: "nope" })).toEqual([]);
+it("opens nothing for a lesson she may not see, and fails in words", async () => {
+  f.found = null;
+  expect(await missionQuestionAction(page)).toEqual({ status: "changed" });
+  expect(await missionStepAction(step)).toEqual({ status: "changed" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  f.found = viewer("child"); f.step.mockRejectedValue(new Error("db"));
+  expect((await missionStepAction(step)).status).toBe("error");
 });

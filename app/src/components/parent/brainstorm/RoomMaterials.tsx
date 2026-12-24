@@ -16,7 +16,7 @@ const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl b
 const SOURCE_ICON = { file: "📎", library: "📚", search: "🔎" } as const;
 
 /** D-177: what the AIs read besides the discussion — Alex's files, library items, the library overview. */
-export function MaterialsPanel({ s, onSaved }: { s: BrainstormSession; onSaved: (s: BrainstormSession) => void }) {
+export function MaterialsPanel({ s, onSaved, expanded }: { expanded?: boolean; s: BrainstormSession; onSaved: (s: BrainstormSession) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const list = s.attachments ?? [];
@@ -26,7 +26,7 @@ export function MaterialsPanel({ s, onSaved }: { s: BrainstormSession; onSaved: 
   };
   const perRound = materialsCostPerRound(list, s.libraryIndex);
   return (
-    <details className="rounded-2xl border border-p-line bg-p-surface px-5 py-3" open={list.length > 0 && s.round === 0}>
+    <details className="rounded-2xl border border-p-line bg-p-surface px-5 py-3" open={expanded}>
       <summary className="flex min-h-11 cursor-pointer items-center text-[15px] font-semibold">
         Матеріали для ШІ: {list.length ? `${list.length}` : "немає"}{s.libraryIndex ? " · бібліотека застосунку" : ""}
       </summary>
@@ -44,7 +44,7 @@ export function MaterialsPanel({ s, onSaved }: { s: BrainstormSession; onSaved: 
               </li>
             ))}
           </ul>
-        ) : <p className="text-[13px] text-p-muted">Додайте файли чи матеріали з бібліотеки: ШІ прочитають їх і спиратимуться на них з наступного раунду.</p>}
+        ) : <p className="text-[13px] text-p-muted">Додай файли чи матеріали з бібліотеки: ШІ прочитають їх і спиратимуться на них з наступного раунду.</p>}
         <label className="flex min-h-11 items-start gap-2 text-[14px]">
           <input type="checkbox" className="mt-1 size-5" checked={!!s.libraryIndex} disabled={busy}
             onChange={async e => { setBusy(true); apply(await setBrainstormLibraryAction(s.id, e.target.checked)); setBusy(false); }} />
@@ -94,9 +94,9 @@ export function TaskPackage({ s, onSaved }: { s: BrainstormSession; onSaved: (s:
       </div>
 
       <h4 className="mt-4 text-[14px] font-bold">Беклог на GitHub</h4>
-      <p className="text-[13px] text-p-muted">Публікується лише список задач (без обговорення, ваших коментарів, матеріалів і витрат). Звідти Claude Code і Codex беруть свої задачі. Репозиторій відкритий для всіх.</p>
+      <p className="text-[13px] text-p-muted">Публікується лише список задач (без обговорення, твоїх коментарів, матеріалів і витрат). Звідти Claude Code і Codex беруть свої задачі. Репозиторій відкритий для всіх.</p>
       {s.backlog ? (
-        <p className="mt-1 text-[14px]">✓ Опубліковано {s.backlog.publishedAt.slice(0, 10)}: <a className="font-bold text-p-primary underline" href={s.backlog.url} target="_blank" rel="noreferrer">{s.backlog.path}</a>. Скажіть агенту: «Виконай свої задачі з {s.backlog.path}».</p>
+        <p className="mt-1 text-[14px]">✓ Опубліковано {s.backlog.publishedAt.slice(0, 10)}: <a className="font-bold text-p-primary underline" href={s.backlog.url} target="_blank" rel="noreferrer">{s.backlog.path}</a>. Скажи агенту: «Виконай свої задачі з {s.backlog.path}».</p>
       ) : null}
       {!preview ? (
         <button type="button" className={`${secondary} mt-2`} disabled={busy !== null} onClick={async () => {
@@ -125,9 +125,9 @@ export function TaskPackage({ s, onSaved }: { s: BrainstormSession; onSaved: (s:
               <p className="font-bold">Публікацію ще не підключено: потрібен ключ GitHub (один раз).</p>
               <ol className="mt-1 list-decimal pl-5">
                 <li>github.com → фото профілю → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.</li>
-                <li>Repository access: Only select repositories → ai-tutor. Permissions → Contents: Read and write і Pull requests: Read and write. Generate, скопіюйте ключ.</li>
+                <li>Repository access: Only select repositories → ai-tutor. Permissions → Contents: Read and write і Pull requests: Read and write. Generate, скопіюй ключ.</li>
                 <li>vercel.com → проєкт ai-tutor-8zmb → Settings → Environment Variables → Key: GITHUB_BACKLOG_TOKEN, Value: ключ, Environment: Production → Save.</li>
-                <li>Deployments → останній → ⋯ → Redeploy. Потім натисніть «Підготувати беклог» ще раз.</li>
+                <li>Deployments → останній → ⋯ → Redeploy. Потім натисни «Підготувати беклог» ще раз.</li>
               </ol>
               <button type="button" className={`${secondary} mt-2`} onClick={() => setPreview(null)}>Закрити</button>
             </div>

@@ -7,6 +7,8 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { enqueueJob, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { keepAllChannelsTidy } from "@/server/youtube/agent";
+import { nightlyReports } from "@/server/youtube-growth/reports/digests";
+import { purgeGrowth } from "@/server/youtube-growth/store/batches";
 import { continueScenarioWork } from "@/server/scenarios/kick";
 
 /**
@@ -25,11 +27,15 @@ async function tick(request: Request) {
   }
   ensureJobHandlers();
   if (new URL(request.url).searchParams.get("sync") === "1") {
+    // YTGC T17: what must not be kept goes first and with every switch of the center off. A failure here stops nothing below.
+    const cleanup = await purgeGrowth(createServiceClient()).then(() => "ok" as const, e => { console.error("youtube growth purge", { errorType: (e as Error).name }); return "failed" as const; });
     await recoverDeckQueue().catch(() => console.warn("Presentation queue sweep deferred"));
     const { data } = await createServiceClient().from("families").select("id").returns<{ id: string }[]>();
     for (const f of data ?? []) await enqueueJob(f.id, JOB.sync, {}, { dedupeKey: JOB.sync });
     // D-150: the nightly YouTube channel keeper (no button for the parent to press).
     await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
+    // YTGC T22: last, so that a slow report never holds up publishing.
+    await nightlyReports((data ?? []).map(f => f.id), cleanup).catch(() => undefined);
   } else if (new URL(request.url).searchParams.get("youtube") === "1") {
     // Alex 2026-12-05: lessons made during the day reach the channel the same afternoon too.
     await keepAllChannelsTidy().catch(e => console.error(`youtube upkeep sweep failed: ${(e as Error).message}`));
