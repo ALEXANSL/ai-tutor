@@ -80,3 +80,18 @@ describe("PR cross-review", () => {
     expect(ask).toHaveBeenCalledTimes(3);
   });
 });
+it("reads evidence only from this repository's own, not abandoned pull requests", async () => {
+  session = fresh();
+  const item = (number: number, title: string, state = "open", merged_at: string | null = null) => ({ number, title, html_url: "u", state, pull_request: { merged_at } });
+  const impl = (async (url: string) => {
+    if (url.includes("/search/")) return Response.json({ items: [item(1, "[plan 0a1b2c3d T1] а"), item(2, "[plan 0a1b2c3d T2] б", "closed"), item(3, "[plan 0a1b2c3d T3] в", "closed", "x"), item(4, "[plan 0a1b2c3d T4] г"), item(5, "[plan 0a1b2c3d] д")] });
+    const pull = url.match(/pulls\/(\d)/)?.[1];
+    if (pull) return Response.json({ head: { sha: `s${pull}`, ref: `codex/${pull}`, repo: { full_name: pull === "4" ? "stranger/fork" : "ALEXANSL/ai-tutor" } } });
+    return Response.json({ commit: { committer: { date: "2026-12-24T10:00:00Z" } } });
+  }) as unknown as typeof fetch;
+  const { planEvidence } = await import("./pr-review");
+  expect(await planEvidence(session, impl)).toEqual([
+    { number: 1, taskId: "T1", branch: "codex/1", committedAt: "2026-12-24T10:00:00Z" },
+    { number: 3, taskId: "T3", branch: "codex/3", committedAt: "2026-12-24T10:00:00Z" },
+  ]);
+});
