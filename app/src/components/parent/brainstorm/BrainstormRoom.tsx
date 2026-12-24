@@ -4,19 +4,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, recordDecisionAction, runBrainstormRoundAction,
+  continueBrainstormAction, deleteBrainstormAction, planDevelopmentAction, finishBrainstormAction, pauseBrainstormAction, recordDecisionAction, runBrainstormRoundAction, seenBrainstormAction,
   type BrainstormResult,
   linkDiscussionAction,
 } from "@/app/actions/brainstorm";
-import { parentButton, parentInput } from "@/app/parent/ui";
+import { parentButton } from "@/app/parent/ui";
 import { Sheet } from "@/components/parent/Sheet";
 import { Composer, Icon, joined } from "@/components/parent/jarvis/Composer";
 import { JarvisFace, type JarvisMood } from "@/components/parent/jarvis/JarvisFace";
 import { useStored } from "@/components/parent/jarvis/useStored";
 import { useDictation, useSpeech } from "@/components/parent/jarvis/useVoice";
-import { AGENTS, AGENT_LABEL, MAX_DECISION_LENGTH, MAX_ROUNDS_PER_CYCLE, clampRounds, currentDecisions, devPlanMarkdown, devPlanPath, displayTitle, exportPath, planAnswer, sessionMarkdown, turnErrorReason, type BrainstormSession } from "@/lib/brainstorm";
+import { AGENTS, AGENT_LABEL, MAX_DECISION_LENGTH, currentDecisions, devPlanMarkdown, devPlanPath, displayTitle, exportPath, planAnswer, roundsLabel, sessionMarkdown, turnErrorReason, type BrainstormSession } from "@/lib/brainstorm";
 import { chatItems, roundPrice, spokenGist, type ChatItem } from "@/lib/jarvis-chat";
 import { CatalogHeader } from "./CatalogHeader";
+import { RoundsPicker } from "../jarvis/RoundsPicker";
 import { PlanBubble } from "./PlanBubble";
 import { MaterialsPanel } from "./RoomMaterials";
 import { COLOR, MessageCard, Rich, SummaryList } from "./RoomMessages";
@@ -91,6 +92,9 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
     return () => { cancelled = true; clearTimeout(timer); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.state, s.round, s.updatedAt, error, tick]);
+
+  // Opened: what stopped while the parent was away no longer waits for him.
+  useEffect(() => { if (s.awaits) void seenBrainstormAction(s.id).catch(() => undefined); }, [s.awaits, s.id, s.updatedAt]);
 
   const goOn = async (text: string) => {
     speech.stop();
@@ -181,16 +185,17 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
         </Bubble>}
 
         {!running && !s.summary && spoke && <Bubble label="Спільної думки ще немає">
-          <p>Напиши, що думаєш ти, або доручи мені.</p>
+          <p>{roundsLabel(s.round)} позаду. Напиши, що думаєш ти, або дозволь обговорювати далі.</p>
+          <div className="mt-3"><RoundsPicker name="rounds-more" legend="Скільки ще раундів" value={rounds} onChange={setRounds} /></div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={secondary} disabled={busy !== null} onClick={() => void goOn("")}>Обговоріть ще</button>
+            <button type="button" className={secondary} disabled={busy !== null} onClick={() => void goOn("")}>Ще {roundsLabel(rounds)}</button>
             <button type="button" className={secondary} disabled={busy !== null} onClick={async () => settled(await act("finish", () => finishBrainstormAction(s.id)))}>{busy === "finish" ? "Підсумовую…" : "Підсумуй"}</button>
           </div>
         </Bubble>}
         {!running && !spoke && s.round > 0 && <button type="button" className={secondary} disabled={busy !== null} onClick={() => void goOn("")}>Спробувати ще раз</button>}
 
         {running && !error && <div className="flex flex-wrap items-center gap-3 px-1 text-[14px] text-p-muted">
-          <p role="status">{AGENTS.map(a => AGENT_LABEL[a]).join(", ")} думають. Раунд {s.round + 1}, до півтори хвилини.</p>
+          <p role="status">{AGENTS.map(a => AGENT_LABEL[a]).join(", ")} думають. Раунд {s.round + 1} із {Math.max(s.pauseAt, s.round + 1)}, до півтори хвилини.{s.goesOn ? " Сторінку можна закрити: закінчу сам і чекатиму на тебе." : ""}</p>
           {!queued && <button type="button" className={secondary} disabled={busy === "pause"} onClick={() => void act("pause", () => pauseBrainstormAction(s.id))}>Пауза</button>}
         </div>}
         {!running && thinking && <p role="status" className="px-1 text-[14px] text-p-muted">Закінчую цей раунд і зупиняюсь.</p>}
@@ -231,9 +236,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
       <Sheet open={sheet === "menu"} title="Розмова" onClose={() => setSheet(null)}>
         <div className="space-y-4">
           <CatalogHeader s={s} onSaved={setS} />
-          <label className="block text-[14px] font-bold">Скільки раундів обговорювати до паузи
-            <input type="number" min={1} max={MAX_ROUNDS_PER_CYCLE} value={rounds} onChange={e => setRounds(clampRounds(e.target.value))} className={`${parentInput} mt-1 block w-24`} />
-          </label>
+          <RoundsPicker name="rounds-menu" value={rounds} onChange={setRounds} />
           <div className="flex flex-wrap gap-2">
             <CopyButton text={() => sessionMarkdown(s)} label="Скопіювати розмову" />
             <button type="button" className={secondary} onClick={() => download(sessionMarkdown(s), exportPath(s))}>Завантажити розмову</button>

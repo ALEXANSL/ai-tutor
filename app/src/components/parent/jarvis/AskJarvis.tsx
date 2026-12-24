@@ -3,22 +3,28 @@ import Link from "next/link";
 import { useActionState, useState, startTransition } from "react";
 import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
 import { Panel } from "@/app/parent/ui";
-import { DEFAULT_ROUNDS } from "@/lib/brainstorm";
+import { DEFAULT_ROUNDS, clampRounds, roundsLabel } from "@/lib/brainstorm";
 import { FRAGMENT_LABEL } from "@/lib/brainstorm-search";
 import { Composer, joined } from "./Composer";
 import { JarvisAvatar } from "./JarvisFace";
+import { RoundsPicker } from "./RoundsPicker";
+import { useStored } from "./useStored";
 import { useDictation } from "./useVoice";
 
+const money = (usd: number) => `$${usd.toFixed(2).replace(".", ",")}`;
 const idle: CreateState = { status: "idle" };
 
 /** The first thing on the parent's home: one field that opens a conversation. */
 export function AskJarvis() {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
   const [text, setText] = useState("");
+  const [stored, setStored] = useStored("jarvis-rounds");
+  const rounds = stored ? clampRounds(stored) : DEFAULT_ROUNDS;
   const voice = useDictation(said => setText(t => joined(t, said)));
   const send = (earlier?: string | null, discuss = false) => {
     const form = new FormData();
     form.set("question", text);
+    form.set("rounds", String(rounds));
     form.set("library", "on");
     // `null`: the parent said it is a separate case. Not chosen yet: Jarvis looks for the earlier discussion himself.
     if (earlier) form.set("from", earlier); else if (earlier === undefined) form.set("recall", "on");
@@ -52,8 +58,9 @@ export function AskJarvis() {
         <button type="button" onClick={() => send(undefined, true)} className="min-h-11 w-full rounded-xl border border-p-line px-4 text-left text-[15px] font-bold">Обговорити це з трьома ШІ</button>
       </section>}
       {state.status === "error" && state.message && <p role="alert" className="mt-2 text-[13px] font-bold text-p-danger">{state.message}</p>}
+      <div className="mt-3"><RoundsPicker value={rounds} onChange={n => setStored(String(n))} /></div>
       <p className="mt-2 text-[13px] text-p-muted">
-        Обговорять Claude, ChatGPT і Gemini: до {DEFAULT_ROUNDS} раундів, приблизно $0,10–0,25 за кожен.{" "}
+        Claude, ChatGPT і Gemini обговорять це й зупиняться, щойно дійдуть згоди або мине {roundsLabel(rounds)}: приблизно до {money(rounds * 0.25)}. Сторінку можна закрити.{" "}
         <Link href="/parent/brainstorm?new=1#new" className="inline-flex min-h-11 items-center font-bold text-p-primary">З файлами або приватно →</Link>
       </p>
     </Panel>

@@ -43,3 +43,12 @@ it("adds results and tasks to recall, on the family's own day", async () => {
   tasks.mockRejectedValue(new Error("db"));
   await expect(waitingForParent("family")).rejects.toThrow("db");
 });
+it("brings back a discussion that stopped while the parent was away", async () => {
+  const talk = { ...row, dev_plan: null, ideas: null, awaits: true, round: 3, verdict: null, updated: "2026-12-24T22:30:00.000Z" };
+  m.reads = { "payload->awaits": { data: [talk], error: null } };
+  expect(await waitingForParent("family")).toEqual([{ key: "r-talk", roomId: "r", room: "Питання", kind: "talk", text: "Питання", since: "2026-12-25", reason: "Обговорили 3 раунди, спільної думки ще немає. Дозволь ще або підсумуй." }]);
+  m.reads = { "payload->awaits": { data: [{ ...talk, verdict: "**Робимо** так" }], error: null } };
+  expect((await waitingForParent("family"))[0]!.reason).toBe("Робимо так");
+  m.reads = { "payload->awaits": { data: [{ ...talk, private: true }], error: null } };
+  expect(await waitingForParent("family")).toEqual([]);
+});

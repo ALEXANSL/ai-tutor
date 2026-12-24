@@ -3,6 +3,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { ensureJobHandlers } from "@/server/jobs/kick";
 import { superviseStudio } from "@/server/studio/supervisor";
 import { superviseNews } from "@/server/news/issue";
+import { superviseDiscussions } from "@/server/brainstorm/away";
 
 /**
  * D-210: the Майстерня supervisor, called every five minutes by Supabase pg_cron (Vercel Hobby allows
@@ -23,5 +24,7 @@ export async function POST(request: Request) {
   // D-237: the weekly AI news issue moves on in the same five-minute pass, after the answer
   // (pg_cron waits only 60 s; the steps use the rest of this invocation's 300 s).
   after(() => superviseNews(started, started + 285_000).then(n => { if (n) console.warn("news supervisor stepped", n); }, error => console.error(`news supervisor deferred: ${(error as Error).message}`)));
+  // JARVIS: discussions with a closed page go on, up to the rounds the parent allowed.
+  after(() => superviseDiscussions(started, started + 285_000).then(n => { if (n) console.warn("discussion rounds", n); }, error => console.error(`discussions deferred: ${(error as Error).message}`)));
   return NextResponse.json(report);
 }

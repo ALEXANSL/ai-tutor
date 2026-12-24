@@ -66,7 +66,7 @@ export function dayLabel(day: string) {
 }
 
 /** `done` asks for nothing: JARVIS accepted it after the check of all three AIs. */
-export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall" | "done"; text: string; reason?: string; since: string; planApproved?: boolean };
+export type WaitingItem = { key: string; roomId: string; room: string; kind: "plan" | "idea" | "result" | "recall" | "done" | "talk"; text: string; reason?: string; since: string; planApproved?: boolean };
 export type WaitingRow = {
   id: string; title: string; archived: boolean;
   /** `why`: what the AIs could not settle without the parent. */

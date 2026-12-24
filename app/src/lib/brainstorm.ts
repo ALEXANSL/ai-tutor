@@ -23,6 +23,11 @@ export const AGENT_LABEL: Record<Agent | "alex" | "summary", string> = {
 
 export const DEFAULT_ROUNDS = 5;
 export const MAX_ROUNDS_PER_CYCLE = 10;
+export const ROUND_CHOICES = [3, 5, 7, 10] as const;
+/** «Ще 3 раунди», «ще 5 раундів». */
+export const roundsLabel = (n: number) => `${n} ${n === 1 ? "раунд" : n < 5 ? "раунди" : "раундів"}`;
+/** A round that was started this many times and never saved is not paid for again. */
+export const MAX_ROUND_TRIES = 2;
 /** A session pauses (Alex decides) when its own spend reaches this cap. */
 export const DEFAULT_COST_CAP_USD = 3;
 /** The earliest round in which agreement counts: round 1 is only opening positions. */
@@ -180,6 +185,12 @@ export interface BrainstormSession {
   note?: string;
   /** A round is in flight until then (two tabs never start the same round). */
   busyUntil?: string;
+  /** Allowed to run on the server while the page is closed, up to `pauseAt`. Missing in discussions older than this rule. */
+  goesOn?: true;
+  /** It stopped while the parent was away; cleared when he opens it. */
+  awaits?: true;
+  /** How many times a round was started; gone once it is saved. */
+  tries?: { round: number; n: number };
   /** D-167: the development plan Claude and Codex agreed on after the discussion. */
   devPlan?: DevPlan;
   /** One answer per plan version, oldest first. */
@@ -228,7 +239,7 @@ export function newSession(id: string, question: string, rounds: number, now: st
   const roundsPerCycle = clampRounds(rounds);
   return {
     id, question: question.trim(), state: "running", round: 0, pauseAt: roundsPerCycle, roundsPerCycle,
-    costCapUsd: DEFAULT_COST_CAP_USD, costUsd: 0, messages: [], topic: guessTopic(question), createdAt: now, updatedAt: now,
+    costCapUsd: DEFAULT_COST_CAP_USD, costUsd: 0, messages: [], goesOn: true, topic: guessTopic(question), createdAt: now, updatedAt: now,
   };
 }
 
@@ -298,7 +309,7 @@ export function afterRound(s: BrainstormSession, round: number, turns: Brainstor
   const messages = [...s.messages, ...turns];
   const costUsd = round6(s.costUsd + cost);
   const failed = turns.filter(t => t.error).length;
-  const base = { ...s, round, messages, costUsd, note: undefined };
+  const base = { ...s, round, messages, costUsd, note: undefined, tries: undefined };
   if (failed === AGENTS.length) return { ...base, state: "paused", note: "Жоден ШІ не відповів у цьому раунді. Спробуй продовжити пізніше." };
   if (reachedConsensus(messages, round)) return { ...base, state: "consensus" };
   const out = agreedWithout(messages, round);
@@ -320,7 +331,7 @@ export function continueWith(s: BrainstormSession, comment: string, rounds: numb
   // A cap that was reached grows by one more cap, so continuing never stops at once.
   const costCapUsd = s.costUsd >= s.costCapUsd ? round6(s.costCapUsd + DEFAULT_COST_CAP_USD) : s.costCapUsd;
   const pastSummaries = s.summary ? [...(s.pastSummaries ?? []), { round: s.round, verdict: s.summary.verdict }] : s.pastSummaries;
-  return { ...s, messages, ...(pastSummaries ? { pastSummaries } : {}), state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
+  return { ...s, messages, ...(pastSummaries ? { pastSummaries } : {}), state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, goesOn: true, awaits: undefined, tries: undefined, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
 }
 
 export function round6(n: number) {
