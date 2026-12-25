@@ -9,6 +9,7 @@ import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
 import { tidyChannel, type TidyReport } from "./channel";
 import { planAuthorDigest } from "./digest";
+import { setUpAdultChannel } from "./adult-channel";
 import { seriesUploadRunning, uploadSeriesVideos } from "./series-upload";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
 
@@ -123,7 +124,12 @@ export async function keepChannelTidy(familyId: string): Promise<ChannelUpkeep |
 /** Daily cron: every family with a connected channel. */
 export async function keepAllChannelsTidy() {
   const { data } = await createServiceClient().from("jobs").select("family_id").eq("type", YOUTUBE_SETTINGS_TYPE).returns<{ family_id: string }[]>();
-  for (const row of data ?? []) await keepChannelTidy(row.family_id);
+  for (const row of data ?? []) {
+    await keepChannelTidy(row.family_id);
+    // D-257: a new version of the adult channel's texts reaches it with no upload waiting and no button
+    // (does nothing while the applied version is current; no adult connection, nothing at all).
+    await setUpAdultChannel(row.family_id).catch(e => console.error(`adult channel setup failed: ${(e as Error).message}`));
+  }
 }
 
 export interface ChannelLessons { onChannel: number; checking: number; held: { id: string; title: string }[]; remarks: { id: string; title: string }[]; passed: number }
