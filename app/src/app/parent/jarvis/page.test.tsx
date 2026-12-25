@@ -7,6 +7,8 @@ import JarvisPage from "./page";
 const guard = vi.hoisted(() => vi.fn());
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: guard }));
 vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: vi.fn() }));
+vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
+vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
 
 it("guards the old URL before redirecting", async () => {
   guard.mockRejectedValueOnce(new Error("denied"));
@@ -61,4 +63,20 @@ it("keeps what was done by itself apart from what waits, and says why it asks", 
   expect(talk).toContain("Поки тебе не було");
   // A plan is answered inside the conversation itself.
   expect(show([{ ...item, kind: "plan" }])).toContain('href="/parent/brainstorm/r1?origin=jarvis"');
+});
+
+it("puts the studios on one board and never reads a failure as calm", () => {
+  const show = (work: React.ComponentProps<typeof JarvisOverview>["work"]) => renderToStaticMarkup(<JarvisOverview rooms={priorities([])} budget={null} waiting={[]} work={work} />);
+  expect(show([])).toContain("Нічого не чекає на тебе");
+  const failed = show(null);
+  expect(failed).toContain("Не вдалося прочитати, що готують майстерні");
+  expect(failed).not.toContain("Нічого не чекає на тебе");
+  const html = show([
+    { key: "a", section: "studio", href: "/parent/studio/a", title: "Дроби", status: "Готово до перегляду", turn: "you" },
+    { key: "b", section: "scenario-studio", href: "/parent/scenario-studio/b", title: "Єгипет", status: "Аналізую тему", turn: "agents" },
+    { key: "c", section: "course-studio", href: "/parent/studio/new?draft=c", title: "Космос", status: "Чернетка, не запущено", turn: "draft" },
+  ]);
+  expect(html).toContain("Чекає на тебе: 1 · у роботі: 1");
+  expect(html).toContain("Глянь у майстернях: 1");
+  expect(html).toContain("Створено, ще не запущено");
 });
