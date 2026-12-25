@@ -33,7 +33,7 @@ export function GrowthCenter({ connections, lastDay, timeZone, news }: { connect
   const change = (patch: Partial<View>) => open({ ...view, ...patch }, true);
   const both = view.kind === "both", dates = view.tab === "overview" || view.tab === "videos";
   const when = (iso: string) => new Intl.DateTimeFormat("uk-UA", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
-  const panel = (kind: Kind) => <ChannelPanel key={kind} kind={kind} connection={connections[kind]} view={view} chosen={chosen} compact={both} when={when} link={patch => link({ ...view, ...patch })} toVideos={link({ ...toChannel(view, kind), tab: "videos" })} change={change} onChanged={refresh} />;
+  const panel = (kind: Kind) => <ChannelPanel key={kind} kind={kind} connection={connections[kind]} view={view} chosen={chosen} lastDay={lastDay} compact={both} when={when} link={patch => link({ ...view, ...patch })} toVideos={link({ ...toChannel(view, kind), tab: "videos" })} change={change} onChanged={refresh} />;
 
   return <div className="grid min-w-0 gap-4">
     <h1 className="text-[24px] font-bold">Аналітика та розвиток</h1>
@@ -50,8 +50,8 @@ export function GrowthCenter({ connections, lastDay, timeZone, news }: { connect
   </div>;
 }
 
-function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toVideos, change, onChanged }: {
-  kind: Kind; connection: ConnectionView | null; view: View; chosen: PeriodChoice; compact: boolean; when: (iso: string) => string;
+function ChannelPanel({ kind, connection, view, chosen, lastDay, compact, when, link, toVideos, change, onChanged }: {
+  kind: Kind; connection: ConnectionView | null; view: View; chosen: PeriodChoice; lastDay: string; compact: boolean; when: (iso: string) => string;
   link: LinkTo; toVideos: ReturnType<LinkTo>; change: (patch: Partial<View>) => void; onChanged: () => void;
 }) {
   const connected = connection?.state === "connected";
@@ -59,8 +59,10 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
   // Opened straight on «Джерела» or «Рішення», the panel asks Google for nothing until the numbers are wanted.
   const [wanted, setWanted] = useState(reads);
   if (!wanted && reads) setWanted(true);
+  // Side by side both channels keep exactly the same dates. One channel shows the newest days Google has.
+  const latest = !compact && view.span !== "own";
   // The key's version is part of the question: numbers read with an erased key are not shown again.
-  const { current, reload } = useOverview(kind, wanted && connected && chosen.ok ? chosen.period : null, connection?.version ?? "");
+  const { current, reload } = useOverview(kind, wanted && connected && chosen.ok ? chosen.period : null, connection?.version ?? "", latest);
   // The video just closed, so that its row in the list gets the focus back once.
   const [closed, setClosed] = useState(view.video);
   if (view.tab === "videos" && view.video && view.video !== closed) setClosed(view.video);
@@ -83,6 +85,7 @@ function ChannelPanel({ kind, connection, view, chosen, compact, when, link, toV
 
   const { meta } = current, { coverage } = meta, data = relinked?.fetchedAt === meta.fetchedAt ? { ...current.data, links: relinked.links } : current.data;
   return <div className="grid min-w-0 gap-4">
+    <p className="text-sm"><b>Дані по {dayName(data.period.to)}.</b>{latest && data.period.to < lastDay && " Новіших днів Google ще не віддав: зазвичай він готує їх два-три дні. У YouTube Studio свіжі перегляди з’являються раніше."}</p>
     {meta.completeness !== "complete" && <Note tone="warn" title={coverage ? "Дані неповні" : "Даних за ці дні ще немає"}>{coverage
       ? `Числа нижче лише за дні, які вже віддав Google: ${dayName(coverage.from)} – ${dayName(coverage.to)}${coverage.missingDays.length ? ` (усередині бракує днів: ${coverage.missingDays.length})` : ""}, тому з попереднім періодом їх не порівнюємо.`
       : "YouTube готує статистику з затримкою до трьох днів. Вибери довший період або зайди пізніше."}</Note>}
