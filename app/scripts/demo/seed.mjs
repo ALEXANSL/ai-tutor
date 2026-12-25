@@ -100,6 +100,14 @@ export async function seed({ secrets }) {
       source: { externalId: `homework:${i + 1}`, kind: "homework", appointmentId: i + 1, subjectExternalId: null, subject, lessonDate: day(-1), dueDate: day(due), topic: "", text, attachments: 0, cancelled: false },
       capturedAt: new Date().toISOString(), syncedAt: new Date().toISOString(), status: "todo", changed: false, subjectId: subjects[code], topicId: null, lessonHref: null, workHref: null,
     } }))), "homework");
+  // Past maths lessons in the diary: the handbook marks passed, current and next topics by them.
+  const pastLessons = [["Відсоткові розрахунки", -10], ["Коло. Довжина кола", -6], ["Круг. Площа круга", -3]];
+  must(await db.from("jobs").insert(pastLessons.map(([topic, shift], i) => ({
+    family_id: family, type: "eschool.entry", status: "done", payload: {
+      version: 1, revision: 1, childId: profile.id, identity: { schoolId: 1, pupilId: 1, classLabel: "6-Демо" },
+      source: { externalId: `lesson:${100 + i}`, kind: "lesson", appointmentId: 100 + i, subjectExternalId: null, subject: "Математика", lessonDate: day(shift), dueDate: null, topic, text: "", attachments: 0, cancelled: false },
+      capturedAt: new Date().toISOString(), syncedAt: new Date().toISOString(), status: "done", changed: false, subjectId: subjects.math, topicId: null, lessonHref: null, workHref: null,
+    } }))), "maths lessons");
 
   // Published narrated presentations with real slides and silent sound.
   if (!must(await db.storage.listBuckets(), "buckets").some((b) => b.id === "audiobooks")) must(await db.storage.createBucket("audiobooks", { public: false }), "audio bucket");

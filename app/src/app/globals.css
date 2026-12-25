@@ -263,6 +263,22 @@ body {
   }
 }
 
+/* D-258: the trainer's one short reward (docs/04: up to 600 ms, no sound). */
+.trainer-pop {
+  animation: trainer-pop 0.45s ease-out;
+}
+@keyframes trainer-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  55% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
