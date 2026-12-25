@@ -15,7 +15,7 @@ const PR_URL = "https://github.com/ALEXANSL/ai-tutor/pull/";
 
 /** Who has which task of the plan. `null` when the log could not be read. */
 export function TaskHandoffs({ sessionId, approved, view, timeZone, started = {}, canStart = false }: {
-  /** Claude Code can be started from here, and what it has already got (by task and version). */
+  /** Claude can be started from here, and what it has already got (by task and version). */
   started?: Record<string, { text: string; url?: string; again: boolean; unsure: boolean }>; canStart?: boolean; sessionId: string; approved: boolean; view: Handoffs | null; timeZone: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -65,9 +65,9 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone, started = {}
             : (!dev || dev.again) && <button type="button" disabled={pending} className={parentButton} onClick={() => start(async () => {
               setMessage(null);
               const r = await startPlanTaskAction(sessionId, { plan: h.plan, task: h.task, version: h.version }).catch(() => ({ status: "error" as const, message: "Зв’язок перервався. Онови сторінку й перевір стан." }));
-              setMessage({ error: r.status === "error", text: r.status === "error" ? r.message : "Передано в Claude Code.", about: `${h.plan}#${h.task}` });
+              setMessage({ error: r.status === "error", text: r.status === "error" ? r.message : "Передано в Claude.", about: `${h.plan}#${h.task}` });
               router.refresh();
-            })}>Запустити в Claude Code</button>}
+            })}>Запустити в Claude</button>}
         </div>)(started[`${h.task}#${h.version}`])}
         {h.pack && <>
           <button type="button" className={canStart ? secondary : parentButton} onClick={() => void copy(h)}>Скопіювати для {OWNER_NAME[h.owner]}</button>
@@ -101,7 +101,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone, started = {}
   return (
     <Panel id="tasks" title="Передача завдань">
       <p className="mb-4 text-[14px] text-p-muted">
-        Кожне завдання має одного виконавця. {canStart ? "Передане завдання можна запустити в Claude Code кнопкою або скопіювати виконавцю." : "Передане завдання чекає, доки ти напишеш Claude чи Codex взяти його або вставиш їм текст завдання."}
+        Кожне завдання має одного виконавця. {canStart ? "Передане завдання можна запустити в Claude кнопкою або скопіювати виконавцю." : "Передане завдання чекає, доки ти напишеш Claude чи Codex взяти його або вставиш їм текст завдання."}
         Якщо для плану ввімкнено автоматичну перевірку PR, вона, як і раніше, витрачає бюджет ШІ.
       </p>
       {view.earlier.length > 0 && <>

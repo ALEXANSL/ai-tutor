@@ -1,34 +1,39 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ mark: vi.fn(), comment: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/brainstorm/pr-review", () => ({ prByMark: m.mark, commentPr: m.comment }));
 import { connected, julesResult, send } from "./dev-agents";
 
-const URL_OK = "https://api.anthropic.com/v1/claude_code/routines/trig_test/fire";
-const on = (url = URL_OK) => { vi.stubEnv("CLAUDE_ROUTINE_URL", url); vi.stubEnv("CLAUDE_ROUTINE_TOKEN", "test-token"); };
+beforeEach(() => { vi.resetAllMocks(); vi.spyOn(console, "error").mockImplementation(() => undefined); });
 afterEach(() => vi.unstubAllEnvs());
 const answers = (status: number, body: unknown = {}) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+const toClaude = () => send("claude", "[jarvis 0000aaaa]", "Таємна назва", "Таємний текст");
 
-it("sends once and returns the link to the work", async () => {
-  on();
-  const f = answers(200, { claude_code_session_url: "https://claude.ai/code/session_1" });
-  expect(await send("claude", "T", "зроби", f)).toEqual({ result: "sent", url: "https://claude.ai/code/session_1" });
-  expect(f).toHaveBeenCalledTimes(1);
-  expect(f).toHaveBeenCalledWith(URL_OK, expect.objectContaining({ body: JSON.stringify({ text: "зроби" }) }));
+it("tells Claude only the number of the order: the repository is public", async () => {
+  m.mark.mockResolvedValue({ number: 5, state: "open" }); m.comment.mockResolvedValue("https://github.com/c");
+  expect(await toClaude()).toEqual({ result: "sent", url: "https://github.com/c" });
+  expect(m.comment.mock.calls[0]![1]).toContain("[jarvis 0000aaaa]");
+  expect(JSON.stringify(m.comment.mock.calls)).not.toMatch(/Таємн/u);
 });
 
-it("never gives the token to another address", async () => {
-  on("https://example.com/v1/claude_code/routines/trig_test/fire");
-  const f = answers(200);
-  expect(connected().claude).toBe(false);
-  expect((await send("claude", "T", "x", f)).result).toBe("failed");
-  expect(f).not.toHaveBeenCalled();
+it("says so when the queue is closed or GitHub is silent", async () => {
+  m.mark.mockResolvedValueOnce({ number: 5, state: "closed" });
+  expect(await toClaude()).toMatchObject({ result: "failed", error: expect.stringContaining("закрита") });
+  m.mark.mockRejectedValueOnce(new Error("timeout"));
+  expect(await toClaude()).toMatchObject({ result: "failed" });
+  expect(m.comment).not.toHaveBeenCalled();
 });
 
-it("tells a refusal from a lost answer", async () => {
-  on();
-  expect(await send("claude", "T", "x", answers(401))).toMatchObject({ result: "failed" });
-  expect(await send("claude", "T", "x", answers(429))).toMatchObject({ result: "failed", error: expect.stringContaining("ліміт") });
-  expect(await send("claude", "T", "x", answers(503))).toEqual({ result: "unsure" });
-  expect(await send("claude", "T", "x", (async () => { throw new Error("timeout"); }) as unknown as typeof fetch)).toEqual({ result: "unsure" });
+it("needs only the GitHub key for Claude", () => {
+  vi.stubEnv("GITHUB_BACKLOG_TOKEN", ""); expect(connected().claude).toBe(false);
+  vi.stubEnv("GITHUB_BACKLOG_TOKEN", "test"); expect(connected().claude).toBe(true);
+});
+
+it("tells a refusal of Jules from a lost answer", async () => {
+  vi.stubEnv("JULES_API_KEY", "test-key");
+  const go = (f: typeof fetch) => send("gemini", "[jarvis 0000aaaa]", "T", "x", f);
+  expect(await go(answers(429))).toMatchObject({ result: "failed", error: expect.stringContaining("ліміт") });
+  expect(await go(answers(503))).toEqual({ result: "unsure" });
 });
 
 it("reads the pull request of Jules only from this repository", async () => {

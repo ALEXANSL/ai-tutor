@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { autoDevAction, devStepAction, refreshDevAction, type DevResult } from "@/app/actions/jarvis-dev";
 import { Panel, parentButton, parentInput } from "@/app/parent/ui";
-import { DEV_AGENT_NAME, MAX_REMARK, ROUTINE_PROMPT, devStatus, orderText, type DevAgent, type DevOrder, type DevState } from "@/lib/jarvis-dev";
+import { DEV_AGENT_NAME, MAX_REMARK, devStatus, orderText, type DevAgent, type DevOrder, type DevState } from "@/lib/jarvis-dev";
 
 const secondary = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
 const lost: DevResult = { status: "error", message: "Зв’язок перервався. Онови сторінку й перевір стан." };
-export type ShownOrder = DevOrder & { now: DevState };
+/** `quiet`: handed over a while ago and nobody has begun. */
+export type ShownOrder = DevOrder & { now: DevState; quiet: boolean };
 
 export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrder[] | null; coders: Record<DevAgent, boolean>; auto: boolean | null; timeZone: string }) {
   const router = useRouter();
@@ -33,11 +34,11 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
     return <li key={o.id} id={`order-${o.id}`} className="scroll-mt-20 space-y-3 border-t border-p-line py-4 first:border-t-0 first:pt-0">
       <div>
         <p className="font-bold wrap-anywhere">{o.title}</p>
-        <p className={`text-[14px] ${turn === "you" ? "font-bold" : "text-p-muted"}`}>{text}</p>
+        <p className={`text-[14px] ${turn === "you" || o.quiet ? "font-bold" : "text-p-muted"}`}>{o.quiet ? "Claude ще не почав: нагадай йому" : text}</p>
         <p className="text-[13px] text-p-muted">{DEV_AGENT_NAME[o.agent]} · {new Date(o.updatedAt).toLocaleString("uk-UA", { timeZone, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}{last?.by === "jarvis" ? " · запустив Джарвіс" : ""}</p>
         {last?.remark && <p className="mt-1 text-[14px] wrap-anywhere">Твоє зауваження: {last.remark}</p>}
         <div className="flex flex-wrap gap-x-4">
-          {last?.url && <a href={last.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">Відкрити роботу ↗</a>}
+          {last?.url && <a href={last.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">{o.agent === "claude" ? "Запис у черзі ↗" : "Відкрити роботу ↗"}</a>}
           {o.pr && <a href={o.pr.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">Зміни на GitHub (PR {o.pr.number}) ↗</a>}
           {o.plan && <Link href={`/parent/brainstorm/${o.plan.room}/memory#tasks`} className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">План →</Link>}
         </div>
@@ -47,6 +48,7 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
         {o.now === "unsure" && <label className="flex min-h-11 items-start gap-2 text-[14px]"><input type="checkbox" className="mt-0.5 size-5 flex-none" checked={sure[o.id] ?? false} onChange={e => setSure(all => ({ ...all, [o.id]: e.target.checked }))} />Я перевірив: {DEV_AGENT_NAME[o.agent]} цього завдання не має.</label>}
         <button type="button" disabled={pending || (o.now === "unsure" && !sure[o.id])} className={parentButton} onClick={() => run(o.id, () => devStepAction(o.id, { kind: "start", ...(o.now === "unsure" ? { sure: true } : {}) }), "Передано.")}>{o.now === "new" ? "Передати в роботу" : "Запустити ще раз"}</button>
       </div>}
+      {o.quiet && coders.claude && <button type="button" disabled={pending} className={parentButton} onClick={() => run(o.id, () => devStepAction(o.id, { kind: "start" }), "Нагадано.")}>Нагадати Claude</button>}
       {!o.plan && o.now === "pr" && coders[o.agent] && <form className="space-y-2" onSubmit={e => { e.preventDefault(); const said = (remarks[o.id] ?? "").trim(); run(o.id, () => devStepAction(o.id, { kind: "remark", text: said }), "Повернуто із зауваженням."); setRemarks(all => ({ ...all, [o.id]: "" })); }}>
         <textarea aria-label={`Зауваження: ${o.title}`} placeholder="Що виправити?" rows={2} maxLength={MAX_REMARK} value={remarks[o.id] ?? ""} onChange={e => setRemarks(all => ({ ...all, [o.id]: e.target.value }))} className={`${parentInput} py-2.5`} />
         <button type="submit" disabled={pending || (remarks[o.id] ?? "").trim().length < 3} className={secondary}>Повернути із зауваженням</button>
@@ -54,7 +56,7 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
       {turn !== "done" && <div className="flex flex-wrap items-center gap-2">
         {!last?.url && <button type="button" className={o.now === "new" && !coders[o.agent] ? parentButton : secondary} onClick={() => void copy(o.id, order, `Скопійовано. Встав у ${DEV_AGENT_NAME[o.agent]}.`)}>Скопіювати текст</button>}
         <details className="w-full"><summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-bold">Прибрати завдання</summary>
-          <p className="mb-2 text-[14px] text-p-muted">Прибирається лише запис. Якщо виконавець уже працює, зупини його у вікні «Відкрити роботу».</p>
+          <p className="mb-2 text-[14px] text-p-muted">Прибирається лише запис. {o.agent === "claude" ? "Якщо Claude уже працює, напиши йому в чаті проєкту, щоб зупинився." : "Якщо виконавець уже працює, зупини його у вікні «Відкрити роботу»."}</p>
           <button type="button" disabled={pending} className={secondary} onClick={() => run(o.id, () => devStepAction(o.id, { kind: "close" }), "Прибрано.")}>Прибрати</button>
         </details>
       </div>}
@@ -72,24 +74,16 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
     </Panel>
     <Panel title="Автоматичний режим">
       {auto === null ? <p role="alert">Не вдалося прочитати налаштування.</p> : <>
-        <p className="mb-3 text-[14px]">{auto ? "Увімкнено." : "Вимкнено: усе запускаєш і випускаєш ти."} В автоматичному режимі Джарвіс сам віддає Claude Code завдання погоджених планів, не більше трьох на добу, і сам випускає зміни, які пройшли перевірки. Для завдань плану потрібне ще й схвалення трьох ШІ, воно платне: ≈ $0,25–0,40 за перевірку.</p>
+        <p className="mb-3 text-[14px]">{auto ? "Увімкнено." : "Вимкнено: усе запускаєш і випускаєш ти."} В автоматичному режимі Джарвіс сам віддає Claude завдання погоджених планів, не більше трьох на добу, і сам випускає зміни, які пройшли перевірки. Для завдань плану потрібне ще й схвалення трьох ШІ, воно платне: ≈ $0,25–0,40 за перевірку.</p>
         <button type="button" disabled={pending || (!auto && !coders.claude)} className={auto ? secondary : parentButton} onClick={() => run("auto", () => autoDevAction(!auto), auto ? "Вимкнено." : "Увімкнено.")}>{auto ? "Вимкнути" : "Увімкнути"}</button>
-        {!auto && !coders.claude && <p className="mt-2 text-[14px] text-p-muted">Спершу підключи Claude Code.</p>}
+        {!auto && !coders.claude && <p className="mt-2 text-[14px] text-p-muted">Потрібен доступ до GitHub.</p>}
       </>}
       {note("auto")}
     </Panel>
     <Panel id="connect" title="Підключення">
       <ul className="space-y-4 text-[15px]">
-        <li><b>Claude Code: {coders.claude ? "підключено ✓" : "не підключено"}</b>
-          <details open={!coders.claude}><summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-bold text-p-primary">Як підключити (5 хвилин)</summary>
-            <ol className="list-decimal space-y-2 pl-5">
-              <li>Скопіюй інструкцію для виконавця: <button type="button" className={`${secondary} mt-1`} onClick={() => void copy("connect", ROUTINE_PROMPT, "Інструкцію скопійовано.")}>Скопіювати інструкцію</button></li>
-              <li>Відкрий <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer" className="font-bold text-p-primary">claude.ai/code/routines ↗</a> і створи нове завдання. Назва: «Джарвіс». Встав інструкцію.</li>
-              <li>Тригер: <b>API</b>. Репозиторій: <b>ai-tutor</b>. У Connectors прибери все зайве: Gmail, Drive та інше виконавцю не потрібні.</li>
-              <li>Натисни Create. З’явиться токен, його показують один раз: скопіюй його та адресу (URL).</li>
-              <li>У <a href="https://vercel.com/dashboard" target="_blank" rel="noreferrer" className="font-bold text-p-primary">Vercel ↗</a> відкрий проєкт <b>ai-tutor-8zmb</b>, Settings, Environment Variables. Додай <code>CLAUDE_ROUTINE_URL</code> (адреса) і <code>CLAUDE_ROUTINE_TOKEN</code> (токен), лише для Production.</li>
-              <li>Напиши Claude в чаті «додав», щоб він перезібрав застосунок. Сам токен у чат не надсилай.</li>
-            </ol></details></li>
+        <li><b>Claude: {coders.claude ? "працює через GitHub ✓" : "немає доступу до GitHub"}</b>
+          <p className="text-[14px] text-p-muted">{coders.claude ? "Нічого встановлювати чи вводити не треба. Джарвіс пише номер завдання в чергу на GitHub, Claude бере його й відкриває PR. Текст завдання на GitHub не потрапляє. Якщо ліміт підписки вичерпано, завдання зачекає." : "Поки що скопіюй текст завдання й надішли його Claude в чаті проєкту."}</p></li>
         <li><b>Gemini через Google Jules: {coders.gemini ? "підключено ✓" : "не підключено"}</b>
           <details><summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-bold text-p-primary">Як підключити (необов’язково)</summary>
             <ol className="list-decimal space-y-2 pl-5">
@@ -99,7 +93,6 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
             </ol></details></li>
         <li><b>Codex: лише через копіювання</b><p className="text-[14px] text-p-muted">Запускати його із застосунку поки не можна. Результат Джарвіс знайде на GitHub сам.</p></li>
       </ul>
-      {note("connect")}
     </Panel>
   </>;
 }

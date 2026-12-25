@@ -91,9 +91,7 @@ export function getServerSecret(
     // D-177: fine-grained GitHub token (Contents: write, this repo only) to publish task backlogs
     // (tasks only, never brainstorm records) to docs/backlog/.
     | "GITHUB_BACKLOG_TOKEN"
-    // JARVIS starts coding AIs: the parent's own Claude Code task (address + its token) and Google Jules.
-    | "CLAUDE_ROUTINE_URL"
-    | "CLAUDE_ROUTINE_TOKEN"
+    // JARVIS starts Google Jules. Claude needs no key of its own: orders reach it through GitHub.
     | "JULES_API_KEY"
 ): string | null {
   return process.env[name]?.trim() || null;

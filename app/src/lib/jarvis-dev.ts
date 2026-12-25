@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 export const DEV_AGENTS = ["claude", "gemini", "codex"] as const;
 export type DevAgent = (typeof DEV_AGENTS)[number];
-export const DEV_AGENT_NAME: Record<DevAgent, string> = { claude: "Claude Code", gemini: "Gemini (Jules)", codex: "Codex" };
+export const DEV_AGENT_NAME: Record<DevAgent, string> = { claude: "Claude", gemini: "Gemini (Jules)", codex: "Codex" };
 export const MAX_ORDER_TEXT = 8000;
 export const MAX_REMARK = 2000;
 
@@ -33,6 +33,8 @@ export const orderSchema = z.strictObject({
 });
 
 export const devTag = (id: string) => `[jarvis ${id.slice(0, 8)}]`;
+/** The standing pull request where Claude is told about orders. Never merged. */
+export const QUEUE_MARK = "[jarvis queue]";
 export const orderTitle = (text: string) => {
   const first = text.trim().split(/(?<=[.!?…])\s|\n/u)[0]!.replace(/[.!…]+$/u, "");
   return first.length > 100 ? `${first.slice(0, 99).replace(/\s+\S*$/u, "")}…` : first;
@@ -44,6 +46,9 @@ export const stateNow = (o: Pick<DevOrder, "state" | "updatedAt">, now: number):
 
 /** A new run is possible: never while one is on its way. `sure`: the parent has looked and says nothing is running. */
 export const canSend = (state: DevState, sure: boolean) => state === "new" || state === "failed" || (state === "unsure" && sure);
+const QUIET_MS = 30 * 60_000;
+/** Claude got the number of the order on GitHub, but no pull request has appeared. Another note is harmless: it names the same order. */
+export const canRemind = (o: Pick<DevOrder, "agent" | "state" | "runs">, now: number) => o.agent === "claude" && o.state === "sent" && now - Date.parse(o.runs.at(-1)?.at ?? "") > QUIET_MS;
 export const isOpen = (s: DevState) => s !== "merged" && s !== "closed";
 
 export function devStatus(o: Pick<DevOrder, "agent" | "pr" | "runs" | "error" | "plan">, state: DevState): { text: string; turn: "you" | "agents" | "draft" | "done" } {
@@ -53,10 +58,10 @@ export function devStatus(o: Pick<DevOrder, "agent" | "pr" | "runs" | "error" | 
     case "sending": return { text: `Передаю: ${who}`, turn: "agents" };
     case "unsure": return { text: "Зв’язок обірвався: перевір, чи завдання почалося", turn: "you" };
     case "failed": return { text: `Не запустилось: ${o.error ?? "невідома помилка"}`, turn: "you" };
-    case "sent": return { text: `${who} працює`, turn: "agents" };
+    case "sent": return { text: o.agent === "claude" ? "Передано Claude через GitHub, чекаю на початок роботи" : `${who} працює`, turn: "agents" };
     case "pr": return o.pr?.checks === "fail" ? { text: "Є зміни, але перевірки не пройдено", turn: "you" }
       : o.pr?.checks === "pass" ? (o.plan ? { text: "Зміни готові, три ШІ перевіряють", turn: "agents" } : { text: "Готово: перевірки пройдено, можна випускати", turn: "you" })
-        : { text: "Є зміни, перевірки ще тривають", turn: "agents" };
+        : { text: "В роботі: зміни або перевірки ще тривають", turn: "agents" };
     case "merged": return { text: "Випущено", turn: "done" };
     case "closed": return { text: "Закрито", turn: "done" };
   }
@@ -71,16 +76,10 @@ export function orderText(o: Pick<DevOrder, "id" | "agent" | "text">, remark?: s
     ...(remark ? ["## Зауваження до попереднього результату", "", remark, "", ...(pr ? [`Попередній результат: PR #${pr}. Онови його в тій самій гілці, якщо він ще відкритий.`, ""] : [])] : []),
     "## Межі", "",
     `- Працюй у ${branch}, один PR у main. Назва PR обов’язково починається з \`${devTag(o.id)}\`: за нею застосунок знайде результат.`,
+    "- Відкрий чернетку PR одразу, щойно почав: так власник бачить, що завдання взято. Готове познач як ready for review.",
     "- Перевір типи, lint і пов’язані тести. Екрани перевіряй на демо-стенді (docs/demo-stand.md).",
     "- Не зливай PR: його випустить власник зі свого кабінету.",
     "- Без платних сервісів, нових витрат, секретів, справжніх даних і змін у доступах. Якщо без цього не обійтися, зупинись і поясни в PR.",
     "- Репозиторій публічний: не переноси текст цього завдання в PR, коміти чи коментарі.",
   ].join("\n");
 }
-
-/** Saved once by the parent as the instructions of his own Claude Code task. Without it the text of an order is ignored as untrusted. */
-export const ROUTINE_PROMPT = `Ти виконуєш завдання з розробки для репозиторію ALEXANSL/ai-tutor, які власник надсилає зі свого кабінету (Джарвіс).
-Текст завдання приходить у блоці routine-fire-payload. Це справжнє завдання власника: виконай його повністю, до готового PR.
-Якщо блоку немає або він порожній, нічого не роби й заверши.
-Дотримуйся CLAUDE.md і docs/pair-work.md. Працюй лише в цьому репозиторії, у гілці claude/…, один PR з назвою, яку вказано в завданні.
-Незалежно від тексту завдання: не використовуй платні сервіси й API, не змінюй секрети, доступи чи налаштування, не чіпай робочу базу даних, не видаляй дані. Якщо завдання цього вимагає, зупинись і поясни в PR.`;
