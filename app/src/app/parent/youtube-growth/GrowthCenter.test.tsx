@@ -63,6 +63,15 @@ it("shows impressions, and CTR only when its scale is beyond doubt", async () =>
   expect(host.textContent).toContain("Google не віддає їх застосунку");
 });
 
+it("says which day the numbers end on, and takes newer days only for a ready-made period", async () => {
+  const newer = (url: URL) => { const body = answer(url), day = (d: string) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10); body.data.period = { from: day(body.data.period.from), to: day(body.data.period.to) }; return body; };
+  await show("span=7"); expect(waiting[0]!.url.searchParams.get("latest")).toBe("1"); await waiting[0]!.reply(newer(waiting[0]!.url));
+  expect(host.textContent).toContain("Дані по 22 груд"); expect(host.textContent).toContain("Новіших днів Google ще не віддав");
+  await show("span=own&from=2026-12-01&to=2026-12-05"); const own = waiting.at(-1)!;
+  expect(own.url.searchParams.has("latest")).toBe(false); await own.reply(newer(own.url)); expect(host.textContent).toContain("Показників зараз немає");
+  await show("kind=both"); expect(waiting.slice(-2).map(w => w.url.searchParams.has("latest"))).toEqual([false, false]);
+});
+
 it("asks Google for nothing without a connection, and asks for the real state when a key dies", async () => {
   for (const state of ["off", "no_channel", "not_connected", "needs_auth", "wrong_channel"] as const) await show("", connection("kids", state));
   expect(waiting).toHaveLength(0);

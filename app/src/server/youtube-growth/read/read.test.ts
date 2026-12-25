@@ -68,6 +68,20 @@ describe("overview", () => {
     expect(states(data)).toEqual({ summary: "ok", previous: "ok", days: "ok", videos: "ok", traffic: "ok", reach: "ok" });
     expect(analytics()[0]!.searchParams.get("startDate")).toBe(addDays(long.from, -90));
   });
+  it("moves a ready-made period on to the newest day Google has, and never exact dates", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-10T20:00:00Z"), toFake: ["Date"] });
+    try {
+      const read = async (lastDay: string, latest = "&latest=1") => { google.lastDay = lastDay; asked = []; return (await (await get("kids", `from=2026-12-01&to=2026-12-07${latest}`)).json()) as { data: Overview; meta: { completeness: string } }; };
+      const newer = await read("2026-12-08");
+      expect(newer.data.period).toEqual({ from: "2026-12-02", to: "2026-12-08" }); expect(newer.meta.completeness).toBe("complete");
+      expect(newer.data.sections.previous).toMatchObject({ report: { requested: { from: "2026-11-25", to: "2026-12-01" } } });
+      expect(analytics()).toHaveLength(6); expect(analytics()[0]!.searchParams.get("endDate")).toBe("2026-12-09");
+      expect(analytics()[1]!.searchParams.get("endDate")).toBe("2026-12-08");
+      expect((await read("2026-12-31")).data.period.to).toBe("2026-12-09");
+      const late = await read("2026-12-05"); expect(late.data.period).toEqual(period); expect(late.meta.completeness).toBe("partial");
+      expect((await read("2026-12-31", "")).data.period).toEqual(period); expect(analytics()[0]!.searchParams.get("endDate")).toBe("2026-12-07");
+    } finally { vi.useRealTimers(); }
+  });
   it("marks late days as missing and the totals as partial (Q09)", async () => {
     google.lastDay = "2026-12-05";
     const { data, meta } = await readOverview("F1", "kids", period, fetchImpl);
