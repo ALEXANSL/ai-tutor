@@ -19,11 +19,15 @@ export interface DashboardItem {
   progress?: DashboardProgress;
   /** D-204: a stopped item whose lesson already exists again (being prepared, ready or published). */
   duplicate?: boolean;
+  /** A project of several lessons. */
+  course?: boolean;
   /** D-210: why it stopped and whether the supervisor will continue it by itself. */
   note?: string;
 }
 export interface StudioDashboard {
   working: DashboardItem[]; ready: DashboardItem[]; attention: DashboardItem[];
+  /** D-204: stopped copies of lessons that exist again; nothing depends on them. */
+  leftovers: DashboardItem[];
   /** D-225: courses whose modules the parent stopped — one card per course, not one per module. */
   paused: DashboardItem[];
   /** Lessons and presentations the child already sees. */
@@ -53,6 +57,13 @@ function projectProgress(row: DashboardProjectRow): DashboardProgress {
   return { steps, active, detail, count: lessons > 1 ? { done: lesson - 1, total: lessons, label: "Уроків курсу готово" } : undefined };
 }
 
+/** Reasons a stopped lesson cannot get past without the parent: money, keys, its own budget. */
+const PERSON = new Set(["STUDIO-AI-FUNDS", "STUDIO-BUDGET", "STUDIO-CONFIG", "STUDIO-AI-AUTH", "STUDIO-CAP", "STUDIO-CONTEXT", "STUDIO-AI-REQUEST-SCHEMA"]);
+const MONEY = /кошт|баланс|поповн|quota|ліміт/iu;
+/** The supervisor waits at most two hours before its next restart; a stop older than that was given up. */
+const SELF_REPAIR = 130 * 60_000;
+const repairing = (updatedAt: string, now: number) => now - Date.parse(updatedAt) < SELF_REPAIR;
+
 const short = (text: string) => text.length > 260 ? `${text.slice(0, 257).trimEnd()}…` : text;
 /** D-210: the card says what stopped it and what happens next, in the parent's words. */
 export function stopNote(row: Pick<DashboardProjectRow, "error" | "code" | "recoveries">): string {
@@ -73,10 +84,10 @@ export const deckOnYouTube = (row: Pick<DashboardDeckRow, "youtube" | "youtubeVi
 const modulesWord = (count: number) => count % 10 === 1 && count % 100 !== 11 ? "модуль" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "модулі" : "модулів";
 function deckNote(error: string | null | undefined): string {
   if (/^Підготовку зупинено/u.test(error ?? "")) return "Зупинено тобою. Відкрий і натисни «Продовжити», коли будеш готовий.";
-  return /кошт|баланс|поповн|quota|ліміт/iu.test(error ?? "") ? short(error!) : "Наглядач перезапустить презентацію автоматично (до 3 разів).";
+  return MONEY.test(error ?? "") ? short(error!) : "Наглядач перезапустить презентацію автоматично (до 3 разів).";
 }
 export function studioDashboard(projects: readonly DashboardProjectRow[], decks: readonly DashboardDeckRow[], subjects: ReadonlyMap<string, string>,
-  deckProgress: ReadonlyMap<string, DeckProgressView> = new Map(), deckCourses: ReadonlyMap<string, DeckCourseLink> = new Map()): StudioDashboard {
+  deckProgress: ReadonlyMap<string, DeckProgressView> = new Map(), deckCourses: ReadonlyMap<string, DeckCourseLink> = new Map(), now = Date.now()): StudioDashboard {
   const subjectOf = (id: string | null, fallback?: string | null) => (id ? subjects.get(id) : undefined) ?? fallback ?? "Окремий урок";
   const working: DashboardItem[] = [], ready: DashboardItem[] = [], attention: DashboardItem[] = [];
   const paused = new Map<string, DashboardItem & { count: number }>();
@@ -87,8 +98,10 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   for (const row of projects) {
     const state = row.state as StudioState;
     const base = { id: row.id, kind: "lesson" as const, title: (row.title || row.requestTitle || "Урок без назви").trim(), subject: subjectOf(row.subjectId, row.subjectName),
-      href: `/parent/studio/${row.id}`, status: studioStateLabels[state] ?? "Невідомий стан", updatedAt: row.updated_at };
+      href: `/parent/studio/${row.id}`, status: studioStateLabels[state] ?? "Невідомий стан", updatedAt: row.updated_at, ...(num(row.lessonCount) > 1 ? { course: true } : {}) };
     if (ACTIVE.has(row.state)) working.push({ ...base, progress: projectProgress(row) });
+    // Alex 2026-12-25 «я сам нічого не роблю»: what the supervisor restarts by itself is not his job.
+    else if (row.state === "failed" && !PERSON.has(row.code ?? "") && num(row.recoveries ?? null) < 4 && repairing(row.updated_at, now)) working.push({ ...base, status: "Агенти самі усувають збій", note: stopNote(row) });
     else if (ATTENTION.has(row.state)) attention.push(row.state === "failed" ? { ...base, note: stopNote(row) } : base);
     // A presentation-only project hands over to its presentation: the presentation row shows it from here.
     // D-217: a course waits after its plan for the parent to review it and add screenshots.
@@ -110,6 +123,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
       paused.set(course.projectId, group);
     }
     else if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
+    else if (row.state === "error" && !parentStoppedDeck(row) && !MONEY.test(row.error ?? "") && repairing(row.updated_at, now)) working.push({ ...base, status: "Агенти самі усувають збій", note: deckNote(row.error) });
     else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась", note: deckNote(row.error) });
     // Alex 2026-12-19: «якщо курс уже на ютюб, то чому відео там?» — a video on the channel is done.
     else if (row.state === "ready" && deckOnYouTube(row)) { onYouTube += 1; if (yes(row.published)) published += 1; liveTitles.push(base); }
@@ -135,5 +149,5 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
   const marked = attention.map(item => alive.has(key(item.subject, item.title)) ? { ...item, duplicate: true } : item);
   const pausedItems = [...paused.values()].map(({ count, ...item }) => ({ ...item, status: `${count} ${modulesWord(count)} на паузі`,
     note: "Ти зупинив ці модулі. Відкрий курс і натисни «Продовжити модулі», коли будеш готовий." }));
-  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.sort(newest), paused: pausedItems.sort(newest), published, onYouTube };
+  return { working: working.sort(newest), ready: ready.sort(newest), attention: marked.filter(item => !item.duplicate).sort(newest), leftovers: marked.filter(item => item.duplicate).sort(newest), paused: pausedItems.sort(newest), published, onYouTube };
 }

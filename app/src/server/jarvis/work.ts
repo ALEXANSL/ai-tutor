@@ -1,5 +1,6 @@
 import "server-only";
-import { studioActive, studioStateLabels, type StudioState } from "@/lib/studio";
+import type { DashboardItem, StudioDashboard } from "@/lib/studio-dashboard";
+import { withReturnTo } from "@/lib/return-to";
 import { scenarioWorkActive, type ScenarioBrief, type ScenarioWork } from "@/lib/scenario-studio";
 import { forFamily } from "@/server/db/family-scope";
 import { devStatus, stateNow } from "@/lib/jarvis-dev";
@@ -9,15 +10,19 @@ import { listOrders } from "./dev";
 
 /** `you`: the next step is the parent's; `draft`: created, not started, costs nothing yet. */
 export type WorkItem = { key: string; section: "studio" | "course-studio" | "scenario-studio" | "dev"; href: string; title: string; status: string; turn: "you" | "agents" | "draft" };
-type StudioItem = { id: string; title: string; state: StudioState; lessonCount: number };
 type DraftRow = { id: string; title: string | null; count: string | null; adult: string | null };
 type SeriesRow = { id: string; title: string | null; brief: ScenarioBrief | null; work: ScenarioWork | null; first: string | null };
 
 const FRESH_DAYS = 30;
 const TURN = { you: 0, agents: 1, draft: 2 } as const;
-/** A course stops after its plan until the parent agrees; a single lesson goes on by itself. */
-export const studioTurn = (p: Pick<StudioItem, "state" | "lessonCount">): "you" | "agents" | null =>
-  p.state === "ready" || p.state === "needs_changes" || (p.state === "plan_ready" && p.lessonCount > 1) ? "you" : studioActive(p.state) ? "agents" : null;
+/** The Майстерня's own overview decides what is whose, so both screens always agree. A project's state alone
+ * is not enough: one handed over to its presentation stays `ready` for good, also after it is published. */
+export const studioItems = (d: Pick<StudioDashboard, "attention" | "ready" | "working">): WorkItem[] => {
+  const item = (turn: "you" | "agents") => (p: DashboardItem): WorkItem => ({
+    key: p.id, section: p.course || p.kind === "course" ? "course-studio" : "studio", href: withReturnTo(p.href, "/parent"), title: p.title, status: p.status, turn,
+  });
+  return [...[...d.attention.map(p => ({ ...p, status: p.note ?? p.status })), ...d.ready].map(item("you")), ...d.working.map(item("agents"))];
+};
 
 export function seriesItem(r: SeriesRow): WorkItem | null {
   const item = { key: r.id, section: "scenario-studio" as const, href: `/parent/scenario-studio/${r.id}`, title: r.title || "Серія без назви" };
@@ -27,7 +32,7 @@ export function seriesItem(r: SeriesRow): WorkItem | null {
 }
 
 /** What every studio is doing now, in one list. Read-only: never wakes or starts anything. */
-export async function studioWork(familyId: string, studio: readonly StudioItem[]): Promise<WorkItem[]> {
+export async function studioWork(familyId: string, studio: readonly WorkItem[]): Promise<WorkItem[]> {
   const scope = forFamily(familyId), since = new Date(Date.now() - FRESH_DAYS * 86400_000).toISOString();
   const [drafts, series, orders] = await Promise.all([
     scope.select("jobs", "id,title:payload->values->>title,count:payload->values->>lessonCount,adult:payload->values->>audience").eq("type", STUDIO_FORM_DRAFT).eq("status", "done")
@@ -39,10 +44,7 @@ export async function studioWork(familyId: string, studio: readonly StudioItem[]
   if (drafts.error || series.error) throw new Error("Не вдалося прочитати стан майстерень.");
   const section = (count: number, adult = false) => count > 1 || adult ? "course-studio" as const : "studio" as const;
   return [
-    ...studio.flatMap((p): WorkItem[] => {
-      const turn = studioTurn(p);
-      return turn ? [{ key: p.id, section: section(p.lessonCount), href: `/parent/studio/${p.id}?from=%2Fparent`, title: p.title, status: p.state === "plan_ready" ? "План готовий, чекає на твоє «так»" : studioStateLabels[p.state], turn }] : [];
-    }),
+    ...studio,
     ...orders.flatMap((o): WorkItem[] => {
       const { text, turn } = devStatus(o, stateNow(o, Date.now()));
       return turn === "done" ? [] : [{ key: o.id, section: "dev", href: `/parent/jarvis/dev#order-${o.id}`, title: o.title, status: text, turn }];

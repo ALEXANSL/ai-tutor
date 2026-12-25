@@ -11,14 +11,14 @@ import { listSchoolEntries } from "@/server/eschool/store";
 import { getBudget } from "@/server/ai/store";
 import { overviewRooms } from "@/server/jarvis/rooms";
 import { waitingForParent } from "@/server/jarvis/waiting";
-import { studioTurn, studioWork } from "@/server/jarvis/work";
+import { studioItems, studioWork } from "@/server/jarvis/work";
 import { listSubjects } from "@/server/books/queries";
 import { connected } from "@/server/jarvis/dev-agents";
 import { priorities } from "@/lib/jarvis";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
 import { homeworkSummary } from "@/lib/homework-summary";
-import { studioCatalog } from "@/server/studio/catalog";
+import { readStudioDashboard } from "@/server/studio/dashboard";
 import { NEEDS_DECISION_FILTER } from "@/lib/notification-priority";
 import { parentNav, sortedNav, type NavItem } from "@/core/registries/navigation";
 import { registerAll } from "@/modules";
@@ -41,22 +41,20 @@ export default async function ParentDashboard() {
     voiceActor(familyId).then(({ child }) => listSchoolEntries(familyId, child.id)).then(r => homeworkSummary(r.entries)).catch(() => null),
     getBudget(familyId).catch(() => null),
     overviewRooms(familyId).then(priorities).catch(() => null),
-    studioCatalog(familyId, { q: "", subject: "", page: 0 }).catch(() => null),
+    readStudioDashboard(familyId, { progress: false }).catch(() => null),
     waitingForParent(familyId).catch(() => null),
     listSubjects(familyId).catch(() => []),
   ]);
   // Read-only: the overview never wakes or resumes Studio work.
-  const studioItems = (studio?.items ?? []).flatMap(({ versions }) =>
-    versions.find(item => studioTurn(item) === "you") ?? versions.find(item => studioTurn(item) === "agents") ?? []);
-  const working = studioItems.filter(item => studioTurn(item) === "agents");
-  const review = studioItems.filter(item => studioTurn(item) === "you");
-  const work = studio ? await studioWork(familyId, studioItems).catch(() => null) : null;
+  const items = studio ? studioItems(studio) : [];
+  const review = items.filter(item => item.turn === "you").length;
+  const work = studio ? await studioWork(familyId, items).catch(() => null) : null;
   const t = uk.parent.dashboard;
 
   // Section cards: every menu section except the overview itself, plus notifications first.
   const nav = sortedNav(parentNav.list()).filter((item): item is NavItem & { href: string } => !!item.href && item.key !== "dashboard");
   const liveLine: Record<string, string | undefined> = {
-    studio: studio ? `Готуються: ${working.length} · Чекають перегляду: ${review.length}` : undefined,
+    studio: studio ? `Готуються: ${items.length - review} · Чекають на тебе: ${review}` : undefined,
     school: homework ? `ДЗ на сьогодні: ${homework.today} · Незабаром: ${homework.soon}${homework.overdue > 0 ? ` · Прострочені: ${homework.overdue}` : ""}` : "Щоденник ще не підключено",
   };
   const sections: SectionCard[] = [
@@ -68,8 +66,8 @@ export default async function ParentDashboard() {
       icon: item.icon,
       color: item.color ?? "#6B7280",
       line: liveLine[item.key] ?? item.hint ?? "",
-      count: item.key === "studio" ? review.length : 0,
-      countLabel: "Чекають перегляду",
+      count: item.key === "studio" ? review : 0,
+      countLabel: "Чекають на тебе",
     })),
   ];
 
