@@ -26,8 +26,8 @@ it("marks a stopped lesson whose topic was made again as a duplicate (D-204)", (
   const view = studioDashboard([
     project("old", { state: "failed", title: "Дроби: додавання" }), project("new", { state: "ready", title: "Дроби — додавання" }), project("lone", { state: "paused", title: "Вулкани" }),
   ], [deck("d1", { state: "error", title: "Греція" }), deck("d2", { state: "ready", published: "true", title: "Греція" })], new Map([["m", "Математика"]]));
-  expect(view.attention.find(item => item.id === "old")?.duplicate).toBe(true);
-  expect(view.attention.find(item => item.id === "d1")?.duplicate).toBe(true);
+  expect(view.leftovers.map(item => item.id).sort()).toEqual(["d1", "old"]);
+  expect(view.attention.map(item => item.id)).toEqual(["lone"]);
   expect(view.attention.find(item => item.id === "lone")?.duplicate).toBeUndefined();
 });
 it("D-210: a stopped card says why and whether the supervisor continues by itself", async () => {
@@ -68,4 +68,15 @@ it("D-241: lessons and course modules on YouTube are done; adult modules not yet
   expect(view.working.find(item => item.id === "e3")?.status).toBe("Викладається на YouTube");
   expect(view.onYouTube).toBe(3);
   expect(view.published).toBe(1);
+});
+
+it("shows only what cannot go on without the parent as needing attention", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z"), old = "2026-12-12T06:00:00Z";
+  const view = studioDashboard([
+    project("self", { state: "failed", code: "STUDIO-PROCESSING", recoveries: 1 }), project("money", { state: "failed", code: "STUDIO-AI-FUNDS", error: "" }),
+    project("tired", { state: "failed", recoveries: 4 }), project("left", { state: "failed", updated_at: old }),
+  ], [deck("again", { state: "error", error: "Таймаут" }), deck("quota", { state: "error", error: "Закінчились кошти" }), deck("stuck", { state: "error", error: "Таймаут", updated_at: old })],
+  new Map(), new Map(), new Map(), now);
+  expect(view.working.map(item => item.id).sort()).toEqual(["again", "self"]);
+  expect(view.attention.map(item => item.id).sort()).toEqual(["left", "money", "quota", "stuck", "tired"]);
 });

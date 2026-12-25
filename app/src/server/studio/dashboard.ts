@@ -18,7 +18,7 @@ const deckColumns = "id,updated_at,title:deck_card->>title,subjectId:deck_card->
   + "youtube:deck_card->youtube->>state,youtubeVideo:deck_card->youtube->>videoId";
 
 /** D-189: «Огляд» of the Майстерня — what is being prepared, what is ready, what needs the parent. */
-export async function readStudioDashboard(familyId: string): Promise<StudioDashboard> {
+export async function readStudioDashboard(familyId: string, { progress: withProgress = true } = {}): Promise<StudioDashboard> {
   const scope = forFamily(familyId);
   const [projects, decks, subjects] = await Promise.all([
     scope.select("jobs", projectColumns).eq("type", STUDIO_PROJECT).eq("payload->>version", "1").order("updated_at", { ascending: false }).limit(READ).returns<(DashboardProjectRow & { audience: string | null })[]>(),
@@ -27,7 +27,7 @@ export async function readStudioDashboard(familyId: string): Promise<StudioDashb
   ]);
   if (projects.error || decks.error) throw new Error("Не вдалося завантажити огляд Майстерні.");
   const deckRows = (decks.data ?? []).filter(row => !row.digest);
-  const working = deckRows.filter(row => row.state === "processing" || (row.state === "ready" && row.video === "pending")).slice(0, PROGRESS_READS);
+  const working = !withProgress ? [] : deckRows.filter(row => row.state === "processing" || (row.state === "ready" && row.video === "pending")).slice(0, PROGRESS_READS);
   const progress = new Map((await Promise.all(working.map(async row => {
     const deck = await getDeck(familyId, row.id).catch(() => undefined);
     return deck ? [row.id, deckProgressView(deck)] as const : null;
