@@ -6,6 +6,7 @@ import { importedLessonHref } from "@/lib/imported-lesson-link";
 import { SubjectVideoLessons } from "@/components/child/SubjectVideoLessons";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { MathToolCards } from "@/components/child/MathToolCards";
 import { LastLessonHighlight } from "@/components/child/LastLessonHighlight";
 import { LessonCard, type LessonFormat } from "@/components/child/LessonCard";
 import { publishedDeckCovers } from "@/server/decks/covers";
@@ -94,6 +95,7 @@ export default async function ChildSubjectPage({ params, searchParams }: { param
         <h1 className="text-2xl font-extrabold leading-tight">{subject.name}</h1>
       </header>
       {focus && <div className="mb-5 rounded-2xl border border-primary bg-surface p-4 text-sm"><p className="font-bold">Зі шкільного щоденника{focus.title ? `: ${focus.title}` : ""}</p><p className="mt-1 text-muted">{focusedTopics.length ? (focusedTopics.length > 1 ? "Тему покривають кілька уроків. Обери матеріал нижче." : (focus.topicId ? "Потрібну тему виділено в списку нижче." : "Є схожий урок за змістом. Перевір, чи він покриває потрібну частину теми.")) : (focus.context && focus.context.state !== "pending" ? "Поки потрібне уточнення відповідності теми готовим урокам за змістом." : "Перевіряємо відповідність теми готовим урокам за змістом.")}</p>{focusedTopics.length > 0 && focus.context?.reason && <p className="mt-1 text-muted">Збіг за змістом: {focus.context.reason}</p>}{!focusedTopics.length && <SchoolContextSearch entryId={focus.entryId} subjectId={subject.id} initial={focus.context} />}{focusedTopics.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{focusedTopics.map(topic => <Link key={topic.id} href={topicHref(topic)} className="inline-flex min-h-12 max-w-full items-center rounded-2xl bg-primary px-4 py-2 font-bold text-white">Відкрити знайдений урок: {topic.title}</Link>)}</div>}<Link href="/school" className="mt-2 ml-3 inline-flex min-h-11 items-center font-bold underline">← До щоденника</Link></div>}
+      {subject.kind === "school_subject" && brand.icon === "math" && <MathToolCards />}
       {hasMathCourseV2 && <MathCourseV2Search subjectId={subject.id} textbook={textbook} />}
       {hasLiteratureV2 && <LiteratureV2Search subjectId={subject.id} textbook={literatureTextbook} />}
       {hasLiteratureV3 && <LiteratureV3Search subjectId={subject.id} />}
