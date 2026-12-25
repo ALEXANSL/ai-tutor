@@ -1,0 +1,26 @@
+# JARVIS writes the number of an order in the standing pull request "[jarvis queue]" with the owner's key.
+# This repeats it as a bot, because Claude is woken reliably only by comments that are not from its own owner's account.
+# No secrets, no AI and no cost here. Rules: docs/pair-work.md.
+name: Jarvis queue
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  wake:
+    if: >-
+      github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      startsWith(github.event.issue.title, '[jarvis queue]') && github.event.issue.user.login == 'ALEXANSL' &&
+      github.event.sender.login == 'ALEXANSL' && contains(github.event.comment.body, '[jarvis ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.comment.body }}
+          PR: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          mark=$(grep -oE '\[jarvis [0-9a-f]{8}\]' <<<"$BODY" | head -1) || exit 0
+          gh api "repos/$REPO/issues/$PR/comments" -f body="Нове завдання Джарвіса: $mark" --silent
