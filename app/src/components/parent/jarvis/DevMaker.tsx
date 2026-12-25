@@ -43,7 +43,7 @@ export function DevMaker({ text, coders = none, onSent }: { text: string; coders
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button type="button" disabled={!ready || pending} onClick={go} className={`${parentButton} min-h-12`}>{pending ? "Передаю…" : coders[agent] ? "Передати в роботу" : "Створити завдання"}</button>
         <p className="min-w-0 flex-1 basis-52 text-[13px] text-p-muted">{!ready ? "Спершу опиши вище, що зробити в застосунку."
-          : coders[agent] ? "У межах твоєї підписки, без оплати API. Готове покажу тут, випустиш однією кнопкою."
+          : coders[agent] ? `У межах твоєї підписки, без оплати API. ${agent === "claude" ? "Claude сам випустить готове на сайт, стан побачиш у «Розробці»." : "Готове покажу в «Розробці», випустиш однією кнопкою."}`
             : agent === "codex" ? "Codex не приймає завдань із застосунку: текст скопіюєш йому сам, а результат я знайду на GitHub."
               : "Ще не підключено: поки що текст скопіюєш сам. "}{ready && !coders[agent] && agent !== "codex" && <Link href="/parent/jarvis/dev#connect" className="font-bold text-p-primary">Як підключити →</Link>}</p>
       </div>
