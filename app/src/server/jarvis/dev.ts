@@ -1,7 +1,7 @@
 import "server-only";
 import { BRAINSTORM_TYPE, type BrainstormSession } from "@/lib/brainstorm";
 import { redactPublic } from "@/lib/brainstorm-materials";
-import { canSend, devTag, isOpen, orderText, orderTitle, stateNow, type DevAgent, type DevOrder } from "@/lib/jarvis-dev";
+import { canRemind, canSend, devTag, isOpen, orderText, orderTitle, stateNow, type DevAgent, type DevOrder } from "@/lib/jarvis-dev";
 import { privateWords } from "@/server/brainstorm/backlog";
 import { mergePr, planEvidence, prByMark, repoPr } from "@/server/brainstorm/pr-review";
 import { loadSession } from "@/server/brainstorm/service";
@@ -55,13 +55,14 @@ export async function createOrder(familyId: string, input: { id: string; agent: 
 async function launch(familyId: string, o: DevOrder, by: "parent" | "jarvis", opts: { sure?: boolean; remark?: string } = {}): Promise<DevOrder> {
   const state = stateNow(o, Date.now());
   const again = opts.remark !== undefined && (state === "pr" || state === "closed");
-  if (!again && !canSend(state, opts.sure === true)) return o;
+  const remind = canRemind(o, Date.now());
+  if (!again && !remind && !canSend(state, opts.sure === true)) return o;
   if (!connected()[o.agent]) throw new Error("Цього виконавця ще не підключено. Скопіюй йому текст завдання.");
-  // A retry after a failed sending keeps the remark it was for.
-  const remark = opts.remark ?? (o.runs.at(-1)?.url || !o.runs.length ? undefined : o.runs.at(-1)?.remark);
+  // A reminder or a retry after a failed sending keeps the remark it was for.
+  const remark = opts.remark ?? (remind || !o.runs.at(-1)?.url ? o.runs.at(-1)?.remark : undefined);
   // Claimed before sending: the service itself does not notice a repeat.
   const claimed = await save(familyId, o, { state: "sending", error: undefined, runs: [...o.runs, { at: new Date().toISOString(), by, ...(remark ? { remark } : {}) }] });
-  const sent = await send(o.agent, `${devTag(o.id)} ${o.title}`, o.plan ? o.text : orderText(o, remark, o.pr?.number));
+  const sent = await send(o.agent, devTag(o.id), o.title, o.plan ? o.text : orderText(o, remark, o.pr?.number));
   if (sent.result === "sent") {
     const runs = claimed.runs.with(-1, { ...claimed.runs.at(-1)!, ...(sent.url ? { url: sent.url } : {}), ...(sent.session ? { session: sent.session } : {}) });
     return save(familyId, claimed, { state: "sent", runs });

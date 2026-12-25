@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { DevOrders, type ShownOrder } from "@/components/parent/jarvis/DevOrders";
-import { stateNow } from "@/lib/jarvis-dev";
+import { canRemind, stateNow } from "@/lib/jarvis-dev";
 import { requireParentAccess } from "@/server/auth/guards";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { listOrders, readAuto } from "@/server/jarvis/dev";
@@ -9,7 +9,7 @@ import { PageTitle } from "../../ui";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const shown = (orders: Awaited<ReturnType<typeof listOrders>>, now = Date.now()): ShownOrder[] => orders.map(o => ({ ...o, now: stateNow(o, now) }));
+const shown = (orders: Awaited<ReturnType<typeof listOrders>>, now = Date.now()): ShownOrder[] => orders.map(o => ({ ...o, now: stateNow(o, now), quiet: canRemind(o, now) }));
 
 /** JARVIS: development ordered, followed and released from the cabinet. */
 export default async function DevPage() {

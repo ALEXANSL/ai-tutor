@@ -66,6 +66,15 @@ it("repeats an uncertain start only when the parent has looked", async () => {
   expect(m.send).toHaveBeenCalledTimes(2);
 });
 
+it("reminds Claude only after half an hour of silence and keeps the remark", async () => {
+  await make(); await startOrder("f", id); await startOrder("f", id);
+  expect(m.send).toHaveBeenCalledTimes(1);
+  m.rows.set(id, { type: "jarvis.dev", payload: { ...saved(), runs: [{ ...saved().runs[0]!, at: new Date(Date.now() - 31 * 60_000).toISOString(), remark: "Кнопка замала" }] } as unknown as Record<string, unknown> });
+  await startOrder("f", id);
+  expect(m.send).toHaveBeenCalledTimes(2);
+  expect(saved()).toMatchObject({ state: "sent", runs: [{}, { remark: "Кнопка замала" }] });
+});
+
 it("releases only a commit whose checks have passed", async () => {
   await make(); await startOrder("f", id);
   m.mark.mockResolvedValue(pr({ checks: "fail" }));
@@ -84,7 +93,7 @@ it("after a remark waits for a new commit instead of showing the old result", as
   await superviseDev();
   expect(saved().state).toBe("pr");
   await remarkOrder("f", id, "Кнопка замала");
-  expect(m.send.mock.calls.at(-1)![2]).toContain("Кнопка замала");
+  expect(m.send.mock.calls.at(-1)![3]).toContain("Кнопка замала");
   await superviseDev();
   expect(saved().state).toBe("sent");
   m.mark.mockResolvedValue(pr({ sha: "bbb" }));

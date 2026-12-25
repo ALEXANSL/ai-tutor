@@ -1,24 +1,19 @@
 import "server-only";
-import type { DevAgent } from "@/lib/jarvis-dev";
+import { QUEUE_MARK, type DevAgent } from "@/lib/jarvis-dev";
+import { commentPr, prByMark } from "@/server/brainstorm/pr-review";
 import { getServerSecret } from "@/server/env";
 
 /**
- * How an order reaches a coding AI. Both services are experimental and have no idempotency key: a request is sent
- * once, and when the answer is lost the outcome is "unsure", never a silent repeat.
- * Claude: https://platform.claude.com/docs/en/api/claude-code/routines-fire (runs within the Claude subscription).
- * Gemini: Google Jules, v1alpha.
+ * How an order reaches a coding AI.
+ * Claude: a note with the number of the order in the standing pull request `[jarvis queue]`; it wakes Claude, who reads
+ * the text in the closed database. The repository is public, so the text never goes there. No keys besides GitHub.
+ * Gemini: Google Jules, v1alpha. No idempotency key: sent once, a lost answer is "unsure", never a silent repeat.
  */
 export type Sent = { result: "sent"; url?: string; session?: string } | { result: "failed"; error: string } | { result: "unsure" };
-const ROUTINE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[\w-]+\/fire$/;
 const JULES = "https://jules.googleapis.com/v1alpha";
 const TIMEOUT_MS = 40_000;
 
-function claude() {
-  const url = getServerSecret("CLAUDE_ROUTINE_URL"), token = getServerSecret("CLAUDE_ROUTINE_TOKEN");
-  // The token goes to this one address only, whatever was pasted.
-  return url && token && ROUTINE.test(url) ? { url, token } : null;
-}
-export const connected = (): Record<DevAgent, boolean> => ({ claude: claude() !== null, gemini: getServerSecret("JULES_API_KEY") !== null, codex: false });
+export const connected = (): Record<DevAgent, boolean> => ({ claude: getServerSecret("GITHUB_BACKLOG_TOKEN") !== null, gemini: getServerSecret("JULES_API_KEY") !== null, codex: false });
 
 const refused = (status: number) => status === 401 || status === 403 ? "ключ не підходить, онови його" : status === 404 ? "завдання-виконавця не знайдено"
   : status === 429 ? "вичерпано ліміт запусків, спробуй пізніше" : `сервіс відмовив (${status})`;
@@ -34,17 +29,24 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
 }
 const link = (value: unknown, host: string) => { try { const u = new URL(String(value)); return u.protocol === "https:" && u.hostname === host ? u.href : undefined; } catch { return undefined; } };
 
-export async function send(agent: DevAgent, title: string, text: string, fetchImpl: typeof fetch = fetch): Promise<Sent> {
-  if (agent === "claude") {
-    const c = claude();
-    if (!c) return { result: "failed", error: "Claude Code ще не підключено" };
-    const r = await post(c.url, { Authorization: `Bearer ${c.token}`, "anthropic-version": "2026-10-21" }, { text }, fetchImpl);
-    return r.result === "ok" ? { result: "sent", url: link(r.data.claude_code_session_url, "claude.ai") } : r;
+async function toQueue(tag: string, fetchImpl: typeof fetch): Promise<Sent> {
+  try {
+    const queue = await prByMark(QUEUE_MARK, fetchImpl);
+    if (queue?.state !== "open") return { result: "failed", error: "черга на GitHub закрита, напиши Claude в чаті проєкту" };
+    return { result: "sent", url: await commentPr(queue.number, `Завдання ${tag} чекає на Claude.\n\n_Автоматичний запис Джарвіса. Правила: docs/pair-work.md_`, fetchImpl) };
+  } catch (e) {
+    console.error("jarvis queue failed", e instanceof Error ? e.message : e);
+    // A second note names the same order, so trying again is safe.
+    return { result: "failed", error: "GitHub не відповів, спробуй ще раз" };
   }
+}
+
+export async function send(agent: DevAgent, tag: string, title: string, text: string, fetchImpl: typeof fetch = fetch): Promise<Sent> {
+  if (agent === "claude") return toQueue(tag, fetchImpl);
   const key = agent === "gemini" ? getServerSecret("JULES_API_KEY") : null;
   if (!key) return { result: "failed", error: agent === "gemini" ? "Gemini (Jules) ще не підключено" : "Codex не приймає завдань із застосунку, скопіюй текст" };
   const r = await post(`${JULES}/sessions`, { "X-Goog-Api-Key": key }, {
-    title, prompt: text, automationMode: "AUTO_CREATE_PR", sourceContext: { source: "sources/github/ALEXANSL/ai-tutor", githubRepoContext: { startingBranch: "main" } },
+    title: `${tag} ${title}`, prompt: text, automationMode: "AUTO_CREATE_PR", sourceContext: { source: "sources/github/ALEXANSL/ai-tutor", githubRepoContext: { startingBranch: "main" } },
   }, fetchImpl);
   if (r.result !== "ok") return r;
   const session = /^sessions\/[\w-]+$/.exec(String(r.data.name))?.[0];

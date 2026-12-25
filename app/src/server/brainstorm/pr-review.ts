@@ -177,6 +177,13 @@ export async function prByMark(mark: string, fetchImpl: typeof fetch = fetch): P
   return null;
 }
 
+/** One comment; the caller vouches that nothing private is in it. */
+export async function commentPr(number: number, body: string, fetchImpl: typeof fetch = fetch) {
+  const res = await fetchImpl(`${API}/issues/${number}/comments`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ body }), signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  return ((await res.json()) as { html_url: string }).html_url;
+}
+
 /** Merges exactly the commit that was checked; GitHub refuses when a newer one appeared. */
 export async function mergePr(number: number, sha: string, fetchImpl: typeof fetch = fetch) {
   if (!getServerSecret("GITHUB_BACKLOG_TOKEN")) throw new Error("Немає ключа GitHub: випусти зміни на GitHub.");
