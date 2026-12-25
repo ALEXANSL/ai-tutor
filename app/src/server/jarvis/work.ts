@@ -36,7 +36,7 @@ export async function studioWork(familyId: string, studio: readonly WorkItem[]):
   const scope = forFamily(familyId), since = new Date(Date.now() - FRESH_DAYS * 86400_000).toISOString();
   const [drafts, series, orders] = await Promise.all([
     scope.select("jobs", "id,title:payload->values->>title,count:payload->values->>lessonCount,adult:payload->values->>audience").eq("type", STUDIO_FORM_DRAFT).eq("status", "done")
-      .is("payload->>projectId", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(10).returns<DraftRow[]>(),
+      .is("payload->>projectId", null).is("payload->>archived", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(10).returns<DraftRow[]>(),
     scope.select("jobs", "id,title:payload->request->>title,brief:payload->brief,work:payload->work,first:payload->episodes->0->>title").eq("type", SCENARIO_SERIES)
       .gte("updated_at", since).order("updated_at", { ascending: false }).limit(30).returns<SeriesRow[]>(),
     listOrders(familyId),
