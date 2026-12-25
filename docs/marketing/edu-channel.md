@@ -3,7 +3,7 @@
 Канал: https://www.youtube.com/@AI-TUTOR-EDU · вимовляємо «Ей-Ай Тьютор Еду».
 Перший курс: «ChatGPT для повсякденного життя: від першого запиту до впевненої роботи», 18 модулів, українською.
 
-Правила: чесна історія (тато, а не сертифікований викладач; не офіційна програма; не матеріал компаній-розробників),
+Правила: чесна історія (Алекс 2026-12-25, D-257: автор — ІТ-спеціаліст, понад 30 років в enterprise-проєктах, з них понад 12 у бізнес-аналізі в ІТ, ділиться власним досвідом; історію «тато робить уроки доньці» тут **не** використовуємо, вона лише для дитячого каналу; не офіційна програма; не матеріал компаній-розробників; заклик підписатися),
 канал **не для дітей**, модулі «Модуль N.», усі публічні тексти проходять фільтр `lib/youtube-public-text.ts`.
 
 ## Що застосунок робить сам (після підключення каналу)
@@ -13,7 +13,7 @@
 | Водяний знак Вогника на всіх відео (від першої секунди) | `server/youtube/edu-watermark.ts` (`docs/brand/youtube/edu-watermark.png`) | так само |
 | Плейлист курсу: назва курсу + опис зі списком «Модуль 1…18» (без внутрішніх нотаток плану) | `coursePlaylistAbout` | при першому модулі курсу |
 | Назва відео: «Модуль N. Тема \| коротка назва курсу» (якщо вміщається в 100 знаків) | `moduleVideoTitle` | кожен модуль |
-| Опис відео: що винесете, запити для копіювання, розділи, примітка «тато, не викладач», посилання на дитячий канал | `moduleDescription`, `ADULT_FOOTER` | кожен модуль |
+| Опис відео: що винесете, запити для копіювання, розділи, примітка про автора (досвід в ІТ) і заклик підписатися, посилання на дитячий канал | `moduleDescription`, `ADULT_FOOTER` | кожен модуль |
 | Субтитри з тексту озвучки, «не для дітей» | D-228 | кожен модуль |
 | Трейлер каналу для непідписаних = «Модуль 1» першого курсу | `setAdultTrailerOnce` | після «Модуль 1» |
 | Посилання з дитячого каналу на дорослий (рядок «Для батьків…» в описі @AI-TUTOR-UA) | `CHANNEL_ABOUT` | щоночі |
@@ -24,15 +24,10 @@ YouTube API **не дозволяє** змінити аватар, банер, �
 Див. `ADULT_CHANNEL_ABOUT` у `app/src/lib/adult-channel.ts` — це єдине джерело правди.
 
 ## Опис каналу (EN): ставить застосунок як англійський переклад (D-232c, `ADULT_CHANNEL_ABOUT_EN`); YouTube показує його глядачам з англійською мовою інтерфейсу
-> AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults. No jargon, just real examples you can repeat right away.
->
-> First course: ChatGPT from scratch for everyday tasks. Next: Claude, Gemini, online safety, scams, safe shopping and payments.
->
-> I'm a dad, not a certified teacher: I started by making lessons for my daughter and now share what I use with AI every day. This is not an official curriculum and not material from the companies behind these services. AI makes mistakes, so double-check what matters.
->
-> Watch each course playlist in order, from "Module 1". Every video has subtitles, chapters and copyable prompts in the description.
->
-> Questions and course ideas: aitutorua@gmail.com
+Текст — у `app/src/lib/adult-channel.ts`.
+
+## Оновлення вже викладених текстів (D-257)
+При зміні версії оформлення (`ADULT_CHANNEL_SETUP_VERSION` = 3) застосунок сам замінює старі рядки «Курс підготував тато…» / «made by a dad…» в описах усіх відео й плейлистів каналу на новий рядок про автора (`withAuthorNote`, `refreshAuthorNotes`). Решта опису не змінюється. Озвучку відео це не змінює.
 
 ## Ключові слова каналу (ставить застосунок)
 `ADULT_CHANNEL_KEYWORDS`: штучний інтелект, ChatGPT українською, курс ChatGPT, ChatGPT для початківців, як користуватися ChatGPT, ШІ для початківців, нейромережі для початківців, промпти українською, запити до ChatGPT, ШІ у повсякденному житті, Claude, Gemini, цифрова безпека, кібербезпека для початківців, безпека в інтернеті, шахрайство в інтернеті, курси українською, навчання для дорослих, AI Tutor Edu.

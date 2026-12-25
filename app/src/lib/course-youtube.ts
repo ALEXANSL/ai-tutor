@@ -102,10 +102,37 @@ export function modulePrompts(slides: ModuleSlide[]): string[] {
   return out;
 }
 
-export const ADULT_FOOTER = `Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. Підписуйтеся, щоб не пропустити наступні модулі.\nКурс підготував тато, а не сертифікований викладач; це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси.\nУроки для дітей шкільного віку: ${KIDS_CHANNEL_URL}`;
+/**
+ * Alex 2026-12-25: on @AI-TUTOR-EDU the author is introduced by his experience, not as «a dad making
+ * lessons» (that story belongs to the children's channel). Facts only from his own words.
+ */
+export const AUTHOR_NOTE = "Автор курсу — ІТ-спеціаліст з понад 30-річним досвідом в enterprise-проєктах, із них понад 12 років у бізнес-аналізі в ІТ. Він професійно працює з інструментами штучного інтелекту й ділиться власним практичним досвідом. Це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси.";
+export const AUTHOR_NOTE_EN = "The author is an IT specialist with over 30 years on enterprise projects, more than 12 of them in IT business analysis. He works with AI tools professionally and shares his own hands-on experience. This is not an official curriculum and not material from the companies behind these services.";
+const SUBSCRIBE = "Підписуйтеся на канал, щоб не пропустити наступні модулі: скоро тут буде багато цікавого.";
+const SUBSCRIBE_EN = "Subscribe so you don't miss the next modules: much more is coming soon.";
+
+export const ADULT_FOOTER = `Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. ${SUBSCRIBE}\n${AUTHOR_NOTE}\nУроки для дітей шкільного віку: ${KIDS_CHANNEL_URL}`;
 
 /** D-235: the English channel footer (English course versions, adapted for an English-speaking audience). */
-export const ADULT_FOOTER_EN = "AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults. Subscribe so you don't miss the next modules.\nThis course was made by a dad, not a certified teacher; it is not an official curriculum and not material from the companies behind these services.";
+export const ADULT_FOOTER_EN = `AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults. ${SUBSCRIBE_EN}\n${AUTHOR_NOTE_EN}`;
+
+/**
+ * Alex 2026-12-25: the lines of the old texts (videos and playlists already on the channel) and what
+ * takes their place. Applied once to every video and playlist of @AI-TUTOR-EDU; the rest stays as is.
+ */
+const OLD_LINES: [RegExp, string][] = [
+  [/Курс підготував тато, а не сертифікований викладач; це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси\./gu, AUTHOR_NOTE],
+  [/Курс підготував тато, а не сертифікований викладач; це не офіційна програма навчання\./gu, AUTHOR_NOTE.replace(/ Це не офіційна[^.]*\./u, " Це не офіційна програма навчання.")],
+  [/This course was made by a dad, not a certified teacher; it is not an official curriculum and not material from the companies behind these services\./gu, AUTHOR_NOTE_EN],
+  [/This course was made by a dad, not a certified teacher; it is not an official curriculum\./gu, AUTHOR_NOTE_EN.replace(/ This is not an official[^.]*\./u, " This is not an official curriculum.")],
+  [/Підписуйтеся, щоб не пропустити наступні модулі\./gu, SUBSCRIBE],
+  [/Subscribe so you don't miss the next modules\./gu, SUBSCRIBE_EN],
+];
+
+/** The text with the old «dad, not a certified teacher» lines replaced; the same text when it has none. */
+export function withAuthorNote(text: string): string {
+  return OLD_LINES.reduce((t, [old, next]) => t.replace(old, next), text);
+}
 
 /** The description of a module video (chapters are added by the caller, they need the audio lengths). */
 export function moduleDescription(input: { title: string; course: string; slides: ModuleSlide[]; en?: boolean }): string {
