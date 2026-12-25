@@ -9,7 +9,7 @@ import { PageTitle } from "../../ui";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const shown = (orders: Awaited<ReturnType<typeof listOrders>>, now = Date.now()): ShownOrder[] => orders.map(o => ({ ...o, now: stateNow(o, now), quiet: canRemind(o, now) }));
+const shown = (orders: Awaited<ReturnType<typeof listOrders>>, now = Date.now()): ShownOrder[] => orders.map(o => ({ ...o, now: stateNow(o, now), quiet: canRemind(o, now), fresh: o.state === "merged" && now - Date.parse(o.updatedAt) < 7 * 86_400_000 }));
 
 /** JARVIS: development ordered, followed and released from the cabinet. */
 export default async function DevPage() {

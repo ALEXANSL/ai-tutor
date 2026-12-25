@@ -9,7 +9,7 @@ import { DEV_AGENT_NAME, MAX_REMARK, devStatus, orderText, type DevAgent, type D
 const secondary = "inline-flex min-h-11 items-center rounded-xl border border-p-line px-4 text-[14px] font-bold disabled:opacity-60";
 const lost: DevResult = { status: "error", message: "Зв’язок перервався. Онови сторінку й перевір стан." };
 /** `quiet`: handed over a while ago and nobody has begun. */
-export type ShownOrder = DevOrder & { now: DevState; quiet: boolean };
+export type ShownOrder = DevOrder & { now: DevState; quiet: boolean; /** Released in the last days: still news. */ fresh?: boolean };
 
 export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrder[] | null; coders: Record<DevAgent, boolean>; auto: boolean | null; timeZone: string }) {
   const router = useRouter();
@@ -63,18 +63,19 @@ export function DevOrders({ orders, coders, auto, timeZone }: { orders: ShownOrd
       {note(o.id)}
     </li>;
   };
-  const open = orders?.filter(o => devStatus(o, o.now).turn !== "done") ?? [], past = orders?.filter(o => devStatus(o, o.now).turn === "done") ?? [];
+  const open = orders?.filter(o => devStatus(o, o.now).turn !== "done") ?? [], fresh = orders?.filter(o => o.fresh) ?? [], past = orders?.filter(o => devStatus(o, o.now).turn === "done" && !o.fresh) ?? [];
   return <>
     <Panel title="Завдання">
       {!orders ? <p role="alert">Не вдалося прочитати завдання. Онови сторінку.</p> : open.length ? <ul>{open.map(card)}</ul>
         : <p>Нічого не в роботі. Опиши потрібну зміну на <Link href="/parent" className="font-bold text-p-primary">головній</Link> і вибери «Розробка».</p>}
       {open.length > 0 && <button type="button" disabled={pending} className={`${secondary} mt-3`} onClick={() => run("all", refreshDevAction, "Оновлено.")}>{pending ? "Перевіряю…" : "Перевірити зараз"}</button>}
       {note("all")}
+      {fresh.length > 0 && <section aria-labelledby="dev-fresh" className="mt-5"><h3 id="dev-fresh" className="mb-3 font-bold text-p-success">Уже на сайті</h3><ul>{fresh.map(card)}</ul></section>}
       {past.length > 0 && <details className="mt-3"><summary className="flex min-h-11 cursor-pointer items-center font-bold">Завершені: {past.length}</summary><ul>{past.map(card)}</ul></details>}
     </Panel>
     <Panel title="Автоматичний режим">
       {auto === null ? <p role="alert">Не вдалося прочитати налаштування.</p> : <>
-        <p className="mb-3 text-[14px]">{auto ? "Увімкнено." : "Вимкнено: усе запускаєш і випускаєш ти."} В автоматичному режимі Джарвіс сам віддає Claude завдання погоджених планів, не більше трьох на добу, і сам випускає зміни, які пройшли перевірки. Для завдань плану потрібне ще й схвалення трьох ШІ, воно платне: ≈ $0,25–0,40 за перевірку.</p>
+        <p className="mb-3 text-[14px]">{auto ? "Увімкнено." : "Вимкнено."} Завдання, які ти сам передаєш Claude, він виконує й випускає завжди, цей режим для них не потрібен. Режим стосується погоджених планів: Джарвіс сам віддає Claude їхні завдання, не більше трьох на добу, і випускає зміни, які пройшли перевірки. Для завдань плану потрібне ще й схвалення трьох ШІ, воно платне: ≈ $0,25–0,40 за перевірку.</p>
         <button type="button" disabled={pending || (!auto && !coders.claude)} className={auto ? secondary : parentButton} onClick={() => run("auto", () => autoDevAction(!auto), auto ? "Вимкнено." : "Увімкнено.")}>{auto ? "Вимкнути" : "Увімкнути"}</button>
         {!auto && !coders.claude && <p className="mt-2 text-[14px] text-p-muted">Потрібен доступ до GitHub.</p>}
       </>}

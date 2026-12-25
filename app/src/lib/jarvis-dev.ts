@@ -62,7 +62,7 @@ export function devStatus(o: Pick<DevOrder, "agent" | "pr" | "runs" | "error" | 
     case "pr": return o.pr?.checks === "fail" ? { text: "Є зміни, але перевірки не пройдено", turn: "you" }
       : o.pr?.checks === "pass" ? (o.plan ? { text: "Зміни готові, три ШІ перевіряють", turn: "agents" } : { text: "Готово: перевірки пройдено, можна випускати", turn: "you" })
         : { text: "В роботі: зміни або перевірки ще тривають", turn: "agents" };
-    case "merged": return { text: "Випущено", turn: "done" };
+    case "merged": return { text: "Випущено на сайт", turn: "done" };
     case "closed": return { text: "Закрито", turn: "done" };
   }
 }

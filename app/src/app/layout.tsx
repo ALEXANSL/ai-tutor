@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Nunito, Unbounded } from "next/font/google";
 import { uk } from "@/i18n/uk";
 import { AudioNavigationBoundary } from "@/components/shared/AudioNavigationBoundary";
+import { NewVersion } from "@/components/shared/NewVersion";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -58,7 +59,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="antialiased"><AudioNavigationBoundary />{children}</body>
+      <body className="antialiased"><AudioNavigationBoundary /><NewVersion loaded={process.env.VERCEL_DEPLOYMENT_ID ?? null} />{children}</body>
     </html>
   );
 }
