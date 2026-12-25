@@ -11,12 +11,15 @@ describe("adult channel public texts (D-232)", () => {
       expect(publicTextProblem(text)).toBeNull();
       expect(text).not.toMatch(/НУШ|за програмою/u);
     }
-    expect(ADULT_CHANNEL_ABOUT).toMatch(/тато, а не сертифікований викладач/u);
+    expect(ADULT_CHANNEL_ABOUT).toMatch(/понад 30-річним досвідом/u);
+    expect(ADULT_CHANNEL_ABOUT).not.toMatch(/тато|доньк/u);
+    expect(ADULT_CHANNEL_ABOUT).toMatch(/Підписуйтеся/u);
     expect(ADULT_CHANNEL_ABOUT).toContain("https://www.youtube.com/@AI-TUTOR-UA");
     expect(ADULT_FOOTER).toContain("https://www.youtube.com/@AI-TUTOR-UA");
     expect(ADULT_CHANNEL_ABOUT.length).toBeLessThan(1000);
     expect(ADULT_CHANNEL_ABOUT_EN.length).toBeLessThan(1000);
-    expect(ADULT_CHANNEL_ABOUT_EN).toMatch(/a dad, not a certified teacher/);
+    expect(ADULT_CHANNEL_ABOUT_EN).toMatch(/over 30 years/);
+    expect(ADULT_CHANNEL_ABOUT_EN).not.toMatch(/dad|daughter/);
   });
 
   it("keywords are short phrases that fit YouTube's limit", () => {

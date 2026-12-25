@@ -249,8 +249,9 @@ export async function describePlaylist(access: string, playlistId: string, title
 /**
  * Channel keywords and language/country for search. The update replaces all of brandingSettings,
  * so the current settings are read and sent back. An empty description or an earlier version of the
- * family story ("Я тато…") is set to the current one; any other text of the parent's stays, with the
- * story added on top once. Their own keywords stay.
+ * family story ("Я тато…") or of the app's own adult About ("AI Tutor Edu: …", Alex 2026-12-25) is set
+ * to the current one; any other text of the parent's stays, with the story added on top once. Their
+ * own keywords stay.
  */
 /**
  * D-232c: an English (or other) translation of the channel's About; YouTube picks it by the viewer's
@@ -293,7 +294,7 @@ export async function tuneChannelSearch(access: string, keywords: string[], desc
   // the old space-and-quotes form merged into one over-long keyword that Studio marks as an error.
   // The keeper owns this field: short channel-wide keywords only, never a lesson's or course's name.
   const keywordsText = channelKeywordList(keywords);
-  const channel = { ...current, keywords: keywordsText, description: !current.description?.trim() || /я тато/iu.test(current.description) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
+  const channel = { ...current, keywords: keywordsText, description: !current.description?.trim() || /я тато/iu.test(current.description) || /^AI Tutor Edu:/u.test(current.description.trim()) ? description : current.description.includes(description.slice(0, 40)) ? current.description : `${description}\n\n${current.description}`, defaultLanguage: "uk", country: (current as { country?: string }).country ?? "UA" };
   if (channel.keywords === current.keywords && channel.description === current.description && current.defaultLanguage === "uk") return false;
   if (channel.description !== current.description) assertPublicText({ description: channel.description });
   await call(access, "PUT", "channels?part=brandingSettings", { id: item.id, brandingSettings: { ...item.brandingSettings, channel } }, fetchImpl);
@@ -359,9 +360,9 @@ export async function playlistVideoIds(access: string, playlistId: string, fetch
 }
 
 /** Fills in the text of a video; every other snippet field is sent back unchanged (YouTube replaces the whole part). */
-export async function updateVideoSnippet(access: string, video: ChannelVideo, snippet: ChannelVideo["snippet"], fetchImpl: typeof fetch = fetch) {
+export async function updateVideoSnippet(access: string, video: ChannelVideo, snippet: ChannelVideo["snippet"], fetchImpl: typeof fetch = fetch, aiCourse = false) {
   const next = { ...video.snippet, ...snippet };
-  assertPublicText({ title: next.title, description: next.description ?? "", tags: next.tags ?? [] });
+  assertPublicText({ title: next.title, description: next.description ?? "", tags: next.tags ?? [], aiCourse });
   await call(access, "PUT", "videos?part=snippet", { id: video.id, snippet: {
     title: next.title, description: next.description ?? "", tags: next.tags ?? [], categoryId: next.categoryId ?? EDUCATION_CATEGORY,
     ...(next.defaultLanguage ? { defaultLanguage: next.defaultLanguage } : {}), ...(next.defaultAudioLanguage ? { defaultAudioLanguage: next.defaultAudioLanguage } : {}),

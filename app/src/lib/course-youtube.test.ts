@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionChunks, captionsSrt, moduleDescription, modulePrompts, moduleTags } from "./course-youtube";
+import { captionChunks, captionsSrt, moduleDescription, modulePrompts, moduleTags, withAuthorNote, ADULT_FOOTER, ADULT_FOOTER_EN } from "./course-youtube";
 import { publicTextProblem } from "./youtube-public-text";
 
 describe("course module subtitles (D-228)", () => {
@@ -53,5 +53,23 @@ describe("English course version on YouTube (D-235)", () => {
     const tags = moduleTags("Module 2. How to talk to AI: role, task", "ChatGPT for Everyday Life", true);
     expect(tags.join(" ")).not.toMatch(/[А-Яа-яІіЇїЄє]|Module 2/u);
     expect(tags).toContain("how to use ChatGPT");
+  });
+});
+
+describe("author note on @AI-TUTOR-EDU (Alex 2026-12-25)", () => {
+  const oldUa = "Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. Підписуйтеся, щоб не пропустити наступні модулі.\nКурс підготував тато, а не сертифікований викладач; це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси.\nУроки для дітей шкільного віку: https://www.youtube.com/@AI-TUTOR-UA";
+  const oldEn = "AI Tutor Edu: short practical courses on artificial intelligence and online safety for adults. Subscribe so you don't miss the next modules.\nThis course was made by a dad, not a certified teacher; it is not an official curriculum and not material from the companies behind these services.";
+  it("the footers introduce the author by experience, never as a dad", () => {
+    for (const f of [ADULT_FOOTER, ADULT_FOOTER_EN]) expect(f).not.toMatch(/тато|\bdad\b/u);
+    expect(ADULT_FOOTER).toMatch(/30-річним досвідом/u);
+    expect(publicTextProblem(ADULT_FOOTER, "description", [], true)).toBeNull();
+    expect(publicTextProblem(ADULT_FOOTER_EN, "description", [], true)).toBeNull();
+  });
+  it("old video and playlist texts become the new footer, other texts stay", () => {
+    expect(withAuthorNote(`Розділи\n\n${oldUa}`)).toBe(`Розділи\n\n${ADULT_FOOTER}`);
+    expect(withAuthorNote(oldEn)).toBe(ADULT_FOOTER_EN);
+    expect(withAuthorNote("Курс підготував тато, а не сертифікований викладач; це не офіційна програма навчання. Далі")).not.toMatch(/тато/u);
+    expect(withAuthorNote("Звичайний опис")).toBe("Звичайний опис");
+    expect(withAuthorNote(ADULT_FOOTER)).toBe(ADULT_FOOTER);
   });
 });

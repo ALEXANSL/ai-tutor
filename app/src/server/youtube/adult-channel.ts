@@ -1,6 +1,7 @@
 import "server-only";
 import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ABOUT_EN, ADULT_CHANNEL_ID, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
-import { clearChannelText, setChannelLocalization, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
+import { clearChannelText, describePlaylist, myPlaylists, myUploads, setChannelLocalization, updateVideoSnippet, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
+import { withAuthorNote } from "@/lib/course-youtube";
 import { EDU_WATERMARK_PNG_BASE64 } from "./edu-watermark";
 import { forgetYouTube, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
@@ -29,6 +30,7 @@ export async function setUpAdultChannel(family: string, force = false) {
     await setChannelLocalization(access, "en", ADULT_CHANNEL_ABOUT_EN).catch(e => { errors.push(`англійський опис: ${(e as Error).message}`); });
     const png = Uint8Array.from(Buffer.from(EDU_WATERMARK_PNG_BASE64, "base64"));
     await setWatermark(access, settings.channelId, png).catch(e => { errors.push(`водяний знак: ${(e as Error).message}`); });
+    await refreshAuthorNotes(access).catch(e => { errors.push(`описи відео: ${(e as Error).message}`); });
   } catch (error) {
     errors.push(`доступ до каналу: ${(error as Error).message}`);
   }
@@ -36,6 +38,34 @@ export async function setUpAdultChannel(family: string, force = false) {
   await updateYouTubeSettings(family, { setup }, "adult");
   if (errors.length) console.error(`adult channel setup: ${setup.error}`);
   return setup;
+}
+
+/**
+ * Alex 2026-12-25: the videos and playlists already on the channel lose the old «a dad, not a certified
+ * teacher» lines; the author is introduced by his experience instead. Only those lines change; a text
+ * without them is not touched (so a rerun costs only the reads). One refusal does not stop the others.
+ */
+export async function refreshAuthorNotes(access: string, fetchImpl: typeof fetch = fetch) {
+  const failed: string[] = [];
+  let changed = 0;
+  for (const video of await myUploads(access, fetchImpl)) {
+    const description = video.snippet.description ?? "";
+    const next = withAuthorNote(description);
+    if (next === description) continue;
+    try { await updateVideoSnippet(access, video, { ...video.snippet, description: next }, fetchImpl, true); changed++; }
+    catch (error) { failed.push(`${video.id}: ${(error as Error).message}`); }
+  }
+  for (const list of await myPlaylists(access, fetchImpl)) {
+    const description = list.description ?? "";
+    const next = withAuthorNote(description);
+    if (next === description) continue;
+    const language = /[\u0400-\u04FF]/u.test(next) ? "uk" : "en";
+    try { await describePlaylist(access, list.id, list.title, next, fetchImpl, language, true); changed++; }
+    catch (error) { failed.push(`${list.id}: ${(error as Error).message}`); }
+  }
+  console.log(`adult channel author notes: ${changed} updated, ${failed.length} failed`);
+  if (failed.length) throw new Error(failed.slice(0, 3).join("; "));
+  return changed;
 }
 
 /** D-232: the first uploaded module of the first course becomes the trailer for visitors who are not subscribed yet. */
