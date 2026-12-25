@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { growthError, lastFinishedDay, metaOf, overviewSchema, previousPeriod, requestedPeriodSchema, type Kind, type Meta, type Overview, type Period, type Report } from "@/lib/youtube-growth/contracts";
+import { addDays, growthError, lastFinishedDay, periodDays, metaOf, overviewSchema, previousPeriod, requestedPeriodSchema, type Kind, type Meta, type Overview, type Period, type Report } from "@/lib/youtube-growth/contracts";
 import { readDays, readReach, readSummary, readTraffic, readVideos, sliceDays } from "../analytics/reports";
 import { assertStillCurrent, openConnection } from "../auth/connection";
 import { GrowthAuthError } from "../auth/google";
@@ -17,24 +17,35 @@ export function parsePeriod(params: URLSearchParams, now = new Date()): Period {
   return parsed.data;
 }
 
+/** How far a ready-made period may move towards today. Google is two or three days behind, seldom more. */
+const MAX_SLIDE_DAYS = 7;
+/** The latest day to look for when the parent asked for "the last N days" rather than for exact dates. */
+export const parseLatest = (params: URLSearchParams, period: Period, now = new Date()): string | null => {
+  if (params.get("latest") !== "1") return null;
+  const last = lastFinishedDay(now), furthest = addDays(period.to, MAX_SLIDE_DAYS);
+  return last < furthest ? last : furthest;
+};
+/** Google leaves out a day until all of its numbers are ready, so the last day it gave is a whole one. The length never changes. */
+const slide = (period: Period, last: string): Period => last > period.to ? { from: addDays(last, 1 - periodDays(period)), to: last } : period;
+
 /** The same panel opened twice at once is read once. Nothing outlives the answer, so this is not a cache. */
 const running = new Map<string, Promise<OverviewAnswer>>();
-export function readOverview(familyId: string, kind: Kind, period: Period, fetchImpl: typeof fetch = fetch): Promise<OverviewAnswer> {
-  const key = [familyId, kind, period.from, period.to].join("|");
+export function readOverview(familyId: string, kind: Kind, period: Period, fetchImpl: typeof fetch = fetch, latest: string | null = null): Promise<OverviewAnswer> {
+  const key = [familyId, kind, period.from, period.to, latest].join("|");
   const existing = running.get(key);
   if (existing) return existing;
-  const started = load(familyId, kind, period, fetchImpl).finally(() => running.delete(key));
+  const started = load(familyId, kind, period, fetchImpl, latest).finally(() => running.delete(key));
   running.set(key, started);
   return started;
 }
 
 /** Six Analytics requests: the days of both periods in one, then two totals, the videos, the traffic and the thumbnails. */
-async function load(familyId: string, kind: Kind, period: Period, fetchImpl: typeof fetch): Promise<OverviewAnswer> {
+async function load(familyId: string, kind: Kind, asked: Period, fetchImpl: typeof fetch, latest: string | null): Promise<OverviewAnswer> {
   const signal = AbortSignal.timeout(PANEL_TIMEOUT_MS), options = { fetchImpl, signal };
   const access = await openConnection(familyId, kind, fetchImpl);
-  const before = previousPeriod(period);
   // The days say which dates Google has at all. Without them a total could pass for a full one, so nothing else is asked.
-  const both = await readDays(access, { from: before.from, to: period.to }, options);
+  const both = await readDays(access, { from: previousPeriod(asked).from, to: latest && latest > asked.to ? latest : asked.to }, options);
+  const period = slide(asked, both.coverage?.to ?? asked.to), before = previousPeriod(period);
   const days = sliceDays(access, both, period), daysBefore = sliceDays(access, both, before);
 
   const now = { period, coverage: days.coverage };

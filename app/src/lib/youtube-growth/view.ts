@@ -39,7 +39,8 @@ export function viewHref(view: View): string {
 export const toChannel = (v: View, kind: View["kind"]): View =>
   ({ ...DEFAULTS, kind, tab: kind === "both" ? "overview" : v.tab, span: v.span, from: v.from, to: v.to, metric: v.metric });
 
-/** Google needs up to three days for a full day. A ready-made period ends where the numbers usually are, so it can be compared. */
+/** Google needs up to three days for a full day. A ready-made period ends where the numbers usually are, so it can be compared.
+ * The server moves it on when Google already has newer days (`latest` in read/overview.ts). */
 const READY_LAG_DAYS = 2;
 export type PeriodChoice = { ok: true; period: Period } | { ok: false; why: string };
 export function choosePeriod(v: Pick<View, "span" | "from" | "to">, lastDay: string): PeriodChoice {
