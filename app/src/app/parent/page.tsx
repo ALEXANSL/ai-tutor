@@ -13,6 +13,7 @@ import { overviewRooms } from "@/server/jarvis/rooms";
 import { waitingForParent } from "@/server/jarvis/waiting";
 import { studioTurn, studioWork } from "@/server/jarvis/work";
 import { listSubjects } from "@/server/books/queries";
+import { connected } from "@/server/jarvis/dev-agents";
 import { priorities } from "@/lib/jarvis";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
@@ -78,7 +79,7 @@ export default async function ParentDashboard() {
       <PageTitle>JARVIS · {t.title}</PageTitle>
       {/* US-2.1 KP-2: the warning is shown in the cabinet, not only in "Мої книги". */}
       <FolderAccessBanner status={access} />
-      <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} work={work} subjects={subjects.map(({ id, name }) => ({ id, name }))} />
+      <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} work={work} subjects={subjects.map(({ id, name }) => ({ id, name }))} coders={connected()} />
 
       {/* Alex 2026-12-15 (D-199): the cabinet home is a set of section cards, like the subject
           tiles on the child's home — each with its colour, icon and the one thing that matters now. */}

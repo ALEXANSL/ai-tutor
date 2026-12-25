@@ -9,10 +9,12 @@ import { SectionIcon } from "@/components/parent/SectionIcon";
 import { NEWS_ISSUE_ESTIMATE_USD } from "@/lib/ai-news";
 import { DEFAULT_ROUNDS, clampRounds, roundsLabel } from "@/lib/brainstorm";
 import { FRAGMENT_LABEL } from "@/lib/brainstorm-search";
+import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
+import { DevMaker } from "./DevMaker";
 import { TaskMaker } from "./TaskMaker";
 import { useStored } from "./useStored";
 import { useDictation } from "./useVoice";
@@ -27,10 +29,11 @@ const PLACES: { key: Intent; section: string; color: string; name: string; ask: 
   { key: "course", section: "course-studio", color: "#7C6CF0", name: "Курс", ask: "Наприклад: курс з 6 уроків про космос" },
   { key: "series", section: "scenario-studio", color: "#C0662E", name: "Серія відео", ask: "Наприклад: мультфільм про динозаврів на 5 серій" },
   { key: "youtube", section: "youtube-studio", color: "#E5487D", name: "YouTube", ask: "Вибери дію нижче" },
+  { key: "dev", section: "dev", color: "#2F6FED", name: "Розробка", ask: "Наприклад: додай на сторінку курсів фільтр за віком" },
 ];
 
 /** The first thing on the parent's home: say it in words or pick a studio, and JARVIS does the rest. */
-export function AskJarvis({ subjects = [], status }: { subjects?: readonly Subject[]; status?: string }) {
+export function AskJarvis({ subjects = [], coders, status }: { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string }) {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
   const [text, setText] = useState("");
   const [stored, setStored] = useStored("jarvis-rounds");
@@ -80,6 +83,7 @@ export function AskJarvis({ subjects = [], status }: { subjects?: readonly Subje
         <p className="text-[13px] text-p-muted">Новини за 7 днів для каналу AI-TUTOR EDU. Шортси з уроків команда вирізає сама.</p>
         <Link href="/parent/youtube" className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">Черга, шортси й плейлисти →</Link>
       </div>}
+      {place.key === "dev" && <div className="mt-4 border-t border-p-line pt-4"><DevMaker text={text} coders={coders} onSent={() => { setPicked("dev"); setText(""); }} /></div>}
       {place.key === "talk" && <>
       {pending && <p role="status" className="mt-2 text-[13px] font-semibold">Дивлюся, що ми вже обговорювали…</p>}
       {/* Found for these exact words: after an edit the earlier discussions are looked for again. */}

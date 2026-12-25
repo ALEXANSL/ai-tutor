@@ -7,6 +7,7 @@ import { displayTitle, type BrainstormState } from "@/lib/brainstorm";
 import { dayLabel, type WaitingItem } from "@/lib/deferred-ideas";
 import { STATE_LABEL } from "@/components/parent/brainstorm/labels";
 import { SectionIcon } from "@/components/parent/SectionIcon";
+import type { DevAgent } from "@/lib/jarvis-dev";
 import type { Subject } from "@/lib/jarvis-task";
 import type { WorkItem } from "@/server/jarvis/work";
 import { Panel, parentButton, parentInput } from "../ui";
@@ -15,20 +16,22 @@ const link = "inline-flex min-h-12 items-center font-bold text-p-primary";
 const dollars = (n: number) => new Intl.NumberFormat("uk-UA", { style: "currency", currency: "USD" }).format(n);
 
 const SHOWN = 5;
-const COLOR: Record<WorkItem["section"], string> = { studio: "#FF7A50", "course-studio": "#7C6CF0", "scenario-studio": "#C0662E" };
+const COLOR: Record<WorkItem["section"], string> = { studio: "#FF7A50", "course-studio": "#7C6CF0", "scenario-studio": "#C0662E", dev: "#2F6FED" };
 
 function Work({ items }: { items: WorkItem[] }) {
   return <>{items.slice(0, SHOWN).map(w => <Link key={w.key} href={w.href} prefetch={false} className="flex min-h-14 items-center gap-3 border-t border-p-line py-2.5 first-of-type:border-t-0 hover:text-p-primary">
     <SectionIcon section={w.section} color={COLOR[w.section]} className="size-9" />
     <span className="min-w-0"><strong className="line-clamp-2 wrap-anywhere">{w.title}</strong><span className="block text-sm text-p-muted">{w.status}</span></span>
   </Link>)}
-  {items.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} із {items.length}. Решта в <Link href="/parent/studio" className="font-bold text-p-primary">Майстерні ШІ</Link>.</p>}</>;
+  {items.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} із {items.length}. Решта у своїх розділах.</p>}</>;
 }
 
-export function JarvisOverview({ rooms, budget, waiting: items, work = [], subjects }: {
+export function JarvisOverview({ rooms, budget, waiting: items, work = [], subjects, coders }: {
   /** What the studios are doing; null when it could not be read. */
   work?: WorkItem[] | null;
   subjects?: readonly Subject[];
+  /** Which coding AIs can be started from here. */
+  coders?: Record<DevAgent, boolean>;
   waiting: WaitingItem[] | null;
   rooms: ReturnType<typeof priorities> | null;
   budget: Pick<BudgetSnapshot, "spentUsd" | "limitUsd" | "month"> | null;
@@ -42,7 +45,7 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
   const status = !waiting || !work ? undefined : [asks ? `Чекає на тебе: ${asks}` : "Нічого не чекає на тебе", going.length ? `у роботі: ${going.length}` : ""].filter(Boolean).join(" · ");
   return <>
     <RoomFocus />
-    <AskJarvis subjects={subjects} status={status} />
+    <AskJarvis subjects={subjects} coders={coders} status={status} />
     {/* Quiet when nothing waits; a failed read is never shown as "nothing waits". */}
     {!waiting && <Panel title="Чекає на тебе"><p role="alert">Не вдалося прочитати, що чекає на твою відповідь. Онови сторінку.</p></Panel>}
     {waiting && waiting.length > 0 && <Panel title={`Чекає на тебе: ${waiting.length}`}>
@@ -55,7 +58,7 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
       {waiting.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} найновіших. Решта з’явиться, коли відповіси на ці.</p>}
     </Panel>}
     {!work && <Panel title="Майстерні"><p role="alert">Не вдалося прочитати, що готують майстерні. Онови сторінку.</p></Panel>}
-    {mine.length > 0 && <Panel title={`Глянь у майстернях: ${mine.length}`}><Work items={mine} /></Panel>}
+    {mine.length > 0 && <Panel title={`Потрібна твоя дія: ${mine.length}`}><Work items={mine} /></Panel>}
     {going.length > 0 && <Panel title="У роботі"><Work items={going} /></Panel>}
     {drafts.length > 0 && <Panel title="Створено, ще не запущено"><Work items={drafts} /></Panel>}
     {done.length > 0 && <Panel title="Виконано самостійно">
@@ -84,6 +87,7 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
           <div className="flex flex-wrap justify-between gap-2">
             <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
             <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
+            <Link href="/parent/jarvis/dev" className={link}>Розробка →</Link>
             <Link href="/parent/jarvis/lessons" className={link}>Уроки агентів →</Link>
           </div>
         </Panel>

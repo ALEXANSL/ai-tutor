@@ -4,6 +4,7 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { superviseStudio } from "@/server/studio/supervisor";
 import { superviseNews } from "@/server/news/issue";
 import { superviseDiscussions } from "@/server/brainstorm/away";
+import { superviseDev } from "@/server/jarvis/dev";
 
 /**
  * D-210: the Майстерня supervisor, called every five minutes by Supabase pg_cron (Vercel Hobby allows
@@ -26,5 +27,6 @@ export async function POST(request: Request) {
   after(() => superviseNews(started, started + 285_000).then(n => { if (n) console.warn("news supervisor stepped", n); }, error => console.error(`news supervisor deferred: ${(error as Error).message}`)));
   // JARVIS: discussions with a closed page go on, up to the rounds the parent allowed.
   after(() => superviseDiscussions(started, started + 285_000).then(n => { if (n) console.warn("discussion rounds", n); }, error => console.error(`discussions deferred: ${(error as Error).message}`)));
+  after(() => superviseDev().then(n => { if (n) console.warn("development steps", n); }, error => console.error(`development deferred: ${(error as Error).message}`)));
   return NextResponse.json(report);
 }

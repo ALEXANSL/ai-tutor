@@ -8,6 +8,7 @@ const guard = vi.hoisted(() => vi.fn());
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: guard }));
 vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
+vi.mock("@/app/actions/jarvis-dev", () => ({ orderDevAction: vi.fn() }));
 vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
 
 it("guards the old URL before redirecting", async () => {
@@ -77,6 +78,6 @@ it("puts the studios on one board and never reads a failure as calm", () => {
     { key: "c", section: "course-studio", href: "/parent/studio/new?draft=c", title: "Космос", status: "Чернетка, не запущено", turn: "draft" },
   ]);
   expect(html).toContain("Чекає на тебе: 1 · у роботі: 1");
-  expect(html).toContain("Глянь у майстернях: 1");
+  expect(html).toContain("Потрібна твоя дія: 1");
   expect(html).toContain("Створено, ще не запущено");
 });

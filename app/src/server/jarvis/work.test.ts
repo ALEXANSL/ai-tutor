@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/studio/drafts", () => ({ STUDIO_FORM_DRAFT: "d" }));
 vi.mock("@/server/scenarios/service", () => ({ SCENARIO_SERIES: "s" }));
+vi.mock("./dev", () => ({ listOrders: vi.fn() }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: vi.fn() }));
 import { seriesItem, studioTurn } from "./work";
 

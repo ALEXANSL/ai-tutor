@@ -12,11 +12,26 @@ import { openIdeas, returned } from "@/lib/deferred-ideas";
 import { requireParentAccess } from "@/server/auth/guards";
 import { listSessions, loadSession } from "@/server/brainstorm/service";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
+import { devStatus, stateNow } from "@/lib/jarvis-dev";
+import { listOrders, planOrderId } from "@/server/jarvis/dev";
+import { connected } from "@/server/jarvis/dev-agents";
 import { handoffs } from "@/server/jarvis/handoff";
+import type { Handoffs } from "@/lib/handoff";
 import { roomMemory } from "@/server/jarvis/room-memory";
 import { PageTitle } from "../../../ui";
 
 export const dynamic = "force-dynamic";
+
+/** Which tasks of this plan Claude Code has already got from here. */
+async function startedTasks(familyId: string, roomId: string, tasks: Handoffs) {
+  const orders = new Map((await listOrders(familyId)).map(o => [o.id, o]));
+  return Object.fromEntries(tasks.current.flatMap(h => {
+    const o = orders.get(planOrderId(roomId, h));
+    if (!o) return [];
+    const state = stateNow(o, Date.now());
+    return [[`${h.task}#${h.version}`, { text: devStatus(o, state).text, url: o.runs.at(-1)?.url, again: state === "failed" || state === "new", unsure: state === "unsure" }]];
+  }));
+}
 
 /** JARVIS M1: what is known in this case and where it comes from. No AI calls. */
 export default async function RoomMemoryPage({ params }: { params: Promise<{ id: string }> }) {
@@ -33,6 +48,7 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
     ? await roomMemory(familyId, room).then(r => ({ kind: "ready" as const, ...r })).catch(() => ({ kind: "failed" as const }))
     : { kind: "failed" };
   const tasks = room?.devPlan && !room.private ? await handoffs(familyId, room).catch(() => null) : undefined;
+  const started = tasks ? await startedTasks(familyId, id, tasks).catch(() => null) : null;
   const approved = room ? planAnswer(room)?.status === "approved" : false;
   const today = localDate(new Date(), timeZone);
   return (
@@ -43,7 +59,7 @@ export default async function RoomMemoryPage({ params }: { params: Promise<{ id:
         Висновки, домовленості ШІ та розбіжності з цього обговорення й тих, які воно продовжує. Висновки ШІ — це поради, доки ти не прийняв їх як рішення. Твої коментарі поки видно лише в самому обговоренні.
       </p>
       <CaseMemory sessionId={id} view={view} timeZone={timeZone} />
-      {room && tasks !== undefined && <TaskHandoffs sessionId={id} approved={approved} view={tasks} timeZone={timeZone} />}
+      {room && tasks !== undefined && <TaskHandoffs sessionId={id} approved={approved} view={tasks} timeZone={timeZone} started={started ?? {}} canStart={started !== null && connected().claude} />}
       {room && !room.private && <AskSwitch sessionId={id} askAll={room.askAll === true} />}
       {room && <CaseLinks sessionId={id} earlier={room.basedOn?.title} isPrivate={room.private === true}
         choices={others && others.filter(o => o.id !== id && !o.private).map(o => ({ id: o.id, title: displayTitle(o) || "Без назви" }))} />}
