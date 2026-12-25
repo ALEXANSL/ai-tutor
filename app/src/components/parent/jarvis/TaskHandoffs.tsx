@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { DecisionResult } from "@/app/actions/brainstorm";
 import { checkResultsAction, handoffAction } from "@/app/actions/jarvis-handoff";
+import { startPlanTaskAction } from "@/app/actions/jarvis-dev";
 import { Panel, parentButton, parentInput } from "@/app/parent/ui";
 import { MAX_DECISION_LENGTH } from "@/lib/brainstorm";
 import { MAX_LESSON_LENGTH } from "@/lib/lesson";
@@ -13,7 +14,9 @@ const secondary = "min-h-11 rounded-xl border border-p-line px-4 text-[14px] fon
 const PR_URL = "https://github.com/ALEXANSL/ai-tutor/pull/";
 
 /** Who has which task of the plan. `null` when the log could not be read. */
-export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionId: string; approved: boolean; view: Handoffs | null; timeZone: string }) {
+export function TaskHandoffs({ sessionId, approved, view, timeZone, started = {}, canStart = false }: {
+  /** Claude Code can be started from here, and what it has already got (by task and version). */
+  started?: Record<string, { text: string; url?: string; again: boolean; unsure: boolean }>; canStart?: boolean; sessionId: string; approved: boolean; view: Handoffs | null; timeZone: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ error: boolean; text: string; about?: string } | null>(null);
@@ -56,8 +59,18 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
         {ready && (h.phase === "none" || h.phase === "assigned") && (h.blocked
           ? <p className="text-[14px] text-p-muted">{h.blocked}</p>
           : <button type="button" disabled={pending} className={parentButton} onClick={() => step(h, { kind: "handOver" }, "Завдання готове. Тепер скопіюй його виконавцю.")}>Передати завдання</button>)}
+        {h.pack && canStart && (dev => <div className="space-y-2">
+          {dev && <p className="text-[14px]">{dev.text}{dev.url && <> · <a href={dev.url} target="_blank" rel="noreferrer" className="font-bold text-p-primary">Відкрити роботу ↗</a></>}</p>}
+          {dev?.unsure ? <Link href="/parent/jarvis/dev" className="inline-flex min-h-11 items-center text-[14px] font-bold text-p-primary">Перевірити й запустити ще раз →</Link>
+            : (!dev || dev.again) && <button type="button" disabled={pending} className={parentButton} onClick={() => start(async () => {
+              setMessage(null);
+              const r = await startPlanTaskAction(sessionId, { plan: h.plan, task: h.task, version: h.version }).catch(() => ({ status: "error" as const, message: "Зв’язок перервався. Онови сторінку й перевір стан." }));
+              setMessage({ error: r.status === "error", text: r.status === "error" ? r.message : "Передано в Claude Code.", about: `${h.plan}#${h.task}` });
+              router.refresh();
+            })}>Запустити в Claude Code</button>}
+        </div>)(started[`${h.task}#${h.version}`])}
         {h.pack && <>
-          <button type="button" className={parentButton} onClick={() => void copy(h)}>Скопіювати для {OWNER_NAME[h.owner]}</button>
+          <button type="button" className={canStart ? secondary : parentButton} onClick={() => void copy(h)}>Скопіювати для {OWNER_NAME[h.owner]}</button>
           <details><summary className="min-h-11 cursor-pointer py-2.5 text-[14px] font-bold">Текст завдання</summary>
             <pre className="max-h-96 overflow-auto rounded-xl bg-p-bg p-3 text-[13px] whitespace-pre-wrap wrap-anywhere">{h.pack}</pre></details>
         </>}
@@ -88,7 +101,7 @@ export function TaskHandoffs({ sessionId, approved, view, timeZone }: { sessionI
   return (
     <Panel id="tasks" title="Передача завдань">
       <p className="mb-4 text-[14px] text-p-muted">
-        Кожне завдання має одного виконавця. Передане завдання чекає, доки ти напишеш Claude чи Codex взяти його або вставиш їм текст завдання.
+        Кожне завдання має одного виконавця. {canStart ? "Передане завдання можна запустити в Claude Code кнопкою або скопіювати виконавцю." : "Передане завдання чекає, доки ти напишеш Claude чи Codex взяти його або вставиш їм текст завдання."}
         Якщо для плану ввімкнено автоматичну перевірку PR, вона, як і раніше, витрачає бюджет ШІ.
       </p>
       {view.earlier.length > 0 && <>

@@ -18,6 +18,8 @@ function Glyph({ section, fallback }: { section: string; fallback: string }) {
       return <><rect x="7" y="16" width="26" height="16" rx="2" {...line} /><path d="M7 16l25-6M13 14.5l3 4M20 12.8l3 4M27 11.2l3 4" {...line} strokeWidth={3} /></>;
     case "brainstorm":
       return <><path d="M15 26c0-3-4-5-4-10a9 9 0 0118 0c0 5-4 7-4 10z" {...line} /><path d="M16 30h8M17 34h6" {...line} /></>;
+    case "dev":
+      return <path d="M14 12l-8 8 8 8M26 12l8 8-8 8M22 9l-4 22" {...line} />;
     case "subjects":
       return <><path d="M4 16l16-7 16 7-16 7z" {...line} /><path d="M11 19v7c3 3 15 3 18 0v-7M34 17v8" {...line} /></>;
     case "school":

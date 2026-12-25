@@ -9,7 +9,7 @@ import type { StudioRequest } from "./studio";
  */
 export const TASK_KINDS = ["lesson", "course", "adult", "series"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
-export type Intent = "talk" | "lesson" | "course" | "series" | "youtube";
+export type Intent = "talk" | "lesson" | "course" | "series" | "youtube" | "dev";
 export const STUDIO_OF: Record<TaskKind, { name: string; made: string }> = {
   lesson: { name: "Майстерня ШІ", made: "Урок" },
   course: { name: "Майстерня курсів", made: "Курс для дитини" },
@@ -47,11 +47,14 @@ const TALK = word("обговор|порад|подумай|порівняй|ч�
 /** The app itself, not something made with it. */
 const APP = word("кнопк|екран|інтерфейс|застосун|додатк|сторінк|помилк|баг|кабінет|дизайн|майстерн|джарвіс|jarvis");
 
+const FIX = word("виправ|полагод|онов|прибер|зміни|перероби|покращ|заміни|перенеси");
+
 /** Where this belongs. In doubt it is a conversation: that never creates the wrong thing. */
 export function intentOf(text: string): Intent {
   const t = text.trim();
-  if (t.length < 5 || TALK.test(t) || APP.test(t) || t.endsWith("?")) return "talk";
+  if (t.length < 5 || TALK.test(t) || t.endsWith("?")) return "talk";
   const made = MAKE.test(t), start = t.split(/\s+/u).slice(0, 3).join(" ");
+  if (APP.test(t)) return made || FIX.test(t) ? "dev" : "talk";
   const about = (what: RegExp) => what.test(t) && (made || what.test(start));
   if (about(TUBE)) return "youtube";
   if (about(COURSE)) return "course";

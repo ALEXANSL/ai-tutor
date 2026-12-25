@@ -25,7 +25,7 @@ export class StaleHandoffError extends Error {}
 const stale = () => new StaleHandoffError("Стан завдання вже змінився. Перечитай і спробуй ще раз.");
 
 /** The same input gives the same id, so two devices or a retry can never open a second log or record. */
-function stableId(...parts: (string | number)[]) {
+export function stableId(...parts: (string | number)[]) {
   const h = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -88,8 +88,8 @@ function pack(s: BrainstormSession, task: DevTask, decisions: string[], lessons:
   return redactPublic(lines.join("\n"), words).text;
 }
 
-/** Call only after requireParentAccess(). Read-only: neither GitHub nor AI is called. */
-export async function handoffs(familyId: string, s: BrainstormSession): Promise<Handoffs> {
+/** Call only after requireParentAccess(). Read-only: neither GitHub nor AI is called. `worker`: who really takes the tasks, when not the planned one. */
+export async function handoffs(familyId: string, s: BrainstormSession, worker?: DevOwner): Promise<Handoffs> {
   if (s.private || !s.devPlan) return { current: [], earlier: [] };
   const all = await read(familyId, s);
   const approved = planAnswer(s)?.status === "approved";
@@ -100,7 +100,7 @@ export async function handoffs(familyId: string, s: BrainstormSession): Promise<
     const task = s.devPlan!.tasks[i]!;
     return {
       ...h, blocked: blockedBy(s, task, all),
-      ...(approved && h.phase === "delivered" ? { pack: pack(s, task, decisions, rules(task.owner), words, h.remark) } : {}),
+      ...(approved && h.phase === "delivered" ? { pack: pack(s, { ...task, owner: worker ?? task.owner }, decisions, rules(worker ?? task.owner), words, h.remark) } : {}),
     };
   }) };
 }

@@ -146,6 +146,48 @@ export async function planEvidence(s: BrainstormSession, fetchImpl: typeof fetch
   return found.filter(p => p !== null);
 }
 
+export interface RepoPr { number: number; url: string; sha: string; state: "open" | "merged" | "closed"; draft: boolean; checks: "wait" | "pass" | "fail" }
+
+/** One pull request with its checks; null when it is not from this repository's own branch into main. */
+export async function repoPr(number: number, fetchImpl: typeof fetch = fetch): Promise<RepoPr | null> {
+  const pr = (await (await github(`/pulls/${number}`, undefined, fetchImpl)).json()) as { html_url: string; state: string; draft: boolean; merged: boolean; base: { ref: string }; head: { sha: string; repo: { full_name: string } | null } };
+  if (pr.head.repo?.full_name !== REPO || pr.base.ref !== "main") return null;
+  const base = { number, url: pr.html_url, sha: pr.head.sha, draft: pr.draft };
+  if (pr.state !== "open") return { ...base, state: pr.merged ? "merged" : "closed", checks: "wait" };
+  const [status, runs] = await Promise.all([
+    github(`/commits/${pr.head.sha}/status`, undefined, fetchImpl).then(r => r.json()) as Promise<{ state: string; total_count: number }>,
+    github(`/commits/${pr.head.sha}/check-runs?per_page=100`, undefined, fetchImpl).then(r => r.json()) as Promise<{ check_runs: { status: string; conclusion: string | null }[] }>,
+  ]);
+  const bad = runs.check_runs.some(c => c.status === "completed" && !["success", "neutral", "skipped"].includes(c.conclusion ?? ""));
+  const going = runs.check_runs.some(c => c.status !== "completed");
+  // The builds report as statuses: without any, nothing has been proven yet.
+  const checks = bad || ["failure", "error"].includes(status.state) ? "fail" : going || !status.total_count || status.state !== "success" ? "wait" : "pass";
+  return { ...base, state: "open", checks };
+}
+
+/** Newest pull request whose title begins with this mark, from the repository's own branches. */
+export async function prByMark(mark: string, fetchImpl: typeof fetch = fetch): Promise<RepoPr | null> {
+  const res = await fetchImpl(`https://api.github.com/search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr "${mark}" in:title`)}&sort=created&order=desc&per_page=10`, { headers: headers(), signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  const { items } = (await res.json()) as { items: { number: number; title: string }[] };
+  for (const item of items.filter(i => i.title.startsWith(mark))) {
+    const pr = await repoPr(item.number, fetchImpl);
+    if (pr) return pr;
+  }
+  return null;
+}
+
+/** Merges exactly the commit that was checked; GitHub refuses when a newer one appeared. */
+export async function mergePr(number: number, sha: string, fetchImpl: typeof fetch = fetch) {
+  if (!getServerSecret("GITHUB_BACKLOG_TOKEN")) throw new Error("Немає ключа GitHub: випусти зміни на GitHub.");
+  const res = await fetchImpl(`${API}/pulls/${number}/merge`, { method: "PUT", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ sha, merge_method: "squash" }), signal: AbortSignal.timeout(30000) });
+  if (res.ok) return;
+  console.error(`jarvis merge refused: GitHub ${res.status}`);
+  throw new Error(res.status === 409 ? "Зміни щойно оновились. Дочекайся перевірок і спробуй ще раз."
+    : res.status === 405 ? "GitHub не дає випустити: є конфлікт з основною версією або незакриті перевірки. Поверни із зауваженням «онови з main»."
+      : "GitHub не дозволив випустити. Відкрий PR і випусти там.");
+}
+
 /** The plan's discussion a pull request belongs to; null for a stranger's or unknown one. */
 export async function planRoomOf(prNumber: number, fetchImpl: typeof fetch = fetch) {
   const pr = (await (await github(`/pulls/${prNumber}`, undefined, fetchImpl)).json()) as Pr;
