@@ -100,10 +100,11 @@ async function ensureConfig(familyId: string) {
   }
 }
 
-export async function createSeries(familyId: string, request: ScenarioRequest): Promise<string> {
-  const id = randomUUID();
+/** With the caller's own `id`, repeating the request finds the series already made. */
+export async function createSeries(familyId: string, request: ScenarioRequest, id: string = randomUUID()): Promise<string> {
   const series: ScenarioSeries = { version: 1, revision: 0, createdAt: new Date().toISOString(), request, look: null, episodes: [], spentUsd: 0 };
   const { error } = await forFamily(familyId).insert("jobs", { id, type: SCENARIO_SERIES, status: "done", payload: series });
+  if (error?.code === "23505" && await readSeries(familyId, id)) return id;
   if (error) throw new Error("Не вдалося зберегти серію.");
   return id;
 }

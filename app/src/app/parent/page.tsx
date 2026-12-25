@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { after } from "next/server";
 import { tidyChildContentSoon } from "@/server/content/tidy";
 import { uk } from "@/i18n/uk";
@@ -12,12 +11,13 @@ import { listSchoolEntries } from "@/server/eschool/store";
 import { getBudget } from "@/server/ai/store";
 import { overviewRooms } from "@/server/jarvis/rooms";
 import { waitingForParent } from "@/server/jarvis/waiting";
+import { studioTurn, studioWork } from "@/server/jarvis/work";
+import { listSubjects } from "@/server/books/queries";
 import { priorities } from "@/lib/jarvis";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
 import { homeworkSummary } from "@/lib/homework-summary";
 import { studioCatalog } from "@/server/studio/catalog";
-import { studioActive, studioStateLabels } from "@/lib/studio";
 import { NEEDS_DECISION_FILTER } from "@/lib/notification-priority";
 import { parentNav, sortedNav, type NavItem } from "@/core/registries/navigation";
 import { registerAll } from "@/modules";
@@ -32,7 +32,7 @@ export default async function ParentDashboard() {
   // D-182: lessons placed in a course of their own before the fix move to their subject (in the background).
   after(() => tidyChildContentSoon(familyId));
   const scope = forFamily(familyId);
-  const [{ count: unread }, { data: child }, settings, access, homework, budget, rooms, studio, waiting] = await Promise.all([
+  const [{ count: unread }, { data: child }, settings, access, homework, budget, rooms, studio, waiting, subjects] = await Promise.all([
     scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     scope.select("child_profile", "nickname, tutor_name").limit(1).maybeSingle<Pick<ChildProfileRow, "nickname" | "tutor_name">>(),
     loadParentSettings(scope),
@@ -42,13 +42,14 @@ export default async function ParentDashboard() {
     overviewRooms(familyId).then(priorities).catch(() => null),
     studioCatalog(familyId, { q: "", subject: "", page: 0 }).catch(() => null),
     waitingForParent(familyId).catch(() => null),
+    listSubjects(familyId).catch(() => []),
   ]);
   // Read-only: the overview never wakes or resumes Studio work.
-  const requiresReview = (state: Parameters<typeof studioActive>[0]) => state === "ready" || state === "needs_changes";
   const studioItems = (studio?.items ?? []).flatMap(({ versions }) =>
-    versions.find(item => requiresReview(item.state)) ?? versions.find(item => studioActive(item.state)) ?? []);
-  const working = studioItems.filter(item => studioActive(item.state));
-  const review = studioItems.filter(item => requiresReview(item.state));
+    versions.find(item => studioTurn(item) === "you") ?? versions.find(item => studioTurn(item) === "agents") ?? []);
+  const working = studioItems.filter(item => studioTurn(item) === "agents");
+  const review = studioItems.filter(item => studioTurn(item) === "you");
+  const work = studio ? await studioWork(familyId, studioItems).catch(() => null) : null;
   const t = uk.parent.dashboard;
 
   // Section cards: every menu section except the overview itself, plus notifications first.
@@ -73,19 +74,11 @@ export default async function ParentDashboard() {
 
   return (
     <>
-      <PageTitle
-        action={
-          // Deeper review 2026-12-06: creating a lesson is the one main action of the cabinet.
-          <Link href="/parent/studio/new" className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-p-primary px-5 text-[15px] font-bold text-white">
-            ✨ Створити новий урок
-          </Link>
-        }
-      >
-        JARVIS · {t.title}
-      </PageTitle>
+      {/* Alex 2026-12-25: everything starts with Jarvis below, a lesson too, so there is no second button here. */}
+      <PageTitle>JARVIS · {t.title}</PageTitle>
       {/* US-2.1 KP-2: the warning is shown in the cabinet, not only in "Мої книги". */}
       <FolderAccessBanner status={access} />
-      <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} />
+      <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} work={work} subjects={subjects.map(({ id, name }) => ({ id, name }))} />
 
       {/* Alex 2026-12-15 (D-199): the cabinet home is a set of section cards, like the subject
           tiles on the child's home — each with its colour, icon and the one thing that matters now. */}
@@ -104,20 +97,6 @@ export default async function ParentDashboard() {
         </Panel>
       )}
 
-      <div className="grid gap-4 min-[980px]:grid-cols-[1.4fr_1fr]">
-        <Panel title="Майстерня ШІ">
-          {studio ? (
-            working.length + review.length === 0 && <p className="mb-3 text-sm text-p-muted">Зараз нічого не готується і нічого не чекає на перегляд.</p>
-          ) : (
-            <p className="mb-3 text-sm text-p-muted">Не вдалося завантажити стан Майстерні.</p>
-          )}
-          {[...review, ...working].slice(0, 4).map(item => (
-            <Link key={item.id} href={`/parent/studio/${item.id}?from=%2Fparent`} className="mb-2 block rounded-xl border border-p-line p-3 text-[13px]">
-              <b>{item.title}</b> · <span className="text-p-muted">{studioStateLabels[item.state]}</span>
-            </Link>
-          ))}
-          <Link href="/parent/studio" className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Огляд Майстерні: прогрес і готові уроки ▸</Link>
-        </Panel>
         <Panel title={t.stateTitle}>
           <dl className="text-[13px]">
             {[
@@ -132,7 +111,6 @@ export default async function ParentDashboard() {
             ))}
           </dl>
         </Panel>
-      </div>
     </>
   );
 }
