@@ -22,7 +22,7 @@ const LEVEL: Record<RuleLevel, { star: string; name: string; tone: string }> = {
 const cardHref = (rule: SpellingRule) => `/handbook/ukrainian?card=${rule.card}`;
 /** The map names come from a map of 36 stars; here a star is a rule. */
 const scaled = (known: number) => Math.floor((known * 36) / RULES.length);
-type View = { name: "map" } | { name: "round"; id: number; questions: LanguageQuestion[]; before: LanguageProgress } | { name: "result"; before: LanguageProgress; missed: LanguageQuestion[]; right: number; total: number };
+type View = { name: "map" } | { name: "round"; id: string; questions: LanguageQuestion[]; before: LanguageProgress } | { name: "result"; before: LanguageProgress; missed: LanguageQuestion[]; right: number; total: number };
 
 /** D-259: the map of rules, the round and its result. */
 export function LanguageTrainer({ childId, today, initial, statuses, startWith, back }: { childId: string; today: string; initial: LanguageProgress | null; statuses: Record<string, HandbookStatus> | null; startWith: string | null; back: { href: string; label: string } }) {
@@ -32,12 +32,13 @@ export function LanguageTrainer({ childId, today, initial, statuses, startWith, 
   const { send, waiting } = useTrainerSync<LanguageProgress, LanguageAnswer>(`trainer-ukrainian:${childId}`, saveLanguageTrainerAction, setProgress);
 
   useEffect(() => { if (view.name !== "map") window.scrollTo(0, 0); }, [view]);
-  const start = () => setView({ name: "round", id: Date.now(), questions: buildLanguageRound(progress, today, chosen, statuses), before: progress });
+  const start = () => setView({ name: "round", id: crypto.randomUUID(), questions: buildLanguageRound(progress, today, chosen, statuses), before: progress });
   const choose = (rule: SpellingRule | null) => { setChosen(rule); window.scrollTo({ top: 0 }); };
+  const round = view.name === "round" ? view.id : undefined;
   const record = useCallback((answers: LanguageAnswer[], finished: boolean) => {
-    setProgress(current => applyLanguage(current, answers, today, finished));
-    send(answers, finished);
-  }, [send, today]);
+    setProgress(current => applyLanguage(current, answers, today, finished, round));
+    send(answers, finished, round);
+  }, [send, today, round]);
 
   if (view.name === "round") {
     return <LanguageRound key={view.id} questions={view.questions} onAnswers={record} onExit={() => setView({ name: "map" })}

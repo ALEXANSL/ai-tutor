@@ -59,6 +59,10 @@ describe("progress of rules", () => {
       expect(applyLanguage(applyLanguage(start, all, today, false), [], today, true)).toEqual(whole);
     }
   });
+  it("a round left early does not weigh on the next one", () => {
+    const left = applyLanguage(emptyLanguage(), answers("piv", 0, 3), today, false, "first");
+    expect(applyLanguage(left, answers("piv", 10), today, true, "second").rules.piv).toMatchObject({ box: 1, right: 10, wrong: 3 });
+  });
   it("counts only the first answer about a word", () => {
     const key = of("piv")[0]!.key;
     expect(applyLanguage(emptyLanguage(), [{ key, correct: false, ms: 1 }, { key, correct: true, ms: 1 }], today, false).rules.piv).toMatchObject({ box: 0, right: 0, wrong: 1 });

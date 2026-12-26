@@ -10,6 +10,7 @@ import { isFactKey, type FactKey, type TrainerProgress } from "@/lib/times-train
 const batches = <T extends z.ZodType>(key: T) => z.array(z.object({
   id: z.string().uuid(),
   finished: z.boolean(),
+  round: z.string().max(40).optional(),
   answers: z.array(z.object({ key, correct: z.boolean(), ms: z.number().int().min(0).max(3_600_000) }).strict()).max(20),
 }).strict()).min(1).max(20);
 const timesBatches = batches(z.string().refine(isFactKey).transform(key => key as FactKey));
