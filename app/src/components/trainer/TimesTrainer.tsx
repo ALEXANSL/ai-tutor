@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { saveTrainerAction } from "@/app/actions/trainer";
 import { Vohnyk } from "@/components/brand/Vohnyk";
 import { almostCount, applyAnswers, buildRound, emptyProgress, FACTS, factKey, glue, learnedCount, mapName, starLevel, trick, type Fact, type Question, type TrainerAnswer, type TrainerProgress } from "@/lib/times-trainer";
 import { FactPicture } from "./FactPicture";
@@ -18,7 +19,7 @@ const CELL = {
   gold: "bg-[#ffc53d] text-[#1b1830]",
 } as const;
 const LEVEL_NAME = { off: "ще не траплялось", dim: "вчимо", glow: "майже знаю", bright: "знаю", gold: "пам’ятаю миттєво" } as const;
-const MAIN = "inline-flex min-h-14 items-center justify-center rounded-2xl bg-primary px-6 text-base font-extrabold text-[#2b1408] shadow-sm transition-transform active:scale-[.98]";
+export const MAIN = "inline-flex min-h-14 items-center justify-center rounded-2xl bg-primary px-6 text-base font-extrabold text-[#2b1408] shadow-sm transition-transform active:scale-[.98]";
 
 type View = { name: "map" } | { name: "round"; id: number; questions: Question[]; before: TrainerProgress } | { name: "result"; before: TrainerProgress; missed: Fact[]; right: number; total: number };
 
@@ -28,7 +29,7 @@ export function TimesTrainer({ childId, today, initial, back }: { childId: strin
   const [view, setView] = useState<View>({ name: "map" });
   const [table, setTable] = useState<number | null>(null);
   const [open, setOpen] = useState<{ a: number; b: number } | null>(null);
-  const { send, waiting } = useTrainerSync(childId, setProgress);
+  const { send, waiting } = useTrainerSync<TrainerProgress, TrainerAnswer>(`trainer-times:${childId}`, saveTrainerAction, setProgress);
 
   useEffect(() => { if (view.name !== "map") window.scrollTo(0, 0); }, [view]);
   const start = () => setView({ name: "round", id: Date.now(), questions: buildRound(progress, today, table), before: progress });
@@ -39,7 +40,7 @@ export function TimesTrainer({ childId, today, initial, back }: { childId: strin
 
   if (view.name === "round") {
     return <TrainerRound key={view.id} questions={view.questions} onAnswers={record} onExit={() => setView({ name: "map" })}
-      onFinish={(missed, right, total) => setView({ name: "result", before: view.before, missed, right, total })} />;
+      onFinish={(missed, right, total) => setView({ name: "result", before: view.before, missed: missed.map(q => q.fact), right, total })} />;
   }
 
   const learned = learnedCount(progress);
@@ -128,9 +129,9 @@ export function TimesTrainer({ childId, today, initial, back }: { childId: strin
   );
 }
 
-const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "зірка" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "зірки" : "зірок");
+export const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "зірка" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "зірки" : "зірок");
 
-function Waiting() {
+export function Waiting() {
   return <p role="status" className="mb-4 rounded-2xl bg-surface-alt px-4 py-3 text-sm">Немає зв’язку. Відповіді чекають на цьому пристрої й збережуться самі.</p>;
 }
 

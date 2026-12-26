@@ -1,4 +1,5 @@
-import { normalizedSchoolSubject, type SchoolEntry } from "./eschool";
+import type { SchoolEntry } from "./eschool";
+import { cardStatuses, matchCards, searchCards } from "./handbook";
 
 /**
  * D-258: short maths reference cards for the child. Written and checked by hand: no AI calls, no textbook
@@ -251,36 +252,6 @@ export const HANDBOOK: readonly HandbookCard[] = [
   ...GRADE6.map((card, order) => ({ ...card, grade: 6 as const, order })),
 ];
 
-/** The cards a diary topic or a lesson title is about. */
-export function handbookMatches(title: string): HandbookCard[] {
-  const text = normalizedSchoolSubject(title);
-  return text ? HANDBOOK.filter(card => card.match?.test(text)) : [];
-}
-
-export type HandbookStatus = "past" | "now" | "ahead";
-const RECENT_LESSONS = 4;
-/**
- * Where the class is, from the diary: the last few recognised lessons decide, so an early revision
- * lesson about a later topic does not mark the whole year as done. Null when the diary says nothing.
- */
-export function handbookStatuses(entries: readonly SchoolEntry[], today: string): Record<string, HandbookStatus> | null {
-  const dated = entries.filter(({ source }) => !source.cancelled && source.lessonDate <= today && source.topic.trim())
-    .map(({ source }) => ({ date: source.lessonDate, cards: handbookMatches(source.topic) })).filter(item => item.cards.length)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (!dated.length) return null;
-  const days = [...new Set(dated.map(item => item.date))].slice(0, RECENT_LESSONS);
-  const recent = dated.filter(item => days.includes(item.date)).flatMap(item => item.cards);
-  const reached = Math.max(...recent.map(card => card.order));
-  const now = new Set(dated.filter(item => item.date === days[0]).flatMap(item => item.cards).map(card => card.id));
-  return Object.fromEntries(HANDBOOK.map(card => [card.id, card.grade === 5 ? "past" : now.has(card.id) ? "now" : card.order <= reached ? "past" : "ahead"]));
-}
-
-/** Every typed word must start a word of the card. */
-export function searchHandbook(cards: readonly HandbookCard[], query: string): HandbookCard[] {
-  const terms = normalizedSchoolSubject(query).split(" ").filter(Boolean);
-  if (!terms.length) return [...cards];
-  return cards.filter(card => {
-    const words = ` ${normalizedSchoolSubject(`${card.title} ${card.words} ${HANDBOOK_SECTIONS.find(section => section.id === card.section)!.title}`)}`;
-    return terms.every(term => words.includes(` ${term.length > 5 ? term.slice(0, -2) : term}`));
-  });
-}
+export const handbookMatches = (title: string): HandbookCard[] => matchCards(HANDBOOK, title);
+export const handbookStatuses = (entries: readonly SchoolEntry[], today: string) => cardStatuses(HANDBOOK, entries, today);
+export const searchHandbook = (cards: readonly HandbookCard[], query: string) => searchCards(cards, HANDBOOK_SECTIONS, query);
