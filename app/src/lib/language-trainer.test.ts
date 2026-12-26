@@ -51,6 +51,14 @@ describe("progress of rules", () => {
     expect(progress.rules.piv).toMatchObject({ box: 1, due: "2027-01-15" });
     expect(progress.rounds).toBe(4);
   });
+  it("does not depend on how a round was split while saving", () => {
+    const all = [...answers("piv", 8), ...of("piv").slice(8, 10).map(item => ({ key: item.key, correct: false, ms: 900 }))];
+    for (const start of [emptyLanguage(), applyLanguage(emptyLanguage(), answers("piv", 5), "2027-01-01", true)]) {
+      const whole = applyLanguage(start, all, today, true);
+      for (let cut = 1; cut < all.length; cut++) expect(applyLanguage(applyLanguage(start, all.slice(0, cut), today, false), all.slice(cut), today, true)).toEqual(whole);
+      expect(applyLanguage(applyLanguage(start, all, today, false), [], today, true)).toEqual(whole);
+    }
+  });
   it("counts only the first answer about a word", () => {
     const key = of("piv")[0]!.key;
     expect(applyLanguage(emptyLanguage(), [{ key, correct: false, ms: 1 }, { key, correct: true, ms: 1 }], today, false).rules.piv).toMatchObject({ box: 0, right: 0, wrong: 1 });
