@@ -64,8 +64,8 @@ export function applyAnswers(progress: TrainerProgress, answers: readonly Traine
   return { facts, rounds: progress.rounds + (finished ? 1 : 0) };
 }
 
-type Rng = () => number;
-function shuffle<T>(items: readonly T[], rng: Rng): T[] {
+export type Rng = () => number;
+export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
   const list = [...items];
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [list[i], list[j]] = [list[j]!, list[i]!]; }
   return list;
