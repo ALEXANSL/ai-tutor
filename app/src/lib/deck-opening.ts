@@ -51,15 +51,15 @@ export function outroSlide(course: DeckVoiceOptions = {}) {
   // failed the first issue for an ending about «the next modules of this course» and checklists.
   const text = course.news
     ? { heading: OUTRO_HEADING, takeaway: "Новини ШІ щотижня — у плейлисті на каналі AI-TUTOR-EDU",
-      narration: "Головні новини штучного інтелекту виходять щопонеділка в плейлисті «Новини ШІ щотижня» на каналі Ей-Ай Тьютор Еду. Посилання на всі джерела — в описі під відео. До зустрічі в наступному випуску." }
+      narration: "Головні новини штучного інтелекту виходять щопонеділка в плейлисті «Новини ШІ щотижня» на каналі Ей-Ай Тьютор Еду. Посилання на всі джерела — в описі під відео. Підпишіться на канал, щоб не пропустити наступний випуск. До зустрічі в наступному випуску." }
     : course.language === "en"
     ? { heading: "What’s next?", takeaway: "The next modules of this course are in the playlist on the AI-TUTOR-EDU channel",
-      narration: "Want to go further? The next modules of this course are in one playlist on the A I Tutor Edu channel. Watch them in order and put each checklist into practice. See you in the next module." }
+      narration: "Want to go further? The next modules of this course are in one playlist on the A I Tutor Edu channel. Watch them in order and put each checklist into practice. If this module helped you, subscribe to the channel so you don’t miss the next one. See you in the next module." }
     : course.audience === "adult"
       ? { heading: OUTRO_HEADING, takeaway: "Наступні модулі курсу — у плейлисті на каналі AI-TUTOR-EDU",
-        narration: "Наступні модулі цього курсу зібрані в одному плейлисті на каналі Ей-Ай Тьютор Еду. Дивіться їх по черзі й одразу застосовуйте чек-листи на практиці. До зустрічі в наступному модулі." }
+        narration: "Наступні модулі цього курсу зібрані в одному плейлисті на каналі Ей-Ай Тьютор Еду. Дивіться їх по черзі й одразу застосовуйте чек-листи на практиці. Якщо модуль був корисним, підпишіться на канал, щоб не пропустити нові. До зустрічі в наступному модулі." }
       : { heading: OUTRO_HEADING, takeaway: "Більше уроків з цього предмета — у плейлисті на каналі AI-TUTOR",
-        narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі Ей-Ай Тьютор. Увімкни його й дивись уроки один за одним. До зустрічі!" };
+        narration: "Хочеш дізнатися ще більше? Інші уроки з цього предмета зібрані разом у плейлисті на каналі Ей-Ай Тьютор. Увімкни його й дивись уроки один за одним. А щоб не пропустити нові, підпишись на канал або попроси про це батьків. До зустрічі!" };
   return {
     outro: true as const, ...text,
     caption: "", visualType: "none" as const, visual: { kind: "none" as const },

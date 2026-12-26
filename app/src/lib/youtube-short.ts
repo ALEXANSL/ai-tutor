@@ -6,6 +6,7 @@
  * then presses «Опублікувати на YouTube». Pure functions (no I/O).
  */
 import { publicTextProblem } from "./youtube-public-text";
+import { subscribeUrl } from "./subscribe-call";
 import { FAMILY_STORY, FEEDBACK_LINE, SUBSCRIBE_LINE, prettySubject, videoTitle } from "./youtube-metadata";
 
 export const SHORT_W = 1080;
@@ -139,6 +140,7 @@ export function adultShortDescription(input: { hook: string; module: string; cou
     `${videoTitle(say(input.hook))}.`,
     full,
     `${en ? "The whole course in order" : "Увесь курс по порядку"}${course ? ` «${course}»` : ""}: ${input.channelUrl}`,
+    `${en ? "Subscribe to the channel" : "Підписатися на канал"}: ${subscribeUrl("AI-TUTOR-EDU")}`,
     en ? `Questions and course ideas: ${input.feedback}` : `Питання й ідеї курсів: ${input.feedback}`,
     "#shorts",
   ].join("\n\n").slice(0, 4800);

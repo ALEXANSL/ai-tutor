@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import ffmpegPath from "ffmpeg-static";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { BANNER_SECONDS, bannerFrom, bannerSlide } from "@/lib/subscribe-call";
 import { createServiceClient } from "@/server/supabase/clients";
 import { signedAudioUrl } from "@/server/audiobooks/storage";
 import { audioHash } from "@/server/audiobooks/text";
@@ -61,6 +62,7 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
     if (doc.numPages !== deck.slides.length) throw new Error("Кількість слайдів не збігається з озвученням.");
     const segments: string[] = [];
     let trimmed = 0;
+    const bannerAt = bannerSlide(deck.slides);
     for (let index = start; index < end; index++) {
       const page = await doc.getPage(index + 1);
       const base = page.getViewport({ scale: 1 });
@@ -82,12 +84,26 @@ async function renderPart(family: string, id: string, deck: NarratedDeck, start:
         trimmed += clean.trimmed;
         console.warn(`deck video: long pause trimmed, deck ${id} slide ${index + 1}, ${clean.trimmed.toFixed(1)} s`);
       }
-      await run(ffmpeg, segmentArgs(image, clean.file, segment, clean.seconds), { timeout: 35_000 });
+      const banner = index === bannerAt && bannerFrom(clean.seconds) > 0 ? await bannerFile(deck, dir, bannerFrom(clean.seconds)) : undefined;
+      await run(ffmpeg, segmentArgs(image, clean.file, segment, clean.seconds, banner), { timeout: 35_000 });
       segments.push(segment);
     }
     return { file: await concatenate(ffmpeg, dir, segments), trimmed };
   } finally {
     await task.destroy();
+  }
+}
+
+/** D-260: the subscribe banner's picture, or undefined (the lesson video is never stopped by it). */
+async function bannerFile(deck: NarratedDeck, dir: string, from: number) {
+  try {
+    const { subscribeBanner } = await import("./subscribe-banner");
+    const file = join(dir, "subscribe.png");
+    await writeFile(file, await subscribeBanner(deck.generated?.course));
+    return { file, from, seconds: BANNER_SECONDS };
+  } catch (error) {
+    console.error(`subscribe banner skipped: ${(error as Error).message}`);
+    return undefined;
   }
 }
 

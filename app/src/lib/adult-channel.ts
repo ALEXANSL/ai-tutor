@@ -20,7 +20,7 @@ export const ADULT_CHANNEL_URL = "https://www.youtube.com/@AI-TUTOR-EDU";
 export const ADULT_CHANNEL_ID = "UC93eNHWg3JODEtn1Y25D6eA";
 
 /** Bump when the About, keywords or watermark change: the app sets them again on the next upload. */
-export const ADULT_CHANNEL_SETUP_VERSION = 3;
+export const ADULT_CHANNEL_SETUP_VERSION = 4;
 
 /** YouTube allows at most 1000 characters in a channel description. */
 export const ADULT_CHANNEL_ABOUT = [

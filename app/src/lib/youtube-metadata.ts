@@ -3,6 +3,7 @@
  * Pure functions (no I/O) so the rules are unit-tested: title, description,
  * tags and which existing playlist a subject belongs to.
  */
+import { subscribeUrl } from "./subscribe-call";
 
 export type YouTubePrivacy = "public" | "unlisted" | "private";
 export const YOUTUBE_PRIVACY: YouTubePrivacy[] = ["public", "unlisted", "private"];
@@ -112,7 +113,7 @@ export const FAMILY_STORY = `Ці уроки створює тато для св
 const AUTO_FOOTER = FAMILY_STORY;
 /** Alex 2026-12-08: the channel's own mailbox for viewers' feedback, and a reminder to subscribe. */
 export const FEEDBACK_EMAIL = "aitutorua@gmail.com";
-export const SUBSCRIBE_LINE = "Підписуйтеся на канал, щоб не пропустити нові уроки!";
+export const SUBSCRIBE_LINE = `Підписуйтеся на канал, щоб не пропустити нові уроки: ${subscribeUrl("AI-TUTOR-UA")}`;
 export const FEEDBACK_LINE = `Побажання, ідеї нових тем і зауваження пишіть на ${FEEDBACK_EMAIL}`;
 /** The footer of descriptions written before 2026-12-04 (still recognised as "thin"). */
 const OLD_FOOTER = "Урок з ілюстраціями й озвученням для учнів, за програмою Нової української школи (НУШ).";

@@ -5,6 +5,7 @@
  * - the description: what the module teaches, the requests from its slides ready to copy
  *   (the module's cheat sheet), chapters and the channel footer.
  */
+import { subscribeUrl } from "./subscribe-call";
 import { publicTextProblem } from "./youtube-public-text";
 import { KIDS_CHANNEL_URL } from "./adult-channel";
 
@@ -108,8 +109,8 @@ export function modulePrompts(slides: ModuleSlide[]): string[] {
  */
 export const AUTHOR_NOTE = "Автор курсу — ІТ-спеціаліст з понад 30-річним досвідом в enterprise-проєктах, із них понад 12 років у бізнес-аналізі в ІТ. Він професійно працює з інструментами штучного інтелекту й ділиться власним практичним досвідом. Це не офіційна програма навчання й не матеріал компаній, які створюють ці сервіси.";
 export const AUTHOR_NOTE_EN = "The author is an IT specialist with over 30 years on enterprise projects, more than 12 of them in IT business analysis. He works with AI tools professionally and shares his own hands-on experience. This is not an official curriculum and not material from the companies behind these services.";
-const SUBSCRIBE = "Підписуйтеся на канал, щоб не пропустити наступні модулі: скоро тут буде багато цікавого.";
-const SUBSCRIBE_EN = "Subscribe so you don't miss the next modules: much more is coming soon.";
+const SUBSCRIBE = `Підписуйтеся на канал, щоб не пропустити наступні модулі: ${subscribeUrl("AI-TUTOR-EDU")}`;
+const SUBSCRIBE_EN = `Subscribe so you don't miss the next modules: ${subscribeUrl("AI-TUTOR-EDU")}`;
 
 export const ADULT_FOOTER = `Канал AI Tutor Edu: короткі практичні курси про штучний інтелект і цифрову безпеку для дорослих, українською. ${SUBSCRIBE}\n${AUTHOR_NOTE}\nУроки для дітей шкільного віку: ${KIDS_CHANNEL_URL}`;
 
@@ -125,8 +126,8 @@ const OLD_LINES: [RegExp, string][] = [
   [/Курс підготував тато, а не сертифікований викладач; це не офіційна програма навчання\./gu, AUTHOR_NOTE.replace(/ Це не офіційна[^.]*\./u, " Це не офіційна програма навчання.")],
   [/This course was made by a dad, not a certified teacher; it is not an official curriculum and not material from the companies behind these services\./gu, AUTHOR_NOTE_EN],
   [/This course was made by a dad, not a certified teacher; it is not an official curriculum\./gu, AUTHOR_NOTE_EN.replace(/ This is not an official[^.]*\./u, " This is not an official curriculum.")],
-  [/Підписуйтеся, щоб не пропустити наступні модулі\./gu, SUBSCRIBE],
-  [/Subscribe so you don't miss the next modules\./gu, SUBSCRIBE_EN],
+  [/Підписуйтеся, щоб не пропустити наступні модулі\.|Підписуйтеся на канал, щоб не пропустити наступні модулі: скоро тут буде багато цікавого\./gu, SUBSCRIBE],
+  [/Subscribe so you don't miss the next modules(?:\.|: much more is coming soon\.)/gu, SUBSCRIBE_EN],
 ];
 
 /** The text with the old «dad, not a certified teacher» lines replaced; the same text when it has none. */
