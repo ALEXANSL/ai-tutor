@@ -26,6 +26,8 @@ import { getDeck, pdfPath, updateDeck } from "@/server/decks/store";
 import { cleanNarration, ffmpegBinary, VIDEO_BUCKET } from "@/server/decks/video";
 import { concatList, shortSegmentArgs } from "@/server/decks/video-args";
 import { mascotPng } from "@/server/decks/mascot";
+import { subscribeButton } from "@/server/decks/subscribe-banner";
+import { subscribeWords } from "@/lib/subscribe-call";
 import { DESCRIPTION_ROLE } from "./describe";
 import { quotaWaitText, uploadVideo, YouTubeError, youtubeAccessToken } from "./client";
 import { newsUploadWaiting } from "@/server/news/store";
@@ -164,6 +166,7 @@ export async function drawShortFrame(input: { subject: string | null; grade: num
   // D-239: adult course Shorts in the EDU channel's deep blue, not a school subject colour.
   const color = input.adult ? "#1E4FA8" : thumbColor(input.subject);
   const more = input.adult ? (input.en ? "Full module on the channel" : "Повний модуль — на каналі") : "Повний урок — на каналі";
+  const words = subscribeWords({ ...(input.adult ? { audience: "adult" as const } : {}), ...(input.en ? { language: "en" as const } : {}) });
   const brand = input.adult ? "-TUTOR EDU" : "-TUTOR";
   const canvas = createCanvas(SHORT_W, SHORT_H);
   const ctx = canvas.getContext("2d");
@@ -206,12 +209,13 @@ export async function drawShortFrame(input: { subject: string | null; grade: num
     ctx.drawImage(mascot, 50, y + h + 50, 170, 170);
     ctx.font = "44px Nunito";
     outlined(ctx, more, 240, y + h + 125, "#FFFFFF", 44);
-    ctx.font = "40px Unbounded";
-    outlined(ctx, "AI", 240, y + h + 190, "#FFD43B", 40);
-    outlined(ctx, brand, 240 + ctx.measureText("AI").width, y + h + 190, "#FFFFFF", 40);
+    // D-260: YouTube already writes the channel's name on a Short, so this line asks to subscribe.
+    const width = subscribeButton(ctx, words.button, -2000, -2000, 76);
+    subscribeButton(ctx, words.button, 240 + width / 2, y + h + 190, 76);
   } else {
     const mascot = await loadImage(await mascotPng("wink", 700));
-    ctx.drawImage(mascot, (SHORT_W - 480) / 2, 1020, 480, 480);
+    ctx.drawImage(mascot, (SHORT_W - 440) / 2, 1130, 440, 440);
+    subscribeButton(ctx, words.button, SHORT_W / 2, 1050, 116);
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.font = "64px Unbounded";
     const ai = ctx.measureText("AI").width, rest = ctx.measureText(brand).width;

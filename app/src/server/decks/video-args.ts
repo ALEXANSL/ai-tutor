@@ -115,12 +115,17 @@ export function parseDuration(log: string): number | null {
 
 /** One slide: a still image shown for exactly `seconds` (the cleaned narration), letterboxed to 16:9.
  * An exact length, not `-shortest`: a looped image can overrun the sound and leave silence. */
-export function segmentArgs(image: string, audio: string, output: string, seconds: number): string[] {
+export function segmentArgs(image: string, audio: string, output: string, seconds: number, banner?: { file: string; from: number; seconds: number }): string[] {
+  const slide = `scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=decrease,pad=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=white`;
   return [
     "-hide_banner", "-loglevel", "error", "-y",
     "-loop", "1", "-framerate", "2", "-i", image,
     "-i", audio,
-    "-vf", `scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=decrease,pad=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p`,
+    // D-260: the subscribe banner sits in the lower right corner for the last seconds of this slide. No
+    // scene-cut key frames: the growth centre reads each slide's start from the video's key frames.
+    ...(banner ? ["-loop", "1", "-framerate", "2", "-i", banner.file,
+      "-filter_complex", `[0:v]${slide}[s];[s][2:v]overlay=W-w-24:H-h-56:enable='between(t,${banner.from},${banner.from + banner.seconds})',format=yuv420p[v]`,
+      "-map", "[v]", "-map", "1:a", "-sc_threshold", "0"] : ["-vf", `${slide},format=yuv420p`]),
     "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-r", "2",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
     "-t", seconds.toFixed(2), output,
