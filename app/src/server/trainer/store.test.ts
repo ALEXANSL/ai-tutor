@@ -49,6 +49,11 @@ describe("trainer store", () => {
     expect(Object.keys((await readTrainer(UKRAINIAN, "fam", "kid")).rules)).toEqual(["apostrophe"]);
     expect(Object.keys((await readTrainer(TIMES, "fam", "kid")).facts)).toEqual(["6x7"]);
   });
+  it("tells rounds apart by the id in the batch", async () => {
+    const part = (id: string, round: string, correct: boolean) => ({ id, round, finished: false, answers: [{ key: "apostrophe/п[’]ять", correct, ms: 900 }] });
+    const { rules } = await recordTrainer(UKRAINIAN, "fam", "kid", [part("a", "r1", false), part("b", "r2", true)], today);
+    expect(rules.apostrophe).toMatchObject({ box: 1, right: 1, wrong: 1 });
+  });
   it("counts a batch sent twice once", async () => {
     const first = await recordTrainer(TIMES, "fam", "kid", [batch(1, "6x7")], today);
     expect(await recordTrainer(TIMES, "fam", "kid", [batch(1, "6x7"), batch(1, "6x7")], today)).toEqual(first);

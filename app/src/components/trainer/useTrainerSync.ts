@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-interface Batch<A> { id: string; answers: A[]; finished: boolean }
+interface Batch<A> { id: string; answers: A[]; finished: boolean; round?: string }
 type Save<P> = (batches: unknown) => Promise<{ ok: true; progress: P } | { ok: false; retry: boolean }>;
 
 /** Answers wait on the device until the server confirms them, so a lost connection or a closed page loses nothing. */
@@ -47,9 +47,9 @@ export function useTrainerSync<P, A>(key: string, save: Save<P>, onSaved: (progr
     return () => window.removeEventListener("online", retry);
   }, [flush]);
 
-  const send = useCallback((answers: A[], finished: boolean) => {
+  const send = useCallback((answers: A[], finished: boolean, round?: string) => {
     if (!answers.length && !finished) return;
-    write([...read(), { id: crypto.randomUUID(), answers, finished }]);
+    write([...read(), { id: crypto.randomUUID(), answers, finished, round }]);
     void flush();
   }, [flush, read, write]);
 

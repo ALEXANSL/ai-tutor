@@ -5,12 +5,12 @@ import { applyLanguage, emptyLanguage, type LanguageAnswer, type LanguageProgres
 import { applyAnswers, emptyProgress, type TrainerAnswer, type TrainerProgress } from "@/lib/times-trainer";
 
 /** D-258, D-259: one row per child and trainer, kept in `jobs` like the school diary, so no migration is needed. */
-interface Trainer<P, A> { type: string; empty: () => P; apply: (progress: P, answers: readonly A[], today: string, finished: boolean) => P }
+interface Trainer<P, A> { type: string; empty: () => P; apply: (progress: P, answers: readonly A[], today: string, finished: boolean, round?: string) => P }
 export const TIMES: Trainer<TrainerProgress, TrainerAnswer> = { type: "trainer.times", empty: emptyProgress, apply: applyAnswers };
 export const UKRAINIAN: Trainer<LanguageProgress, LanguageAnswer> = { type: "trainer.ukrainian", empty: emptyLanguage, apply: applyLanguage };
 const KEEP_BATCHES = 40;
 interface TrainerDoc<P> { version: 1; revision: number; childId: string; progress: P; batches: string[] }
-export interface TrainerBatch<A> { id: string; answers: A[]; finished: boolean }
+export interface TrainerBatch<A> { id: string; answers: A[]; finished: boolean; /** The round the answers belong to; one round may be saved in parts. */ round?: string }
 
 async function read<P, A>({ type }: Trainer<P, A>, familyId: string, childId: string) {
   const id = schoolId(type, familyId, childId);
@@ -31,7 +31,7 @@ export async function recordTrainer<P, A>(trainer: Trainer<P, A>, familyId: stri
     if (!fresh.length) return doc?.progress ?? trainer.empty();
     const next: TrainerDoc<P> = {
       version: 1, revision: (doc?.revision ?? 0) + 1, childId,
-      progress: fresh.reduce((progress, batch) => trainer.apply(progress, batch.answers, today, batch.finished), doc?.progress ?? trainer.empty()),
+      progress: fresh.reduce((progress, batch) => trainer.apply(progress, batch.answers, today, batch.finished, batch.round), doc?.progress ?? trainer.empty()),
       batches: [...(doc?.batches ?? []), ...fresh.map(batch => batch.id)].slice(-KEEP_BATCHES),
     };
     const scope = forFamily(familyId);

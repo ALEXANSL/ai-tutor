@@ -6,7 +6,7 @@ import { JOINS, NOTHING, RULES, type SpellingRule, type WordGroup } from "./ukr-
  * D-259: the spelling trainer. The same five boxes as the multiplication game, but a star belongs to a rule:
  * it grows when the rule is applied to different words, so one remembered word does not light it.
  */
-export interface RuleState { box: number; due: string; right: number; wrong: number; /** 1: last answered right, 0: missed. */ words: Record<string, 0 | 1>; /** The round being played: its answers so far and the rule's place before it. */ open?: { day: string; right: number; wrong: number; before: { box: number; due: string } | null } }
+export interface RuleState { box: number; due: string; right: number; wrong: number; /** 1: last answered right, 0: missed. */ words: Record<string, 0 | 1>; /** The round being played: its answers so far and the rule's place before it. */ open?: { round: string; right: number; wrong: number; before: { box: number; due: string } | null } }
 export interface LanguageProgress { rules: Record<string, RuleState>; rounds: number }
 export interface LanguageAnswer { key: string; correct: boolean; ms: number }
 export interface Word { key: string; rule: SpellingRule; group: WordGroup; ask: string; before: string; after: string; /** Letters of the gap; empty for a word asked as a whole. */ gap: string | null; answer: string; options: string[]; full: string; hint: string | null }
@@ -50,7 +50,7 @@ export function ruleLevel(state: RuleState | undefined): RuleLevel {
 export const rulesKnown = (progress: LanguageProgress) => RULES.filter(rule => (progress.rules[rule.id]?.box ?? 0) >= 3).length;
 
 /** First answers about each word move its rule: up when at least four of five are right, down otherwise. */
-export function applyLanguage(progress: LanguageProgress, answers: readonly LanguageAnswer[], today: string, finished: boolean): LanguageProgress {
+export function applyLanguage(progress: LanguageProgress, answers: readonly LanguageAnswer[], today: string, finished: boolean, round: string = today): LanguageProgress {
   const rules = { ...progress.rules }, byRule = new Map<string, Map<string, boolean>>();
   for (const { key, correct } of answers) {
     const word = BY_KEY.get(key);
@@ -62,11 +62,11 @@ export function applyLanguage(progress: LanguageProgress, answers: readonly Lang
   for (const [id, seen] of byRule) {
     const old = rules[id], right = [...seen.values()].filter(Boolean).length, wrong = seen.size - right;
     // A round may arrive in parts (the tab was hidden): each part is judged with the earlier ones, from the state before the round.
-    const open = old?.open?.day === today ? old.open : { day: today, right: 0, wrong: 0, before: old ? { box: old.box, due: old.due } : null };
-    const round = { ...open, right: open.right + right, wrong: open.wrong + wrong }, asked = round.right + round.wrong, before = round.before;
-    const state: RuleState = { box: before?.box ?? 0, due: before?.due ?? today, right: (old?.right ?? 0) + right, wrong: (old?.wrong ?? 0) + wrong, open: round,
+    const open = old?.open?.round === round ? old.open : { round, right: 0, wrong: 0, before: old ? { box: old.box, due: old.due } : null };
+    const played = { ...open, right: open.right + right, wrong: open.wrong + wrong }, asked = played.right + played.wrong, before = played.before;
+    const state: RuleState = { box: before?.box ?? 0, due: before?.due ?? today, right: (old?.right ?? 0) + right, wrong: (old?.wrong ?? 0) + wrong, open: played,
       words: { ...old?.words, ...Object.fromEntries([...seen].map(([key, ok]) => [key.slice(id.length + 1), ok ? 1 as const : 0 as const])) } };
-    if (round.right / asked < 0.8) { state.box = Math.max(0, Math.min(1, state.box - 2)); state.due = today; }
+    if (played.right / asked < 0.8) { state.box = Math.max(0, Math.min(1, state.box - 2)); state.due = today; }
     // Right before it is due is practice: it moves no star.
     else if (!before || before.due <= today) { state.box = Math.min(MAX_BOX, !before && asked > 1 ? 2 : state.box + 1); state.due = addDays(today, REST_DAYS[state.box]!); }
     rules[id] = state;
