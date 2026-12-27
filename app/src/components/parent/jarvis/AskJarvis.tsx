@@ -1,4 +1,5 @@
 "use client";
+import { receiveVoice } from "@/lib/mia-stream";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
@@ -159,6 +160,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
+    let remainder: string | undefined;
     if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
@@ -175,18 +177,26 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       const controller = new AbortController();
       pending.current = controller;
       const timeout = setTimeout(() => controller.abort(), 20000);
+      let opening: Promise<boolean> | undefined;
       const feedback = setTimeout(() => {
         if (running.current && id === request.current && !controller.signal.aborted) speech.say("Думаю…");
       }, 1800);
       try {
         const response = await fetch("/api/parent/mia", {
-          method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, signal: controller.signal,
           body: JSON.stringify({ consent: true, question: words, memory: context.memory }),
         });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error();
-        next.reply = data.reply;
+        const answer = await receiveVoice(response, first => {
+          if (id !== request.current || controller.signal.aborted) return;
+          clearTimeout(feedback);
+          opening = new Promise<boolean>(resolve => {
+            controller.signal.addEventListener("abort", () => resolve(false), { once: true });
+            speech.say(first, resolve);
+          });
+        });
+        if (opening && !(await opening)) throw new Error("Speech interrupted");
+        next.reply = answer.reply;
+        remainder = answer.rest;
       } catch {
         if (id !== request.current) return;
         next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
@@ -237,7 +247,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     };
     // Keep writes ordered without waiting on the archive to reopen the mic.
     if (next.speak === false) finish(true);
-    else speech.say(next.reply, finish);
+    else if (remainder === "") finish(true);
+    else speech.say(remainder ?? next.reply, finish);
   }
   function reset() {
     session.current = "";
@@ -274,10 +285,12 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             setHands(true);
             listen({ ...turn, leaving: false });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
-        {hands && !busy && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
+        {hands && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
           onClick={() => {
             if (!running.current || !freeTalk.current || voice.listening) return;
             request.current++;
+            pending.current?.abort();
+            setBusy(false);
             speech.stop();
             listen(turn);
           }}>Перервати й говорити</button>}

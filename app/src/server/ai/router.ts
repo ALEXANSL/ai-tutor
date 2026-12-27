@@ -35,7 +35,7 @@ import {
 export interface ProviderAdapters {
   structured: Record<
     string,
-    (req: { model: string; system: string; prompt: PromptContent; schema: z.ZodType; params: RouteParams }) => Promise<{
+    (req: { model: string; system: string; onDelta?: (text: string) => void; prompt: PromptContent; schema: z.ZodType; params: RouteParams }) => Promise<{
       data: unknown;
       usage: Usage;
       /** D-175: pages found or cited when the route allows `web_search`. */

@@ -1,3 +1,4 @@
+import { responsesBody } from "@/lib/mia-stream";
 import "server-only";
 import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { z } from "zod";
@@ -106,6 +107,7 @@ export async function openaiEmbed(req: EmbedRequest, fetchImpl: typeof fetch = f
 }
 
 export interface OpenAiStructuredRequest<S extends z.ZodType> {
+  onDelta?: (text: string) => void;
   model: string;
   system: string;
   /**
@@ -199,6 +201,7 @@ async function sendOpenAiStructured<S extends z.ZodType>(
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
       body: JSON.stringify({
         ...(background ? {background: true, store: true} : {}),
+        ...(req.onDelta ? { stream: true, store: false } : {}),
         ...(flex ? { service_tier: "flex" } : {}),
         model: req.model,
         instructions: req.system,
@@ -227,7 +230,7 @@ async function sendOpenAiStructured<S extends z.ZodType>(
     throw new ProviderError(`openai responses error ${res.status}`, "openai", res.status, retryable, code);
   }
   try {
-    const body: unknown = await res.json();
+    const body: unknown = req.onDelta && res.body ? await responsesBody(res.body, req.onDelta) : await res.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid body");
     return { body: body as OpenAiResponseBody, status: res.status };
   } catch (error) { throw new ProviderError("openai response body unreadable", "openai", res.status, true, ["TimeoutError", "AbortError"].includes((error as Error).name) ? "timeout" : "response_body"); }
