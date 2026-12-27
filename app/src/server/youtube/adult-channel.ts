@@ -1,7 +1,7 @@
 import "server-only";
 import { ADULT_CHANNEL_ABOUT, ADULT_CHANNEL_ABOUT_EN, ADULT_CHANNEL_ID, ADULT_CHANNEL_KEYWORDS, ADULT_CHANNEL_SETUP_VERSION } from "@/lib/adult-channel";
 import { clearChannelText, describePlaylist, myPlaylists, myUploads, setChannelLocalization, updateVideoSnippet, setChannelTrailer, setWatermark, tuneChannelSearch, unsetWatermark, youtubeAccessToken } from "./client";
-import { withAuthorNote } from "@/lib/course-youtube";
+import { withAuthorNote, withModuleFooter } from "@/lib/course-youtube";
 import { EDU_WATERMARK_PNG_BASE64 } from "./edu-watermark";
 import { forgetYouTube, getYouTubeSettings, openToken, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
@@ -43,14 +43,14 @@ export async function setUpAdultChannel(family: string, force = false) {
 /**
  * Alex 2026-12-25: the videos and playlists already on the channel lose the old «a dad, not a certified
  * teacher» lines; the author is introduced by his experience instead. Only those lines change; a text
- * without them is not touched (so a rerun costs only the reads). One refusal does not stop the others.
+ * without them is not touched, except a module description whose footer was cut off (so a rerun costs only the reads). One refusal does not stop the others.
  */
 export async function refreshAuthorNotes(access: string, fetchImpl: typeof fetch = fetch) {
   const failed: string[] = [];
   let changed = 0;
   for (const video of await myUploads(access, fetchImpl)) {
     const description = video.snippet.description ?? "";
-    const next = withAuthorNote(description);
+    const next = withModuleFooter(withAuthorNote(description));
     if (next === description) continue;
     try { await updateVideoSnippet(access, video, { ...video.snippet, description: next }, fetchImpl, true); changed++; }
     catch (error) { failed.push(`${video.id}: ${(error as Error).message}`); }

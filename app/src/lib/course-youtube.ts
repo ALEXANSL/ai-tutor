@@ -6,6 +6,7 @@
  *   (the module's cheat sheet), chapters and the channel footer.
  */
 import { subscribeUrl } from "./subscribe-call";
+import { CHAPTERS_HEADING, DESCRIPTION_LIMIT, withChapters } from "./youtube-metadata";
 import { publicTextProblem } from "./youtube-public-text";
 import { KIDS_CHANNEL_URL } from "./adult-channel";
 
@@ -135,6 +136,55 @@ export function withAuthorNote(text: string): string {
   return OLD_LINES.reduce((t, [old, next]) => t.replace(old, next), text);
 }
 
+const DISCLAIMER = "Відповіді штучного інтелекту можуть містити помилки: важливі факти, дати й суми перевіряйте в надійних джерелах.";
+const DISCLAIMER_EN = "AI answers can contain mistakes: check important facts, dates and amounts in reliable sources.";
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** The chapters within a size: the shortest parts join the one before them; at least three stay (YouTube's minimum). */
+function chaptersWithin(chapters: string, size: number): string {
+  const [heading, ...lines] = chapters.split("\n");
+  const at = (line: string) => line.split(" ")[0]!.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+  while (lines.length > 3 && bytes([heading, ...lines].join("\n")) > size) {
+    let shortest = 1;
+    for (let i = 2; i < lines.length - 1; i++) if (at(lines[i + 1]!) - at(lines[i]!) < at(lines[shortest + 1]!) - at(lines[shortest]!)) shortest = i;
+    lines.splice(shortest, 1);
+  }
+  return [heading, ...lines].join("\n");
+}
+
+/** Room kept after the module's first line for the takeaways and a few requests to copy (bytes). */
+const BODY_ROOM = 1500;
+
+/**
+ * A module description with its chapters. The footer is never cut: the shortest chapters join their
+ * neighbours and the last requests are left out, so that all three parts fit.
+ */
+export function withModuleChapters(description: string, chapters: string): string {
+  if (!chapters) return description;
+  const tail = description.includes(DISCLAIMER_EN) ? DISCLAIMER_EN : DISCLAIMER;
+  const [head = "", end = ""] = description.split(tail);
+  const room = DESCRIPTION_LIMIT - bytes(tail + end) - Math.min(bytes(head), bytes(head.split("\n")[0]!) + BODY_ROOM) - 16;
+  // A list left without a single item loses its heading too.
+  return withChapters(description, chaptersWithin(chapters, room), tail).replace(/\n\n[^\n]*:\n…(?=\n\n)/u, "");
+}
+
+/**
+ * Until 2026-12-27 long chapters cut the end of a module description off: the subscribe link and the
+ * author's introduction. Puts that end back; any other text (whole, or not a module's) stays the same.
+ */
+export function withModuleFooter(text: string): string {
+  const at = text.indexOf(CHAPTERS_HEADING);
+  if (at < 0 || text.includes(ADULT_FOOTER) || text.includes(ADULT_FOOTER_EN)) return text;
+  const head = text.slice(0, at).trim();
+  const en = /^Module \d+\./u.test(head);
+  if (!head.endsWith("\n…") || !(en || /^Модуль \d+\./u.test(head))) return text;
+  const end = en ? [DISCLAIMER_EN, "AI Tutor Edu: short"] : [DISCLAIMER, "Канал AI Tutor Edu:"];
+  const starts = end.map(line => head.indexOf(line)).filter(i => i >= 0);
+  const body = head.slice(0, starts.length ? Math.min(...starts) : -1).trim();
+  return withModuleChapters([body, end[0], en ? ADULT_FOOTER_EN : ADULT_FOOTER].join("\n\n"), text.slice(at).trim());
+}
+
 /** The description of a module video (chapters are added by the caller, they need the audio lengths). */
 export function moduleDescription(input: { title: string; course: string; slides: ModuleSlide[]; en?: boolean }): string {
   const all = [...new Set(input.slides.map(s => s.takeaway?.replace(/\s+/g, " ").trim() ?? "").filter(t => t && !publicTextProblem(t, "description", [], true)))];
@@ -145,14 +195,14 @@ export function moduleDescription(input: { title: string; course: string; slides
     `${input.title}: a module of the course "${input.course}".`,
     takeaways.length ? `What you will take away:\n${takeaways.map(t => `• ${t}`).join("\n")}` : "",
     prompts.length ? `Prompts from the video to copy and try (put in your own details):\n${prompts.map((p, i) => `${i + 1}) ${p}`).join("\n")}` : "",
-    "AI answers can contain mistakes: check important facts, dates and amounts in reliable sources.",
+    DISCLAIMER_EN,
     ADULT_FOOTER_EN,
   ].filter(Boolean).join("\n\n");
   const parts = [
     `${input.title} — модуль курсу «${input.course}».`,
     takeaways.length ? `Що ви винесете з цього модуля:\n${takeaways.map(t => `• ${t}`).join("\n")}` : "",
     prompts.length ? `Запити з відео, які можна скопіювати й спробувати (підставте свої дані):\n${prompts.map((p, i) => `${i + 1}) ${p}`).join("\n")}` : "",
-    "Відповіді штучного інтелекту можуть містити помилки: важливі факти, дати й суми перевіряйте в надійних джерелах.",
+    DISCLAIMER,
     ADULT_FOOTER,
   ];
   return parts.filter(Boolean).join("\n\n");
