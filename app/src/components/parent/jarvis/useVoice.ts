@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createMotion, trackSpeech } from "./speechMotion";
 import { spokenText, subscribe, ukrainian } from "@/components/homework/ListenButton";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 
@@ -28,6 +29,9 @@ export function voiceProblem(error: string): string | null {
   return "Диктування перервалося. Спробуй ще раз або напиши.";
 }
 
+// The command panel and chat share the same microphone and speaker.
+let microphone: Dictation | null = null;
+
 /** Dictation into the draft. One phrase per tap: phones repeat words in endless dictation. */
 export function useDictation(onText: (text: string) => void) {
   const available = useSyncExternalStore(never, () => Boolean(dictation()), () => false);
@@ -37,17 +41,24 @@ export function useDictation(onText: (text: string) => void) {
   const active = useRef<Dictation | null>(null);
   const deliver = useRef(onText);
   useEffect(() => { deliver.current = onText; }, [onText]);
-  useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
+  useEffect(() => () => {
+    const it = active.current;
+    active.current = null;
+    if (microphone === it) microphone = null;
+    it?.abort();
+  }, []);
 
   const toggle = () => {
     if (active.current) { active.current.stop(); return; }
     const Recognition = dictation();
     if (!Recognition) return;
+    if (microphone) { setProblem("Спершу зупини диктування в іншому вікні."); return; }
     silence();
     stopCurrentlyPlaying();
     const it = new Recognition();
     it.lang = "uk-UA"; it.interimResults = true; it.continuous = false;
     it.onresult = e => {
+      if (active.current !== it) return;
       let partial = "", final = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]!;
@@ -56,15 +67,33 @@ export function useDictation(onText: (text: string) => void) {
       setHeard(partial);
       if (final.trim()) deliver.current(final.trim());
     };
-    it.onerror = e => setProblem(voiceProblem(e.error));
-    it.onend = () => { if (active.current === it) active.current = null; setListening(false); setHeard(""); };
+    it.onerror = e => {
+      if (active.current === it) setProblem(voiceProblem(e.error));
+    };
+    it.onend = () => {
+      if (active.current !== it) return;
+      active.current = microphone = null;
+      setListening(false);
+      setHeard("");
+    };
     setProblem(null);
-    try { it.start(); active.current = it; setListening(true); } catch { setProblem(voiceProblem("")); }
+    active.current = microphone = it;
+    setListening(true);
+    try { it.start(); } catch {
+      it.onend();
+      setProblem(voiceProblem(""));
+    }
   };
   return { available, listening, heard, problem, toggle };
 }
 
-function silence() { if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel(); }
+// Starting dictation also clears the face on devices that omit cancellation events.
+let activeTrack: ReturnType<typeof trackSpeech> | null = null;
+function silence() {
+  activeTrack?.dispose();
+  activeTrack = null;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+}
 
 /** Sentence by sentence: Chrome cuts off one long utterance. */
 export function phrases(text: string) {
@@ -75,25 +104,37 @@ export function phrases(text: string) {
 export function useSpeech() {
   const available = useSyncExternalStore(subscribe, () => Boolean(ukrainian()), () => false);
   const [speaking, setSpeaking] = useState(false);
-  const turn = useRef(0);
-  useEffect(() => () => { turn.current++; silence(); }, []);
-  const stop = useCallback(() => { turn.current++; silence(); setSpeaking(false); }, []);
+  const [motion] = useState(createMotion);
+  const owned = useRef<ReturnType<typeof trackSpeech> | null>(null);
+  const stop = useCallback(() => {
+    if (owned.current && activeTrack === owned.current) silence();
+    owned.current = null;
+  }, []);
+  useEffect(() => stop, [stop]);
   const say = useCallback((text: string) => {
+    // A delayed chat response must never be transcribed as a command.
+    if (microphone) return;
     const voice = ukrainian();
     const list = phrases(text);
-    turn.current++;
     silence();
-    if (!voice || !list.length) { setSpeaking(false); return; }
+    if (!voice || !list.length) return;
     stopCurrentlyPlaying();
-    const mine = turn.current;
-    list.forEach((phrase, i) => {
-      const u = new SpeechSynthesisUtterance(phrase);
-      u.voice = voice; u.lang = "uk-UA";
-      u.onerror = () => { if (turn.current === mine) setSpeaking(false); };
-      if (i === list.length - 1) u.onend = () => { if (turn.current === mine) setSpeaking(false); };
-      window.speechSynthesis.speak(u);
+    const track = trackSpeech(motion, setSpeaking, () => {
+      if (activeTrack === track) activeTrack = null;
+      if (owned.current === track) owned.current = null;
     });
-    setSpeaking(true);
-  }, []);
-  return { available, speaking, say, stop };
+    activeTrack = owned.current = track;
+    try {
+      for (const [index, phrase] of list.entries()) {
+        const u = new SpeechSynthesisUtterance(phrase);
+        u.voice = voice; u.lang = "uk-UA";
+        track.bind(u, index === list.length - 1);
+        window.speechSynthesis.speak(u);
+      }
+    } catch {
+      // Text stays available if the browser refuses synthesis.
+      stop();
+    }
+  }, [motion, stop]);
+  return { available, speaking, say, stop, motion };
 }

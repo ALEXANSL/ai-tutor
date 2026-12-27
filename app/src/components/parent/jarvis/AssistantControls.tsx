@@ -49,7 +49,7 @@ function Commands({ close }: { close: () => void }) {
         <h2 className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">{name}</h2>
         <button type="button" className={button} onClick={close}>Закрити</button>
       </div>
-      <JarvisAvatar mood={voice.listening ? "listening" : "idle"} className="mx-auto my-3 block size-36" />
+      <JarvisAvatar greet mood={voice.listening ? "listening" : "idle"} className="mx-auto my-3 block size-36" />
       <label className="block text-sm font-bold">Що зробити?
         <input className="mt-2 block min-h-12 w-full rounded-xl border border-p-line bg-p-bg px-3 text-base font-normal"
           placeholder="Скажи або напиши «Відкрий YouTube»" value={text} maxLength={140}
