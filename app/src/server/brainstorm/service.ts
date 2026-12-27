@@ -100,7 +100,7 @@ const deps = { ...defaultRouterDeps, providers: { ...defaultRouterDeps.providers
 export async function ask<S extends z.ZodType>(familyId: string, sessionId: string, who: Who, prompt: string, schema: S, sectionOverride?: Section) {
   const r = await route(familyId, who);
   const section = sectionOverride ?? (who === "summary" || who === "plan_draft" || who === "plan_review" ? who : "participant");
-  const answer = await callStructured(r.role, { system: promptSection(section), prompt, schema },
+  const answer = await callStructured(r.role, { system: promptSection(section), prompt, schema, ...(section === "summary" ? { work: "short-summary" as const } : {}) },
     { familyId, ref: { table: "jobs", id: sessionId } }, { ...deps, loadRoute: async () => r });
   return { result: schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}`, costUsd: answer.costUsd };
 }
