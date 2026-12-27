@@ -177,6 +177,13 @@ export function adultShortHour(timeZone: string, now = Date.now()) {
   return hour >= ADULT_SHORT_HOURS.from && hour < ADULT_SHORT_HOURS.to;
 }
 
+/** Milliseconds until a course Short may really go up: after the pause and inside the evening hours; 0 = now. */
+export function adultShortDelayMs(last: readonly string[] | undefined, timeZone: string, now = Date.now()) {
+  const pause = adultShortWaitMs(last, now), step = 10 * 60_000;
+  for (let wait = pause; wait <= pause + 24 * 3600_000; wait += step) if (adultShortHour(timeZone, now + wait)) return wait;
+  return pause;
+}
+
 /** A finished Short that only YouTube's upload limit kept off the channel: nothing is wrong with it. */
 export function shortHitLimit(short: Pick<DeckShort, "state" | "youtube"> | null | undefined) {
   return short?.state === "ready" && short.youtube?.state === "error" && /uploadLimit|quota|rateLimit/i.test(short.youtube.error ?? "");

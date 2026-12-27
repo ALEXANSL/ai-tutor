@@ -140,6 +140,13 @@ describe("D-261: course Shorts one a day, and the way to the full module", () =>
     expect(adultShortHour("Europe/Kyiv", at + 5 * 3600_000)).toBe(false); // 22:00
   });
 
+  it("never ends the pause in the daytime or a retry at night: the next evening instead", async () => {
+    const { adultShortDelayMs } = await import("./youtube-short");
+    expect(adultShortDelayMs(["2026-12-27T15:00:00Z"], "Europe/Kyiv", Date.parse("2026-12-28T11:00:00Z"))).toBe(4 * 3600_000);
+    expect(adultShortDelayMs(undefined, "Europe/Kyiv", Date.parse("2026-12-28T23:00:00Z"))).toBe(16 * 3600_000);
+    expect(adultShortDelayMs(["2026-12-27T15:05:00Z"], "Europe/Kyiv", at)).toBe(0);
+  });
+
   it("picks Ukrainian Shorts in the course's order, only those the upload limit stopped, and one at a time", async () => {
     const { nextAdultShort } = await import("./youtube-short");
     const row = (id: string, title: string, short: unknown = stopped, language: string | null = null) => ({ id, title, language, short: short as typeof stopped });

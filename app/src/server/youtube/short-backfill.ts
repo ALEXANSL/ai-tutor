@@ -2,7 +2,7 @@ import "server-only";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck, DECK_TYPE } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
-import { adultShortHour, adultShortWaitMs, backfillLessons, nextAdultShort, type WaitingShort } from "@/lib/youtube-short";
+import { adultShortDelayMs, backfillLessons, nextAdultShort, type WaitingShort } from "@/lib/youtube-short";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { getYouTubeSettings, updateYouTubeSettings, YOUTUBE_ADULT_SETTINGS_TYPE, YOUTUBE_SETTINGS_TYPE } from "./settings";
 import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
@@ -65,8 +65,8 @@ export async function releaseAdultShort(now = Date.now()) {
   let released = 0;
   for (const { family_id: family } of families ?? []) {
     const settings = await getYouTubeSettings(family, "adult");
-    if (!settings || settings.channelId !== ADULT_CHANNEL_ID || adultShortWaitMs(settings.shortUploads, now) > 0) continue;
-    if (!adultShortHour(await getFamilyTimezone(forFamily(family)), now)) continue;
+    if (!settings || settings.channelId !== ADULT_CHANNEL_ID) continue;
+    if (adultShortDelayMs(settings.shortUploads, await getFamilyTimezone(forFamily(family)), now) > 0) continue;
     const { data, error } = await db.from("jobs").select("id,title:payload->>title,language:payload->generated->course->>language,short:payload->short")
       .eq("family_id", family).eq("type", DECK_TYPE).eq("deck_card->youtube->>state", "ready").eq("payload->generated->course->>audience", "adult").returns<WaitingShort[]>();
     if (error) throw new Error(`waiting course shorts read failed: ${error.message}`);

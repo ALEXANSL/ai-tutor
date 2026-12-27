@@ -10,7 +10,7 @@ import { ADULT_CHANNEL_ID, ADULT_CHANNEL_URL } from "@/lib/adult-channel";
 import { moduleTags } from "@/lib/course-youtube";
 import { shortPath } from "./short-store";
 import {
-  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, adultShortDescription, adultShortWaitMs, moduleCall, publicLessonName, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
+  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, adultShortDescription, adultShortDelayMs, moduleCall, publicLessonName, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
   SHORT_HARD_LIMIT_SECONDS, SHORT_W, type DeckShort, type DeckShortYouTube,
 } from "@/lib/youtube-short";
 import { FEEDBACK_EMAIL, prettySubject, videoTags } from "@/lib/youtube-metadata";
@@ -294,9 +294,9 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     // D-214: a Short spends the same daily YouTube upload units as a lesson, so it waits in the same queue.
     const cap = dailyUploads(settings.dailyUploads);
     // D-261: course Shorts one a day (a parent's own button is not held back: it asked for this one now).
-    const pace = adult && short.auto ? adultShortWaitMs(settings.shortUploads) : 0;
+    const pace = adult && short.auto ? adultShortDelayMs(settings.shortUploads, await getFamilyTimezone(forFamily(family))) : 0;
     if (pace > 0) {
-      await saveShort(family, id, { youtube: { ...y, state: "pending", error: "Чекає своєї черги: шортси курсу виходять по одному на день." } }, short.at);
+      await saveShort(family, id, { youtube: { ...y, state: "pending", error: "Чекає своєї черги: шортси курсу виходять по одному на день, увечері." } }, short.at);
       return { requeue: true as const, delaySeconds: Math.ceil(pace / 1000) };
     }
     const wait = uploadWaitMs(settings.uploads, Date.now(), cap);
