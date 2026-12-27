@@ -4,7 +4,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { displayName } from "@/lib/jarvis-name";
 
 // Same family-scoped, completed settings record convention as quality.settings.
-const TYPE = "jarvis.display-name";
+const TYPE = "jarvis.display_name";
 function rowId(familyId: string) {
   const h = createHash("sha256").update(`${familyId}:${TYPE}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
