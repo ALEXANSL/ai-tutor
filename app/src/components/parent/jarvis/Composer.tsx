@@ -18,7 +18,7 @@ export function Composer({ text, onText, onSend, disabled, sending, placeholder,
     <div>
       <div className="flex items-end gap-2">
         {before}
-        <textarea name={name} aria-label="Повідомлення Джарвісу" placeholder={placeholder} value={text} maxLength={8000} rows={1} autoFocus={autoFocus} disabled={sending}
+        <textarea name={name} aria-label="Повідомлення асистенту" placeholder={placeholder} value={text} maxLength={8000} rows={1} autoFocus={autoFocus} disabled={sending}
           onChange={event => onText(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && ready) { event.preventDefault(); onSend(); } }}
           className={`${parentInput} field-sizing-content max-h-40 min-h-12 min-w-0 flex-1 resize-none rounded-3xl px-4 py-3 text-[16px]`} />
