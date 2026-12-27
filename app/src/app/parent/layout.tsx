@@ -1,3 +1,5 @@
+import { NameProvider } from "@/components/parent/jarvis/Name";
+import { readName } from "@/server/jarvis/name";
 import { exitParentModeAction } from "@/app/actions/parent-mode";
 import { IdleWatcher } from "@/components/parent/IdleWatcher";
 import { parentModeAutoExit } from "@/server/auth/parent-mode-policy";
@@ -21,9 +23,10 @@ registerAll();
 export default async function ParentLayout({ children }: { children: React.ReactNode }) {
   const access = await requireParentAccess();
   const scope = forFamily(access.familyId);
-  const [{ count: unread }, settings] = await Promise.all([
+  const [{ count: unread }, settings, assistantName] = await Promise.all([
     scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     loadParentSettings(scope),
+    readName(access.familyId),
   ]);
   const t = uk.parent.shell;
   const autoExit = parentModeAutoExit();
@@ -69,7 +72,7 @@ export default async function ParentLayout({ children }: { children: React.React
           <span className="hidden min-[820px]:inline">{badge}</span>
           <ThemeToggle variant="parent" />
         </div>
-        {children}
+        <NameProvider name={assistantName}>{children}</NameProvider>
       </div>
     </div>
   );
