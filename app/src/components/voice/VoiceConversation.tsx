@@ -259,6 +259,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           const began = Date.now();
           let heard = false;
           let lastSound = began;
+          let voicedSamples = 0;
+          let hesitant = false;
           let soundMark = performance.now();
           let discard = false;
           let bytes = 0;
@@ -285,13 +287,18 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
               const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
               if (rms > 0.025) {
                 if (!heard) setPhase("recording");
+                if (heard && now - lastSound >= 400) hesitant = true;
+                voicedSamples++;
                 heard = true;
                 lastSound = now;
                 soundMark = performance.now();
                 idleSince = now;
               }
               if (now - idleSince >= 60_000) { stop(t.silenceStop); return; }
-              if ((!heard && now - began >= 2_000) || (heard && (now - lastSound > 900 || now - began >= 25_000))) {
+              // At 80 ms per sample, keep the original grace period for brief
+              // or hesitant answers. Shorten only after sustained speech.
+              const silenceMs = voicedSamples >= 10 && !hesitant ? 720 : 960;
+              if ((!heard && now - began >= 2_000) || (heard && (now - lastSound >= silenceMs || now - began >= 25_000))) {
                 discard = !heard;
                 if (detector.current !== null) clearInterval(detector.current);
                 detector.current = null;
