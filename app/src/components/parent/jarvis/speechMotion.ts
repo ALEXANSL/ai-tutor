@@ -78,9 +78,10 @@ export function trackSpeech(motion: SpeechMotion, speaking: (active: boolean) =>
       finished = true;
       if (active === u) {
         active = null;
-        rest();
+        if (!last) motion.reset();
       }
       if (last && !active) {
+        rest();
         disposed = true;
         drained?.();
       }

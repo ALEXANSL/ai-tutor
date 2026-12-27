@@ -72,3 +72,22 @@ it("ignores cancelled speech even if a queued sentence starts late", () => {
   expect(motion.read()).toBe("rest");
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("keeps the speaking status between consecutive sentences", () => {
+  vi.useFakeTimers();
+  const motion = createMotion();
+  const speak = vi.fn();
+  const track = trackSpeech(motion, speak);
+  const a = phrase("Агов!");
+  const b = phrase("Ось.");
+  track.bind(a);
+  track.bind(b, true);
+  a.onstart!(event());
+  a.onend!(event());
+  expect(motion.read()).toBe("rest");
+  expect(speak).not.toHaveBeenCalledWith(false);
+  b.onstart!(event());
+  b.onend!(event());
+  expect(speak).toHaveBeenLastCalledWith(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
