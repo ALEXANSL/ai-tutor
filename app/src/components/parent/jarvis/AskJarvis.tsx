@@ -13,6 +13,8 @@ import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
+import { findCommand } from "@/lib/jarvis-controls";
+import { AssistantControls, CommandPreview } from "./AssistantControls";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
 import { DevMaker } from "./DevMaker";
@@ -45,8 +47,10 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
   const [picked, setPicked] = useState<Intent | null>(null);
   const [adult, setAdult] = useState<boolean | null>(null);
   const place = PLACES.find(p => p.key === (picked ?? intentOf(text)))!;
+  const command = picked === null ? findCommand(text, assistantName) : undefined;
   const guessed = picked === null && place.key !== "talk";
   const send = (earlier?: string | null, discuss = false) => {
+    if (command) return;
     const form = new FormData();
     form.set("question", text);
     form.set("rounds", String(rounds));
@@ -60,7 +64,9 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
   return (
     <section aria-label={assistantName} className="mb-4 overflow-hidden rounded-3xl bg-[#111c3a] p-2 text-white">
       <div className="flex items-center gap-4 px-3 pt-3 pb-4">
-        <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-20" />
+        <AssistantControls>
+          <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-20" />
+        </AssistantControls>
         <div className="min-w-0">
           <Link className="inline-flex min-h-11 items-center text-sm text-[#b9c8ee] underline [overflow-wrap:anywhere]" href="/parent/settings#assistant-name" aria-label={`Змінити ім’я асистента: ${assistantName}`}>{assistantName}</Link>
           <h2 className="text-[22px] leading-tight font-bold">Що робимо?</h2>
@@ -68,7 +74,11 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
         </div>
       </div>
       <div className="rounded-2xl bg-p-surface p-3.5 text-p-text">
-      <Composer text={text} onText={setText} onSend={() => send()} sending={pending} placeholder={place.ask} voice={voice} noSend={place.key !== "talk"} />
+      <Composer text={text} onText={setText} onSend={() => send()} sending={pending} placeholder={place.ask} voice={voice} noSend={!!command || place.key !== "talk"} />
+      {command ? <div className="mt-3">
+        {!voice.listening && <CommandPreview command={command} close={() => setText("")} />}
+        <button type="button" className="min-h-11 text-sm font-bold" onClick={() => setPicked("talk")}>Це тема для обговорення</button>
+      </div> : <>
       <div role="group" aria-label="Куди це" className="mt-3 flex flex-wrap gap-2">
         {PLACES.map(p => <button key={p.key} type="button" aria-pressed={p === place} disabled={pending} onClick={() => setPicked(p.key)}
           className={`inline-flex min-h-11 items-center gap-2 rounded-full border-2 py-1 pr-4 pl-1.5 text-[14px] font-bold ${p === place ? "" : "border-p-line"}`}
@@ -112,6 +122,7 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
         Claude, ChatGPT і Gemini обговорять це й зупиняться, щойно дійдуть згоди або мине {roundsLabel(rounds)}: приблизно до {money(rounds * 0.25)}. Сторінку можна закрити.{" "}
         <Link href="/parent/brainstorm?new=1#new" className="inline-flex min-h-11 items-center font-bold text-p-primary">З файлами або приватно →</Link>
       </p>
+      </>}
       </>}
       </div>
     </section>
