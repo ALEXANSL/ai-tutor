@@ -1,0 +1,20 @@
+.ava-portrait .ava-eyes { transform-origin: 100px 87px; }
+.ava-portrait .ava-lips { transform-origin: 100px 115px; }
+.ava-portrait .ava-tilt { transform-origin: 100px 135px; }
+.ava-portrait[data-mood="listening"] .ava-tilt { transform: rotate(-6deg); }
+.ava-portrait[data-mood="thinking"] .ava-tilt { transform: rotate(4deg) translateY(-2px); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ava-portrait .ava-tilt { transition: transform 260ms ease; }
+  .ava-portrait .ava-breathe { animation: ava-breathe 4.5s ease-in-out infinite; }
+  .ava-portrait .ava-eyes { animation: ava-blink 5.3s ease-in-out infinite; }
+  .ava-portrait[data-mood="speaking"] .ava-lips { animation: ava-talk .62s ease-in-out infinite; }
+  .ava-portrait[data-mood="thinking"] .ava-eyes { animation-duration: 3.4s; }
+}
+@keyframes ava-breathe { 50% { transform: translateY(1.8px); } }
+@keyframes ava-blink { 0%, 42%, 46%, 100% { transform: scaleY(1); } 44% { transform: scaleY(.08); } }
+@keyframes ava-talk {
+  0%, 44%, 100% { transform: scaleY(.5); }
+  20% { transform: scale(.9, 1.7); }
+  70% { transform: scale(.69, 2.2); }
+}
