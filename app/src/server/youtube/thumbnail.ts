@@ -110,7 +110,9 @@ export function outlined(ctx: SKRSContext2D, text: string, x: number, y: number,
 /** The cover as a JPEG (YouTube's limit is 2 MB). `picture`: the lesson's own image, if any.
  * v2 (Alex 2026-12-08): the picture fills most of the cover, brighter; a short title in big
  * outlined letters; a yellow grade sticker; a larger Вогник. */
-export async function lessonThumbnail(input: { title: string; subject: string | null; grade?: number | null; picture?: Buffer; chip?: string; adult?: boolean }) {
+export async function lessonThumbnail(input: { title: string; subject: string | null; grade?: number | null; picture?: Buffer; chip?: string; adult?: boolean;
+  /** D-261: words written for this cover (drawn as they are), and how wide and which part of the picture to show. */
+  words?: string; left?: number; focusY?: number }) {
   fonts();
   // D-232: adult course modules (@AI-TUTOR-EDU): the channel's night colour, no Вогник, «AI-TUTOR EDU».
   const color = input.adult ? "#1B1830" : thumbColor(input.subject);
@@ -120,7 +122,7 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   ctx.fillRect(0, 0, THUMB_W, THUMB_H);
 
   // The picture: the right two thirds, brighter and more saturated; the subject colour fades into it.
-  const left = 430;
+  const left = input.left ?? 430;
   if (input.picture) {
     const img = await loadImage(input.picture);
     const w = THUMB_W - left, h = THUMB_H;
@@ -129,12 +131,13 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
     // D-208: a wide picture used to spill left of its area and show as a stripe in the colour panel.
     ctx.beginPath(); ctx.rect(left, 0, w, h); ctx.clip();
     ctx.filter = "saturate(1.3) brightness(1.08) contrast(1.05)";
-    ctx.drawImage(img, left + (w - img.width * scale) / 2, (h - img.height * scale) / 2, img.width * scale, img.height * scale);
+    ctx.drawImage(img, left + (w - img.width * scale) / 2, (h - img.height * scale) * (input.focusY ?? 0.5), img.width * scale, img.height * scale);
     ctx.restore();
-    const fade = ctx.createLinearGradient(left - 10, 0, left + 330, 0);
+    const reach = input.left === undefined ? 330 : 430;
+    const fade = ctx.createLinearGradient(left - 10, 0, left + reach, 0);
     fade.addColorStop(0, color); fade.addColorStop(0.45, `${color}CC`); fade.addColorStop(1, `${color}00`);
     ctx.fillStyle = fade;
-    ctx.fillRect(left - 10, 0, 340, THUMB_H);
+    ctx.fillRect(left - 10, 0, reach + 10, THUMB_H);
   } else {
     const glow = ctx.createRadialGradient(930, 340, 40, 930, 340, 420);
     glow.addColorStop(0, input.adult ? "rgba(46,196,182,0.35)" : "rgba(255,255,255,0.55)"); glow.addColorStop(1, input.adult ? "rgba(46,196,182,0)" : "rgba(255,255,255,0)");
@@ -147,7 +150,8 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   const ray = ctx.createLinearGradient(0, 0, 0, THUMB_H);
   ray.addColorStop(0, "rgba(255,255,255,0.22)"); ray.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = ray;
-  ctx.fillRect(0, 0, input.adult && !input.picture ? THUMB_W : left + 200, THUMB_H);
+  // Not on a hand-made cover: its picture runs under the words, and the ray's edge would show on it.
+  if (input.left === undefined) ctx.fillRect(0, 0, input.adult && !input.picture ? THUMB_W : left + 200, THUMB_H);
 
   // The yellow sticker: «ІСТОРІЯ · N КЛАС», slightly tilted.
   const chip = (input.chip ?? `${input.subject ? prettySubject(input.subject) : "Урок"}${input.grade ? ` · ${input.grade} клас` : ""}`).toUpperCase();
@@ -164,7 +168,7 @@ export async function lessonThumbnail(input: { title: string; subject: string | 
   ctx.restore();
 
   // The short title: big white letters with a dark outline, over the colour and the picture's edge.
-  const text = coverText(input.adult ? input.title.replace(/^\s*(Модуль|Module)\s+\d+\.\s*/iu, "") : input.title);
+  const text = input.words ?? coverText(input.adult ? input.title.replace(/^\s*(Модуль|Module)\s+\d+\.\s*/iu, "") : input.title);
   const box = { x: 52, y: 140, w: 720, h: 420 };
   const fit = fitTitle(ctx, text, box.w, box.h, [124, 112, 100, 90, 80, 72, 64, 56]);
   ctx.font = `${fit.size}px Unbounded`;

@@ -10,7 +10,7 @@ import { ADULT_CHANNEL_ID, ADULT_CHANNEL_URL } from "@/lib/adult-channel";
 import { moduleTags } from "@/lib/course-youtube";
 import { shortPath } from "./short-store";
 import {
-  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, adultShortDescription, publicLessonName, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
+  cleanHook, fallbackPick, shortsThisWeek, withShortUpload, SHORT_WEEKLY_CAP, shortCandidates, shortDescription, adultShortDescription, adultShortWaitMs, moduleCall, publicLessonName, shortTitle, validPick, SHORT_END_SECONDS, SHORT_FPS, SHORT_H,
   SHORT_HARD_LIMIT_SECONDS, SHORT_W, type DeckShort, type DeckShortYouTube,
 } from "@/lib/youtube-short";
 import { FEEDBACK_EMAIL, prettySubject, videoTags } from "@/lib/youtube-metadata";
@@ -160,12 +160,14 @@ async function slidePictures(family: string, id: string, deck: NarratedDeck, ind
  * top, the lesson's slide in the middle, «Повний урок — на каналі» and Вогник below. Words and the
  * slide stay out of the bottom fifth and the right edge where YouTube draws its buttons.
  */
-export async function drawShortFrame(input: { subject: string | null; grade: number | null; hook: string; slide?: Buffer; end?: boolean; adult?: boolean; en?: boolean }) {
+export async function drawShortFrame(input: { subject: string | null; grade: number | null; hook: string; slide?: Buffer; end?: boolean; adult?: boolean; en?: boolean; module?: string }) {
   fonts();
   const { createCanvas, loadImage } = await import("@napi-rs/canvas");
   // D-239: adult course Shorts in the EDU channel's deep blue, not a school subject colour.
   const color = input.adult ? "#1E4FA8" : thumbColor(input.subject);
-  const more = input.adult ? (input.en ? "Full module on the channel" : "Повний модуль — на каналі") : "Повний урок — на каналі";
+  // D-261: a course Short names its module; the closing card also names the topic.
+  const call = moduleCall(input.module ?? "", input.en);
+  const more = input.adult ? (input.end ? call.end : call.line) : "Повний урок — на каналі";
   const words = subscribeWords({ ...(input.adult ? { audience: "adult" as const } : {}), ...(input.en ? { language: "en" as const } : {}) });
   const brand = input.adult ? "-TUTOR EDU" : "-TUTOR";
   const canvas = createCanvas(SHORT_W, SHORT_H);
@@ -241,7 +243,7 @@ async function renderShort(family: string, id: string, deck: NarratedDeck) {
       const slide = deck.slides[index];
       if (!slide?.narration) throw new Error(`Слайд ${index + 1} без озвучки.`);
       const frame = join(dir, `f${n}.png`), sound = join(dir, `a${n}.mp3`), clean = join(dir, `a${n}.wav`), part = join(dir, `p${n}.mp4`);
-      await writeFile(frame, await drawShortFrame({ subject: subject.name, grade, hook: short.hook, slide: pictures[n], adult: isAdultDeck(deck), en: isEnglishDeck(deck) }));
+      await writeFile(frame, await drawShortFrame({ subject: subject.name, grade, hook: short.hook, slide: pictures[n], adult: isAdultDeck(deck), en: isEnglishDeck(deck), module: deck.title }));
       const audio = await fetch(await signedAudioUrl(family, id, audioHash(slide.narration)), { signal: AbortSignal.timeout(20_000) });
       if (!audio.ok) throw new Error(`Не вдалося прочитати озвучку слайда ${index + 1}. Спершу натисніть «Переозвучити» в уроці.`);
       await writeFile(sound, Buffer.from(await audio.arrayBuffer()));
@@ -253,7 +255,7 @@ async function renderShort(family: string, id: string, deck: NarratedDeck) {
       parts.push(part);
     }
     const endFrame = join(dir, "end.png"), endPart = join(dir, "end.mp4");
-    await writeFile(endFrame, await drawShortFrame({ subject: subject.name, grade, hook: short.hook, end: true, adult: isAdultDeck(deck), en: isEnglishDeck(deck) }));
+    await writeFile(endFrame, await drawShortFrame({ subject: subject.name, grade, hook: short.hook, end: true, adult: isAdultDeck(deck), en: isEnglishDeck(deck), module: deck.title }));
     await run(ffmpeg, shortSegmentArgs(endFrame, null, endPart, SHORT_END_SECONDS, SHORT_FPS), { timeout: 30_000 });
     parts.push(endPart);
     total += SHORT_END_SECONDS;
@@ -291,6 +293,12 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     }
     // D-214: a Short spends the same daily YouTube upload units as a lesson, so it waits in the same queue.
     const cap = dailyUploads(settings.dailyUploads);
+    // D-261: course Shorts one a day (a parent's own button is not held back: it asked for this one now).
+    const pace = adult && short.auto ? adultShortWaitMs(settings.shortUploads) : 0;
+    if (pace > 0) {
+      await saveShort(family, id, { youtube: { ...y, state: "pending", error: "Чекає своєї черги: шортси курсу виходять по одному на день." } }, short.at);
+      return { requeue: true as const, delaySeconds: Math.ceil(pace / 1000) };
+    }
     const wait = uploadWaitMs(settings.uploads, Date.now(), cap);
     if (wait > 0) {
       await saveShort(family, id, { youtube: { ...y, state: "pending", error: waitNote(wait, await getFamilyTimezone(forFamily(family)), Date.now(), cap).replace("нових уроків", "нових відео") } }, short.at);
@@ -323,7 +331,7 @@ async function publishShort(family: string, id: string, deck: NarratedDeck) {
     await updateYouTubeSettings(family, {
       shorts: [...(fresh?.shorts ?? []), uploaded.videoId].slice(-500),
       uploads: withUpload(fresh?.uploads),
-      ...(short.backfill ? {} : { shortUploads: withShortUpload(fresh?.shortUploads) }),
+      ...(short.backfill && !adult ? {} : { shortUploads: withShortUpload(fresh?.shortUploads) }),
     }, kind);
     await saveShort(family, id, { youtube: { state: "ready", videoId: uploaded.videoId, at: new Date().toISOString() } }, short.at);
   } catch (error) {

@@ -57,6 +57,8 @@ export interface YouTubeSettings {
   workFirst?: string[];
   /** D-208: literature videos whose cover was drawn again (LITERATURE_COVER_VERSION). */
   literatureCovers?: { version: number; done: string[] };
+  /** D-261: covers made by hand for rarely opened videos that are on YouTube ("videoId@rev"). */
+  handCovers?: string[];
   /** D-164: the «Почни тут» playlist on the channel home and the lessons now in it. */
   startHere?: { playlistId: string; videos: string[] };
   /** D-211: Shorts cut from lessons (the keeper never treats them as lesson copies or retitles them). */
