@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useActionState, useState, startTransition } from "react";
+import { useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
 import { makeNewsIssueNow } from "@/app/actions/youtube";
 import { parentButton } from "@/app/parent/ui";
@@ -13,14 +13,16 @@ import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
-import { findCommand } from "@/lib/jarvis-controls";
-import { AssistantControls, CommandPreview } from "./AssistantControls";
+import { commands, findCommand } from "@/lib/jarvis-controls";
+import { applyTheme } from "@/components/ThemeToggle";
+import { converse, type Turn } from "@/lib/mia-dialogue";
+import { channelReport } from "@/app/actions/mia-report";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
 import { DevMaker } from "./DevMaker";
 import { TaskMaker } from "./TaskMaker";
 import { useStored } from "./useStored";
-import { useDictation } from "./useVoice";
+import { useDictation, useSpeech } from "./useVoice";
 
 const money = (usd: number) => `$${usd.toFixed(2).replace(".", ",")}`;
 const idle: CreateState = { status: "idle" };
@@ -35,16 +37,120 @@ const PLACES: { key: Intent; section: string; color: string; name: string; ask: 
   { key: "dev", section: "dev", color: "#2F6FED", name: "Розробка", ask: "Наприклад: додай на сторінку курсів фільтр за віком" },
 ];
 
-/** The first thing on the parent's home: say it in words or pick a studio, and JARVIS does the rest. */
-export function AskJarvis({ subjects = [], coders, status }: { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string }) {
+const button = "min-h-11 rounded-xl border border-p-line px-3 text-sm font-bold";
+const primary = "flex min-h-12 items-center justify-center rounded-xl bg-p-primary px-4 font-bold text-white";
+
+function CommandPreview({ command, close }: { command: (typeof commands)[number]; close: () => void }) {
+  function apply() {
+    if ("href" in command) return;
+    close();
+    const action = command.action;
+    if (action === "dark" || action === "light") applyTheme(action);
+    else window.scrollTo({ top: action === "top" ? 0 : document.documentElement.scrollHeight });
+  }
+
+  return ("href" in command ? (
+        <div className="grid gap-2">
+          <Link href={command.href} prefetch={false} onClick={close} className={primary}>Відкрити тут · {command.label}</Link>
+          <a href={command.href} target="_blank" rel="noopener noreferrer" onClick={close}
+            className={button + " flex items-center justify-center"}>В іншій вкладці · зберегти поточну</a>
+          <p className="text-xs text-p-muted">Є незбережені зміни? Вибери іншу вкладку.</p>
+        </div>
+      ) : <button type="button" className={primary + " w-full"} onClick={apply}>Застосувати · {command.label}</button>);
+}
+
+
+type Options = { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string; close?: () => void };
+
+export function AskJarvis({ subjects, coders, status, close }: Options) {
+  const name = useJarvisName();
+  const [text, setText] = useState("");
+  const [turn, setTurn] = useState<Turn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
+  const [history, setHistory] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [aloud, setAloud] = useState(false);
+  const request = useRef(0);
+  const speech = useSpeech();
+  const voice = useDictation(said => setText(t => joined(t, said)));
+  useEffect(() => () => { request.current++; }, []);
+  async function send() {
+    if (!text.trim() || busy || voice.listening) return;
+    speech.stop();
+    const id = ++request.current;
+    const next = converse(turn.state, text, name);
+    setHistory(prev => [...prev, turn.reply, text.trim()].slice(-12));
+    setText("");
+    if (next.read) {
+      setBusy(true);
+      try {
+        next.reply += await channelReport(next.read);
+      } catch {
+        next.reply += "Не вдалося прочитати дані каналів. Спробуй ще раз.";
+      }
+      if (id !== request.current) return;
+      setBusy(false);
+      if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
+    }
+    setTurn(next);
+    if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
+  }
+  function reset() {
+    request.current++;
+    speech.stop();
+    setBusy(false);
+    setTurn({ state: {}, reply: "Про що поговоримо?" });
+    setHistory([]);
+    setText("");
+  }
+  if (editing) return <div>
+    <button type="button" className={button} onClick={() => setEditing(false)}>← До розмови</button>
+    <Editor subjects={subjects} coders={coders} initial={turn.draft ?? text} course={turn.course} />
+  </div>;
+  return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
+    <div className="flex items-center gap-3 px-2 py-3">
+      <JarvisAvatar greet={!!close} mood={voice.listening ? "listening" : speech.speaking ? "speaking" : busy ? "thinking" : "idle"}
+        motion={speech.motion} className={close ? "size-28" : "size-20"} />
+      <div className="min-w-0">
+        {!close && <Link href="/parent/settings#assistant-name" className="wrap-anywhere font-bold underline">{name}</Link>}
+        {status && <p className="text-sm text-[#b9c8ee]">{status}</p>}
+        {speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
+          onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Вголос ✓" : "Відповідати вголос"}</button>}
+        {speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
+      </div>
+    </div>
+    <div className="rounded-2xl bg-p-surface p-3 text-p-text">
+      {history.length > 0 && <details className="mb-2 text-sm text-p-muted">
+        <summary className="cursor-pointer py-2">Попередні репліки</summary>
+        {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
+      </details>}
+      <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Звіряю записи майстерні…" : turn.reply}</p>
+      {!busy && !voice.listening && turn.command && <CommandPreview command={turn.command} close={close ?? reset} />}
+      {!busy && !voice.listening && turn.draft && <div className="mb-2">
+        <p className="mb-2 whitespace-pre-line wrap-anywhere text-sm">{turn.draft}</p>
+        <button type="button" className={primary} onClick={() => { speech.stop(); setEditing(true); }}>
+          {turn.course ? "Переглянути завдання курсу" : "Переглянути запит і вартість"}
+        </button>
+      </div>}
+      <Composer text={text} onText={setText} onSend={send} disabled={voice.listening} sending={busy}
+        placeholder="Скажи або напиши своїми словами" voice={voice} />
+      {!voice.listening && <div className="flex flex-wrap justify-between gap-2 text-sm text-p-muted">
+        {history.length > 0 && <button type="button" className="min-h-11" onClick={reset}>Нова розмова</button>}
+        {!busy && !turn.draft && <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Майстерні</button>}
+      </div>}
+    </div>
+  </section>;
+}
+
+function Editor({ subjects = [], coders, initial, course }: Options & { initial: string; course?: boolean }) {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
   const assistantName = useJarvisName();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const [stored, setStored] = useStored("jarvis-rounds");
   const rounds = stored ? clampRounds(stored) : DEFAULT_ROUNDS;
   const voice = useDictation(said => setText(t => joined(t, said)));
   // The parent's own tap wins over the guess from his words.
-  const [picked, setPicked] = useState<Intent | null>(null);
+  const [picked, setPicked] = useState<Intent | null>(course ? "course" : null);
   const [adult, setAdult] = useState<boolean | null>(null);
   const place = PLACES.find(p => p.key === (picked ?? intentOf(text)))!;
   const command = picked === null ? findCommand(text, assistantName) : undefined;
@@ -62,17 +168,7 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
     startTransition(() => create(form));
   };
   return (
-    <section aria-label={assistantName} className="mb-4 overflow-hidden rounded-3xl bg-[#111c3a] p-2 text-white">
-      <div className="flex items-center gap-4 px-3 pt-3 pb-4">
-        <AssistantControls>
-          <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-20" />
-        </AssistantControls>
-        <div className="min-w-0">
-          <Link className="inline-flex min-h-11 items-center text-sm text-[#b9c8ee] underline [overflow-wrap:anywhere]" href="/parent/settings#assistant-name" aria-label={`Змінити ім’я асистента: ${assistantName}`}>{assistantName}</Link>
-          <h2 className="text-[22px] leading-tight font-bold">Що робимо?</h2>
-          {status && <p className="mt-1 text-[14px] text-[#b9c8ee]">{status}</p>}
-        </div>
-      </div>
+    <section>
       <div className="rounded-2xl bg-p-surface p-3.5 text-p-text">
       <Composer text={text} onText={setText} onSend={() => send()} sending={pending} placeholder={place.ask} voice={voice} noSend={!!command || place.key !== "talk"} />
       {command ? <div className="mt-3">
@@ -128,3 +224,4 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
     </section>
   );
 }
+
