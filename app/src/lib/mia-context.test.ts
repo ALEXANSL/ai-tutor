@@ -22,3 +22,17 @@ it("bounds model context, orders recent turns and uses no actions", () => {
   expect(memory[1]!.answer.length).toBe(320);
   expect(localReply("Складний, давай пожартуємо")).toContain("кіт");
 });
+
+it("quotes a current topic first while keeping last-session questions separate", () => {
+  const newer = [{ session: "new", question: "Хочу поговорити про космос", answer: "Так" }, ...rows];
+  const found = contextFor("Що я говорив про космос?", newer, "new");
+  expect(found.explicit).toBe(true);
+  expect(found.current).toBe(true);
+  expect(found.quote).toBe(newer[0]!.question);
+  expect(contextFor("Про що ми говорили минулого разу?", newer, "new").quote).toBe("Хочу побачити море");
+});
+it("keeps work requests in the existing draft flow", () => {
+  for (const words of ["Обговори ідею нового каналу", "Дослідь ринок", "Розроби план", "Склади план", "Зробіть урок про дроби", "Напиши анекдот"]) {
+    expect(localReply(words)).toBeUndefined();
+  }
+});

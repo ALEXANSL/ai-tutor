@@ -166,15 +166,18 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         if (id !== request.current) return;
         setBusy(false);
       }
-      const { quote } = contextFor(words, [...recent.current, ...archive.current], session.current);
-      next.reply = quote ? "Минулого разу ти сказав: «" + quote + "»."
+      const { quote, current } = contextFor(words, [...recent.current, ...archive.current], session.current);
+      next.reply = quote ? (current ? "Щойно ти сказав: «" : "Минулого разу ти сказав: «") + quote + "»."
         : loading.current ? "Архів ще завантажується. Запитай ще раз за мить."
         : archiveReady.current ? "У недавніх розмовах не знайшла такої репліки." : "Архів зараз недоступний.";
     } else if (talk) {
       setBusy(true);
       const controller = new AbortController();
       pending.current = controller;
-      const timeout = setTimeout(() => controller.abort(), 4500);
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      const feedback = setTimeout(() => {
+        if (running.current && id === request.current && !controller.signal.aborted) speech.say("Думаю…");
+      }, 1800);
       try {
         const response = await fetch("/api/parent/mia", {
           method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
@@ -186,18 +189,20 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         next.reply = data.reply;
       } catch {
         if (id !== request.current) return;
-        next.reply = "Не отримала відповідь. Зупиняю дзвінок. Можна вибрати режим команд.";
-        freeTalk.current = false;
-        setChat(false);
+        next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
+        clearTimeout(feedback);
         clearTimeout(timeout);
         if (pending.current === controller) pending.current = null;
       }
       if (id !== request.current) return;
       setBusy(false);
-    } else if (spoken && next.draft && !next.course && !/^(?:створи|підготуй|зроби|напиши|додай|виправ|зміни) /iu.test(words)) {
-      delete next.draft;
-      next.reply = localReply(words);
+    } else if (spoken && next.draft && !next.course) {
+      const reply = localReply(words);
+      if (reply) {
+        delete next.draft;
+        next.reply = reply;
+      }
     }
     if (next.read) {
       setBusy(true);
@@ -220,7 +225,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       .catch(() => setArchiveError(true));
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
-      if (!ok || (talk && !freeTalk.current)) { stop(); return; }
+      if (!ok) { stop(); return; }
       if (destination) {
         stop();
         close?.();
@@ -269,7 +274,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             setHands(true);
             listen({ ...turn, leaving: false });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
-        {hands && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
+        {hands && !busy && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
           onClick={() => {
             if (!running.current || !freeTalk.current || voice.listening) return;
             request.current++;
