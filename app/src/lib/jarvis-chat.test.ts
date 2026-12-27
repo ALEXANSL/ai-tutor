@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { continueWith, newSession, type BrainstormSession } from "./brainstorm";
-import { chatItems, roundPrice, spokenGist } from "./jarvis-chat";
+import { chatItems, roundDelay, roundPrice, spokenGist } from "./jarvis-chat";
 
 const at = "2026-12-24T18:00:00.000Z";
 const base = newSession("id", "Як назвати курс?", 5, at);
@@ -41,4 +41,14 @@ describe("what is said aloud", () => {
 it("estimates a round from this conversation's own spend", () => {
   expect(roundPrice({ round: 0, costUsd: 0 })).toEqual([0.1, 0.25]);
   expect(roundPrice({ round: 4, costUsd: 1 })).toEqual([0.25, 0.25]);
+});
+
+it("waits once for another tab, backs off on contention and releases a new revision", () => {
+  const now = Date.parse(at);
+  const held = { updatedAt: at, busyUntil: new Date(now + 60000).toISOString() };
+  expect(roundDelay(held, null, now)).toBe(8000);
+  expect(roundDelay(held, at, now)).toBe(8000);
+  expect(roundDelay({ updatedAt: at }, at, now)).toBe(8000);
+  expect(roundDelay({ updatedAt: "new" }, at, now)).toBe(50);
+  expect(roundDelay(held, null, now + 60000)).toBe(50);
 });
