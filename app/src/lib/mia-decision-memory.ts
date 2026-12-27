@@ -1,24 +1,26 @@
-import { asksWhatWasDecided, type Remembered } from "./jarvis-remember";
+import { asksWhatWasDecided, memoryLead, type Remembered } from "./jarvis-remember";
 import { courseQuestion } from "./mia-dialogue";
 import type { SessionTurn } from "./mia-session";
 
 export type DecisionMemoryResult = { status: "ok"; found: Remembered[] } | { status: "unavailable" };
 
-/** Remove only a vocative address, preserving the same name when it is the queried subject. */
+/** Strip addresses and conversational lead-ins, preserving the same name when it is the topic. */
 export function decisionQuestion(words: string, name: string): string | undefined {
   let question = words.trim();
   const names = [name.trim(), "Міа", "Мія", "Міє", "Джарвіс", "Джарвісе"].filter(Boolean);
-  for (const alias of names) {
-    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const leading = new RegExp("^" + escaped + "[,!:\\s]+", "iu");
-    const trailing = new RegExp(",\\s*" + escaped + "[.!?]*$", "iu");
-    question = question.replace(leading, "").replace(trailing, "?").trim();
-  }
-  // An instruction containing a memory question is still an instruction.
-  const direct = /^(?:(?:а|то)[,\s]+)*(?:що|чи|як|коли|які|яке|про що|нагадай|можеш нагадати)(?!\p{L})/iu;
-  if (!direct.test(question)) return;
-  const query = question.replace(/^можеш нагадати/iu, "Нагадай");
-  return asksWhatWasDecided(query) ? query : undefined;
+  let previous: string;
+  do {
+    previous = question;
+    for (const alias of names) {
+      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const leading = new RegExp("^" + escaped + "[,!:\\s]+", "iu");
+      const trailing = new RegExp(",\\s*" + escaped + "[.!?]*$", "iu");
+      question = question.replace(leading, "").replace(trailing, "?").trim();
+    }
+    question = memoryLead(question);
+  } while (question !== previous);
+  // Intent detection can ignore a date, but the query retains it for the actual search.
+  return asksWhatWasDecided(question) ? question : undefined;
 }
 
 export async function lookupDecisionMemory(question: string, read: (question: string) => Promise<DecisionMemoryResult>, timeout = 6500): Promise<DecisionMemoryResult> {

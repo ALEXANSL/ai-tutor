@@ -7,22 +7,41 @@ import { during, whenIn } from "./jarvis-when";
 export interface Remembered { id: string; title: string; /** `talk`: the discussion itself, for «що ми обговорювали вчора». */ kind: Fragment["kind"] | "talk"; text: string; at: string }
 export interface MemoryRoom { item: CatalogItem; said: readonly Fragment[] }
 
-const ASKS = /(^|[^\p{L}])((що|чи|як|коли) (ж )?ми (з тобою )?(вже |таки |тоді |раніше )*(не )?(вирішил|домовил|погодил|постановил)|(яке|які) (в нас |у нас |було |були |наше |наші |моє |мої |останнє |останні |є )*(рішення|домовленост)|нагадай.{0,20}(рішення|домовленост|вирішил|домовил))/u;
+// The question must start here, not be embedded in a new instruction. Past/owned
+// decisions are distinct from general questions like «Яке рішення краще?».
+const ASKS = /^(?:(?:що|чи|як|коли) (?:ж )?ми (?:з тобою )?(?:(?:вже|таки|тоді|раніше) )*(?:не )?(?:вирішил|домовил|погодил|постановил|ухвалил|прийнял)|(?:яке|які) (?:(?:в нас|у нас|було|були|наше|наші|моє|мої) (?:(?:останнє|останні) )?(?:рішення|домовленост)|(?:(?:останнє|останні) )?(?:рішення|домовленост\p{L}*) (?:в нас|у нас|було|були|(?:ми )?(?:(?:вже|раніше|тоді) )*(?:ухвалил|прийнял|вирішил|погодил|постановил|домовил)\p{L}*)(?!\p{L}))|нагадай.{0,40}(?:рішення|домовленост|вирішил|домовил|ухвалил|прийнял))/u;
 /** Asked only with days: without them it may be a new idea. */
-const ASKS_TALK = /(^|[^\p{L}])що ми (з тобою )?(вже |тоді )*(обговорювал|обговорил|говорил|розмовлял|розбирал)/u;
+const ASKS_TALK = /^(?:про )?що ми (?:з тобою )?(?:(?:вже|тоді) )*(?:обговорювал|обговорил|говорил|розмовлял|розбирал)/u;
 const LONG_REQUEST = 200;
 const MAX = 5;
 
-/** A short question about what was decided, not an idea that only mentions a decision. */
-export function asksWhatWasDecided(message: string) {
-  if (message.trim().length > LONG_REQUEST) return false;
-  // The days may stand between the words: «що ми вчора вирішили». Which days they are does not matter here.
-  const when = whenIn(message, new Date(), "UTC");
-  return ASKS.test(when?.rest ?? normalize(message)) || (when !== null && ASKS_TALK.test(when.rest));
+/** Remove conversational lead-ins, never words after the start of the actual question. */
+export function memoryLead(message: string): string {
+  let question = message.trim(), previous: string;
+  do {
+    previous = question;
+    question = question.replace(/^(?:джарвісе?|jarvis|мі[аяє])[,!:\s]+/iu, "")
+      .replace(/^(?:привіт|вітаю|добрий (?:день|ранок|вечір)|доброго (?:дня|ранку|вечора)|скажи(?: мені)?|розкажи(?: мені)?|слухай|ну|добре|будь ласка|пам['’ʼ]ятаєш|а|то)[,!.:\s—–-]+/iu, "")
+      .replace(/^[,:\s]+/u, "").trim();
+  } while (question !== previous);
+  return question.replace(/^можеш нагадати(?!\p{L})/iu, "Нагадай");
 }
 
-const ASKING = /^(рішен|домовлен|погодил|постановил|нагада|останн|раніше|таки|тобою|говорил|розмовлял|розбирал)/u;
-const subjectOf = (message: string) => (normalize(message).replace(/^(?:джарвісе?|jarvis|мі[аяє])[,!:\s]+/u, "").match(WORD) ?? []).filter(w => (w.length >= 2 || /^\d+$/.test(w)) && isSearchSubject(w) && !ASKING.test(w)).join(" ");
+const decisionAsk = (text: string) => ASKS.test(normalize(memoryLead(text)));
+
+/** A short, single question about a past decision, not a new/compound instruction. */
+export function asksWhatWasDecided(message: string) {
+  if (message.trim().length > LONG_REQUEST) return false;
+  const query = memoryLead(message);
+  // Keep requests with a second sentence for ordinary conversation instead of swallowing the command.
+  if (/[?!…]\s*[\p{L}\p{N}]|\.\s+\p{L}/u.test(query)) return false;
+  // The days may stand between the words: «що ми вчора вирішили».
+  const when = whenIn(query, new Date(), "UTC");
+  return decisionAsk(when?.rest ?? query) || (when !== null && ASKS_TALK.test(normalize(memoryLead(when.rest))));
+}
+
+const ASKING = /^(?:рішен|домовлен|погодил|постановил|ухвалил|прийнял|нагада|останн|раніше|таки|тобою|говорил|розмовлял|розбирал)/u;
+const subjectOf = (message: string) => (normalize(memoryLead(message)).replace(/будь\s+ласка/gu, "").match(WORD) ?? []).filter(w => (w.length >= 2 || /^\d+$/.test(w)) && isSearchSubject(w) && !ASKING.test(w)).join(" ");
 
 export function remember(message: string, all: readonly MemoryRoom[], now: Date, timeZone: string): Remembered[] {
   const when = whenIn(message, now, timeZone), inside = when && during(when, timeZone);
@@ -36,7 +55,7 @@ export function remember(message: string, all: readonly MemoryRoom[], now: Date,
   const decided = (r: MemoryRoom) => (own(r).length ? own(r) : r.said.filter(f => f.kind === "agreed"));
 
   const about = subjectOf(when?.rest ?? message);
-  if (when && !ASKS.test(when.rest)) {
+  if (when && !decisionAsk(when.rest)) {
     const found = about ? searchRooms(rooms.map(r => r.item), about, new Map(rooms.map(r => [r.item.id, r.said]))) : null;
     const talks = found ? (found.close ? [] : found.items) : rooms.map(r => r.item).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return talks.slice(0, MAX).map(item => ({ id: item.id, title: item.title || item.question, kind: "talk", text: item.verdict || item.question, at: item.updatedAt }));
@@ -61,11 +80,13 @@ export function remember(message: string, all: readonly MemoryRoom[], now: Date,
   const direct: Remembered[] = [], fallback: Remembered[] = [];
   for (const item of found.items) {
     const r = byId.get(item.id)!;
-    const ownHits = bestFragments(own(r).filter(f => eligible.has(f)), found.words, MAX);
-    const hits = ownHits.length ? ownHits : bestFragments(r.said.filter(f => f.kind === "agreed" && eligible.has(f)), found.words, MAX);
+    const owner = own(r).filter(f => eligible.has(f));
+    // A decision that matches by heading alone still outranks an AI agreement.
+    const candidates = owner.length ? owner : r.said.filter(f => f.kind === "agreed" && eligible.has(f));
+    const hits = bestFragments(candidates, found.words, MAX);
     if (hits.length) direct.push(...hits.map(f => row(r, f)));
-    else fallback.push(...decided(r).filter(f => eligible.has(f)).slice(0, 2).map(f => row(r, f)));
+    else fallback.push(...candidates.slice(0, 2).map(f => row(r, f)));
   }
   const priority = (a: Remembered, b: Remembered) => Number(b.kind === "decision") - Number(a.kind === "decision");
-  return [...direct.sort(priority), ...fallback.sort(priority)].slice(0, MAX);
+  return [...direct, ...fallback].sort(priority).slice(0, MAX);
 }

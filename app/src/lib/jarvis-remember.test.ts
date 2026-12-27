@@ -84,3 +84,30 @@ it("requires a multiword topic in the decision plus its heading, not scattered u
   ];
   expect(remember("Що ми вирішили про голос Claude?", mixed).map(r => r.id)).toEqual(["b"]);
 });
+
+it("ignores conversational fillers and past decision verbs, including dated questions", () => {
+  const mountain = room("mountain", "Курс про гори", "2026-12-21", [d("Шість модулів, перший про Карпати", "2026-12-21")]);
+  for (const phrase of [
+    "Нагадай, будь ласка, рішення про Карпати",
+    "Які рішення ми ухвалили про курс?",
+    "Яке рішення прийняли про Карпати?",
+    "Скажи, що ми ухвалили про Карпати?",
+    "Вчора, що ми вирішили про Карпати?",
+    "Вчора, слухай, що ми вирішили про Карпати?",
+  ]) {
+    expect(asksWhatWasDecided(phrase), phrase).toBe(true);
+    expect(remember(phrase, [mountain]).map(r => r.id), phrase).toEqual(["mountain"]);
+  }
+  expect(remember("Вчора що ми вирішили про Карпати?", [mountain]).map(r => r.kind)).toEqual(["decision"]);
+  expect(remember("Позавчора що ми вирішили про Карпати?", [mountain])).toEqual([]);
+});
+it("does not interpret generic or compound requests as memory questions", () => {
+  for (const phrase of ["Яке рішення краще?", "Які рішення приймають у школі для учнів?", "Яке рішення ми приймемо?", "Що ми вирішили? Створи курс про гори", "Створи курс про те, що ми вирішили"]) expect(asksWhatWasDecided(phrase), phrase).toBe(false);
+});
+it("prioritizes the matching owner decision even when the AI alone repeats the keyword", () => {
+  const voice = room("voice", "Голос", "2026-12-21", [d("Вимкнути", "2026-12-21"), { kind: "agreed", text: "Голос увімкнути" }]);
+  const ai = room("ai", "Інше", "2026-12-22", [{ kind: "agreed", text: "Голос перевірити" }]);
+  expect(remember("Що ми вирішили про голос?", [voice, ai]).map(r => [r.kind, r.text])).toEqual([
+    ["decision", "Вимкнути"], ["agreed", "Голос перевірити"],
+  ]);
+});

@@ -169,7 +169,6 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (social) setSmile(value => value + 1);
     const memoryQuestion = social ? undefined : decisionQuestion(words, name);
     const talk = spoken && freeTalk.current && !social && !memoryQuestion;
-    setDecisionSources([]);
     const waitFor = (kind: WaitKind) => {
       if (!spoken) return;
       cue.current?.cancel();
@@ -212,7 +211,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       if (id !== request.current) return;
       setBusy(false);
       next = decisionMemoryTurn(previous, result);
-      if (result.status === "ok") setDecisionSources(result.found);
+      setDecisionSources(result.status === "ok" ? result.found : []);
     } else if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
@@ -242,6 +241,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
           await feedback?.ready();
           if (id !== request.current || controller.signal.aborted) return false;
           started();
+          setDecisionSources([]);
           setTurn({ state: previous.state, reply: first });
           setCaption(first);
           return new Promise<boolean>(resolve => {
@@ -281,6 +281,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
     if (!social && !memoryQuestion) setDiscussion(words);
+    if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);
     if (!spoken) {
       if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);

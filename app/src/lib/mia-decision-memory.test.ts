@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { decisionMemoryTurn, decisionQuestion, lookupDecisionMemory, type DecisionMemoryResult } from "./mia-decision-memory";
 import { converse } from "./mia-dialogue";
+import { socialIntent } from "./mia-presence";
 
 it("recognizes explicit shared-memory questions without hijacking ordinary conversation", () => {
   expect(decisionQuestion("Міа, що ми вирішили про Claude?", "Міа")).toBe("що ми вирішили про Claude?");
@@ -43,4 +44,28 @@ it("uses one read, returns no guess on failure and bounds waiting", async () => 
   expect(calls).toBe(1);
   expect(await lookupDecisionMemory("Що ми вирішили?", async () => { throw Error("Offline"); })).toEqual({ status: "unavailable" });
   expect(await lookupDecisionMemory("Що ми вирішили?", () => new Promise(() => {}), 5)).toEqual({ status: "unavailable" });
+});
+
+it("routes natural lead-ins and dated past decisions to shared memory without losing the date", () => {
+  for (const [phrase, query] of [
+    ["Скажи, що ми вирішили про голос", "що ми вирішили про голос"],
+    ["Привіт, що ми вирішили про голос?", "що ми вирішили про голос?"],
+    ["Міа, привіт, що ми вирішили?", "що ми вирішили?"],
+    ["Ну що ми вирішили…", "що ми вирішили…"],
+    ["Добре, а що ми вирішили?", "що ми вирішили?"],
+    ["Слухай, що ми вирішили?", "що ми вирішили?"],
+    ["Пам’ятаєш, що ми вирішили?", "що ми вирішили?"],
+    ["Міа, будь ласка, нагадай рішення про голос", "нагадай рішення про голос"],
+    ["Вчора що ми вирішили", "Вчора що ми вирішили"],
+    ["Що ми ухвалили про голос?", "Що ми ухвалили про голос?"],
+  ]) {
+    expect(socialIntent(phrase!, "Міа"), phrase).toBeUndefined();
+    expect(decisionQuestion(phrase!, "Міа"), phrase).toBe(query);
+  }
+  expect(decisionQuestion("Привіт, Софіє, нагадай рішення про голос", "Софіє")).toBe("нагадай рішення про голос");
+});
+it("leaves general questions, future decisions and compound commands in normal dialogue", () => {
+  for (const phrase of ["Яке рішення краще?", "Які рішення приймають у школі для учнів?", "Яке рішення ми приймемо?", "Що ми вирішили? Створи курс про гори", "Що ми вирішили. Створи курс про гори", "Скажи, як створити курс про те, що ми вирішили"]) {
+    expect(decisionQuestion(phrase, "Міа"), phrase).toBeUndefined();
+  }
 });
