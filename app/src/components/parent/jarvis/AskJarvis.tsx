@@ -1,6 +1,7 @@
 "use client";
 import { voicePlayback } from "@/lib/mia-playback";
 import { receiveVoice } from "@/lib/mia-stream";
+import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
@@ -80,7 +81,12 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const request = useRef(0);
   const speech = useSpeech();
   const voice = useDictation(said => setText(t => joined(t, said)));
+  const [presence] = useState(createPresence);
+  const cue = useRef<ReturnType<typeof presence.wait> | null>(null);
+  const greeted = useRef(false);
+  const [smile, setSmile] = useState(0);
   const [caption, setCaption] = useState("");
+  const [welcoming, setWelcoming] = useState(false);
   const [hands, setHands] = useState(false);
   const [archiveError, setArchiveError] = useState(false);
   const writes = useRef(Promise.resolve());
@@ -96,6 +102,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const running = useRef(false);
   const router = useRouter();
   const stop = useCallback(() => {
+    cue.current?.cancel();
+    setWelcoming(false);
     setCaption("");
     pending.current?.abort();
     freeTalk.current = false;
@@ -111,6 +119,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     const hide = () => { if (document.hidden && running.current) stop(); };
     document.addEventListener("visibilitychange", hide);
     return () => {
+      cue.current?.cancel();
       running.current = false;
       pending.current?.abort();
       request.current++;
@@ -141,7 +150,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         });
         return;
       }
-      if (!words || /^(?:стоп|вимкни голосовий режим|закінчимо)[.!?]?$/iu.test(words)) { stop(); return; }
+      if (!words || socialIntent(words, name) === "stop") { stop(); return; }
       void send(words, previous, true);
     });
   }
@@ -151,20 +160,40 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     speech.stop();
     const id = ++request.current;
     if (spoken && !session.current) session.current = crypto.randomUUID();
-    const talk = spoken && freeTalk.current;
+    const intent = socialIntent(words, name);
+    const social = intent === "stop" ? undefined : intent;
+    const farewell = social === "bye" || social === "night";
+    if (social) setSmile(value => value + 1);
+    const talk = spoken && freeTalk.current && !social;
+    const waitFor = (kind: WaitKind) => {
+      if (!spoken) return;
+      cue.current?.cancel();
+      const waiting = presence.wait(kind, () => id === request.current && running.current && !document.hidden,
+        (line, done) => {
+          setCaption(line);
+          speech.say(line, () => {
+            if (id === request.current) setCaption("");
+            done();
+          });
+        });
+      cue.current = waiting;
+      return waiting;
+    };
     const context = contextFor(words, spoken ? [...recent.current, ...archive.current] : [], session.current);
     const recall = spoken && context.explicit;
-    const note = !talk && !recall && !previous.state.waiting && noteFrom(words);
-    const decision = spoken && !talk && !recall ? confirmation(previous, words) : undefined;
+    const note = !social && !talk && !recall && !previous.state.waiting && noteFrom(words);
+    const decision = spoken && !social && !talk && !recall ? confirmation(previous, words) : undefined;
     const { destination, review, control } = decision ?? {};
-    const next: SessionTurn = talk || recall ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+    const next: SessionTurn = social
+      ? { state: previous.state, reply: presence.line(social === "hello" && greeted.current && spoken ? "welcomeBack" : social), ...(previous.course ? { course: true, draft: previous.draft } : {}) }
+      : talk || recall ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
     if (control) applyControl(control, applyTheme);
-    if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
+    if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
     const save = (answer: string) => {
-      const exchange = { chat: talk || recall, session: session.current, question: words, answer };
+      const exchange = { chat: !!social || talk || recall, session: session.current, question: words, answer };
       recent.current = [exchange, ...recent.current].slice(0, 25);
       writes.current = writes.current.then(() => rememberVoice(exchange))
         .catch(() => setArchiveError(true));
@@ -173,7 +202,9 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
-        await Promise.race([loading.current, new Promise(resolve => setTimeout(resolve, 600))]);
+        const lookup = waitFor("archive");
+        await Promise.race([loading.current, new Promise(resolve => setTimeout(resolve, 4500))]);
+        await lookup?.ready();
         if (id !== request.current) return;
         setBusy(false);
       }
@@ -185,9 +216,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       setBusy(true);
       const controller = new AbortController();
       pending.current = controller;
-      const feedback = setTimeout(() => {
-        if (running.current && id === request.current && !controller.signal.aborted) speech.say("Думаю…");
-      }, 1800);
+      const feedback = waitFor("think");
       try {
         const answer = await voicePlayback(controller.signal, async (network, emit) => {
           const response = await fetch("/api/parent/mia", {
@@ -196,7 +225,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
           });
           return receiveVoice(response, emit);
         }, async (first, started) => {
-          clearTimeout(feedback);
+          await feedback?.ready();
           if (id !== request.current || controller.signal.aborted) return false;
           started();
           setCaption(first);
@@ -208,13 +237,14 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
           save(first);
           if (running.current && !document.hidden) setTurn({ state: previous.state, reply: first });
         });
+        await feedback?.ready();
         next.reply = answer.reply;
         remainder = answer.rest;
       } catch {
         if (id !== request.current) return;
         next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
-        clearTimeout(feedback);
+        feedback?.cancel();
         if (id === request.current) setCaption("");
         if (pending.current === controller) pending.current = null;
       }
@@ -229,13 +259,15 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     }
     if (next.read) {
       setBusy(true);
+      const checking = next.speak === false ? undefined : waitFor("report");
       try { next.reply += await channelReport(next.read); }
       catch { next.reply += "Не вдалося прочитати дані каналів."; }
+      await checking?.ready();
       if (id !== request.current) return;
       setBusy(false);
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    setDiscussion(words);
+    if (!social) setDiscussion(words);
     setTurn(next);
     if (!spoken) {
       if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
@@ -245,7 +277,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     save(next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
-      if (!ok) { stop(); return; }
+      if (!ok || farewell) { stop(); return; }
       if (destination) {
         stop();
         close?.();
@@ -277,7 +309,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   </div>;
   return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
     <div className="flex items-center gap-3 px-2 py-3">
-      <JarvisAvatar greet={!!close} mood={voice.listening ? "listening" : speech.speaking ? "speaking" : busy ? "thinking" : "idle"}
+      <JarvisAvatar smile={smile} greet={!!close} mood={voice.listening ? "listening" : speech.speaking ? "speaking" : busy ? "thinking" : "idle"}
         motion={speech.motion} className={close ? "size-28" : "size-20"} />
       <div className="min-w-0">
         {!close && <Link href="/parent/settings#assistant-name" className="wrap-anywhere font-bold underline">{name}</Link>}
@@ -293,12 +325,38 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             preload();
             running.current = true;
             setHands(true);
-            listen({ ...turn, leaving: false });
+            const previous = { ...turn, leaving: false };
+            if (greeted.current || history.length || turn.state.waiting || turn.command || turn.draft) {
+              listen(previous);
+              return;
+            }
+            greeted.current = true;
+            const id = ++request.current;
+            const greeting = presence.line("hello");
+            setTurn({ ...previous, reply: greeting });
+            setSmile(value => value + 1);
+            setWelcoming(true);
+            setCaption(greeting);
+            speech.say(greeting, () => {
+              if (!running.current || id !== request.current) return;
+              setCaption("");
+              setWelcoming(false);
+              listen({ ...previous, reply: greeting });
+            });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
-        {hands && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
+        {hands && welcoming && <button type="button" className="min-h-11 font-bold" onClick={() => {
+          if (!running.current || voice.listening) return;
+          request.current++;
+          speech.stop();
+          setCaption("");
+          setWelcoming(false);
+          listen({ ...turn, leaving: false });
+        }}>Пропустити привітання</button>}
+        {hands && !welcoming && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
           onClick={() => {
             if (!running.current || !freeTalk.current || voice.listening) return;
             request.current++;
+            cue.current?.cancel();
             setCaption("");
             pending.current?.abort();
             setBusy(false);

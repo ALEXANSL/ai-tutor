@@ -91,10 +91,36 @@
   }
   .ava-portrait[data-mood="thinking"] .ava-reaction {
     background-position: 0 88.3333%;
-    animation: ava-look 1.2s ease-in-out;
+    animation: ava-consider 5.5s ease-in-out infinite;
+    transition: opacity .22s ease-out;
   }
 }
 @keyframes ava-look {
   0%, 100% { opacity: 0; }
   12%, 82% { opacity: 1; }
+}
+
+/* The smile and upward glance use the approved full portrait frames.
+   Fade the smile during articulation so the lips remain legible. */
+.ava-smile {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: url("/jarvis/reactions.webp") 100% 88.3333% / 200% 250% no-repeat;
+  opacity: 0;
+  animation: ava-warmth 1.65s ease-in-out;
+}
+.ava-portrait[data-mood="speaking"] .ava-smile { filter: opacity(.58); }
+.ava-portrait[data-mood="thinking"] .ava-smile { visibility: hidden; }
+@keyframes ava-warmth {
+  0%, 100% { opacity: 0; }
+  18%, 65% { opacity: 1; }
+}
+@keyframes ava-consider {
+  0%, 85%, 100% { opacity: 0; }
+  10%, 56% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ava-smile { animation: none; }
 }

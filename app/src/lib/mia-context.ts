@@ -1,3 +1,4 @@
+import { socialIntent } from "./mia-presence";
 type Pair = { question: string; answer: string };
 export type MemoryRow = Pair & { session: string };
 const recall = /^(?:(?:мі[ая]|а|нагадай)[, ]+)*(?:про що (?:ми |з тобою )?(?:говорили|розмовляли|спілкувалися)|на чому (?:ми )?зупинилися|що (?:ми )?обговорювали|що ти пам[’ʼ']ятаєш|що я (?:казав|говорив|сказав))(?: (?:минулого разу|раніше|про .+|у минулій розмові))?[.?!]*$/iu;
@@ -11,7 +12,7 @@ export function contextFor(words: string, rows: MemoryRow[], session: string) {
   const explicit = recall.test(words.trim());
   const term = words.match(/\sпро\s+(.+?)[.!?]*$/iu)?.[1];
   const keys = tokens(explicit ? term ?? "" : words);
-  const candidates = rows.filter(row => !row.answer.startsWith("Не отримала відповідь.") && !skip.test(row.question) && !recall.test(row.question))
+  const candidates = rows.filter(row => !socialIntent(row.question) && !row.answer.startsWith("Не отримала відповідь.") && !skip.test(row.question) && !recall.test(row.question))
     .map(row => {
       const terms = tokens(row.question);
       return { row, score: [...keys].filter(t => terms.has(t)).length };

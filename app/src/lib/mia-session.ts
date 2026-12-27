@@ -1,3 +1,4 @@
+import { socialIntent } from "./mia-presence";
 import { converse, type Turn } from "./mia-dialogue";
 import { noteFrom } from "./voice-fields";
 
@@ -48,7 +49,8 @@ export function replay(rows: Row[], name: string): Turn {
 
 // A local, extractive index. Do not claim a task was completed.
 export function overview(rows: Row[]) {
-  const title = rows.find(r => !/^(так|підтверджую|відкрий|перейти без збереження)[.!?]?$/iu.test(r.question))?.question;
+  const meaningful = rows.filter(r => !socialIntent(r.question));
+  const title = meaningful.find(r => !/^(так|підтверджую|відкрий|перейти без збереження)[.!?]?$/iu.test(r.question))?.question;
   const topics = new Set<string>();
   for (const { question } of rows) {
     if (/курс/iu.test(question)) topics.add("Курси");
@@ -59,7 +61,7 @@ export function overview(rows: Row[]) {
   }
   const last = rows.at(-1)?.answer ?? "";
   const request = title;
-  const result = [...rows].reverse().find(r => r.answer && !/^(Переходжу до розділу|Відкриваю заповнене завдання|Незбережені зміни)/u.test(r.answer))?.answer ?? last;
+  const result = [...meaningful].reverse().find(r => r.answer && !/^(Переходжу до розділу|Відкриваю заповнене завдання|Незбережені зміни)/u.test(r.answer))?.answer ?? last;
   const short = (s: string) => s.length > 140 ? s.slice(0, 139) + "…" : s;
   const synopsis = request ? "Запит «" + short(request) + "». " + short(result) : short(last);
   return { title: title?.slice(0, 70) || "Розмова", topics: [...topics].join(" · ") || "Розмова",
