@@ -47,7 +47,7 @@ export function PromoTeam({ kind, when, link }: { kind: Kind; when: (iso: string
   return <div className="grid min-w-0 grid-cols-1 gap-4">
     <p className="text-sm text-p-muted">Чотири ШІ-агенти готують план просування: нові теми, кращі назви й обкладинки, місця, де поділитися. На YouTube вони нічого не змінюють.</p>
     {latest?.state === "failed" && <Note tone="bad" title="Команда не закінчила план">{FAILED[latest.error ?? "failed"]}{latest.spentUsd > 0 && ` Уже витрачено ${usd(latest.spentUsd)}.`}</Note>}
-    {working ? <Progress run={latest!} /> : <form className={`${card} grid grid-cols-1 gap-3`} onSubmit={e => { e.preventDefault(); void send("promo", { wishes }, "start", "Команда почала роботу. Сторінку можна закрити."); }}>
+    {working ? <Progress run={latest!} /> : <form className={`${card} grid grid-cols-1 gap-3`} onSubmit={e => { e.preventDefault(); void send("promo", { wishes }, "start", ""); }}>
       <h2 className="text-lg font-bold">{shown ? "Новий план" : "Зібрати план просування"}</h2>
       <Field label="Побажання, якщо є (без імен і приватних даних)"><textarea className={`${field} min-h-20 py-2`} maxLength={PROMO_WISHES_MAX} value={wishes} onChange={e => setWishes(e.target.value)} placeholder="Наприклад: більше уваги математиці перед другим семестром" /></Field>
       <div className="flex flex-wrap items-center gap-3"><button className={mainButton} disabled={!!busy}>{busy === "start" ? "Запускаємо…" : "Зібрати план · близько 0,5–1 $"}</button><span className="text-[13px] text-p-muted">Кілька хвилин. Після витрачених 1 $ нових кроків немає.</span></div>

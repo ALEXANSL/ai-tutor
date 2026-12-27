@@ -7,7 +7,7 @@ import { PromoTeam } from "./PromoTeam";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const run = (over: Partial<PromoRun> = {}): PromoRun => ({ id: ID, kind: "kids", state: "ready", step: "review", at: "2026-12-27T19:00:00.000Z", wishes: "", spentUsd: 0.62, skill: "1", models: [], sources: [], check: "passed", report: "План чесний.", remarks: [], taken: [], error: null,
-  plan: { summary: "Підсумок", topics: [{ title: "Дроби на кухні", query: "дроби", language: "uk", audience: "6 клас", difference: "d", goal: "g", check: "c", why: "Питають батьки", source: null }], videos: [], posts: [{ place: "Чат школи", why: "w", text: "Допис", videoId: "TEST0000001" }] }, ...over });
+  plan: { summary: "Підсумок", topics: [{ title: "Дроби на кухні", query: "дроби", language: "uk", audience: "Школярі", difference: "d", goal: "g", check: "c", why: "Питають батьки", source: null }], videos: [], posts: [{ place: "Чат школи", why: "w", text: "Допис", videoId: "TEST0000001" }] }, ...over });
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>, answers: Promo[], calls: { path: string; init?: RequestInit }[];
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent!.includes(text));
 const show = (...a: Partial<Promo>[]) => { answers = a.map(x => ({ skill: "1", latest: null, previous: null, ...x })); return act(async () => root.render(<PromoTeam kind="kids" when={x => x} link={p => ({ href: `?tab=${p.tab}`, onClick: () => undefined })} />)); };
