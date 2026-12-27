@@ -214,7 +214,7 @@ export function matchLesson<T extends { title: string }>(videoTitle: string, les
   return best?.lesson;
 }
 
-const DESCRIPTION_LIMIT = 4800; // YouTube's limit is 5000 bytes; Cyrillic counts as 2 bytes, see utf8Cut.
+export const DESCRIPTION_LIMIT = 4800; // YouTube's limit is 5000 bytes; Cyrillic counts as 2 bytes, see utf8Cut.
 
 function utf8Cut(text: string, bytes: number) {
   const encoder = new TextEncoder();

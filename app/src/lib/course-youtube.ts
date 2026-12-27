@@ -6,7 +6,7 @@
  *   (the module's cheat sheet), chapters and the channel footer.
  */
 import { subscribeUrl } from "./subscribe-call";
-import { CHAPTERS_HEADING, withChapters } from "./youtube-metadata";
+import { CHAPTERS_HEADING, DESCRIPTION_LIMIT, withChapters } from "./youtube-metadata";
 import { publicTextProblem } from "./youtube-public-text";
 import { KIDS_CHANNEL_URL } from "./adult-channel";
 
@@ -139,9 +139,34 @@ export function withAuthorNote(text: string): string {
 const DISCLAIMER = "Відповіді штучного інтелекту можуть містити помилки: важливі факти, дати й суми перевіряйте в надійних джерелах.";
 const DISCLAIMER_EN = "AI answers can contain mistakes: check important facts, dates and amounts in reliable sources.";
 
-/** A module description with its chapters: only the takeaways and requests give way, never the footer. */
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** The chapters within a size: the shortest parts join the one before them; at least three stay (YouTube's minimum). */
+function chaptersWithin(chapters: string, size: number): string {
+  const [heading, ...lines] = chapters.split("\n");
+  const at = (line: string) => line.split(" ")[0]!.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+  while (lines.length > 3 && bytes([heading, ...lines].join("\n")) > size) {
+    let shortest = 1;
+    for (let i = 2; i < lines.length - 1; i++) if (at(lines[i + 1]!) - at(lines[i]!) < at(lines[shortest + 1]!) - at(lines[shortest]!)) shortest = i;
+    lines.splice(shortest, 1);
+  }
+  return [heading, ...lines].join("\n");
+}
+
+/** Room kept after the module's first line for the takeaways and a few requests to copy (bytes). */
+const BODY_ROOM = 1500;
+
+/**
+ * A module description with its chapters. The footer is never cut: the shortest chapters join their
+ * neighbours and the last requests are left out, so that all three parts fit.
+ */
 export function withModuleChapters(description: string, chapters: string): string {
-  return withChapters(description, chapters, description.includes(DISCLAIMER_EN) ? DISCLAIMER_EN : DISCLAIMER);
+  if (!chapters) return description;
+  const tail = description.includes(DISCLAIMER_EN) ? DISCLAIMER_EN : DISCLAIMER;
+  const [head = "", end = ""] = description.split(tail);
+  const room = DESCRIPTION_LIMIT - bytes(tail + end) - Math.min(bytes(head), bytes(head.split("\n")[0]!) + BODY_ROOM) - 16;
+  // A list left without a single item loses its heading too.
+  return withChapters(description, chaptersWithin(chapters, room), tail).replace(/\n\n[^\n]*:\n…(?=\n\n)/u, "");
 }
 
 /**

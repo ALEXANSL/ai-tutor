@@ -49,7 +49,7 @@ describe("D-260 asking viewers to subscribe", () => {
       const fixed = withModuleFooter(cut);
       for (const text of [fresh, fixed]) {
         expect(text).toContain(ADULT_FOOTER);
-        expect(text).toContain(chapters);
+        expect(text).toContain("00:00 Розділ");
         expect(text.startsWith("Модуль 3. Покупки")).toBe(true);
         expect(text.match(/Канал AI Tutor Edu:/gu)).toHaveLength(1);
         expect(bytes(text)).toBeLessThanOrEqual(4800);
@@ -57,5 +57,18 @@ describe("D-260 asking viewers to subscribe", () => {
       }
     }
     expect(withModuleFooter(`Урок.\n…\n\n${chapters}`)).toBe(`Урок.\n…\n\n${chapters}`);
+  });
+  it("joins the shortest chapters when they do not fit beside the footer", () => {
+    const line = (i: number) => `${String(i).padStart(2, "0")}:${i % 2 ? "20" : "00"} Практичний приклад ${i}: як покращити свої запити до штучного інтелекту`;
+    const chapters = `Розділи уроку:\n00:00 Вступ\n${Array.from({ length: 34 }, (_, i) => line(i + 1)).join("\n")}`;
+    const whole = moduleDescription({ title: "Модуль 3. Покупки", course: "ChatGPT", slides: Array.from({ length: 6 }, (_, i) => ({ takeaway: `Важливий висновок номер ${i}` })) });
+    const text = withModuleChapters(whole, chapters);
+    expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(4800);
+    expect(text.startsWith("Модуль 3. Покупки")).toBe(true);
+    expect(text).toContain("• Важливий висновок номер 0");
+    expect(text).toContain("00:00 Вступ");
+    expect(text).toContain(line(34));
+    expect(text).toContain(ADULT_FOOTER);
+    expect(withModuleFooter(withChapters(whole, chapters))).toContain(ADULT_FOOTER);
   });
 });
