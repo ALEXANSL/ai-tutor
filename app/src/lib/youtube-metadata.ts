@@ -351,11 +351,14 @@ export function hasChapters(description: string | undefined) {
   return !!description && (description.includes(CHAPTERS_HEADING) || /^0?0:00\s/mu.test(description));
 }
 
-/** The description with the chapters before the family story (or at the end), within YouTube's limit. */
-export function withChapters(description: string, chapters: string) {
+/**
+ * The description with the chapters before the family story (or at the end), within YouTube's limit.
+ * `tail` is where the part that is never shortened starts (an adult module: the channel footer).
+ */
+export function withChapters(description: string, chapters: string, tail = FAMILY_STORY) {
   if (!chapters) return description;
   const text = description.replace(new RegExp(`\\n*${CHAPTERS_HEADING}\\n(?:\\d{1,2}:\\d{2}(?::\\d{2})? [^\\n]*\\n?)+`, "u"), "\n\n").replace(/\n{3,}/g, "\n\n").trim();
-  const cut = text.indexOf(FAMILY_STORY);
+  const cut = text.indexOf(tail);
   const before = (cut >= 0 ? text.slice(0, cut) : text).trim();
   const after = cut >= 0 ? text.slice(cut).trim() : "";
   const bytes = (t: string) => new TextEncoder().encode(t).length;

@@ -3,7 +3,7 @@ import type { DeckYouTube, NarratedDeck } from "@/lib/narrated-deck";
 import { isAdultDeck, isEnglishDeck, isNewsDeck } from "@/lib/narrated-deck";
 import { NEWS_COURSE_KEY, NEWS_PLAYLIST_ABOUT, NEWS_PLAYLIST_TITLE, newsDescription, newsLinks, newsTags } from "@/lib/ai-news";
 import { readNewsIssue } from "@/server/news/store";
-import { captionsSrt, moduleDescription, moduleTags } from "@/lib/course-youtube";
+import { captionsSrt, moduleDescription, withModuleChapters, moduleTags } from "@/lib/course-youtube";
 import { withChapters } from "@/lib/youtube-metadata";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck } from "@/server/decks/store";
@@ -180,7 +180,7 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
       language: "uk",
     } : {
       title: moduleVideoTitle(deck.title, courseTitle),
-      description: withChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan, en }), chapters),
+      description: withModuleChapters(moduleDescription({ title: deck.title, course: courseTitle, slides: plan, en }), chapters),
       tags: moduleTags(deck.title, courseTitle, en),
       privacy: settings.privacy,
       forKids: false,
