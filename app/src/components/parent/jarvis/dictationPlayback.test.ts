@@ -57,8 +57,19 @@ it("interrupts playback and excludes delayed replies and stale transcripts durin
     expect(deliver).toHaveBeenCalledExactlyOnceWith("Уроки");
     act(() => speech.say("Готово"));
     expect(queue).toHaveLength(3);
+    const turn = vi.fn();
+    act(() => mic.listen(turn));
+    act(() => sessions[2]!.onresult(result));
+    expect(turn).not.toHaveBeenCalled();
+    act(() => sessions[2]!.onend());
+    expect(turn).toHaveBeenCalledExactlyOnceWith("Уроки");
+    act(() => mic.listen(turn));
+    act(() => mic.cancel());
+    act(() => sessions[3]!.onend());
+    expect(turn).toHaveBeenCalledOnce();
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
   }
 });
+

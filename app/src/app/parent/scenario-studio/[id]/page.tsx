@@ -125,7 +125,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           <form action={updateEpisodeAction.bind(null, id, index)} className="mt-2 space-y-3">
             <label className="block font-bold">Назва<input name="title" required maxLength={180} defaultValue={episode.title} className={`${parentInput} mt-1`} /></label>
             <label className="block font-bold">Зміст серії<textarea name="logline" required maxLength={700} rows={3} defaultValue={episode.logline} className={`${parentInput} mt-1 py-2 font-normal`} /></label>
-            <label className="block font-bold">Зауваження до сценарію<textarea name="note" maxLength={2000} rows={3} defaultValue={episode.note ?? ""} placeholder="Наприклад: додай сцену, де Тріо вперше бачить море; коротше вступ." className={`${parentInput} mt-1 py-2 font-normal`} /></label>
+            <label className="block font-bold">Зауваження до сценарію<textarea data-mia-episode={index + 1} name="note" maxLength={2000} rows={3} defaultValue={episode.note ?? ""} placeholder="Наприклад: додай сцену, де Тріо вперше бачить море; коротше вступ." className={`${parentInput} mt-1 py-2 font-normal`} /></label>
             <p className="text-xs text-p-muted">Зберігається безкоштовно. ШІ врахує це, коли натиснеш «{episode.script ? "Написати наново" : "Написати сценарій"}».</p>
             <PendingButton className={ghost} pending="Зберігаю…" hint={null}>Зберегти</PendingButton>
           </form>
@@ -166,3 +166,4 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     </>}
   </div>;
 }
+

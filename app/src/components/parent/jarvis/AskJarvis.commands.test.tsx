@@ -8,6 +8,8 @@ const create = vi.hoisted(() => vi.fn());
 vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: create }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-dev", () => ({ orderDevAction: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), redirect: vi.fn() }));
+vi.mock("@/app/actions/mia-archive", () => ({ readVoice: vi.fn(), rememberVoice: vi.fn() }));
 vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
 vi.mock("@/app/actions/mia-report", () => ({ channelReport: vi.fn() }));
 vi.mock("./useVoice", () => ({ useSpeech: () => ({ available: false, stop: vi.fn() }), useDictation: () => ({ available: false, listening: false }) }));
