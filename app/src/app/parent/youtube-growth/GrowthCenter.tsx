@@ -9,6 +9,7 @@ import { Sources } from "@/components/youtube-growth/connections/Sources";
 import { OverviewPanel } from "@/components/youtube-growth/dashboard/OverviewPanel";
 import { VideoDetail, Videos, type LinkTo } from "@/components/youtube-growth/dashboard/Videos";
 import { Decisions } from "@/components/youtube-growth/editorial/Decisions";
+import { PromoTeam } from "@/components/youtube-growth/promo/PromoTeam";
 import { Reports } from "@/components/youtube-growth/reports/Reports";
 import { Topics } from "@/components/youtube-growth/research/Topics";
 import { Field, Note, button, chosenButton, field } from "@/components/youtube-growth/ui";
@@ -16,7 +17,7 @@ import { useOverview } from "@/components/youtube-growth/useOverview";
 
 const COOLDOWN_SECONDS = 60;
 const CHANNEL_TABS = [["kids", "Дитячий канал"], ["adult", "Дорослі курси"], ["both", "Обидва поруч"]] as const;
-const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ...(GROWTH_FLAGS.editorial ? [["decisions", "Рішення"] as const] : []), ["topics", "Теми"], ...(GROWTH_FLAGS.reports ? [["reports", "Звіти"] as const] : []), ["sources", "Джерела"]] as const;
+const TAB_NAMES = [["overview", "Огляд"], ["videos", "Відео"], ...(GROWTH_FLAGS.editorial ? [["decisions", "Рішення"] as const] : []), ["topics", "Теми"], ...(GROWTH_FLAGS.team ? [["team", "Просування"] as const] : []), ...(GROWTH_FLAGS.reports ? [["reports", "Звіти"] as const] : []), ["sources", "Джерела"]] as const;
 const SPAN_NAMES = [["7", "7 днів"], ["28", "28 днів"], ["90", "90 днів"], ["own", "Власні дати"]] as const;
 type Connections = Record<Kind, ConnectionView | null>;
 
@@ -77,6 +78,7 @@ function ChannelPanel({ kind, connection, view, chosen, lastDay, compact, when, 
   if (view.tab === "sources") return <Sources key={kind} connection={connection} when={when} onChanged={onChanged} />;
   if (view.tab === "decisions") return GROWTH_FLAGS.editorial ? <Decisions key={`${kind}|${view.video}`} kind={kind} videoId={view.video} canManage={connection.canManage} when={when} link={link} /> : <Note title="Рішення поки недоступні">Цей розділ ще вимкнено.</Note>;
   if (view.tab === "topics") return <Topics key={kind} kind={kind} when={when} openId={view.topic} />;
+  if (view.tab === "team") return GROWTH_FLAGS.team ? <PromoTeam key={kind} kind={kind} when={when} link={link} /> : <Note title="Просування поки недоступне">Цей розділ ще вимкнено.</Note>;
   if (view.tab === "reports") return GROWTH_FLAGS.reports ? <Reports key={kind} kind={kind} connection={connection} when={when} link={link} /> : <Note title="Звіти поки недоступні">Цей розділ ще вимкнено.</Note>;
   if (!connected) return <ConnectionNote connection={connection} />;
   if (!chosen.ok) return null;

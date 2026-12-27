@@ -7,6 +7,7 @@ export * from "./links";
 export * from "./topics";
 export * from "./metrics";
 export * from "./overview";
+export * from "./promo";
 export * from "./period";
 export * from "./report";
 export * from "./retention";

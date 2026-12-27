@@ -21,7 +21,7 @@ const publishing = async () => must(await db.from("jobs").select("id,type,status
 test.beforeAll(async () => {
   const rows = must(await db.from("jobs").select("id,family_id,payload").eq("type", "presentation.deck").order("id"))!, first = rows.find(r => r.payload.title === "Звичайні дроби")!;
   family = first.family_id; deck = first.id;
-  for (const like of ["youtube.growth.%", "youtube.settings%"]) must(await db.from("jobs").delete().eq("family_id", family).like("type", like));
+  for (const like of ["youtube.growth.%", "youtube.promo.%", "youtube.settings%"]) must(await db.from("jobs").delete().eq("family_id", family).like("type", like));
   for (const table of ["growth_actions", "growth_batches", "growth_videos"]) must(await db.from(table).delete().eq("family_id", family));
   must(await db.from("ai_calls").delete().eq("ref_id", deck));
   must(await db.from("jobs").update({ payload: { ...first.payload, youtube: { state: "ready", videoId: VIDEO } } }).eq("id", deck));
@@ -36,8 +36,8 @@ function rowId(kind: "kids" | "adult") {
 }
 
 test("Q01: a guest and a child get nothing from any address of the center", async ({ playwright }) => {
-  const id = randomUUID(), reads = ["overview?from=2026-12-01&to=2026-12-07", "history", "actions", "topics", "imports", `imports/${id}`, "digests", "capabilities", `costs?video=${VIDEO}`, `videos/${VIDEO}/retention?from=2026-12-01&to=2026-12-07`];
-  const writes = [["post", "actions"], ["patch", `actions/${id}`], ["post", `actions/${id}/variants`], ["post", "topics"], ["patch", `topics/${id}`], ["post", "digests"], ["post", "connect"], ["post", "disconnect"], ["post", "imports/preview"], ["post", "imports/commit"], ["put", `videos/${VIDEO}/link`]] as const;
+  const id = randomUUID(), reads = ["overview?from=2026-12-01&to=2026-12-07", "history", "actions", "topics", "imports", `imports/${id}`, "digests", "promo", "capabilities", `costs?video=${VIDEO}`, `videos/${VIDEO}/retention?from=2026-12-01&to=2026-12-07`];
+  const writes = [["post", "actions"], ["patch", `actions/${id}`], ["post", `actions/${id}/variants`], ["post", "topics"], ["patch", `topics/${id}`], ["post", "digests"], ["post", "promo"], ["post", "promo/take"], ["post", "connect"], ["post", "disconnect"], ["post", "imports/preview"], ["post", "imports/commit"], ["put", `videos/${VIDEO}/link`]] as const;
   for (const who of [{}, child]) {
     const ctx = await playwright.request.newContext({ baseURL: APP_URL, ...who, extraHTTPHeaders: { origin: APP_URL }, maxRedirects: 0 });
     for (const kind of ["kids", "adult"]) for (const [method, address] of [...reads.map(r => ["get", r] as const), ...writes]) {
@@ -72,6 +72,22 @@ test.describe("as the parent", () => {
     expect(await publishing()).toEqual(before);
   });
 
+  test("D-262: the team's proposals become drafts, and YouTube stays as it was", async ({ page }) => {
+    const before = await publishing(), id = randomUUID();
+    const topic = { title: "Відсотки у знижках", query: "відсотки простими словами", language: "uk", audience: "6 клас", difference: "Приклади з магазину", goal: "Порахувати знижку", check: "Три задачі", why: "Про це питають батьки", source: null };
+    const video = { videoId: VIDEO, current: "Звичайні дроби", field: "title", titles: ["Дроби простими словами: ділимо піцу"], brief: "", alt: "", why: "Нинішня назва не каже, що буде приклад", check: "Чи частіше відкривають відео" };
+    const post = { place: "Чат суботньої школи", why: "Діти повторюють дроби", text: "Я тато і роблю уроки для доньки.", videoId: VIDEO };
+    must(await db.from("jobs").insert({ id, family_id: family, type: "youtube.promo.kids", status: "done", payload: { by: "demo", wishes: "", skill: "1", step: "review", spentUsd: 0.62, models: [], brief: null, draft: null, author: "openai", plan: { summary: "Цього місяця допомагаємо з дробами й відсотками.", topics: [topic], videos: [video], posts: [post] }, dropped: [], review: null, check: "passed", taken: [], error: null } }));
+    await page.goto(`${HOME}?tab=team`); await expect(page.getByRole("heading", { name: "План просування", exact: true })).toBeVisible(); await expect(page.getByText(`https://youtu.be/${VIDEO}`)).toBeVisible();
+    for (const width of [360, 1440]) { await page.setViewportSize({ width, height: 900 }); await tidy(page, `team ${width}`); }
+    await page.getByRole("button", { name: "Додати в «Теми»" }).click(); await expect(page.getByText("Тему додано до «Тем» як чернетку.")).toBeVisible();
+    await page.getByRole("button", { name: "Додати в «Рішення»" }).click(); await expect(page.getByText("Пропозицію додано до «Рішень» як чернетку.")).toBeVisible();
+    await page.getByRole("link", { name: "Відкрити «Теми»" }).click(); await expect(page.getByRole("heading", { name: topic.title })).toBeVisible();
+    expect(must(await db.from("growth_actions").select("video_id,status"))).toEqual([{ video_id: VIDEO, status: "draft" }]); expect(must(await db.from("growth_variants").select("content"))).toEqual([{ content: { text: video.titles[0], why: video.why } }]);
+    expect(await publishing()).toEqual(before);
+    must(await db.from("growth_actions").delete().eq("family_id", family)); must(await db.from("jobs").delete().eq("family_id", family).like("type", "youtube.growth.topic%"));
+  });
+
   test("Q17, Q23: a decision is made once, stays in the app and leads the report", async ({ page }) => {
     const before = await publishing(), post = (data: object) => page.request.post(`${API}/kids/actions`, { data, headers: { origin: APP_URL } });
     const input = { key: randomUUID(), videoId: VIDEO, plan: { field: "title", check: "Назва не каже, про що урок", goal: "views", guard: "averageViewDuration", days: 7, stop: "Менше переглядів за тиждень" } };
@@ -101,12 +117,12 @@ test.describe("as the parent", () => {
 
   test("Q03, Q08, Q24, Q28: without Google every section still opens, on a phone and on a wide screen", async ({ page }) => {
     for (const width of [360, 768, 1440]) { await page.setViewportSize({ width, height: 900 });
-      for (const q of ["", "kind=adult", "kind=both", "tab=videos", "tab=decisions", "tab=topics", "tab=reports", "tab=sources"]) { await page.goto(`${HOME}?${q}`); await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); await expect(page.locator("[aria-busy=true]")).toHaveCount(0); await tidy(page, `${width} ${q}`); await expect(page.locator("body")).not.toHaveText(/NaN|undefined|Infinity/, { useInnerText: true }); } }
+      for (const q of ["", "kind=adult", "kind=both", "tab=videos", "tab=decisions", "tab=topics", "tab=team", "tab=reports", "tab=sources"]) { await page.goto(`${HOME}?${q}`); await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); await expect(page.locator("[aria-busy=true]")).toHaveCount(0); await tidy(page, `${width} ${q}`); await expect(page.locator("body")).not.toHaveText(/NaN|undefined|Infinity/, { useInnerText: true }); } }
   });
 
   test("answers stay private and quick", async ({ page }) => {
     const rows: string[] = [];
-    for (const address of ["topics", "actions", "history", "imports", "digests", `costs?video=${VIDEO}`]) {
+    for (const address of ["topics", "promo", "actions", "history", "imports", "digests", `costs?video=${VIDEO}`]) {
       const times: number[] = [];
       for (let i = 0; i < 31; i++) { const start = performance.now(), res = await page.request.get(`${API}/kids/${address}`); if (i) times.push(performance.now() - start); expect(res.status(), address).toBe(200); expect(res.headers()["cache-control"]).toContain("no-store"); }
       const p95 = times.sort((a, b) => a - b)[Math.ceil(times.length * .95) - 1]!; rows.push(`${address}: p95 ${Math.round(p95)} ms`); expect(p95, address).toBeLessThan(2000);
