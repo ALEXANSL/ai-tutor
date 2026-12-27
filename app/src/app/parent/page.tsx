@@ -15,6 +15,7 @@ import { studioItems, studioWork } from "@/server/jarvis/work";
 import { listSubjects } from "@/server/books/queries";
 import { connected } from "@/server/jarvis/dev-agents";
 import { priorities } from "@/lib/jarvis";
+import { AssistantName } from "@/components/parent/jarvis/Name";
 import { JarvisOverview } from "./jarvis/overview";
 import { voiceActor } from "@/server/voice/service";
 import { homeworkSummary } from "@/lib/homework-summary";
@@ -74,7 +75,7 @@ export default async function ParentDashboard() {
   return (
     <>
       {/* Alex 2026-12-25: everything starts with Jarvis below, a lesson too, so there is no second button here. */}
-      <PageTitle>JARVIS · {t.title}</PageTitle>
+      <PageTitle><AssistantName fallback="JARVIS" /> · {t.title}</PageTitle>
       {/* US-2.1 KP-2: the warning is shown in the cabinet, not only in "Мої книги". */}
       <FolderAccessBanner status={access} />
       <JarvisOverview waiting={waiting} rooms={rooms} budget={budget} work={work} subjects={subjects.map(({ id, name }) => ({ id, name }))} coders={connected()} />
