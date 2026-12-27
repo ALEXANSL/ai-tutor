@@ -2,7 +2,7 @@
 export function PageTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
-      <h1 className="text-[24px] font-bold">{children}</h1>
+      <h1 className="min-w-0 max-w-full text-[24px] font-bold [overflow-wrap:anywhere]">{children}</h1>
       {action}
     </div>
   );

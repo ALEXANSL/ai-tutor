@@ -218,7 +218,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
         </button>}
         {s.private && <p className="flex min-h-11 items-center text-[13px] font-bold text-p-muted">Приватна розмова без пам’яті</p>}
         <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued !== ""} sending={false} voice={voice}
-          placeholder="Напиши Джарвісу"
+          placeholder="Напиши повідомлення"
           before={<button type="button" aria-label="Додати файли" aria-haspopup="dialog" onClick={() => setSheet("files")} className="flex size-12 flex-none items-center justify-center rounded-full border border-p-line"><Icon d="M12 5v14M5 12h14" /></button>} />
         <p className="mt-1.5 text-[12px] text-p-muted">
           {`Відповідь: до ${rounds} раундів, приблизно ${low === high ? `$${low.toFixed(2).replace(".", ",")}` : "$0,10–0,25"} за кожен.`}

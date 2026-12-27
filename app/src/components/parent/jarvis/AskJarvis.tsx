@@ -12,6 +12,7 @@ import { FRAGMENT_LABEL } from "@/lib/brainstorm-search";
 import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
+import { useJarvisName } from "./Name";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
 import { DevMaker } from "./DevMaker";
@@ -35,6 +36,7 @@ const PLACES: { key: Intent; section: string; color: string; name: string; ask: 
 /** The first thing on the parent's home: say it in words or pick a studio, and JARVIS does the rest. */
 export function AskJarvis({ subjects = [], coders, status }: { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string }) {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
+  const assistantName = useJarvisName();
   const [text, setText] = useState("");
   const [stored, setStored] = useStored("jarvis-rounds");
   const rounds = stored ? clampRounds(stored) : DEFAULT_ROUNDS;
@@ -56,10 +58,11 @@ export function AskJarvis({ subjects = [], coders, status }: { subjects?: readon
     startTransition(() => create(form));
   };
   return (
-    <section aria-label="Джарвіс" className="mb-4 overflow-hidden rounded-3xl bg-[#111c3a] p-2 text-white">
+    <section aria-label={assistantName} className="mb-4 overflow-hidden rounded-3xl bg-[#111c3a] p-2 text-white">
       <div className="flex items-center gap-4 px-3 pt-3 pb-4">
         <JarvisAvatar mood={pending ? "thinking" : voice.listening ? "listening" : "idle"} className="size-20" />
         <div className="min-w-0">
+          <Link className="inline-flex min-h-11 items-center text-sm text-[#b9c8ee] underline [overflow-wrap:anywhere]" href="/parent/settings#assistant-name" aria-label={`Змінити ім’я асистента: ${assistantName}`}>{assistantName}</Link>
           <h2 className="text-[22px] leading-tight font-bold">Що робимо?</h2>
           {status && <p className="mt-1 text-[14px] text-[#b9c8ee]">{status}</p>}
         </div>

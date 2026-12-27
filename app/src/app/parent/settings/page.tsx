@@ -1,3 +1,4 @@
+import { NameForm } from "@/components/parent/jarvis/NameForm";
 import { SectionTabs } from "@/components/parent/SectionTabs";
 import { listLiteratureCandidateMaterials } from "@/app/actions/literature-extraction";
 import { ContentQaSweepPanel } from "@/components/parent/ContentQaSweepPanel";
@@ -63,6 +64,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     <>
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
+      <Panel title="Мій асистент">
+        <NameForm />
+      </Panel>
       <Panel title="Місячний ліміт на ШІ">
         {/* D-221: the limit lives first in «Налаштування» (Alex couldn't find it under «Бюджет і моделі»). */}
         <p className="text-[14px]">Цього місяця витрачено <b>${limit.spentUsd.toFixed(2)}</b> з <b>${limit.limitUsd.toFixed(2)}</b>.</p>
