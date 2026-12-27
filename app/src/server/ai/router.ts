@@ -1,4 +1,5 @@
 import "server-only";
+import { economicalRoute, routine, type Work } from "./preflight";
 import type { z } from "zod";
 import { estimateCostUsd, fallbackOf, selectModel } from "./policy";
 import { anthropicStructured, anthropicVisionStructured } from "./providers/anthropic";
@@ -111,10 +112,14 @@ async function routed<T>(
   ctx: CallContext,
   deps: RouterDeps,
   run: (model: ModelRef, params: RouteParams) => Promise<{ value: T; usage: Usage; sources?: WebSource[] }>,
+  simple = false,
 ): Promise<RoutedResult<T>> {
-  const route = await deps.loadRoute(ctx.familyId, role);
-  if (!route) throw new AiNotConfiguredError(`no model route for role "${role}"`);
+  const original = await deps.loadRoute(ctx.familyId, role);
+  if (!original) throw new AiNotConfiguredError(`no model route for role "${role}"`);
   const state = await deps.getBudgetState(ctx.familyId);
+  const route = simple && original.role === role && !ctx.escalate && (state === "normal" || state === "warned")
+    ? await economicalRoute(original, (provider, model) => deps.loadPrice(provider, model))
+    : original;
   const choice = selectModel(route, state, ctx);
   if (!choice.ok) throw new BudgetBlockedError(choice.reason, role);
 
@@ -135,7 +140,7 @@ async function routed<T>(
       ...(ctx.jobId ? { job_id: ctx.jobId } : {}),
     };
     try {
-      const { value, usage, sources } = await run(model, route.params);
+      const { value, usage, sources } = await run(model, fallbackUsed ? original.params : route.params);
       const price = await deps.loadPrice(model.provider, model.model);
       if (!price) {
         // 2026-10-01 incident: a missing `model_prices` row silently made
@@ -208,14 +213,14 @@ async function routed<T>(
 /** Structured JSON answer validated by a Zod schema. */
 export async function callStructured<S extends z.ZodType>(
   role: string,
-  req: { system: string; prompt: PromptContent; schema: S },
+  req: { system: string; prompt: PromptContent; schema: S; work?: Work },
   ctx: CallContext,
   deps: RouterDeps = defaultRouterDeps,
 ): Promise<RoutedResult<z.infer<S>>> {
   return routed(role, "structured", ctx, deps, async (model, params) => {
-    const { data, usage, sources } = await deps.providers.structured[model.provider]!({ model: model.model, ...req, params });
+    const { data, usage, sources } = await deps.providers.structured[model.provider]!({ model: model.model, system: req.system, prompt: req.prompt, schema: req.schema, params });
     return { value: data as z.infer<S>, usage, ...(sources ? { sources } : {}) };
-  });
+  }, routine(role, req.work, req.system, req.prompt));
 }
 
 /** Structured JSON answer from a vision-capable model given page images/PDF (role `ocr_page`, D-54). */
@@ -280,3 +285,4 @@ export async function transcribeAudio(audio: File, ctx: CallContext, deps: Route
   });
   return { ...result, audioSeconds };
 }
+

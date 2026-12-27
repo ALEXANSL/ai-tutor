@@ -42,7 +42,7 @@ export async function writeVideoDescription(family: string, lesson: { title: str
     // D-175: Alex's stored rules for YouTube texts (no «Урок N», no НУШ claim, real topic, search words).
     system: `${deckPromptSection("youtube_description")}\n\n${await ownerRules(family, ["youtube"])}`,
     prompt: JSON.stringify({ title: lesson.title, subject: lesson.subject, grade: lesson.grade, slides: slides.slice(0, 60) }).slice(0, 90000),
-    schema,
+    schema, work: "video-description",
   }, { familyId: family, ...(lesson.ref ? { ref: { table: "jobs", id: lesson.ref } } : {}) }, { ...defaultRouterDeps, loadRoute: async () => ({ ...route, params: { ...route.params, service_tier: "flex" } }) });
   const written: WrittenDescription = schema.parse(answer.result);
   const tags = [...new Set(written.tags.map(t => t.replace(/[<>,]/g, "").trim()).filter(t => t && t.length <= 60))];

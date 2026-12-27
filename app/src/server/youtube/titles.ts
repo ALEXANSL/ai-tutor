@@ -28,7 +28,7 @@ export async function distinctTitles(family: string, a: { title: string; deck?: 
       "Назва — справжня тема уроку пошуковими словами, без «Урок N», номерів параграфів, дат, назви предмета й класу, без емодзі й лапок-ялинок довкола всієї назви. Нічого не вигадуй, бери лише те, що є в уроці.",
     ].join("\n"),
     prompt: JSON.stringify({ first: { title: a.title, slides: outline(a.deck) }, second: { title: b.title, slides: outline(b.deck) } }).slice(0, 40000),
-    schema,
+    schema, work: "title-pair",
   }, { familyId: family }, { ...defaultRouterDeps, loadRoute: async () => route });
   const result = schema.parse(answer.result);
   return { first: cleanWrittenTitle(result.first), second: cleanWrittenTitle(result.second) };
