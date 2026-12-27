@@ -6,7 +6,7 @@ import { forFamily } from "@/server/db/family-scope";
 
 const type = "jarvis.voice_turn";
 const exchange = z.strictObject({
-  session: z.uuid(), question: z.string().trim().min(1).max(8000),
+  chat: z.boolean().optional(), session: z.uuid(), question: z.string().trim().min(1).max(8000),
   answer: z.string().trim().min(1).max(9000),
 });
 export type Exchange = z.infer<typeof exchange>;
@@ -36,6 +36,6 @@ export async function readVoice(offset = 0) {
   })).parse(data ?? []);
   return rows.map(row => ({
     id: String(row.id), at: String(row.created_at),
-    ...exchange.parse({ session: row.payload.session, question: row.payload.question, answer: row.payload.answer }),
+    ...exchange.parse({ chat: row.payload.chat, session: row.payload.session, question: row.payload.question, answer: row.payload.answer }),
   }));
 }

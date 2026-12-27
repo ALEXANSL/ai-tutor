@@ -49,3 +49,9 @@ it("understands spoken episode numbers without rewriting the comment", () => {
     field: "data-mia-episode", number: "2", text: "два приклади",
   });
 });
+
+it("never parses archived free conversation as a course or command", () => {
+  const result = replay([{ chat: true, question: "Створи курс про космос", answer: "Поговоримо про планети." }], "Міа");
+  expect(result.state.waiting).toBeUndefined();
+  expect(result.command).toBeUndefined();
+});

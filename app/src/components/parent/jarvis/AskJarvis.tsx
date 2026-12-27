@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { rememberVoice } from "@/app/actions/mia-archive";
+import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
+import { readVoice, rememberVoice } from "@/app/actions/mia-archive";
 import { appendNote, noteFrom } from "@/lib/voice-fields";
 import { VoiceArchive } from "./VoiceArchive";
 import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
@@ -81,11 +82,22 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const [archiveError, setArchiveError] = useState(false);
   const writes = useRef(Promise.resolve());
   const session = useRef("");
+  const recent = useRef<MemoryRow[]>([]);
+  const archive = useRef<MemoryRow[]>([]);
+  const loading = useRef<Promise<void> | null>(null);
+  const archiveReady = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+  const [chatting, setChatting] = useState(false);
+  const [chat, setChat] = useState(false);
+  const freeTalk = useRef(false);
   const running = useRef(false);
   const router = useRouter();
   const stop = useCallback(() => {
+    pending.current?.abort();
+    freeTalk.current = false;
     running.current = false;
     request.current++;
+    setChatting(false);
     setHands(false);
     setBusy(false);
     voice.cancel();
@@ -95,11 +107,21 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     const hide = () => { if (document.hidden && running.current) stop(); };
     document.addEventListener("visibilitychange", hide);
     return () => {
+      pending.current?.abort();
       running.current = false;
       request.current++;
       document.removeEventListener("visibilitychange", hide);
     };
   }, [stop]);
+
+  function preload() {
+    if (loading.current) return;
+    archiveReady.current = false;
+    loading.current = readVoice().then(rows => {
+      archive.current = rows.filter(row => !recent.current.some(r => r.session === row.session && r.question === row.question && r.answer === row.answer));
+      archiveReady.current = true;
+    }).catch(() => { archive.current = []; }).finally(() => { loading.current = null; });
+  }
 
   function listen(previous: SessionTurn, retry = true) {
     if (!running.current || document.hidden) { stop(); return; }
@@ -124,15 +146,59 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (!words.trim() || (!spoken && (busy || voice.listening || running.current))) return;
     speech.stop();
     const id = ++request.current;
-    const note = !previous.state.waiting && noteFrom(words);
-    const decision = spoken ? confirmation(previous, words) : undefined;
+    if (spoken && !session.current) session.current = crypto.randomUUID();
+    const talk = spoken && freeTalk.current;
+    const context = contextFor(words, spoken ? [...recent.current, ...archive.current] : [], session.current);
+    const recall = spoken && context.explicit;
+    const note = !talk && !recall && !previous.state.waiting && noteFrom(words);
+    const decision = spoken && !talk && !recall ? confirmation(previous, words) : undefined;
     const { destination, review, control } = decision ?? {};
-    const next: SessionTurn = decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+    const next: SessionTurn = talk || recall ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
     if (control) applyControl(control, applyTheme);
     if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
+    if (recall) {
+      if (loading.current && !context.quote) {
+        setBusy(true);
+        await Promise.race([loading.current, new Promise(resolve => setTimeout(resolve, 600))]);
+        if (id !== request.current) return;
+        setBusy(false);
+      }
+      const { quote } = contextFor(words, [...recent.current, ...archive.current], session.current);
+      next.reply = quote ? "Минулого разу ти сказав: «" + quote + "»."
+        : loading.current ? "Архів ще завантажується. Запитай ще раз за мить."
+        : archiveReady.current ? "У недавніх розмовах не знайшла такої репліки." : "Архів зараз недоступний.";
+    } else if (talk) {
+      setBusy(true);
+      const controller = new AbortController();
+      pending.current = controller;
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      try {
+        const response = await fetch("/api/parent/mia", {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+          body: JSON.stringify({ consent: true, question: words, memory: context.memory }),
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error();
+        next.reply = data.reply;
+      } catch {
+        if (id !== request.current) return;
+        next.reply = "Не отримала відповідь. Зупиняю дзвінок. Можна вибрати режим команд.";
+        freeTalk.current = false;
+        setChat(false);
+      } finally {
+        clearTimeout(timeout);
+        if (pending.current === controller) pending.current = null;
+      }
+      if (id !== request.current) return;
+      setBusy(false);
+    } else if (spoken && next.draft && !next.course && !/^(?:створи|підготуй|зроби|напиши|додай|виправ|зміни) /iu.test(words)) {
+      delete next.draft;
+      next.reply = localReply(words);
+    }
     if (next.read) {
       setBusy(true);
       try { next.reply += await channelReport(next.read); }
@@ -147,13 +213,14 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
       return;
     }
-    if (!session.current) session.current = crypto.randomUUID();
-    const exchange = { session: session.current, question: words, answer: next.reply };
+
+    const exchange = { chat: talk || recall, session: session.current, question: words, answer: next.reply };
+    recent.current = [exchange, ...recent.current].slice(0, 25);
     writes.current = writes.current.then(() => rememberVoice(exchange))
       .catch(() => setArchiveError(true));
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
-      if (!ok) { stop(); return; }
+      if (!ok || (talk && !freeTalk.current)) { stop(); return; }
       if (destination) {
         stop();
         close?.();
@@ -193,10 +260,24 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
           className="block min-h-11 font-bold" disabled={!hands && (busy || voice.listening || !!text.trim())}
           onClick={() => {
             if (hands) { stop(); return; }
+            speech.stop();
+            setChatting(chat);
+            freeTalk.current = chat;
+            setChat(false);
+            preload();
             running.current = true;
             setHands(true);
             listen({ ...turn, leaving: false });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
+        {hands && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
+          onClick={() => {
+            if (!running.current || !freeTalk.current || voice.listening) return;
+            request.current++;
+            speech.stop();
+            listen(turn);
+          }}>Перервати й говорити</button>}
+        {!hands && speech.available && voice.available && process.env.NEXT_PUBLIC_MIA_VOICE_AI === "enabled" &&
+          <label className="block py-2 text-sm"><input type="checkbox" checked={chat} onChange={e => setChat(e.target.checked)} /> Вільна розмова без команд · платний API. Дозволяю передати моделі репліку й до 5 фрагментів розмов на цей дзвінок.</label>}
         {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
           onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Вголос ✓" : "Відповідати вголос"}</button>}
         {!hands && speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
@@ -207,7 +288,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         <summary className="cursor-pointer py-2">Попередні репліки</summary>
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
-      <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Звіряю записи майстерні…" : turn.reply}</p>
+      <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Готую відповідь…" : turn.reply}</p>
       {!hands && !busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
         <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Це тема для обговорення</button></>}
       {!hands && !busy && !voice.listening && turn.draft && <div className="mb-2">
@@ -220,11 +301,12 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} />}
-      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Для завершення скажи «Стоп».</p>}
+      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. Для завершення скажи «Стоп».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;
         session.current = last.session;
+        recent.current = [...rows].reverse().slice(0, 25);
         setTurn(replay(rows, name));
         setHistory(rows.slice(-6).flatMap((row, i, list) => [i ? list[i - 1]!.answer : "З архіву", row.question]));
       }} />}
