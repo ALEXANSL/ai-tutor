@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createMotion, trackSpeech } from "./speechMotion";
 import { spokenText, subscribe, ukrainian } from "@/components/homework/ListenButton";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 
@@ -64,7 +65,13 @@ export function useDictation(onText: (text: string) => void) {
   return { available, listening, heard, problem, toggle };
 }
 
-function silence() { if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel(); }
+// Starting dictation also clears the face on devices that omit cancellation events.
+let activeTrack: ReturnType<typeof trackSpeech> | null = null;
+function silence() {
+  activeTrack?.dispose();
+  activeTrack = null;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+}
 
 /** Sentence by sentence: Chrome cuts off one long utterance. */
 export function phrases(text: string) {
@@ -75,25 +82,35 @@ export function phrases(text: string) {
 export function useSpeech() {
   const available = useSyncExternalStore(subscribe, () => Boolean(ukrainian()), () => false);
   const [speaking, setSpeaking] = useState(false);
-  const turn = useRef(0);
-  useEffect(() => () => { turn.current++; silence(); }, []);
-  const stop = useCallback(() => { turn.current++; silence(); setSpeaking(false); }, []);
+  const [motion] = useState(createMotion);
+  const owned = useRef<ReturnType<typeof trackSpeech> | null>(null);
+  const stop = useCallback(() => {
+    if (owned.current && activeTrack === owned.current) silence();
+    owned.current = null;
+  }, []);
+  useEffect(() => stop, [stop]);
   const say = useCallback((text: string) => {
     const voice = ukrainian();
     const list = phrases(text);
-    turn.current++;
     silence();
-    if (!voice || !list.length) { setSpeaking(false); return; }
+    if (!voice || !list.length) return;
     stopCurrentlyPlaying();
-    const mine = turn.current;
-    list.forEach((phrase, i) => {
-      const u = new SpeechSynthesisUtterance(phrase);
-      u.voice = voice; u.lang = "uk-UA";
-      u.onerror = () => { if (turn.current === mine) setSpeaking(false); };
-      if (i === list.length - 1) u.onend = () => { if (turn.current === mine) setSpeaking(false); };
-      window.speechSynthesis.speak(u);
+    const track = trackSpeech(motion, setSpeaking, () => {
+      if (activeTrack === track) activeTrack = null;
+      if (owned.current === track) owned.current = null;
     });
-    setSpeaking(true);
-  }, []);
-  return { available, speaking, say, stop };
+    activeTrack = owned.current = track;
+    try {
+      for (const [index, phrase] of list.entries()) {
+        const u = new SpeechSynthesisUtterance(phrase);
+        u.voice = voice; u.lang = "uk-UA";
+        track.bind(u, index === list.length - 1);
+        window.speechSynthesis.speak(u);
+      }
+    } catch {
+      // Text stays available if the browser refuses synthesis.
+      stop();
+    }
+  }, [motion, stop]);
+  return { available, speaking, say, stop, motion };
 }

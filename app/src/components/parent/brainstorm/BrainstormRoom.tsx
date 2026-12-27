@@ -149,7 +149,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
     <div className="mx-auto -mb-16 flex min-h-[calc(100dvh-8.5rem)] max-w-3xl flex-col">
       <header className="sticky top-14 z-20 -mx-4 mb-3 flex items-center gap-3 bg-p-bg px-4 py-2 min-[820px]:top-0 min-[820px]:mx-0 min-[820px]:px-0">
         <Link href={back} aria-label={back.startsWith("/parent#") ? "До головної" : "Усі розмови"} className={headButton}><Icon d="M15 5l-7 7 7 7" /></Link>
-        <JarvisFace mood={mood} />
+        <JarvisFace mood={mood} motion={speech.motion} />
         <span className="ml-auto flex gap-2">
           {speech.available && <button type="button" aria-pressed={aloud === "1"} aria-label="Відповідати вголос" className={`${headButton} ${aloud ? "border-p-primary bg-p-primary text-white" : ""}`}
             onClick={() => { if (aloud) { setAloud(""); speech.stop(); } else { setAloud("1"); speech.say(gist || "Відповідатиму вголос."); } }}>
