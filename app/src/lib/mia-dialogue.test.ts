@@ -59,3 +59,13 @@ it("offers a safe destination conversationally, without applying an action", () 
   expect(ask("Не хочу подивитися бібліотеку").command).toBeUndefined();
   expect(ask("Хочу подивитися темна тема").command).toBeUndefined();
 });
+
+it("keeps answers about analytics inside the active course", () => {
+  const ask = chat();
+  ask("Напиши сценарій курсу");
+  ask("YouTube");
+  ask("Для дорослих початківців");
+  const turn = ask("Аналізувати статистику YouTube");
+  expect(turn.state.brief?.goal).toBe("Аналізувати статистику YouTube");
+  expect(turn.state.waiting).toBe("count");
+});

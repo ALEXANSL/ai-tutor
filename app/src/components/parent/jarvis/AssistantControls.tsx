@@ -1,11 +1,12 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import type { Subject } from "@/lib/jarvis-task";
 import { AskJarvis } from "./AskJarvis";
 import { JarvisAvatar } from "./JarvisFace";
 import { useJarvisName } from "./Name";
 
-function ConversationDialog({ close }: { close: () => void }) {
+function ConversationDialog({ close, subjects }: { close: () => void; subjects: readonly Subject[] }) {
   const name = useJarvisName();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -22,12 +23,12 @@ function ConversationDialog({ close }: { close: () => void }) {
         <button type="button" className="min-h-11 px-3 font-bold" onClick={close}>Закрити</button>
       </div>
 
-      <AskJarvis close={close} />
+      <AskJarvis subjects={subjects} close={close} />
     </dialog>
   );
 }
 
-export function AssistantControls({ children }: { children?: React.ReactNode }) {
+export function AssistantControls({ children, subjects = [] }: { children?: React.ReactNode; subjects?: readonly Subject[] }) {
   const [open, setOpen] = useState(false);
   const name = useJarvisName();
   return (
@@ -37,7 +38,7 @@ export function AssistantControls({ children }: { children?: React.ReactNode }) 
         onClick={() => setOpen(true)}>
         {children ?? <><JarvisAvatar mood="idle" className="size-10" />Поговорити</>}
       </button>
-      {open && <ConversationDialog close={() => setOpen(false)} />}
+      {open && <ConversationDialog subjects={subjects} close={() => setOpen(false)} />}
     </>
   );
 }

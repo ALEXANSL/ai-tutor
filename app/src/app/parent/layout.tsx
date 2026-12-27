@@ -1,3 +1,4 @@
+import { listSubjects } from "@/server/books/queries";
 import { AssistantControls } from "@/components/parent/jarvis/AssistantControls";
 import { NameProvider } from "@/components/parent/jarvis/Name";
 import { readName } from "@/server/jarvis/name";
@@ -24,10 +25,11 @@ registerAll();
 export default async function ParentLayout({ children }: { children: React.ReactNode }) {
   const access = await requireParentAccess();
   const scope = forFamily(access.familyId);
-  const [{ count: unread }, settings, assistantName] = await Promise.all([
+  const [{ count: unread }, settings, assistantName, subjects] = await Promise.all([
     scope.count("notifications").is("read_at", null).or(NEEDS_DECISION_FILTER),
     loadParentSettings(scope),
     readName(access.familyId),
+    listSubjects(access.familyId).catch(() => []),
   ]);
   const t = uk.parent.shell;
   const autoExit = parentModeAutoExit();
@@ -71,7 +73,7 @@ export default async function ParentLayout({ children }: { children: React.React
         {/* Audit finding 7: the parent-mode mark appears once, next to the theme switch. */}
         <NameProvider name={assistantName}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <AssistantControls />
+            <AssistantControls subjects={subjects.map(({ id, name }) => ({ id, name }))} />
             <span className="hidden min-[820px]:inline">{badge}</span>
             <ThemeToggle variant="parent" />
           </div>
@@ -81,3 +83,4 @@ export default async function ParentLayout({ children }: { children: React.React
     </div>
   );
 }
+

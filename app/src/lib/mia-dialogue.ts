@@ -39,6 +39,12 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
   if (/^(скасуй|стоп|забудь|почнемо спочатку|не треба|відміна)$/u.test(s)) return plain("Добре. Про що поговоримо?");
   const hello = /(?:^|\s|,)(привіт|вітаю|добрий (день|вечір|ранок)|як справи)/u.test(s);
   const intro = hello ? "Привіт! Я на зв’язку. " : "";
+  if (state.waiting) {
+    if (raw.length > 700) return { state, reply: "Сформулюй, будь ласка, коротше, до 700 символів." };
+    const value = state.waiting === "count" ? countIn(s) : raw;
+    if (!value) return { state, reply: questions[state.waiting] };
+    return course({ ...state.brief, [state.waiting]: value });
+  }
   const destination = s.match(/(?:^|[,!?.]\s*)(?:хочу (?:перейти (?:до|в|у)|подивитися|глянути)|давай (?:зайдемо (?:до|в|у)|глянемо)|де (?:в нас|у нас|моя)|мені (?:потрібна|потрібні|потрібен))\s+(.+?)$/u)?.[1];
   const command = findCommand(raw, name) ?? (destination ? findCommand(destination, name) : undefined);
   if (command && !state.waiting && !state.report && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
@@ -56,7 +62,7 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
     if (!writing && !speaking) return { state: { report: scope }, reply: intro + "Короткий звіт про канали озвучити чи написати?" };
     return { state: {}, read: scope, speak: speaking, reply: intro };
   }
-  if (asksCourse && (!state.waiting || /новий курс|інший курс/u.test(s)) && !asksReport && !/не (пиши|створюй|треба|роби)/u.test(s)) {
+  if (asksCourse && !asksReport && !/не (пиши|створюй|треба|роби)/u.test(s)) {
     const brief: Brief = {};
     const topic = raw.match(/курс(?:у|а)?\s+(?:про|на тему|з|із)\s+(.+?)(?=\s+(?:для|на \d)|[.!?]*$)/iu)?.[1];
     if (topic && !/^\d/u.test(topic)) brief.topic = topic;
@@ -65,12 +71,6 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
     if (/урок|занят/u.test(s)) brief.count = countIn(s);
     const turn = course(brief);
     return { ...turn, reply: intro + turn.reply };
-  }
-  if (state.waiting) {
-    if (raw.length > 700) return { state, reply: "Сформулюй, будь ласка, коротше, до 700 символів." };
-    const value = state.waiting === "count" ? countIn(s) : raw;
-    if (!value) return { state, reply: questions[state.waiting] };
-    return course({ ...state.brief, [state.waiting]: value });
   }
   if (state.report && /^(так|ага|добре|ок)$/u.test(s)) return { state, reply: "Як тобі зручніше отримати звіт — голосом чи текстом?" };
   if (hello && !s.replace(name.toLocaleLowerCase("uk"), "").replace(/привіт|вітаю|добрий (день|вечір|ранок)|як (?:у тебе )?справи|сьогодні|[,.!?\s]/gu, "")) {
