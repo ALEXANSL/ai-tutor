@@ -17,6 +17,7 @@ const ERRORS = {
   wrong_channel: { http: 409, retryable: false, message: "Дані належать іншому каналу, тому їх не показано." },
   version_conflict: { http: 409, retryable: false, message: "Цей запис уже змінили. Онови сторінку й повтори." },
   already_open: { http: 409, retryable: false, message: "Для цього відео вже є відкрите рішення. Спершу заверши або відхили його." },
+  already_running: { http: 409, retryable: false, message: "Команда вже працює над цим каналом. Дочекайся плану." },
   wrong_step: { http: 409, retryable: false, message: "Зараз цей крок недоступний. Онови сторінку й перевір стан рішення." },
   unsafe_text: { http: 422, retryable: false, message: "Ця назва не пройшла перевірку публічного тексту." },
   too_large: { http: 413, retryable: false, message: "Файл завеликий." },
