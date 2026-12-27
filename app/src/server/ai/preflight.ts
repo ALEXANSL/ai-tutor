@@ -12,7 +12,7 @@ export function routine(role: string, work: Work | undefined, system: string, pr
   );
 }
 
-// Only downshift reviewed text workloads. No cross-provider transfer or premium retry.
+// Only downshift reviewed text workloads. Preserve the existing fallback policy.
 export async function economicalRoute(route: ModelRoute, price: (provider: string, model: string) => Promise<ModelPrice | null>) {
   if (route.primary_provider !== "openai" || route.params.web_search ||
       !/^(?:gpt-5\.4|gpt-6(?:\.\d+)?-(?:astra|sol))$/u.test(route.primary_model)) return route;
@@ -25,7 +25,7 @@ export async function economicalRoute(route: ModelRoute, price: (provider: strin
   if (![base.input_usd_per_mtok, base.output_usd_per_mtok, small.input_usd_per_mtok, small.output_usd_per_mtok].every(valid) ||
       small.input_usd_per_mtok >= base.input_usd_per_mtok || small.output_usd_per_mtok >= base.output_usd_per_mtok) return route;
   return {
-    ...route, primary_model: model, fallback_provider: null, fallback_model: null,
+    ...route, primary_model: model,
     params: { ...route.params, effort: "none" as const },
   };
 }

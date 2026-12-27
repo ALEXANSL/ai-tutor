@@ -264,3 +264,27 @@ describe("web search cost (D-175)", () => {
     expect(estimateCostUsd({ input_usd_per_mtok: 1, output_usd_per_mtok: 0, cache_read_usd_per_mtok: null, cache_write_usd_per_mtok: null }, { inputTokens: 1_000_000, outputTokens: 0, webSearches: 2 })).toBe(1.02);
   });
 });
+
+it("keeps the configured reserve and its effort after a Luna 429", async () => {
+  const d = deps({
+    loadRoute: async (_, role) => route({ role, primary_provider: "openai", primary_model: "gpt-5.4",
+      fallback_provider: "anthropic", fallback_model: "reserve", params: { effort: "medium" } }),
+    loadPrice: async (_, model) => ({
+      input_usd_per_mtok: model === "gpt-6-luna" ? 1 : 5,
+      output_usd_per_mtok: model === "gpt-6-luna" ? 2 : 10,
+      cache_read_usd_per_mtok: null, cache_write_usd_per_mtok: null,
+    }),
+  });
+  d.providers.structured.openai = async ({ model, params }) => {
+    expect(model).toBe("gpt-6-luna");
+    expect(params.effort).toBe("none");
+    throw new ProviderError("busy", "openai", 429, true);
+  };
+  d.providers.structured.anthropic = async ({ params }) => {
+    expect(params.effort).toBe("medium");
+    return { data: { ok: true }, usage: { inputTokens: 12, outputTokens: 5 } };
+  };
+  const answer = await callStructured("youtube.description", { system: "s", prompt: "p", work: "title-pair", schema }, ctx, d);
+  expect(answer.fallbackUsed).toBe(true);
+  expect(d.calls.map(c => c.model)).toEqual(["gpt-6-luna", "reserve"]);
+});

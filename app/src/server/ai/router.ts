@@ -140,7 +140,7 @@ async function routed<T>(
       ...(ctx.jobId ? { job_id: ctx.jobId } : {}),
     };
     try {
-      const { value, usage, sources } = await run(model, route.params);
+      const { value, usage, sources } = await run(model, fallbackUsed ? original.params : route.params);
       const price = await deps.loadPrice(model.provider, model.model);
       if (!price) {
         // 2026-10-01 incident: a missing `model_prices` row silently made
@@ -285,3 +285,4 @@ export async function transcribeAudio(audio: File, ctx: CallContext, deps: Route
   });
   return { ...result, audioSeconds };
 }
+

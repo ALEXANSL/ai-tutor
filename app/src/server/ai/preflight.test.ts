@@ -25,7 +25,7 @@ it("chooses the low-cost route once without mutating the family route", async ()
   const result = await economicalRoute(route, price);
   expect(result.primary_model).toBe("gpt-6-luna");
   expect(result.params.effort).toBe("none");
-  expect(result.fallback_model).toBe(null);
+  expect(result.fallback_model).toBe("opus");
   expect(route.primary_model).toBe("gpt-6-astra");
   expect(route.params.effort).toBe("medium");
 });
