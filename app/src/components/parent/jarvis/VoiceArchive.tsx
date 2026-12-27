@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { overview } from "@/lib/mia-session";
 import { readVoice } from "@/app/actions/mia-archive";
 
 type Rows = Awaited<ReturnType<typeof readVoice>>;
@@ -24,9 +25,11 @@ export function VoiceArchive({ resume }: { resume: (turns: Rows) => void }) {
     {busy ? <p>Завантажую…</p> : !error && !rows.length && <p>Збережених розмов поки немає.</p>}
     {sessions.map(id => {
       const turns = rows.filter(t => t.session === id).reverse();
+      const summary = overview(turns);
       const last = turns[turns.length - 1]!;
       return <details key={id} className="my-2 wrap-anywhere">
-        <summary className="cursor-pointer py-2">{new Date(last.at).toLocaleString("uk-UA")} · {last.question.slice(0, 70)}</summary>
+        <summary className="cursor-pointer py-2">{new Date(last.at).toLocaleString("uk-UA")} · {summary.title} · {summary.topics}</summary>
+        <p className="mb-2">Коротко · {summary.synopsis}</p>
         {turns.map(t => <div key={t.id} className="mb-3"><time dateTime={t.at}>{new Date(t.at).toLocaleString("uk-UA")}</time>
           <p><b>Ти</b> · {t.question}</p><p><b>Асистент</b> · {t.answer}</p></div>)}
         <button type="button" className="min-h-11 font-bold" onClick={() => resume(turns)}>Продовжити розмову</button>

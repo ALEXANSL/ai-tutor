@@ -12,3 +12,12 @@ it("only appends to the selected episode without submitting", () => {
   expect(noteFrom("Не додавай коментар до серії 2: коротше")).toBeNull();
   document.body.replaceChildren();
 });
+
+it("reveals nested editors and leaves saving to the parent", () => {
+  document.body.innerHTML = '<details><details><textarea data-mia-episode="2"></textarea></details></details>';
+  try {
+    expect(appendNote(noteFrom("Коментар до серії два: коротше")!)).toContain("Зберегти");
+    expect(document.querySelectorAll("details[open]")).toHaveLength(2);
+    expect(document.querySelector("textarea")!.value).toBe("коротше");
+  } finally { document.body.replaceChildren(); }
+});

@@ -67,9 +67,11 @@ it("interrupts playback and excludes delayed replies and stale transcripts durin
     act(() => mic.cancel());
     act(() => sessions[3]!.onend());
     expect(turn).toHaveBeenCalledOnce();
+    act(() => mic.listen(turn));
+    act(() => sessions[4]!.onend());
+    expect(turn).toHaveBeenLastCalledWith("", true);
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
   }
 });
-

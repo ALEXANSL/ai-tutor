@@ -19,7 +19,8 @@ import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
 import { commands, findCommand } from "@/lib/jarvis-controls";
 import { applyTheme } from "@/components/ThemeToggle";
-import { converse, type Turn } from "@/lib/mia-dialogue";
+import { converse } from "@/lib/mia-dialogue";
+import { applyControl, confirmation, replay, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
@@ -48,9 +49,7 @@ function CommandPreview({ command, close }: { command: (typeof commands)[number]
   function apply() {
     if ("href" in command) return;
     close();
-    const action = command.action;
-    if (action === "dark" || action === "light") applyTheme(action);
-    else window.scrollTo({ top: action === "top" ? 0 : document.documentElement.scrollHeight });
+    applyControl(command, applyTheme);
   }
 
   return ("href" in command ? (
@@ -69,7 +68,7 @@ type Options = { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolea
 export function AskJarvis({ subjects, coders, status, close }: Options) {
   const name = useJarvisName();
   const [text, setText] = useState("");
-  const [turn, setTurn] = useState<Turn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
+  const [turn, setTurn] = useState<SessionTurn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
   const [discussion, setDiscussion] = useState("");
   const [editing, setEditing] = useState(false);
@@ -80,6 +79,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const voice = useDictation(said => setText(t => joined(t, said)));
   const [hands, setHands] = useState(false);
   const [archiveError, setArchiveError] = useState(false);
+  const writes = useRef(Promise.resolve());
   const session = useRef("");
   const running = useRef(false);
   const router = useRouter();
@@ -101,10 +101,20 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     };
   }, [stop]);
 
-  function listen(previous: Turn) {
+  function listen(previous: SessionTurn, retry = true) {
     if (!running.current || document.hidden) { stop(); return; }
-    voice.listen(words => {
+    voice.listen((words, silent) => {
       if (!running.current) return;
+      if (silent && retry) {
+        const id = request.current;
+        speech.say("Я тут, слухаю.", ok => {
+          if (running.current && id === request.current) {
+            if (ok) listen(previous, false);
+            else stop();
+          }
+        });
+        return;
+      }
       if (!words || /^(?:стоп|вимкни голосовий режим|закінчимо)[.!?]?$/iu.test(words)) { stop(); return; }
       void send(words, previous, true);
     });
@@ -115,13 +125,11 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     speech.stop();
     const id = ++request.current;
     const note = !previous.state.waiting && noteFrom(words);
-    const confirm = spoken && /^(так|підтверджую|відкрий)[.!?]?$/iu.test(words);
-    const destination = confirm && previous.command && "href" in previous.command ? previous.command.href : null;
-    const review = confirm && previous.course && previous.draft;
-    const next: Turn = destination ? { state: {}, reply: "Переходжу до розділу." }
-      : review ? { ...previous, reply: "Відкриваю заповнене завдання." }
-      : note ? { state: {}, reply: appendNote(note) }
-      : converse(previous.state, words, name);
+    const decision = spoken ? confirmation(previous, words) : undefined;
+    const { destination, review, control } = decision ?? {};
+    const next: SessionTurn = decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+      : converse(previous.state, words, name));
+    if (control) applyControl(control, applyTheme);
     if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
@@ -140,7 +148,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       return;
     }
     if (!session.current) session.current = crypto.randomUUID();
-    const saved = rememberVoice({ session: session.current, question: words, answer: next.reply })
+    const exchange = { session: session.current, question: words, answer: next.reply };
+    writes.current = writes.current.then(() => rememberVoice(exchange))
       .catch(() => setArchiveError(true));
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
@@ -154,9 +163,9 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         setEditing(true);
       } else listen(next);
     };
-    // Start playback immediately. Serialize the next turn behind this write.
-    if (next.speak === false) void saved.then(() => finish(true));
-    else speech.say(next.reply, ok => { void saved.then(() => finish(ok)); });
+    // Keep writes ordered without waiting on the archive to reopen the mic.
+    if (next.speak === false) finish(true);
+    else speech.say(next.reply, finish);
   }
   function reset() {
     session.current = "";
@@ -186,7 +195,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             if (hands) { stop(); return; }
             running.current = true;
             setHands(true);
-            listen(turn);
+            listen({ ...turn, leaving: false });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
         {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
           onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Вголос ✓" : "Відповідати вголос"}</button>}
@@ -216,9 +225,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         reset();
         const last = rows[rows.length - 1]!;
         session.current = last.session;
-        let previous: Turn = { state: {}, reply: "" };
-        for (const row of rows) previous = converse(previous.state, row.question, name);
-        setTurn({ state: previous.state, reply: last.answer, course: previous.course, draft: previous.draft });
+        setTurn(replay(rows, name));
         setHistory(rows.slice(-6).flatMap((row, i, list) => [i ? list[i - 1]!.answer : "З архіву", row.question]));
       }} />}
       {!hands && !voice.listening && <div className="flex flex-wrap justify-between gap-2 text-sm text-p-muted">
@@ -311,4 +318,3 @@ function Editor({ subjects = [], coders, initial, course, talk }: Options & { ta
     </section>
   );
 }
-

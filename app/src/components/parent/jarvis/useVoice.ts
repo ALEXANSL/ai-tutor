@@ -57,8 +57,9 @@ export function useDictation(onText: (text: string) => void) {
     setHeard("");
     it.abort();
   }, []);
-  function listen(complete?: (words: string) => void) {
+  function listen(complete?: (words: string, silent?: boolean) => void) {
     let words = "";
+    let silent = false;
     let failed = false;
     if (active.current) { active.current.stop(); return; }
     const Recognition = dictation();
@@ -81,6 +82,7 @@ export function useDictation(onText: (text: string) => void) {
     };
     it.onerror = e => {
       failed = true;
+      silent = e.error === "no-speech";
       if (active.current === it) setProblem(voiceProblem(e.error));
     };
     it.onend = () => {
@@ -88,12 +90,14 @@ export function useDictation(onText: (text: string) => void) {
       active.current = microphone = null;
       setListening(false);
       setHeard("");
-      complete?.(failed ? "" : words.trim());
+      if (silent || (!failed && !words.trim())) complete?.("", true);
+      else complete?.(failed ? "" : words.trim());
     };
     setProblem(null);
     active.current = microphone = it;
     setListening(true);
     try { it.start(); } catch {
+      failed = true;
       it.onend();
       setProblem(voiceProblem(""));
     }
@@ -157,4 +161,3 @@ export function useSpeech() {
   }, [motion, stop]);
   return { available, speaking, say, stop, motion };
 }
-
