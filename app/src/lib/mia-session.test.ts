@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { converse } from "./mia-dialogue";
-import { applyControl, confirmation, overview, replay } from "./mia-session";
+import { applyControl, confirmation, overview, replay, returnGreeting, socialTurn } from "./mia-session";
 import { noteFrom } from "./voice-fields";
 
 const ask = (s: string) => converse({}, s, "Міа");
@@ -54,4 +54,35 @@ it("never parses archived free conversation as a course or command", () => {
   const result = replay([{ chat: true, question: "Створи курс про космос", answer: "Поговоримо про планети." }], "Міа");
   expect(result.state.waiting).toBeUndefined();
   expect(result.command).toBeUndefined();
+});
+
+it("returns to the same unanswered course field after successive social turns", () => {
+  const start = ask("Створи курс про гори");
+  const hello = socialTurn(start, "hello", () => "Як справи?");
+  expect(hello.reply).toBe("Привіт! Повернімося до курсу. " + start.reply);
+  const thanks = socialTurn(hello, "thanks", () => "Будь ласка!");
+  expect(thanks.reply).toBe("Будь ласка! Повернімося до курсу. " + start.reply);
+  const smile = socialTurn(thanks, "smile", () => "Ось так?");
+  expect(smile.reply).toBe("Усміхаюся! Повернімося до курсу. " + start.reply);
+  const bye = socialTurn(smile, "bye", () => "Бувай!");
+  expect(bye.farewell).toBe(true);
+  expect(bye.reply).toBe("Бувай!");
+  expect(returnGreeting(bye)).toBe("Знову вітаю! " + start.reply);
+  expect(bye.state.waiting).toBe("audience");
+  expect(converse(bye.state, "Для дітей", "Міа").state.waiting).toBe("goal");
+});
+
+it("keeps a completed course after thanks without reviving a pending action", () => {
+  const course = rows("Створи курс про гори", "Для дітей", "Назвати вершини", "шість", "Історії");
+  const thanks = { chat: true, question: "Дякую", answer: "Будь ласка!" };
+  const restored = replay([...course, thanks], "Міа");
+  expect(restored.course).toBe(true);
+  expect(restored.draft).toContain("6 уроків");
+  expect(restored.draft).toBe(replay(course, "Міа").draft);
+  expect(restored.reply).toBe(thanks.answer);
+  const warning = confirmation(ask("Відкрий бібліотеку"), "так")!.next;
+  const after = socialTurn(warning, "thanks", () => thanks.answer);
+  expect(after.command).toBeUndefined();
+  expect(after.leaving).toBeUndefined();
+  expect(confirmation(after, "перейти без збереження")).toBeUndefined();
 });

@@ -56,8 +56,24 @@ it("releases a missing speech completion callback without a second cue", async (
     const waiting = createPresence().wait("think", () => true, () => { count++; });
     vi.advanceTimersByTime(1800);
     const ready = waiting.ready();
-    vi.advanceTimersByTime(2300);
+    vi.advanceTimersByTime(4100);
     await ready;
     expect(count).toBe(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it("lets a slow three-second cue finish before speaking the reply", async () => {
+  vi.useFakeTimers();
+  try {
+    let released = false;
+    const cue = createPresence().wait("report", () => true, (_, done) => { setTimeout(done, 3000); });
+    vi.advanceTimersByTime(1800);
+    const ready = cue.ready()!.then(() => { released = true; });
+    vi.advanceTimersByTime(2999);
+    await Promise.resolve();
+    expect(released).toBe(false);
+    vi.advanceTimersByTime(1);
+    await ready;
+    expect(released).toBe(true);
   } finally { vi.useRealTimers(); }
 });

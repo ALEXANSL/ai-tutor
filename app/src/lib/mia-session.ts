@@ -1,8 +1,28 @@
 import { socialIntent } from "./mia-presence";
-import { converse, type Turn } from "./mia-dialogue";
+import { courseQuestion, converse, type Turn } from "./mia-dialogue";
 import { noteFrom } from "./voice-fields";
 
-export type SessionTurn = Turn & { leaving?: boolean };
+export type SessionTurn = Turn & { leaving?: boolean; farewell?: boolean };
+
+type Social = Exclude<ReturnType<typeof socialIntent>, "stop" | undefined>;
+
+function chatTurn(previous: SessionTurn, reply: string): SessionTurn {
+  return { state: previous.state, reply, ...(previous.course ? { course: true, draft: previous.draft } : {}) };
+}
+
+export function socialTurn(previous: SessionTurn, intent: Social, line: (kind: Social) => string): SessionTurn {
+  if (intent === "bye" || intent === "night") return { ...chatTurn(previous, line(intent)), farewell: true };
+  const field = previous.state.waiting;
+  if (!field) return chatTurn(previous, line(intent));
+  const reply = intent === "hello" ? "Привіт!" : intent === "smile" ? "Усміхаюся!" : line(intent);
+  return chatTurn(previous, reply + " Повернімося до курсу. " + courseQuestion(field));
+}
+
+export function returnGreeting(previous: SessionTurn) {
+  const field = previous.state.waiting;
+  return "Знову вітаю!" + (field ? " " + courseQuestion(field) : "");
+}
+
 type Command = NonNullable<Turn["command"]>;
 type Control = Extract<Command, { action: string }>;
 type Decision = { next: SessionTurn; destination?: string; control?: Control; review?: boolean };
@@ -39,7 +59,7 @@ type Row = { chat?: boolean; question: string; answer: string };
 export function replay(rows: Row[], name: string): Turn {
   let previous: SessionTurn = { state: {}, reply: "" };
   for (const row of rows) {
-    if (row.chat) { previous = { state: previous.state, reply: row.answer }; continue; }
+    if (row.chat) { previous = chatTurn(previous, row.answer); continue; }
     if (!previous.state.waiting && noteFrom(row.question)) continue;
     previous = confirmation(previous, row.question)?.next ?? converse(previous.state, row.question, name);
   }

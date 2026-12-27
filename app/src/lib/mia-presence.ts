@@ -47,7 +47,7 @@ export function createPresence() {
       if (ended || !active() || Date.now() - lastCue < 15000) return;
       lastCue = Date.now();
       speaking = new Promise<void>(resolve => { release = resolve; });
-      guard = setTimeout(done, 2200);
+      guard = setTimeout(done, 4000);
       say(line(kind), done);
     }, 1800);
     return {

@@ -24,7 +24,7 @@ import { useJarvisName } from "./Name";
 import { commands, findCommand } from "@/lib/jarvis-controls";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
-import { applyControl, confirmation, replay, type SessionTurn } from "@/lib/mia-session";
+import { applyControl, confirmation, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
@@ -162,7 +162,6 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (spoken && !session.current) session.current = crypto.randomUUID();
     const intent = socialIntent(words, name);
     const social = intent === "stop" ? undefined : intent;
-    const farewell = social === "bye" || social === "night";
     if (social) setSmile(value => value + 1);
     const talk = spoken && freeTalk.current && !social;
     const waitFor = (kind: WaitKind) => {
@@ -185,7 +184,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     const decision = spoken && !social && !talk && !recall ? confirmation(previous, words) : undefined;
     const { destination, review, control } = decision ?? {};
     const next: SessionTurn = social
-      ? { state: previous.state, reply: presence.line(social === "hello" && greeted.current && spoken ? "welcomeBack" : social), ...(previous.course ? { course: true, draft: previous.draft } : {}) }
+      ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
       : talk || recall ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
     if (control) applyControl(control, applyTheme);
@@ -228,19 +227,18 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
           await feedback?.ready();
           if (id !== request.current || controller.signal.aborted) return false;
           started();
+          setTurn({ state: previous.state, reply: first });
           setCaption(first);
           return new Promise<boolean>(resolve => {
             controller.signal.addEventListener("abort", () => resolve(false), { once: true });
             speech.say(first, resolve);
           });
-        }, first => {
-          save(first);
-          if (running.current && !document.hidden) setTurn({ state: previous.state, reply: first });
-        });
+        }, save);
         await feedback?.ready();
         next.reply = answer.reply;
         remainder = answer.rest;
       } catch {
+        await feedback?.ready();
         if (id !== request.current) return;
         next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
@@ -277,7 +275,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     save(next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
-      if (!ok || farewell) { stop(); return; }
+      if (!ok || next.farewell) { stop(); return; }
       if (destination) {
         stop();
         close?.();
@@ -325,14 +323,14 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             preload();
             running.current = true;
             setHands(true);
-            const previous = { ...turn, leaving: false };
-            if (greeted.current || history.length || turn.state.waiting || turn.command || turn.draft) {
+            const previous = { ...turn, leaving: false, farewell: false };
+            if (!turn.farewell && (greeted.current || history.length || turn.state.waiting || turn.command || turn.draft)) {
               listen(previous);
               return;
             }
             greeted.current = true;
             const id = ++request.current;
-            const greeting = presence.line("hello");
+            const greeting = turn.farewell ? returnGreeting(turn) : presence.line("hello");
             setTurn({ ...previous, reply: greeting });
             setSmile(value => value + 1);
             setWelcoming(true);
@@ -385,7 +383,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         </button>
       </div>}
       {archiveError && <p role="alert">Не всі репліки збережено. Архів доступний лише в батьківському акаунті.</p>}
-      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : "Готую відповідь…"}</p> :
+      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} />}
       {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. Для завершення скажи «Стоп».</p>}
