@@ -140,9 +140,16 @@ const save = async (job: Pick<JobRow, "id" | "family_id" | "type">, payload: Sta
 
 export async function runPromo(job: JobRow, ctx: { deadline: number }): Promise<JobOutcome> {
   const state = job.payload as unknown as State, kind: Kind = job.type === rowType("adult") ? "adult" : "kids";
+  // `check` is saved together with the last result, so a finished run claimed again only closes.
+  if (state.check) return;
   // A step cut off by the hosting would otherwise be paid for again and again.
   if (job.attempts > 2) throw new AiNotConfiguredError("promo_step_cut_off");
   if (ctx.deadline - Date.now() < STEP_MS) return { requeue: true, delaySeconds: 15 };
+  // One stop before every paid step. A written draft is still checked by the rules and shown, with the mark that nobody reviewed it.
+  if (state.spentUsd >= PROMO_STOP_USD) {
+    if (!state.draft) throw new AiNotConfiguredError("promo_stop");
+    return save(job, { ...state, ...cleanPlan(state.draft, (await knownOf(job.family_id, kind, state.brief)).known), check: "none" });
+  }
   const { next, done } = await advance(job.family_id, kind, job.id, state);
   await save(job, next);
   if (!done) return { requeue: true, resetAttempts: true };
@@ -154,7 +161,7 @@ export function registerPromoJobs(): void {
     onGiveUp: async (job, e) => {
       // Read again: the steps already paid for stay in the row.
       const { data } = await forFamily(job.family_id).select("jobs", "payload").eq("id", job.id).maybeSingle<{ payload: State }>();
-      if (data) await save(job, { ...data.payload, error: e instanceof BudgetBlockedError ? "budget" : e instanceof ProviderError && e.code === "quota" ? "money" : "failed" });
+      if (data) await save(job, { ...data.payload, error: data.payload.spentUsd >= PROMO_STOP_USD ? "limit" : e instanceof BudgetBlockedError ? "budget" : e instanceof ProviderError && e.code === "quota" ? "money" : "failed" });
     },
   });
 }

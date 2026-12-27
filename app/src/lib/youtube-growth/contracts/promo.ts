@@ -24,10 +24,10 @@ export type PromoPost = z.infer<typeof promoPostSchema>;
 export const promoPlanSchema = z.strictObject({ summary: z.string().max(1000), topics: z.array(promoTopicSchema).max(3), videos: z.array(promoVideoSchema).max(3), posts: z.array(promoPostSchema).max(2) });
 export type PromoPlan = z.infer<typeof promoPlanSchema>;
 
-/** passed: no serious remarks; fixed: corrected, but not read again; open: remarks are left; none: the check did not happen. */
+/** Set only when the run is over. passed: no serious remarks; fixed: corrected, but not read again; open: remarks are left; none: the check did not happen. */
 export const promoCheckSchema = z.enum(["passed", "fixed", "open", "none"]);
 export type PromoCheck = z.infer<typeof promoCheckSchema>;
-export const promoErrorSchema = z.enum(["budget", "money", "failed"]);
+export const promoErrorSchema = z.enum(["budget", "money", "limit", "failed"]);
 
 export const promoRunSchema = z.strictObject({
   id: z.uuid(), kind: kindSchema, state: z.enum(["working", "ready", "failed"]), step: promoStepSchema, at: z.iso.datetime(), wishes: z.string(), spentUsd: z.number().nonnegative(),

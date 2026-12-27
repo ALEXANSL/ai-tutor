@@ -79,11 +79,23 @@ it("fixes what the reviewer found and asks again, and says so when something is 
 });
 it("starts no new paid step after a dollar, and never hides that nobody checked", async () => {
   f.research.mockResolvedValue({ ...brief, costUsd: 0.95 }); await startPromo(actor, "kids", "");
-  expect(await finish()).toMatchObject({ check: "none", state: "ready" }); expect(f.review).not.toHaveBeenCalled();
+  expect(await finish()).toMatchObject({ check: "none", state: "ready", plan: { topics: [{ title: topic.title }] } }); expect(f.call.mock.calls.map(c => c[0])).toEqual(["youtube.promo.strategist"]); expect(f.review).not.toHaveBeenCalled();
   f.rows.length = 0; f.research.mockResolvedValue(brief); f.review.mockRejectedValue(new Error("down")); await startPromo(actor, "kids", "");
   expect(await finish()).toMatchObject({ check: "none", report: "" });
   f.rows.length = 0; f.research.mockResolvedValue({ ...brief, costUsd: 0.5 }); f.review.mockReset().mockResolvedValue(review("fix")); await startPromo(actor, "kids", "");
   expect(await finish()).toMatchObject({ check: "fixed", report: "" }); expect(f.review).toHaveBeenCalledTimes(1);
+});
+it("stops before the strategist when the research alone cost a dollar, and says why", async () => {
+  registerPromoJobs(); const handler = (globalThis as unknown as Record<string, JobHandler>)["youtube.promo.kids"]!;
+  f.research.mockResolvedValue({ ...brief, costUsd: 1.1 }); await startPromo(actor, "kids", ""); await step();
+  const error = await step().catch((e: unknown) => e); expect(f.call).not.toHaveBeenCalled(); expect(handler.isRetryable!(error)).toBe(false);
+  await handler.onGiveUp!(job(), error); row().status = "failed";
+  expect((await readPromo("F", "kids")).latest).toMatchObject({ state: "failed", error: "limit", spentUsd: 1.1 });
+});
+it("pays for nothing again when a finished run is claimed once more", async () => {
+  await startPromo(actor, "kids", ""); await finish(); const before = structuredClone(row().payload);
+  expect(await runPromo(job(3), { deadline: Date.now() + 240_000 })).toBeUndefined();
+  expect(row().payload).toEqual(before); expect(f.review).toHaveBeenCalledTimes(1); expect(f.call).toHaveBeenCalledTimes(2);
 });
 it("waits when there is no time for a step, and gives up on one that keeps being cut off", async () => {
   await startPromo(actor, "kids", "");
