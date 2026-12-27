@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Міа · локальне демо розмови</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0e1730;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;padding:20px 14px}main{max-width:840px;margin:auto}h1{font-size:clamp(1.6rem,4vw,2.4rem);margin:.3em 0}h2{font-size:1.15rem}p{line-height:1.55}small,.muted{color:#b9c8e7}.card{background:#182442;border:1px solid #334666;border-radius:18px;padding:16px;margin:16px 0}
+label{display:block;font-weight:650;margin-bottom:6px}select,button{font:inherit;border-radius:10px;border:1px solid #64789a;color:inherit;background:#26385b;padding:10px;min-height:44px;max-width:100%}select{width:100%}button{cursor:pointer;font-weight:640}button.primary{background:#435ee0;border-color:#7990ff}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #94bfff;outline-offset:2px}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}ol{padding-left:20px;line-height:1.55;overflow-wrap:anywhere}li+li{margin-top:8px}.result{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}.status{color:#b8defa;font-weight:650}
+</style>
+</head>
+<body><main>
+<h1>Міа · перевірка розмови</h1>
+<p>Безкоштовне локальне демо. Сценарії працюють на вигаданих даних. Мікрофон, звук і мережа лише імітуються. Усі таймери виконуються тут, у браузері. Файл не підключається до AI-Tutor чи зовнішніх сервісів.</p>
+<div class="card">
+<label for="mode">Сценарій відповіді</label>
+<select id="mode">
+<option value="fast">Швидка · перша фраза через 0,3 с</option>
+<option value="slow">Повільна · коротка репліка очікування</option>
+<option value="broken">Обрив мережі після першого пакета</option>
+<option value="timeout">Ліміт очікування 20 с · тривала перша фраза</option>
+</select>
+<div class="buttons"><button class="primary" id="run" type="button">Запустити</button><button id="interrupt" type="button" disabled>Перервати й говорити</button><button id="stop" type="button" disabled>Завершити</button></div>
+<p>Для перевірки перебивання обери повільний сценарій, запусти та натисни «Перервати й говорити» під час фрази. Для завершення зроби те саме з кнопкою «Завершити».</p>
+<button id="memory" type="button">Перевірити привітання, курс і пам’ять</button>
+</div>
+<div class="card"><h2>Стан</h2><p id="status" class="status">Очікує запуску</p><h2>Вимірювання</h2><div id="result" class="result" aria-live="polite">Обери сценарій.</div></div>
+<div class="card"><h2>Хід розмови</h2><ol id="timeline"></ol></div>
+<p class="muted"><small>Версія логіки (SHA-256 джерел): <code><!-- hash --></code>. Вигляд і справжній голос застосунку тут не перевіряються. Увесь запис демо зберігається лише до перезавантаження сторінки.</small></p>
+</main><!-- bundle --></body></html>
