@@ -64,3 +64,37 @@
   0%, 48%, 52%, 100% { opacity: 0; }
   49.5%, 50.5% { opacity: 1; }
 }
+
+/* Keep greeting time tied to the panel mount, even if interrupted. */
+@media (prefers-reduced-motion: no-preference) {
+  .ava-greeting, .ava-reaction, .ava-reaction::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: url("/jarvis/reactions.webp") 0 5% / 200% 250% no-repeat;
+    opacity: 0;
+  }
+  .ava-greeting {
+    background-position: 100% 88.3333%;
+    animation: ava-look 1.6s ease-in-out;
+  }
+  .ava-portrait:not([data-mood="idle"]) .ava-greeting { visibility: hidden; }
+  .ava-portrait[data-mood="listening"] .ava-reaction {
+    opacity: 1;
+    transition: opacity .15s ease-out;
+  }
+  .ava-portrait[data-mood="listening"] .ava-reaction::before {
+    content: "";
+    background-position: 100% 5%;
+    animation: ava-blink 4.2s ease-in-out infinite;
+  }
+  .ava-portrait[data-mood="thinking"] .ava-reaction {
+    background-position: 0 88.3333%;
+    animation: ava-look 1.2s ease-in-out;
+  }
+}
+@keyframes ava-look {
+  0%, 100% { opacity: 0; }
+  12%, 82% { opacity: 1; }
+}

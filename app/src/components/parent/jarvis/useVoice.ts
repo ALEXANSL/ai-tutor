@@ -29,6 +29,9 @@ export function voiceProblem(error: string): string | null {
   return "Диктування перервалося. Спробуй ще раз або напиши.";
 }
 
+// The command panel and chat share the same microphone and speaker.
+let microphone: Dictation | null = null;
+
 /** Dictation into the draft. One phrase per tap: phones repeat words in endless dictation. */
 export function useDictation(onText: (text: string) => void) {
   const available = useSyncExternalStore(never, () => Boolean(dictation()), () => false);
@@ -38,17 +41,24 @@ export function useDictation(onText: (text: string) => void) {
   const active = useRef<Dictation | null>(null);
   const deliver = useRef(onText);
   useEffect(() => { deliver.current = onText; }, [onText]);
-  useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
+  useEffect(() => () => {
+    const it = active.current;
+    active.current = null;
+    if (microphone === it) microphone = null;
+    it?.abort();
+  }, []);
 
   const toggle = () => {
     if (active.current) { active.current.stop(); return; }
     const Recognition = dictation();
     if (!Recognition) return;
+    if (microphone) { setProblem("Спершу зупини диктування в іншому вікні."); return; }
     silence();
     stopCurrentlyPlaying();
     const it = new Recognition();
     it.lang = "uk-UA"; it.interimResults = true; it.continuous = false;
     it.onresult = e => {
+      if (active.current !== it) return;
       let partial = "", final = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]!;
@@ -57,10 +67,22 @@ export function useDictation(onText: (text: string) => void) {
       setHeard(partial);
       if (final.trim()) deliver.current(final.trim());
     };
-    it.onerror = e => setProblem(voiceProblem(e.error));
-    it.onend = () => { if (active.current === it) active.current = null; setListening(false); setHeard(""); };
+    it.onerror = e => {
+      if (active.current === it) setProblem(voiceProblem(e.error));
+    };
+    it.onend = () => {
+      if (active.current !== it) return;
+      active.current = microphone = null;
+      setListening(false);
+      setHeard("");
+    };
     setProblem(null);
-    try { it.start(); active.current = it; setListening(true); } catch { setProblem(voiceProblem("")); }
+    active.current = microphone = it;
+    setListening(true);
+    try { it.start(); } catch {
+      it.onend();
+      setProblem(voiceProblem(""));
+    }
   };
   return { available, listening, heard, problem, toggle };
 }
@@ -90,6 +112,8 @@ export function useSpeech() {
   }, []);
   useEffect(() => stop, [stop]);
   const say = useCallback((text: string) => {
+    // A delayed chat response must never be transcribed as a command.
+    if (microphone) return;
     const voice = ukrainian();
     const list = phrases(text);
     silence();
