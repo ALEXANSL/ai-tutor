@@ -9,7 +9,8 @@ vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: create }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-dev", () => ({ orderDevAction: vi.fn() }));
 vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
-vi.mock("./useVoice", () => ({ useDictation: () => ({ available: false, listening: false }) }));
+vi.mock("@/app/actions/mia-report", () => ({ channelReport: vi.fn() }));
+vi.mock("./useVoice", () => ({ useSpeech: () => ({ available: false, stop: vi.fn() }), useDictation: () => ({ available: false, listening: false }) }));
 
 it("keeps navigation local until the parent explicitly opts into discussion", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -24,17 +25,16 @@ it("keeps navigation local until the parent explicitly opts into discussion", as
       setValue.call(input, "Відкрий YouTube");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(host.querySelector('a[href="/parent/youtube"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="Надіслати"]')).toBeNull();
     await act(async () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
     });
+    expect(host.querySelector('a[href="/parent/youtube"]')).not.toBeNull();
     expect(create).not.toHaveBeenCalled();
     await act(async () => {
       [...host.querySelectorAll("button")].find(b => b.textContent === "Це тема для обговорення")!.click();
     });
     expect(host.querySelector<HTMLButtonElement>('button[aria-label="Надіслати"]')?.disabled).toBe(false);
-    expect(input.value).toBe("Відкрий YouTube");
+    expect(host.querySelector("textarea")!.value).toBe("Відкрий YouTube");
     expect(create).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
@@ -42,3 +42,4 @@ it("keeps navigation local until the parent explicitly opts into discussion", as
     vi.unstubAllGlobals();
   }
 });
+

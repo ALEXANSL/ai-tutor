@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { channelReport } from "./mia-report";
 
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({}), getFamilyTimezone: async () => "UTC" }));
 const { guard, settings } = vi.hoisted(() => ({ guard: vi.fn(), settings: vi.fn() }));
 vi.mock("@/server/auth/guards", () => ({ requireParentAccess: guard }));
 vi.mock("@/server/youtube/settings", () => ({ getYouTubeSettings: settings }));
@@ -18,7 +19,7 @@ it("summarizes only the signed-in family without leaking settings", async () => 
     .mockResolvedValueOnce({ channelId: "adult", courses: { id: { queue: ["a", "b"] } } });
   const result = await channelReport("both");
   expect(settings.mock.calls).toEqual([["demo", "kids"], ["demo", "adult"]]);
-  expect(result).toContain("02.10.2026");
+  expect(result).toContain("01.10.2026");
   expect(result).toContain("курсу: 2");
   expect(result).not.toContain("secret");
 });

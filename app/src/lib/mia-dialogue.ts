@@ -28,6 +28,18 @@ function course(brief: Brief): Turn {
 }
 
 function countIn(text: string) {
+  if (/\d\s*[-–—]\s*\d/u.test(text)) return;
+  const word = text.replace(/[’ʼ]/gu, "'").replace(/\s+(?:урок|занят).*$/u, "");
+  const units = "нуль один два три чотири п'ять шість сім вісім дев'ять десять одинадцять дванадцять тринадцять чотирнадцять п'ятнадцять шістнадцять сімнадцять вісімнадцять дев'ятнадцять".split(" ");
+  const tens = ["двадцять", "тридцять", "сорок", "п'ятдесят", "шістдесят"];
+  const [first, second, extra] = word.split(" ");
+  const tensIndex = tens.indexOf(first!);
+  const unit = second ? units.indexOf(second) : 0;
+  if (tensIndex >= 0 && !extra && unit >= 0 && unit < 10) {
+    const n = (tensIndex + 2) * 10 + unit;
+    return n <= 60 ? String(n) : undefined;
+  }
+  if (units.indexOf(word) >= 2) return String(units.indexOf(word));
   const digits = text.match(/(?:^|\s)(\d{1,2})(?:\s*(?:урок|занят)|$)/u)?.[1];
   return digits && +digits >= 2 && +digits <= 60 ? digits : undefined;
 }
@@ -42,18 +54,23 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
   if (state.waiting) {
     if (raw.length > 700) return { state, reply: "Сформулюй, будь ласка, коротше, до 700 символів." };
     const value = state.waiting === "count" ? countIn(s) : raw;
-    if (!value) return { state, reply: questions[state.waiting] };
+    if (!value) return { state, reply: state.waiting === "count" ? "Назви одне число від 2 до 60." : questions[state.waiting] };
     return course({ ...state.brief, [state.waiting]: value });
   }
+  if (/^(дякую|спасибі)$/u.test(s)) return plain("Будь ласка!");
+  if (/^(а )?що ти вмієш$/u.test(s)) return plain("Можу підготувати курс, звіт про канали або знайти потрібний розділ.");
   const destination = s.match(/(?:^|[,!?.]\s*)(?:хочу (?:перейти (?:до|в|у)|подивитися|глянути)|давай (?:зайдемо (?:до|в|у)|глянемо)|де (?:в нас|у нас|моя)|мені (?:потрібна|потрібні|потрібен))\s+(.+?)$/u)?.[1];
   const command = findCommand(raw, name) ?? (destination ? findCommand(destination, name) : undefined);
   if (command && !state.waiting && !state.report && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
   const writing = /письмов|текст|напиши|без голосу|не озвуч|не вголос/u.test(s);
   const speaking = !writing && /озвуч|вголос|голосом|усно|прочитай|розкажи/u.test(s);
-  const asksCourse = /(?:^|\s)курс(?:у|а|ом|ів)?(?!\p{L})/u.test(s) && /сценар|створ|зроб|підгот|хочу|напиш|розроб|план/u.test(s);
+  const asksCourse = /(?:^|\s)курс(?:у|а|ом|ів)?(?!\p{L})/u.test(s) &&
+    /створи|зроби|підготуй|хочу|напиши|розроби|потрібен/u.test(s) &&
+    !/зміни|додай|обговор|чи варто|виправ|перероби|не хочу/u.test(s);
   const channels = /канал|youtube|ют[ую]б/u.test(s);
-  const asksReport = channels && /звіт|стан|справи|як там|що (там|з|на|нового)|огляд|підсум/u.test(s);
-  const unsupported = /підписник|перегляд|дохід|аналітик|статист/u.test(s);
+  const task = /додай|зроби|створи|виправ|зміни|напиши|підготуй/u.test(s);
+  const asksReport = channels && (/звіт/u.test(s) || (!task && /стан канал|справи|як там|що (там|з|на|нового)|огляд|підсум/u.test(s)));
+  const unsupported = /скільки|покажи|назви|яка кількість/u.test(s) && /підписник|перегляд|дохід|аналітик|статист/u.test(s);
   if (unsupported && channels && !asksCourse) return plain("У мене є лише записи майстерні про завантаження. Для статистики потрібна аналітика YouTube.");
   if (!asksCourse && (asksReport || state.report && (writing || speaking || channels || /обидв|дитяч|доросл/u.test(s)))) {
     const kids = /дитяч|дітей|учн/u.test(s);

@@ -67,6 +67,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const [text, setText] = useState("");
   const [turn, setTurn] = useState<Turn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
+  const [discussion, setDiscussion] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [aloud, setAloud] = useState(false);
@@ -92,6 +93,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       setBusy(false);
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
+    setDiscussion(text);
     setTurn(next);
     if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
   }
@@ -105,7 +107,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   }
   if (editing) return <div>
     <button type="button" className={button} onClick={() => setEditing(false)}>← До розмови</button>
-    <Editor subjects={subjects} coders={coders} initial={turn.draft ?? text} course={turn.course} />
+    <Editor subjects={subjects} coders={coders} initial={turn.command ? discussion : turn.draft ?? text} talk={!!turn.command} course={turn.course} />
   </div>;
   return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
     <div className="flex items-center gap-3 px-2 py-3">
@@ -125,7 +127,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Звіряю записи майстерні…" : turn.reply}</p>
-      {!busy && !voice.listening && turn.command && <CommandPreview command={turn.command} close={close ?? reset} />}
+      {!busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
+        <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Це тема для обговорення</button></>}
       {!busy && !voice.listening && turn.draft && <div className="mb-2">
         <p className="mb-2 whitespace-pre-line wrap-anywhere text-sm">{turn.draft}</p>
         <button type="button" className={primary} onClick={() => { speech.stop(); setEditing(true); }}>
@@ -133,16 +136,16 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         </button>
       </div>}
       <Composer text={text} onText={setText} onSend={send} disabled={voice.listening} sending={busy}
-        placeholder="Скажи або напиши своїми словами" voice={voice} />
+        placeholder="Напиши або скажи" voice={voice} />
       {!voice.listening && <div className="flex flex-wrap justify-between gap-2 text-sm text-p-muted">
-        {history.length > 0 && <button type="button" className="min-h-11" onClick={reset}>Нова розмова</button>}
-        {!busy && !turn.draft && <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Майстерні</button>}
+        {history.length > 0 && <button type="button" className="min-h-11" onClick={reset}>{turn.state.waiting ? "Скасувати курс" : "Нова розмова"}</button>}
+        {!busy && !turn.draft && <button type="button" className={button} onClick={() => { speech.stop(); setEditing(true); }}>Майстерні</button>}
       </div>}
     </div>
   </section>;
 }
 
-function Editor({ subjects = [], coders, initial, course }: Options & { initial: string; course?: boolean }) {
+function Editor({ subjects = [], coders, initial, course, talk }: Options & { talk?: boolean; initial: string; course?: boolean }) {
   const [state, create, pending] = useActionState(createBrainstormAction, idle);
   const assistantName = useJarvisName();
   const [text, setText] = useState(initial);
@@ -150,7 +153,7 @@ function Editor({ subjects = [], coders, initial, course }: Options & { initial:
   const rounds = stored ? clampRounds(stored) : DEFAULT_ROUNDS;
   const voice = useDictation(said => setText(t => joined(t, said)));
   // The parent's own tap wins over the guess from his words.
-  const [picked, setPicked] = useState<Intent | null>(course ? "course" : null);
+  const [picked, setPicked] = useState<Intent | null>(talk ? "talk" : course ? "course" : null);
   const [adult, setAdult] = useState<boolean | null>(null);
   const place = PLACES.find(p => p.key === (picked ?? intentOf(text)))!;
   const command = picked === null ? findCommand(text, assistantName) : undefined;
@@ -182,7 +185,7 @@ function Editor({ subjects = [], coders, initial, course }: Options & { initial:
           <SectionIcon section={p.section} color={p.color} className="size-8" />{p.name}
         </button>)}
       </div>
-      {guessed && <p role="status" className="mt-2 text-[13px] text-p-muted">Зрозумів так: {place.name}. Якщо ні, вибери інше.</p>}
+      {guessed && <p role="status" className="mt-2 text-[13px] text-p-muted">Зрозуміла так: {place.name}. Якщо ні, вибери інше.</p>}
       {(place.key === "lesson" || place.key === "course" || place.key === "series") && <div className="mt-4 border-t border-p-line pt-4">
         <TaskMaker key={place.key} kind={place.key === "course" && (adult ?? forAdults(text)) ? "adult" : place.key} onKind={kind => setAdult(kind === "adult")} text={text} subjects={subjects}
           onCreated={() => { setPicked(place.key); setText(""); }} />

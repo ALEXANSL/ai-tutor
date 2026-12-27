@@ -69,3 +69,20 @@ it("keeps answers about analytics inside the active course", () => {
   expect(turn.state.brief?.goal).toBe("Аналізувати статистику YouTube");
   expect(turn.state.waiting).toBe("count");
 });
+
+it("keeps edits, advice and content requests out of the report and course wizards", () => {
+  for (const text of [
+    "Додай на сторінку YouTube огляд помилок завантаження",
+    "Зроби для каналу ролик-огляд нових функцій застосунку",
+    "Як збільшити перегляди на каналі?",
+    "Зміни план курсу ChatGPT, додай модуль про приватність",
+    "Обговоримо, чи варто створити курс Claude",
+  ]) expect(chat()(text).draft).toBe(text);
+});
+it("accepts spoken lesson counts and clarifies ranges", () => {
+  const ask = chat();
+  ask("Напиши курс про космос для дітей");
+  ask("Пояснювати рух планет");
+  expect(ask("10-12 уроків").reply).toContain("одне число");
+  expect(ask("шість").state.brief?.count).toBe("6");
+});
