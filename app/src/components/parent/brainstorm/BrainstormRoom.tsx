@@ -15,7 +15,7 @@ import { JarvisFace, type JarvisMood } from "@/components/parent/jarvis/JarvisFa
 import { useStored } from "@/components/parent/jarvis/useStored";
 import { useDictation, useSpeech } from "@/components/parent/jarvis/useVoice";
 import { AGENTS, AGENT_LABEL, MAX_DECISION_LENGTH, currentDecisions, devPlanMarkdown, devPlanPath, displayTitle, exportPath, planAnswer, roundsLabel, sessionMarkdown, turnErrorReason, type BrainstormSession } from "@/lib/brainstorm";
-import { chatItems, roundPrice, spokenGist, type ChatItem } from "@/lib/jarvis-chat";
+import { chatItems, roundDelay, roundPrice, spokenGist, type ChatItem } from "@/lib/jarvis-chat";
 import { CatalogHeader } from "./CatalogHeader";
 import { RoundsPicker } from "../jarvis/RoundsPicker";
 import { PlanBubble } from "./PlanBubble";
@@ -50,6 +50,13 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const speech = useSpeech();
   const voice = useDictation(said => setDraft(d => joined(d, said)));
   const inFlight = useRef(false);
+  // A new revision (rename, pause) cancels polling, not the current room's audio.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const retryRevision = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
   const running = s.state === "running";
@@ -71,25 +78,25 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
 
   useEffect(() => {
     if (s.state !== "running" || inFlight.current || error) return;
-    let cancelled = false;
-    const otherTab = s.busyUntil && Date.parse(s.busyUntil) > Date.now();
+    const delay = roundDelay(s, retryRevision.current, Date.now());
     const timer = setTimeout(async () => {
       inFlight.current = true;
       setThinking(true);
       try {
         const next = apply(await runBrainstormRoundAction(s.id));
-        if (next && !latest.current.queued) latest.current.settled(next);
-        // Another tab holds this round: wait and look again instead of spinning.
-        if (next && next.round === s.round && next.state === "running" && !cancelled) await new Promise(r => setTimeout(r, 8000));
+        retryRevision.current = next && next.round === s.round && next.state === "running" ? next.updatedAt : null;
+        if (next && mounted.current && !latest.current.queued) latest.current.settled(next);
       } catch {
         setError("Зв’язок із сервером перервався.");
       } finally {
         inFlight.current = false;
         setThinking(false);
-        if (!cancelled) setTick(t => t + 1);
+        // A newer revision may have rendered while inFlight was true.
+        // Re-evaluate its state now that the guard has been released.
+        setTick(t => t + 1);
       }
-    }, otherTab ? 8000 : 50);
-    return () => { cancelled = true; clearTimeout(timer); };
+    }, delay);
+    return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.state, s.round, s.updatedAt, error, tick]);
 
