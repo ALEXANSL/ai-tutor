@@ -172,6 +172,28 @@ describe("T12 · narrated deck voice", () => {
     deckMocks.location.mockResolvedValue({ status: "ok", thread: { kind: "subject_topic", subjectId: "geography", topicId: "earth" }, stepContext: "Slide two" });
     deckMocks.reserve.mockResolvedValue(true);
   });
+  it("overlaps independent checks but waits for the live lease before transcription", async () => {
+    let resume!: () => void;
+    m.read.mockReturnValueOnce(new Promise(resolve => { resume = () => resolve(scoped); }));
+    const turn = voiceTurn(actor, id, audio, id);
+    await vi.waitFor(() => expect(deckMocks.location).toHaveBeenCalledOnce());
+    expect(m.budget).toHaveBeenCalledOnce();
+    expect(m.stt).not.toHaveBeenCalled();
+    resume();
+    await turn;
+    expect(m.read).toHaveBeenCalledTimes(6);
+    expect(deckMocks.location).toHaveBeenCalledTimes(6);
+    expect(m.budget).toHaveBeenCalledTimes(6);
+    expect(m.tts).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a different live slide even in the same topic", async () => {
+    m.read.mockResolvedValueOnce({ ...scoped, target: { ...scoped.target, slide: 2 } });
+    await expect(voiceTurn(actor, id, audio, id)).rejects.toThrow("voice_expired");
+    expect(m.stt).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledOnce();
+  });
+
   it("opens the topic thread and passes only server-resolved slide content", async () => {
     await manageVoice(actor, { target: slide });
     expect(m.topicChat).toHaveBeenCalledWith("family", "child", "geography", "earth");

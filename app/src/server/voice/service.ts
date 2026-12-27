@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { voiceTiming } from "./timing";
 import { z } from "zod";
 import { deckTargetSchema } from "@/lib/lesson-hub/contracts";
@@ -61,12 +62,13 @@ async function contextFor(actor: VoiceActor, raw: Record<string, unknown>): Prom
   return { subjectId, context: found.stepContext, ...(thread.kind === "deck" ? { deck: { id: thread.deckId, title: thread.title } } : { topicId: thread.topicId }) };
 }
 
-async function accessFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceAccess> {
+async function accessFor(actor: VoiceActor, raw: Record<string, unknown>): Promise<LessonVoiceAccess & { slideContext?: LessonVoiceContext }> {
   const selector = targetFor(raw);
   if (selector.kind !== "deck") return assertLessonVoiceAccess(actor.familyId, actor.child.id, selector);
   if (raw.boundTopicId === undefined || !raw.boundSubjectId) throw Error("voice_expired");
-  const { subjectId, topicId, deck } = await contextFor(actor, raw);
-  return { subjectId, topicId, ...(deck ? { deck } : {}) };
+  const slideContext = await contextFor(actor, raw);
+  const { subjectId, topicId, deck } = slideContext;
+  return { subjectId, topicId, ...(deck ? { deck } : {}), slideContext };
 }
 export async function manageVoice(actor: VoiceActor, raw: unknown) {
   const command = voiceSessionCommand.parse(raw);
@@ -110,12 +112,14 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turn
   const lease = await timing.measure("access", () => claimLease(scope, actor.child.id, id));
   let expectedAccess: LessonVoiceAccess | undefined;
   const active = () => timing.measure("access", async () => {
-    const current = await readLease(scope, actor.child.id, id);
-    if (current.claim !== lease.claim) throw new Error("voice_expired");
-    const [access] = await Promise.all([
-      accessFor(actor, current.target),
+    // Only read against the already claimed, server-owned target. Each checkpoint
+    // must still confirm the live claim, identical target, visibility and budget.
+    const [current, access] = await Promise.all([
+      readLease(scope, actor.child.id, id),
+      accessFor(actor, lease.target),
       budgetAllowed(actor.familyId, true),
     ]);
+    if (current.claim !== lease.claim || !isDeepStrictEqual(current.target, lease.target)) throw new Error("voice_expired");
     if (expectedAccess && (access.subjectId !== expectedAccess.subjectId || access.topicId !== expectedAccess.topicId || access.sessionId !== expectedAccess.sessionId)) throw new Error("voice_expired");
     expectedAccess ??= access;
     return access;
@@ -136,7 +140,8 @@ export async function voiceTurn(actor: VoiceActor, id: string, audio: File, turn
     const text = transcript.result.trim().slice(0, 800);
     if (!text) return { text: "" };
     const currentAccess = await active();
-    const lesson = await timing.measure("context", () => contextFor(actor, lease.target));
+    // Use only this post-STT check's snapshot. Never reuse it across paid stages.
+    const lesson = currentAccess.slideContext ?? await timing.measure("context", () => contextFor(actor, lease.target));
     if (lesson.subjectId !== currentAccess.subjectId || lesson.topicId !== currentAccess.topicId || lesson.sessionId !== currentAccess.sessionId
       || lesson.subjectId !== access.subjectId || lesson.topicId !== access.topicId || lesson.sessionId !== access.sessionId) throw new Error("voice_expired");
     const parsedTarget = targetFor(lease.target);
