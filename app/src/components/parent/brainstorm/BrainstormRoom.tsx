@@ -50,6 +50,12 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const speech = useSpeech();
   const voice = useDictation(said => setDraft(d => joined(d, said)));
   const inFlight = useRef(false);
+  // A new revision (rename, pause) cancels polling, not the current room's audio.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const retryRevision = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -72,7 +78,6 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
 
   useEffect(() => {
     if (s.state !== "running" || inFlight.current || error) return;
-    let cancelled = false;
     const delay = roundDelay(s, retryRevision.current, Date.now());
     const timer = setTimeout(async () => {
       inFlight.current = true;
@@ -80,7 +85,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
       try {
         const next = apply(await runBrainstormRoundAction(s.id));
         retryRevision.current = next && next.round === s.round && next.state === "running" ? next.updatedAt : null;
-        if (next && !cancelled && !latest.current.queued) latest.current.settled(next);
+        if (next && mounted.current && !latest.current.queued) latest.current.settled(next);
       } catch {
         setError("Зв’язок із сервером перервався.");
       } finally {
@@ -91,7 +96,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
         setTick(t => t + 1);
       }
     }, delay);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.state, s.round, s.updatedAt, error, tick]);
 
