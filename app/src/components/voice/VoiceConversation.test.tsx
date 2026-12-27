@@ -152,7 +152,9 @@ async function utterance() {
 
 describe("VoiceConversation microphone and session lifecycle", () => {
   it.each([
-    { first: 800, gap: 0, second: 0, wait: 720 },
+    { first: 800, gap: 0, second: 0, wait: 960 },
+    // A child's first thinking pause must not split a question into two paid turns.
+    { first: 1200, gap: 800, second: 800, wait: 960 },
     { first: 160, gap: 0, second: 0, wait: 960 },
     { first: 480, gap: 480, second: 800, wait: 960 },
   ])("finishes after $wait ms of quiet (first=$first, gap=$gap)", async ({ first, gap, second, wait }) => {
