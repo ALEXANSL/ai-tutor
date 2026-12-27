@@ -1,3 +1,4 @@
+import { AssistantControls } from "@/components/parent/jarvis/AssistantControls";
 import { NameProvider } from "@/components/parent/jarvis/Name";
 import { readName } from "@/server/jarvis/name";
 import { exitParentModeAction } from "@/app/actions/parent-mode";
@@ -68,11 +69,14 @@ export default async function ParentLayout({ children }: { children: React.React
       <Sidebar items={sortedNav(parentNav.list())} unread={unread ?? 0} footer={footer} headerEnd={badge} />
       <div className="px-4 pt-4 pb-16 min-[820px]:px-6.5 min-[820px]:pt-6">
         {/* Audit finding 7: the parent-mode mark appears once, next to the theme switch. */}
-        <div className="mb-4 flex items-center justify-end gap-3">
-          <span className="hidden min-[820px]:inline">{badge}</span>
-          <ThemeToggle variant="parent" />
-        </div>
-        <NameProvider name={assistantName}>{children}</NameProvider>
+        <NameProvider name={assistantName}>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <AssistantControls />
+            <span className="hidden min-[820px]:inline">{badge}</span>
+            <ThemeToggle variant="parent" />
+          </div>
+          {children}
+        </NameProvider>
       </div>
     </div>
   );

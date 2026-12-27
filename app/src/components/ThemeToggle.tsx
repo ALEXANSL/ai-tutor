@@ -13,7 +13,7 @@ function currentTheme(): Theme {
 
 const listeners = new Set<() => void>();
 
-function applyTheme(t: Theme) {
+export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
   try {
     localStorage.setItem("theme", t);
