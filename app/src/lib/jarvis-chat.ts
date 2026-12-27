@@ -40,3 +40,10 @@ export function roundPrice(s: Pick<BrainstormSession, "round" | "costUsd">): [nu
   const each = s.costUsd / s.round;
   return [each, each];
 }
+
+/** One cancellable delay per poll. A competing claim and a no-progress
+ * response often describe the same round, so never add their waits. */
+export function roundDelay(session: Pick<BrainstormSession, "busyUntil" | "updatedAt">, retryRevision: string | null, now: number) {
+  const held = session.busyUntil && Date.parse(session.busyUntil) > now;
+  return held || retryRevision === session.updatedAt ? 8000 : 50;
+}
