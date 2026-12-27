@@ -2,6 +2,7 @@ import "server-only";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { loadDeckImage } from "@/server/decks/visuals";
 import { setThumbnail, YouTubeError } from "./client";
+import { handCoverOf } from "./hand-covers";
 import { lessonThumbnail } from "./thumbnail";
 import { getYouTubeSettings, updateYouTubeSettings, type YouTubeSettings } from "./settings";
 
@@ -60,7 +61,7 @@ export async function applyCover(family: string, access: string, videoId: string
   const settings = await getYouTubeSettings(family).catch(() => null);
   if (!settings || coversBlocked(settings)) return false;
   try {
-    const jpeg = await lessonThumbnail({ title: lesson.title, subject: lesson.subject, grade: lesson.grade, picture: await lessonPicture(lesson.deck), chip: lesson.chip });
+    const jpeg = await handCoverOf(videoId, lesson.grade) ?? await lessonThumbnail({ title: lesson.title, subject: lesson.subject, grade: lesson.grade, picture: await lessonPicture(lesson.deck), chip: lesson.chip });
     await setThumbnail(access, videoId, jpeg);
     await coverDone(family, videoId);
     return true;

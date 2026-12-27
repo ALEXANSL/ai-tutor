@@ -146,6 +146,57 @@ export function adultShortDescription(input: { hook: string; module: string; cou
   ].join("\n\n").slice(0, 4800);
 }
 
+/**
+ * D-261: the words that send a Short's viewer to its full module. Links in a Short's description are not
+ * clickable on YouTube, so the picture itself names the module to look for on the channel.
+ */
+export function moduleCall(title: string, en = false) {
+  const [, n, rest = ""] = title.match(/^\s*(?:Модуль|Module)\s+(\d+)\.\s*(.*)$/iu) ?? [];
+  const topic = publicLessonName(rest.split(/:\s/u)[0]!.trim());
+  if (!n) return en ? { line: "Full module on the channel", end: "Full module on the channel" } : { line: "Повний модуль — на каналі", end: "Повний модуль — на каналі" };
+  return en ? { line: `Full Module ${n} on the channel`, end: `Full Module ${n}${topic ? ` “${topic}”` : ""} on the channel` }
+    : { line: `Повний модуль ${n} — на каналі`, end: `Повний модуль ${n}${topic ? ` «${topic}»` : ""} — на каналі` };
+}
+
+/**
+ * D-261 (Alex 2026-12-27 «ТАК, працюй»): course Shorts go up evenly, one a day in the family's evening,
+ * not all in one day. 20 hours between two, so the daily moment does not drift later and later.
+ */
+export const ADULT_SHORT_GAP_MS = 20 * 3600_000;
+export const ADULT_SHORT_HOURS = { from: 17, to: 22 } as const;
+
+/** Milliseconds until the next course Short may go up; 0 = now. */
+export function adultShortWaitMs(last: readonly string[] | undefined, now = Date.now()) {
+  const newest = Math.max(0, ...(last ?? []).map(t => Date.parse(t)).filter(t => Number.isFinite(t) && t <= now));
+  return Math.max(0, newest + ADULT_SHORT_GAP_MS - now);
+}
+
+/** Is it the hour (family's time zone) when a waiting course Short is sent up? */
+export function adultShortHour(timeZone: string, now = Date.now()) {
+  const hour = Number(new Date(now).toLocaleString("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }));
+  return hour >= ADULT_SHORT_HOURS.from && hour < ADULT_SHORT_HOURS.to;
+}
+
+/** Milliseconds until a course Short may really go up: after the pause and inside the evening hours; 0 = now. */
+export function adultShortDelayMs(last: readonly string[] | undefined, timeZone: string, now = Date.now()) {
+  const pause = adultShortWaitMs(last, now), step = 10 * 60_000;
+  for (let wait = pause; wait <= pause + 24 * 3600_000; wait += step) if (adultShortHour(timeZone, now + wait)) return wait;
+  return pause;
+}
+
+/** A finished Short that only YouTube's upload limit kept off the channel: nothing is wrong with it. */
+export function shortHitLimit(short: Pick<DeckShort, "state" | "youtube"> | null | undefined) {
+  return short?.state === "ready" && short.youtube?.state === "error" && /uploadLimit|quota|rateLimit/i.test(short.youtube.error ?? "");
+}
+
+export interface WaitingShort { id: string; title: string; language: string | null; short: DeckShort | null }
+/** The next Short to send up: Ukrainian before English, then in the course's order; null while one is on its way. */
+export function nextAdultShort(rows: readonly WaitingShort[]): WaitingShort | null {
+  if (rows.some(r => shortBusy(r.short))) return null;
+  const n = (r: WaitingShort) => Number(r.title.match(/^\s*\S+\s+(\d+)\./u)?.[1] ?? 999);
+  return rows.filter(r => shortHitLimit(r.short)).sort((a, b) => Number(!!a.language) - Number(!!b.language) || n(a) - n(b))[0] ?? null;
+}
+
 /** The lesson's title as viewers may see it, or "" when it holds something the public-text gate refuses. */
 export function publicLessonName(title: string) {
   const name = videoTitle(title);

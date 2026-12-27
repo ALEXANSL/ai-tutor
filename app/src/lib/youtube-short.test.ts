@@ -125,3 +125,43 @@ it("D-241: sorts Shorts into on the channel, coming and needing attention", asyn
   expect(list.problems).toMatchObject([{ id: "d", channel: "AI-TUTOR-UA", status: "Не вдалося" }]);
   expect(list.skipped).toBe(1);
 });
+
+describe("D-261: course Shorts one a day, and the way to the full module", () => {
+  const at = Date.parse("2026-12-28T15:00:00Z");
+  const stopped = { state: "ready" as const, slides: [3], hook: "h", title: "t", at: "", youtube: { state: "error" as const, failures: 9, error: "Шортс не викладено. YouTube API 400 uploadLimitExceeded: The user has exceeded" } };
+
+  it("waits 20 hours after the last one and goes up only in the evening", async () => {
+    const { adultShortWaitMs, adultShortHour } = await import("./youtube-short");
+    expect(adultShortWaitMs(undefined, at)).toBe(0);
+    expect(adultShortWaitMs(["2026-12-28T10:00:00Z"], at)).toBe(15 * 3600_000);
+    expect(adultShortWaitMs(["2026-12-27T15:05:00Z"], at)).toBe(0);
+    expect(adultShortHour("Europe/Kyiv", at)).toBe(true); // 17:00
+    expect(adultShortHour("Europe/Kyiv", at - 3600_000)).toBe(false);
+    expect(adultShortHour("Europe/Kyiv", at + 5 * 3600_000)).toBe(false); // 22:00
+  });
+
+  it("never ends the pause in the daytime or a retry at night: the next evening instead", async () => {
+    const { adultShortDelayMs } = await import("./youtube-short");
+    expect(adultShortDelayMs(["2026-12-27T15:00:00Z"], "Europe/Kyiv", Date.parse("2026-12-28T11:00:00Z"))).toBe(4 * 3600_000);
+    expect(adultShortDelayMs(undefined, "Europe/Kyiv", Date.parse("2026-12-28T23:00:00Z"))).toBe(16 * 3600_000);
+    expect(adultShortDelayMs(["2026-12-27T15:05:00Z"], "Europe/Kyiv", at)).toBe(0);
+  });
+
+  it("picks Ukrainian Shorts in the course's order, only those the upload limit stopped, and one at a time", async () => {
+    const { nextAdultShort } = await import("./youtube-short");
+    const row = (id: string, title: string, short: unknown = stopped, language: string | null = null) => ({ id, title, language, short: short as typeof stopped });
+    const rows = [row("en1", "Module 1. Start", stopped, "en"), row("m12", "Модуль 12. Листи"), row("m2", "Модуль 2. Запит"),
+      row("m1", "Модуль 1. Старт", { ...stopped, youtube: { state: "error", error: "Шортс не викладено. Не вдалося прочитати шортс." } })];
+    expect(nextAdultShort(rows)?.id).toBe("m2");
+    expect(nextAdultShort([...rows, row("x", "Модуль 9. Х", { ...stopped, youtube: { state: "pending" } })])).toBeNull();
+    expect(nextAdultShort([rows[0]!])?.id).toBe("en1");
+  });
+
+  it("names the module on the picture, because links under Shorts cannot be pressed", async () => {
+    const { moduleCall } = await import("./youtube-short");
+    expect(moduleCall("Модуль 5. Кухня, меню і свята")).toEqual({ line: "Повний модуль 5 — на каналі", end: "Повний модуль 5 «Кухня, меню і свята» — на каналі" });
+    expect(moduleCall("Модуль 4. Дім і побут: ремонт, прибирання").end).toBe("Повний модуль 4 «Дім і побут» — на каналі");
+    expect(moduleCall("Module 3. Letters", true).line).toBe("Full Module 3 on the channel");
+    expect(moduleCall("Без номера").line).toBe("Повний модуль — на каналі");
+  });
+});

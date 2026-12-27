@@ -9,6 +9,7 @@ import { myUploads, YouTubeError, youtubeAccessToken } from "./client";
 import { youtubePending } from "./publish";
 import { tidyChannel, type TidyReport } from "./channel";
 import { planAuthorDigest } from "./digest";
+import { setHandCovers } from "./hand-covers";
 import { setUpAdultChannel } from "./adult-channel";
 import { seriesUploadRunning, uploadSeriesVideos } from "./series-upload";
 import { currentGrade, getYouTubeSettings, openToken, updateYouTubeSettings, YOUTUBE_SETTINGS_TYPE } from "./settings";
@@ -129,6 +130,8 @@ export async function keepAllChannelsTidy() {
     // D-257: a new version of the adult channel's texts reaches it with no upload waiting and no button
     // (does nothing while the applied version is current; no adult connection, nothing at all).
     await setUpAdultChannel(row.family_id).catch(e => console.error(`adult channel setup failed: ${(e as Error).message}`));
+    // D-261: new covers for videos that are shown a lot and rarely opened (once each).
+    for (const kind of ["kids", "adult"] as const) await setHandCovers(row.family_id, kind).catch(e => console.error(`hand covers failed: ${(e as Error).message}`));
   }
 }
 

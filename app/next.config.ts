@@ -38,7 +38,7 @@ const nextConfig: NextConfig = {
   // cmaps/standard_fonts are data files read at runtime by pdf.js (not `require`d/`import`ed),
   // so Next's file tracer would otherwise drop them from the deployed build.
   outputFileTracingIncludes: {
-    "/**": ["./prompts/**/*", "./assets/fonts/**/*", "./node_modules/pdfjs-dist/cmaps/**/*", "./node_modules/pdfjs-dist/standard_fonts/**/*"],
+    "/**": ["./prompts/**/*", "./assets/fonts/**/*", "./assets/covers/**/*", "./node_modules/pdfjs-dist/cmaps/**/*", "./node_modules/pdfjs-dist/standard_fonts/**/*"],
     // ADR-049: ffmpeg + canvas (~110 MB) only where deck jobs are driven, not in every function.
     "/api/library/preview/**/*": ["./node_modules/@napi-rs/canvas*/**/*", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/queue/presentation-narration": ["./node_modules/ffmpeg-static/ffmpeg", "./node_modules/@napi-rs/**/*", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],

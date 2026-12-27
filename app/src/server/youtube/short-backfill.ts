@@ -2,7 +2,8 @@ import "server-only";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck, DECK_TYPE } from "@/server/decks/store";
 import { scheduleDeck } from "@/server/decks/lesson-deck";
-import { backfillLessons } from "@/lib/youtube-short";
+import { adultShortDelayMs, backfillLessons, nextAdultShort, type WaitingShort } from "@/lib/youtube-short";
+import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { getYouTubeSettings, updateYouTubeSettings, YOUTUBE_ADULT_SETTINGS_TYPE, YOUTUBE_SETTINGS_TYPE } from "./settings";
 import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
 import { shortPossible, shortRequest } from "./short-store";
@@ -52,6 +53,34 @@ async function backfillAdultShorts() {
   return queued;
 }
 
+/**
+ * D-261: on 24.12 the channel reached YouTube's upload limit while the English course went up, and 12
+ * finished Ukrainian Shorts gave up for good after 8 tries. Now one such Short a day is sent again, in
+ * the evening: assembled anew from the same slides and voice (free), so it also gets today's «Підписатися»
+ * button and its module's name. A Short stopped by the limit once more simply comes up on a later day.
+ */
+export async function releaseAdultShort(now = Date.now()) {
+  const db = createServiceClient();
+  const { data: families } = await db.from("jobs").select("family_id").eq("type", YOUTUBE_ADULT_SETTINGS_TYPE).returns<{ family_id: string }[]>();
+  let released = 0;
+  for (const { family_id: family } of families ?? []) {
+    const settings = await getYouTubeSettings(family, "adult");
+    if (!settings || settings.channelId !== ADULT_CHANNEL_ID) continue;
+    if (adultShortDelayMs(settings.shortUploads, await getFamilyTimezone(forFamily(family)), now) > 0) continue;
+    const { data, error } = await db.from("jobs").select("id,title:payload->>title,language:payload->generated->course->>language,short:payload->short")
+      .eq("family_id", family).eq("type", DECK_TYPE).eq("deck_card->youtube->>state", "ready").eq("payload->generated->course->>audience", "adult").returns<WaitingShort[]>();
+    if (error) throw new Error(`waiting course shorts read failed: ${error.message}`);
+    const next = nextAdultShort(data ?? []);
+    if (!next) continue;
+    const deck = await getDeck(family, next.id);
+    if (!deck?.short || !shortPossible(deck)) continue;
+    await updateDeck(family, next.id, deck, { short: { ...deck.short, state: "rendering", auto: true, youtube: null, error: undefined, at: new Date(now).toISOString() } });
+    await scheduleDeck(family, next.id);
+    released++;
+  }
+  return released;
+}
+
 export async function backfillShorts() {
   const adult = await backfillAdultShorts().catch(e => { console.error(`adult shorts backfill failed: ${(e as Error).message}`); return 0; });
   const db = createServiceClient();
@@ -75,5 +104,7 @@ export async function backfillShorts() {
       queued++;
     }
   }
-  return queued + adult;
+  // D-261: after the first pass, one Short a day of those the upload limit stopped.
+  const again = await releaseAdultShort().catch(e => { console.error(`course short release failed: ${(e as Error).message}`); return 0; });
+  return queued + adult + again;
 }
