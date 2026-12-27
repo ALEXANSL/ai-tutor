@@ -151,6 +151,26 @@ async function utterance() {
 }
 
 describe("VoiceConversation microphone and session lifecycle", () => {
+  it.each([
+    { first: 800, gap: 0, second: 0, wait: 720 },
+    { first: 160, gap: 0, second: 0, wait: 960 },
+    { first: 480, gap: 480, second: 800, wait: 960 },
+  ])("finishes after $wait ms of quiet (first=$first, gap=$gap)", async ({ first, gap, second, wait }) => {
+    await start();
+    const sample = async (level: number, ms: number) => {
+      volume = level;
+      await act(async () => { vi.advanceTimersByTime(ms); });
+    };
+    const turns = () => fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn");
+    await sample(0.1, first);
+    if (gap) await sample(0, gap);
+    if (second) await sample(0.1, second);
+    await sample(0, wait - 80);
+    expect(turns()).toHaveLength(0);
+    await sample(0, 80);
+    expect(turns()).toHaveLength(1);
+  });
+
   it("times playback of the reply only, including the silence detector delay", async () => {
     vi.stubGlobal("sessionStorage", { getItem: () => "phone" });
     const table = vi.spyOn(console, "table").mockImplementation(() => {});
