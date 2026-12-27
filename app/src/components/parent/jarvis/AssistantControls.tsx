@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { applyTheme } from "@/components/ThemeToggle";
 import { commands, findCommand } from "@/lib/jarvis-controls";
 import { JarvisAvatar } from "./JarvisFace";
@@ -36,7 +36,7 @@ function Commands({ close }: { close: () => void }) {
   const voice = useDictation(setText);
   const command = findCommand(text, name);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     return () => element.close();
@@ -49,7 +49,7 @@ function Commands({ close }: { close: () => void }) {
         <h2 className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">{name}</h2>
         <button type="button" className={button} onClick={close}>Закрити</button>
       </div>
-      <JarvisAvatar mood={voice.listening ? "listening" : "idle"} className="mx-auto my-2 block size-32" />
+      <JarvisAvatar mood={voice.listening ? "listening" : "idle"} className="mx-auto my-3 block size-36" />
       <label className="block text-sm font-bold">Що зробити?
         <input className="mt-2 block min-h-12 w-full rounded-xl border border-p-line bg-p-bg px-3 text-base font-normal"
           placeholder="Скажи або напиши «Відкрий YouTube»" value={text} maxLength={140}
@@ -60,7 +60,7 @@ function Commands({ close }: { close: () => void }) {
         {voice.listening ? "Зупинити мікрофон" : "Сказати команду"}
       </button>}
       <div className="my-3 text-sm" role="status">
-        {voice.listening ? voice.heard || "Слухаю…" : (!text && voice.problem) || (text.trim() && !command ? "Не впізнала команду. Вибери дію нижче." : "")}
+        {voice.listening ? voice.heard || "Слухаю…" : (!text && voice.problem) || (text.trim() && !command ? "Такої команди немає. Вибери дію нижче." : "")}
       </div>
       {!voice.listening && command && <CommandPreview command={command} close={close} />}
       <div className="mt-3 grid grid-cols-2 gap-2">
