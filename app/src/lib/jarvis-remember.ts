@@ -9,7 +9,7 @@ export interface MemoryRoom { item: CatalogItem; said: readonly Fragment[] }
 
 // The question must start here, not be embedded in a new instruction. Past/owned
 // decisions are distinct from general questions like «Яке рішення краще?».
-const ASKS = /^(?:(?:що|чи|як|коли) (?:ж )?ми (?:з тобою )?(?:(?:вже|таки|тоді|раніше) )*(?:не )?(?:вирішил|домовил|погодил|постановил|ухвалил|прийнял)|(?:яке|які) (?:(?:в нас|у нас|було|були|наше|наші|моє|мої) (?:(?:останнє|останні) )?(?:рішення|домовленост)|(?:(?:останнє|останні) )?(?:рішення|домовленост\p{L}*) (?:в нас|у нас|було|були|(?:ми )?(?:(?:вже|раніше|тоді) )*(?:ухвалил|прийнял|вирішил|погодил|постановил|домовил)\p{L}*)(?!\p{L}))|нагадай.{0,40}(?:рішення|домовленост|вирішил|домовил|ухвалил|прийнял))/u;
+const ASKS = /^(?:(?:про що|що|чи|як|коли) (?:ж )?ми (?:з тобою )?(?:(?:вже|таки|тоді|раніше) )*(?:не )?(?:вирішил|домовил|погодил|постановил|ухвалил|прийнял)|(?:яке|які) (?:(?:в нас|у нас|було|були|наше|наші|моє|мої) (?:(?:останнє|останні) )?(?:рішення|домовленост)|(?:(?:останнє|останні) )?(?:рішення|домовленост\p{L}*) (?:в нас|у нас|було|були|(?:ми )?(?:(?:вже|раніше|тоді) )*(?:ухвалил|прийнял|вирішил|погодил|постановил|домовил)\p{L}*)(?!\p{L}))|які (?:рішення|домовленості) (?:є )?(?:про|щодо) [\p{L}\p{N}]|нагадай.{0,40}(?:рішення|домовленост|вирішил|домовил|ухвалил|прийнял))/u;
 /** Asked only with days: without them it may be a new idea. */
 const ASKS_TALK = /^(?:про )?що ми (?:з тобою )?(?:(?:вже|тоді) )*(?:обговорювал|обговорил|говорил|розмовлял|розбирал)/u;
 const LONG_REQUEST = 200;
@@ -41,7 +41,7 @@ export function asksWhatWasDecided(message: string) {
 }
 
 const ASKING = /^(?:рішен|домовлен|погодил|постановил|ухвалил|прийнял|нагада|останн|раніше|таки|тобою|говорил|розмовлял|розбирал)/u;
-const subjectOf = (message: string) => (normalize(memoryLead(message)).replace(/будь\s+ласка/gu, "").match(WORD) ?? []).filter(w => (w.length >= 2 || /^\d+$/.test(w)) && isSearchSubject(w) && !ASKING.test(w)).join(" ");
+const subjectOf = (message: string) => (normalize(memoryLead(message)).replace(/будь\s+ласка/gu, "").match(WORD) ?? []).filter(w => (w.length >= 2 || /^\d+$/.test(w)) && w !== "щось" && isSearchSubject(w) && !ASKING.test(w)).join(" ");
 
 export function remember(message: string, all: readonly MemoryRoom[], now: Date, timeZone: string): Remembered[] {
   const when = whenIn(message, now, timeZone), inside = when && during(when, timeZone);

@@ -69,3 +69,19 @@ it("leaves general questions, future decisions and compound commands in normal d
     expect(decisionQuestion(phrase, "Міа"), phrase).toBeUndefined();
   }
 });
+
+it("routes concise follow-ups to decision memory even after a vocative", () => {
+  for (const [phrase, query] of [
+    ["Про що ми домовилися?", "Про що ми домовилися?"],
+    ["Міа, про що ми домовились щодо голосу?", "про що ми домовились щодо голосу?"],
+    ["Які рішення про голос?", "Які рішення про голос?"],
+    ["Які рішення є про голос?", "Які рішення є про голос?"],
+    ["Які рішення є про голос вчора?", "Які рішення є про голос вчора?"],
+    ["Чи ми вже вирішили щось про голос?", "Чи ми вже вирішили щось про голос?"],
+  ]) {
+    expect(socialIntent(phrase!, "Міа"), phrase).toBeUndefined();
+    expect(decisionQuestion(phrase!, "Міа"), phrase).toBe(query);
+  }
+  expect(decisionQuestion("Яке рішення краще?", "Міа")).toBeUndefined();
+  expect(decisionQuestion("Які рішення про голос? Створи курс", "Міа")).toBeUndefined();
+});

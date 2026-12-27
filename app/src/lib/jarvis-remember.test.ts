@@ -111,3 +111,23 @@ it("prioritizes the matching owner decision even when the AI alone repeats the k
     ["decision", "Вимкнути"], ["agreed", "Голос перевірити"],
   ]);
 });
+
+it("recognizes concise and prepositional past-decision questions, without a spurious subject", () => {
+  const voice = room("voice", "Голос", "2026-12-21", [d("Вимкнути", "2026-12-21")]);
+  for (const phrase of [
+    "Про що ми домовилися?",
+    "Міа, про що ми домовились щодо голосу?",
+    "Які рішення про голос?",
+    "Які рішення є про голос?",
+    "Які домовленості щодо голосу?",
+    "Які рішення є про голос вчора?",
+    "Чи ми вже вирішили щось про голос?",
+  ]) {
+    expect(asksWhatWasDecided(phrase), phrase).toBe(true);
+    expect(remember(phrase, [voice]).map(r => [r.kind, r.text]), phrase).toEqual([["decision", "Вимкнути"]]);
+  }
+  expect(remember("Які рішення щодо голосу позавчора?", [voice])).toEqual([]);
+  for (const phrase of ["Яке рішення краще?", "Які рішення приймають у школі?", "Які рішення про голос? Створи курс"]) {
+    expect(asksWhatWasDecided(phrase), phrase).toBe(false);
+  }
+});
