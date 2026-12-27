@@ -30,7 +30,11 @@ export async function readVoice(offset = 0) {
     .order("created_at", { ascending: false }).order("id", { ascending: false })
     .range(start, start + 24);
   if (error) throw new Error("Архів тимчасово недоступний.");
-  return (data ?? []).map(row => ({
+  const rows = z.array(z.object({
+    id: z.uuid(), created_at: z.string(),
+    payload: exchange.extend({ owner: z.literal(ctx.appUserId) }),
+  })).parse(data ?? []);
+  return rows.map(row => ({
     id: String(row.id), at: String(row.created_at),
     ...exchange.parse({ session: row.payload.session, question: row.payload.question, answer: row.payload.answer }),
   }));
