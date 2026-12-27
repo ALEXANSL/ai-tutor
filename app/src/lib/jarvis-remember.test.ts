@@ -45,3 +45,42 @@ it("lists what was discussed on those days", () => {
   expect(remember("Що ми обговорювали позавчора?", rooms)).toEqual([{ id: "kids", title: "Курс для школярів", kind: "talk", text: "Курс для школярів", at: "2026-12-20" }]);
   expect(remember("Що ми обговорювали про сайт на цьому тижні?", rooms).map(r => r.id)).toEqual(["site"]);
 });
+
+it("keeps a named AI provider and a single digit as the actual topic", () => {
+  const mixed = [
+    room("a", "Голос", "2026-12-20", [d("Claude перевіряє зміни", "2026-12-20")]),
+    room("b", "Реліз", "2026-12-22", [d("Codex пише тести", "2026-12-22")]),
+    room("c", "Випуск 2", "2026-12-21", [d("Другий епізод із графікою", "2026-12-21")]),
+    room("d", "Випуск 20", "2026-12-22", [d("Двадцятий епізод з музикою", "2026-12-22")]),
+  ];
+  expect(remember("Що ми вирішили про Клод?", mixed).map(r => r.id)).toEqual(["a"]);
+  expect(remember("Джарвіс, що ми вирішили про Claude?", mixed).map(r => r.id)).toEqual(["a"]);
+  expect(remember("Що ми вирішили про випуск 2?", mixed).map(r => r.id)).toEqual(["c"]);
+});
+it("does not present an unrelated decision when only a comment mentions the topic", () => {
+  const mixed = [
+    room("a", "Курси", "2026-12-20", [d("Шість модулів", "2026-12-20"), { kind: "comment", text: "Мікрофон іноді вимикається" }]),
+    room("b", "Голос", "2026-12-19", [{ kind: "agreed", text: "Мікрофон після фрази" }, d("Залишити темний фон", "2026-12-19")]),
+    room("c", "Розробка", "2026-12-18", [d("Мікрофон лише після озвучення", "2026-12-18")]),
+  ];
+  expect(remember("Що ми вирішили про мікрофон?", mixed).map(r => [r.id, r.kind])).toEqual([["c", "decision"], ["b", "agreed"]]);
+});
+it("finds decisions beyond three earlier rooms with empty matching discussions", () => {
+  const empty = Array.from({ length: 4 }, (_, i) => room("empty" + i, "Гори", "2026-12-22", []));
+  const real = room("real", "План уроку", "2026-12-18", [d("Гори вивчаємо за картою", "2026-12-18")]);
+  expect(remember("Що ми вирішили про гори?", [...empty, real]).map(r => r.id)).toEqual(["real"]);
+});
+it("does not include private rooms in any shared-memory answer", () => {
+  const hidden = room("private", "Гори", "2026-12-22", [d("Приватне рішення про гори", "2026-12-22")]);
+  hidden.item.private = true;
+  expect(remember("Що ми вирішили про гори?", [hidden])).toEqual([]);
+  expect(remember("Що ми вже вирішили?", [hidden])).toEqual([]);
+});
+
+it("requires a multiword topic in the decision plus its heading, not scattered unrelated comments", () => {
+  const mixed = [
+    room("a", "Редактор", "2026-12-20", [d("Голос увімкнути", "2026-12-20"), { kind: "comment", text: "Claude перевірить іншу задачу" }]),
+    room("b", "Claude", "2026-12-19", [d("Голос після перевірки", "2026-12-19")]),
+  ];
+  expect(remember("Що ми вирішили про голос Claude?", mixed).map(r => r.id)).toEqual(["b"]);
+});

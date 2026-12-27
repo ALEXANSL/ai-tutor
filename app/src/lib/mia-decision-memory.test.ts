@@ -1,0 +1,46 @@
+import { expect, it } from "vitest";
+import { decisionMemoryTurn, decisionQuestion, lookupDecisionMemory, type DecisionMemoryResult } from "./mia-decision-memory";
+import { converse } from "./mia-dialogue";
+
+it("recognizes explicit shared-memory questions without hijacking ordinary conversation", () => {
+  expect(decisionQuestion("Міа, що ми вирішили про Claude?", "Міа")).toBe("що ми вирішили про Claude?");
+  expect(decisionQuestion("Софіє, нагадай рішення про голос", "Софіє")).toBe("нагадай рішення про голос");
+  expect(decisionQuestion("Що ми вирішили про Джарвіс?", "Міа")).toBe("Що ми вирішили про Джарвіс?");
+  expect(decisionQuestion("Що ми вирішили вчора, Міа?", "Міа")).toBe("Що ми вирішили вчора?");
+  expect(decisionQuestion("Можеш нагадати рішення про голос?", "Міа")).toBe("Нагадай рішення про голос?");
+  for (const text of ["Створи курс про гори", "Що я казав про голос?", "Привіт", "Чи варто міняти рішення?", "Створи курс про те, що ми вирішили про голос"]) {
+    expect(decisionQuestion(text, "Міа")).toBeUndefined();
+  }
+});
+
+const found: DecisionMemoryResult = { status: "ok", found: [
+  { id: "demo-1", title: "Курс", kind: "decision", at: "2026-12-20", text: "Озвучення після сценарію" },
+  { id: "demo-2", title: "Голос", kind: "agreed", at: "2026-12-21", text: "Перевірити на демо" },
+] };
+it("gives a short attributed result and returns to the open course question", () => {
+  const course = converse({}, "Створи курс про гори", "Міа");
+  const next = decisionMemoryTurn(course, found);
+  expect(next.reply).toContain("Твоє рішення: «Озвучення після сценарію»");
+  expect(next.reply).toContain("Інші записи й джерела на екрані.");
+  expect(next.reply).toContain(course.reply);
+  expect(next.state).toEqual(course.state);
+  expect(next.command).toBeUndefined();
+  expect(decisionMemoryTurn({ state: {}, reply: "" }, { status: "ok", found: [found.found[1]!] }).reply).toContain("Домовленість ШІ");
+});
+it("distinguishes no match from unavailable and keeps completed draft without commands", () => {
+  const course = { state: {}, reply: "Готово", draft: "Шість уроків", course: true, leaving: true };
+  const none = decisionMemoryTurn(course, { status: "ok", found: [] });
+  const fail = decisionMemoryTurn(course, { status: "unavailable" });
+  expect(none.reply).toContain("не знайшла");
+  expect(fail.reply).toContain("недоступна");
+  expect(fail.draft).toBe(course.draft);
+  expect(fail.course).toBe(true);
+  expect(fail.leaving).toBeUndefined();
+});
+it("uses one read, returns no guess on failure and bounds waiting", async () => {
+  let calls = 0;
+  expect(await lookupDecisionMemory("Що ми вирішили?", async () => { calls++; return found; })).toEqual(found);
+  expect(calls).toBe(1);
+  expect(await lookupDecisionMemory("Що ми вирішили?", async () => { throw Error("Offline"); })).toEqual({ status: "unavailable" });
+  expect(await lookupDecisionMemory("Що ми вирішили?", () => new Promise(() => {}), 5)).toEqual({ status: "unavailable" });
+});

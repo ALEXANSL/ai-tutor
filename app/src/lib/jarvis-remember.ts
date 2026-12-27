@@ -1,7 +1,6 @@
 import type { CatalogItem } from "./brainstorm";
 import { WORD, bestFragments, normalize, type Fragment } from "./brainstorm-search";
-import { REQUEST, SMALL } from "./jarvis-recall";
-import { searchRooms } from "./jarvis-search";
+import { isSearchSubject, searchRooms } from "./jarvis-search";
 import { during, whenIn } from "./jarvis-when";
 
 /** «Що ми вже вирішили?» is answered from memory: free, no AI, only what was really decided or agreed. */
@@ -23,12 +22,13 @@ export function asksWhatWasDecided(message: string) {
 }
 
 const ASKING = /^(рішен|домовлен|погодил|постановил|нагада|останн|раніше|таки|тобою|говорил|розмовлял|розбирал)/u;
-const subjectOf = (message: string) => (normalize(message).match(WORD) ?? []).filter(w => w.length >= 2 && !SMALL.has(w) && !REQUEST.test(w) && !ASKING.test(w)).join(" ");
+const subjectOf = (message: string) => (normalize(message).replace(/^(?:джарвісе?|jarvis|мі[аяє])[,!:\s]+/u, "").match(WORD) ?? []).filter(w => (w.length >= 2 || /^\d+$/.test(w)) && isSearchSubject(w) && !ASKING.test(w)).join(" ");
 
 export function remember(message: string, all: readonly MemoryRoom[], now: Date, timeZone: string): Remembered[] {
   const when = whenIn(message, now, timeZone), inside = when && during(when, timeZone);
   // What the AIs agreed has no time of its own: it is as old as the discussion.
-  const rooms = !inside ? all : all.map(r => ({ ...r, said: r.said.filter(f => inside(f.at ?? r.item.updatedAt)) }))
+  const visible = all.filter(r => r.item.private !== true);
+  const rooms = !inside ? visible : visible.map(r => ({ ...r, said: r.said.filter(f => inside(f.at ?? r.item.updatedAt)) }))
     .filter(r => r.said.length || inside(r.item.createdAt) || inside(r.item.updatedAt));
   const row = (r: MemoryRoom, f: Fragment): Remembered => ({ id: r.item.id, title: r.item.title || r.item.question, kind: f.kind, text: f.text, at: f.at ?? r.item.updatedAt });
   const own = (r: MemoryRoom) => r.said.filter(f => f.kind === "decision");
@@ -48,8 +48,24 @@ export function remember(message: string, all: readonly MemoryRoom[], now: Date,
   const found = searchRooms(rooms.map(r => r.item), about, new Map(rooms.map(r => [r.item.id, r.said])));
   // A near match is a guess, and a guess must not be told as «we decided».
   if (found.close) return [];
-  return found.items.slice(0, 3).flatMap(item => {
-    const r = byId.get(item.id)!, kept = decided(r), exact = bestFragments(kept, found.words, MAX);
-    return (exact.length ? exact : kept.slice(0, 2)).map(f => row(r, f));
-  }).slice(0, MAX);
+  // Require all topic words in the decision/agreement itself or its room heading.
+  // A comment about another topic cannot turn an unrelated decision into an answer.
+  const evidence = found.items.flatMap(item => {
+    const r = byId.get(item.id)!;
+    return r.said.filter(f => f.kind === "decision" || f.kind === "agreed").map(f => ({ r, f }));
+  });
+  const evidenceItems = evidence.map(({ r }, i) => ({ ...r.item, id: String(i), verdict: null, tags: [] }));
+  const evidenceSaid = new Map(evidence.map(({ f }, i) => [String(i), [f]]));
+  const exact = searchRooms(evidenceItems, about, evidenceSaid);
+  const eligible = new Set(exact.close ? [] : exact.items.map(item => evidence[Number(item.id)]!.f));
+  const direct: Remembered[] = [], fallback: Remembered[] = [];
+  for (const item of found.items) {
+    const r = byId.get(item.id)!;
+    const ownHits = bestFragments(own(r).filter(f => eligible.has(f)), found.words, MAX);
+    const hits = ownHits.length ? ownHits : bestFragments(r.said.filter(f => f.kind === "agreed" && eligible.has(f)), found.words, MAX);
+    if (hits.length) direct.push(...hits.map(f => row(r, f)));
+    else fallback.push(...decided(r).filter(f => eligible.has(f)).slice(0, 2).map(f => row(r, f)));
+  }
+  const priority = (a: Remembered, b: Remembered) => Number(b.kind === "decision") - Number(a.kind === "decision");
+  return [...direct.sort(priority), ...fallback.sort(priority)].slice(0, MAX);
 }

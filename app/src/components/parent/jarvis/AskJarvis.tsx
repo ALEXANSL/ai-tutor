@@ -26,6 +26,9 @@ import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
 import { applyControl, confirmation, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
+import { readMiaDecisions } from "@/app/actions/mia-memory";
+import { decisionLabel, decisionMemoryTurn, decisionQuestion, lookupDecisionMemory } from "@/lib/mia-decision-memory";
+import type { Remembered } from "@/lib/jarvis-remember";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
 import { DevMaker } from "./DevMaker";
@@ -74,6 +77,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const [text, setText] = useState("");
   const [turn, setTurn] = useState<SessionTurn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
+  const [decisionSources, setDecisionSources] = useState<Remembered[]>([]);
   const [discussion, setDiscussion] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,7 +167,9 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     const intent = socialIntent(words, name);
     const social = intent === "stop" ? undefined : intent;
     if (social) setSmile(value => value + 1);
-    const talk = spoken && freeTalk.current && !social;
+    const memoryQuestion = social ? undefined : decisionQuestion(words, name);
+    const talk = spoken && freeTalk.current && !social && !memoryQuestion;
+    setDecisionSources([]);
     const waitFor = (kind: WaitKind) => {
       if (!spoken) return;
       cue.current?.cancel();
@@ -179,13 +185,13 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       return waiting;
     };
     const context = contextFor(words, spoken ? [...recent.current, ...archive.current] : [], session.current);
-    const recall = spoken && context.explicit;
-    const note = !social && !talk && !recall && !previous.state.waiting && noteFrom(words);
-    const decision = spoken && !social && !talk && !recall ? confirmation(previous, words) : undefined;
+    const recall = spoken && context.explicit && !memoryQuestion;
+    const note = !social && !talk && !recall && !memoryQuestion && !previous.state.waiting && noteFrom(words);
+    const decision = spoken && !social && !talk && !recall && !memoryQuestion ? confirmation(previous, words) : undefined;
     const { destination, review, control } = decision ?? {};
-    const next: SessionTurn = social
+    let next: SessionTurn = social
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
-      : talk || recall ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+      : talk || recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
     if (control) applyControl(control, applyTheme);
     if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
@@ -198,7 +204,16 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         .catch(() => setArchiveError(true));
     };
     let remainder: string | undefined;
-    if (recall) {
+    if (memoryQuestion) {
+      setBusy(true);
+      const lookup = waitFor("archive");
+      const result = await lookupDecisionMemory(memoryQuestion, readMiaDecisions);
+      await lookup?.ready();
+      if (id !== request.current) return;
+      setBusy(false);
+      next = decisionMemoryTurn(previous, result);
+      if (result.status === "ok") setDecisionSources(result.found);
+    } else if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
         const lookup = waitFor("archive");
@@ -265,14 +280,15 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       setBusy(false);
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    if (!social) setDiscussion(words);
+    if (!social && !memoryQuestion) setDiscussion(words);
     setTurn(next);
     if (!spoken) {
       if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
       return;
     }
 
-    save(next.reply);
+    // Shared-memory excerpts are read live; never copy them to the voice archive/model context.
+    if (!memoryQuestion) save(next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok || next.farewell) { stop(); return; }
@@ -299,6 +315,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     setBusy(false);
     setTurn({ state: {}, reply: "Про що поговоримо?" });
     setHistory([]);
+    setDecisionSources([]);
     setText("");
   }
   if (editing) return <div>
@@ -374,6 +391,13 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{caption || (busy ? "Готую відповідь…" : turn.reply)}</p>
+      {decisionSources.length > 0 && <section aria-label="Джерела зі спільної пам’яті" className="mb-3 space-y-2">
+        {decisionSources.map((source, i) => <div key={source.id + "-" + i} className="rounded-xl border border-p-line p-3 text-sm wrap-anywhere">
+          <p className="font-bold">{decisionLabel(source.kind)} · {new Date(source.at).toLocaleDateString("uk-UA")}</p>
+          <p className="my-1 whitespace-pre-line">{source.text}</p>
+          <Link href={"/parent/brainstorm/" + source.id} prefetch={false} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-bold text-p-primary underline">{source.title} ↗</Link>
+        </div>)}
+      </section>}
       {!hands && !busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
         <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Це тема для обговорення</button></>}
       {!hands && !busy && !voice.listening && turn.draft && <div className="mb-2">
@@ -386,7 +410,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} />}
-      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. Для завершення скажи «Стоп».</p>}
+      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;
