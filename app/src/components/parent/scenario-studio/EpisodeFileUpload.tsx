@@ -55,8 +55,14 @@ export function EpisodeFileUpload({ seriesId, index, file }: { seriesId: string;
     catch (e) { setState({ busy: false, message: (e as Error).message }); }
   };
 
+  const link = `/api/parent/scenario-studio/episode-file?seriesId=${seriesId}&index=${index}`;
+
   return <div className="mt-3 flex flex-col gap-2 text-sm">
     {file && <p>Відео серії: <b>{file.name ?? "файл"}</b>{file.size ? ` · ${(file.size / 1024 / 1024).toFixed(0)} МБ` : ""}</p>}
+    {file && <div className="flex flex-wrap items-center gap-2">
+      <a href={link} target="_blank" rel="noreferrer" className={parentButton}>▶ Переглянути відео</a>
+      <a href={`${link}&download=1`} className="inline-flex min-h-11 items-center rounded-xl px-3 font-bold underline">Зберегти файл</a>
+    </div>}
     <div className="flex flex-wrap items-center gap-2">
       <label className={`${parentButton} cursor-pointer ${state.busy ? "pointer-events-none opacity-60" : ""}`}>
         {file ? "Замінити відео" : "⬆ Завантажити відео з комп’ютера"}

@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireParentAccess } from "@/server/auth/guards";
 import { createServiceClient } from "@/server/supabase/clients";
 import { VIDEO_BUCKET } from "@/server/decks/video";
-import { setEpisodeFile } from "@/server/scenarios/service";
+import { readSeries, setEpisodeFile } from "@/server/scenarios/service";
 import { MAX_VIDEO_LESSON_BYTES } from "@/lib/upload-limits";
 
 /**
@@ -19,6 +19,22 @@ export const dynamic = "force-dynamic";
 const ALLOWED = new Map([["video/mp4", "mp4"], ["video/quicktime", "mov"], ["video/webm", "webm"]]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const prefix = (familyId: string, seriesId: string) => `scenario-episodes/${familyId}/${seriesId}/`;
+
+/** Watch (or, with `download=1`, save) the stored episode before it goes to YouTube: a short-lived private link. */
+export async function GET(request: NextRequest) {
+  const { familyId } = await requireParentAccess();
+  const params = request.nextUrl.searchParams;
+  const seriesId = params.get("seriesId") ?? "";
+  const index = /^\d{1,2}$/.test(params.get("index") ?? "") ? Number(params.get("index")) : null;
+  if (!UUID.test(seriesId) || index === null) return NextResponse.json({ error: "failed" }, { status: 400 });
+  const file = (await readSeries(familyId, seriesId))?.episodes[index]?.file;
+  if (!file || !file.path.startsWith(prefix(familyId, seriesId)) || file.path.includes("..")) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const extension = file.path.split(".").pop() ?? "mp4";
+  const { data, error } = await createServiceClient().storage.from(VIDEO_BUCKET)
+    .createSignedUrl(file.path, 3600, params.get("download") === "1" ? { download: `episode-${index + 1}.${extension}` } : undefined);
+  if (error || !data) return NextResponse.json({ error: "failed" }, { status: 502 });
+  return NextResponse.redirect(data.signedUrl, { status: 307, headers: { "cache-control": "no-store" } });
+}
 
 export async function POST(request: NextRequest) {
   const { familyId } = await requireParentAccess();
