@@ -16,7 +16,7 @@ export function NameForm() {
   }, { ok: false, message: "" });
   if (saved === undefined) return <p role="status">Не вдалося завантажити ім’я. Онови сторінку.</p>;
   return (
-    <form id="assistant-name" action={submit} className="space-y-3">
+    <form id="assistant-name" action={submit} className="scroll-mt-20 space-y-3">
       <label className="block font-bold" htmlFor="assistant-label">Ім’я асистента</label>
       <input id="assistant-label" name="name" className={parentInput} maxLength={NAME_LIMIT}
         value={draft ?? saved ?? DEFAULT_NAME} onChange={e => setDraft(e.target.value)}
