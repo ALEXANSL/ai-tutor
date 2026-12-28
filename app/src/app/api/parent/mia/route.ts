@@ -18,9 +18,10 @@ const voiceDeps: RouterDeps = {
     const params = { ...route.params };
     delete params.web_search;
     if (route.role === role) return { ...route, params };
-    // Both models have a row in `model_prices`: without a price the monthly limit would see a paid call as free.
+    // All three have a row in `model_prices`: without a price the monthly limit would see a paid call as free.
     return { ...route, role, params, primary_provider: "openai", primary_model: "gpt-5.4",
-      fallback_provider: "anthropic", fallback_model: "claude-sonnet-5" };
+      fallback_provider: "anthropic", fallback_model: "claude-sonnet-5",
+      economy_provider: "openai", economy_model: "gpt-5.4-mini" };
   },
 };
 

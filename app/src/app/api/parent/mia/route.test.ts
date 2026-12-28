@@ -54,7 +54,8 @@ it("redacts the new question and both sides of memory, with separate accounting"
     memory: [{ question: "Де дитина?", answer: "Говоримо з дитина." }] });
   stubs.load.mockResolvedValueOnce(null).mockResolvedValueOnce({ role: "friend_chat", params: { web_search: { max_calls: 1 }, budget_policy: "defer" } });
   expect(await deps.loadRoute("demo", role)).toEqual({ role, params: { budget_policy: "defer" },
-    primary_provider: "openai", primary_model: "gpt-5.4", fallback_provider: "anthropic", fallback_model: "claude-sonnet-5" });
+    primary_provider: "openai", primary_model: "gpt-5.4", fallback_provider: "anthropic", fallback_model: "claude-sonnet-5",
+    economy_provider: "openai", economy_model: "gpt-5.4-mini" });
 });
 it("fails closed on privacy lookup error and does not retry budget rejection", async () => {
   stubs.names.mockRejectedValueOnce(new Error("missing profile"));
