@@ -109,7 +109,7 @@ it("leaves the circle with a new period, one channel or an explicit repeat", () 
 
 it("tells where a section is, what it is for, and opens it, instead of reading its numbers", () => {
   const growth = { command: { href: "/parent/youtube-growth" } };
-  for (const words of ["Де знайти аналітику каналів?", "Мія, де статистика каналів", "Як мені подивитися статистику YouTube", "Що таке центр росту?"])
+  for (const words of ["Де знайти аналітику каналів?", "Мія, де статистика каналів", "Марія де знайти статистику каналів", "Як мені подивитися статистику YouTube", "Що таке центр росту?"])
     expect(chat()(words), words).toMatchObject({ ...growth, reply: expect.stringContaining("Тут перегляди, підписники") });
   for (const words of ["Відкрий аналітику каналів", "Мія, відкрий статистику", "Перейди до статистики дитячого каналу"]) expect(chat()(words), words).toMatchObject(growth);
   expect(chat()("Де мені знайти чергу завантажень?").command).toMatchObject({ href: "/parent/youtube" });

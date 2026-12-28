@@ -56,11 +56,11 @@ export function findCommand(text: string, name: string) {
   });
 }
 
-/** «Де знайти …?» and «Як працює розділ …?»: the section and what it is for, instead of its contents. */
+/** «Де знайти …?» and «Як працює розділ …?»: the section and what it is for, instead of its contents. A first word may be any name: recognition mishears it. */
 export function findPlace(text: string, name: string) {
   const value = withoutName(text, name);
   const look = "(?:знайти|шукати|подивитися|подивитись|побачити|глянути|відкрити)";
-  const target = (value.match(new RegExp("^(?:а |скажи,? |підкажи,? |покажи,? )?(?:де (?:(?:мені|я|можна|можу|тут|в нас|у нас|в застосунку) )*(?:(?:" + look + "|є|знаходиться|лежить) )?|як (?:(?:мені|я|можна|можу) )*" + look + " )(.+)$", "u"))
+  const target = (value.match(new RegExp("^(?:\\p{L}+,? )?(?:а |скажи,? |підкажи,? |покажи,? )?(?:де (?:(?:мені|я|можна|можу|тут|в нас|у нас|в застосунку) )*(?:(?:" + look + "|є|знаходиться|лежить) )?|як (?:(?:мені|я|можна|можу) )*" + look + " )(.+)$", "u"))
     ?? value.match(/^(?:а )?(?:як працює|що таке|для чого|навіщо) (?:розділ|екран|сторінка|(?=центр росту)) ?(.+)$/u))?.[1]?.replace(/^(?:розділ|екран|сторінку) /u, "");
   if (!target) return;
   return destinations.find(item => clean(item.label) === target || item.names.includes(target) || item.topic?.test(target));

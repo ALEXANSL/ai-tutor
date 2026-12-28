@@ -321,10 +321,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       if (told) next.reply += report.text + (channel ? channelHint(channel) : "");
       // Nothing was said about the channels yet: no promise of more, and the next question tries again.
       // When it fails again, she offers the screen instead of reading the same refusal in a circle.
+      // The question is spent: a «так» to that offer must not read again.
       else {
-        const stuck = (previous.state.report?.stuck ?? 0) + 1;
-        next = { ...next, reply: stuck < 2 ? report.text : stuck === 2 ? "Дані каналів досі не читаються. Стан підключення видно на екрані «Центр росту YouTube». Відкрити?" : "Поки без змін. Скажи «так», і відкрию екран.",
-          state: channel ? { report: { ...channel, told: [], stuck } } : {}, ...(stuck > 1 ? { command: screenFor(next.read.focus) } : {}) };
+        const { focus } = next.read, stuck = (previous.state.report?.stuck ?? 0) + 1;
+        next = { ...next, read: undefined, reply: stuck < 2 ? report.text : stuck === 2 ? "Дані каналів досі не читаються. Стан підключення видно на екрані «Центр росту YouTube». Відкрити?" : "Поки без змін. Скажи «так», і відкрию екран.",
+          state: channel ? { report: { ...channel, told: [], stuck } } : {}, ...(stuck > 1 ? { command: screenFor(focus) } : {}) };
       }
       await checking?.ready();
       if (id !== request.current) return;
