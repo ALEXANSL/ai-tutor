@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Міа · локальне демо розмови</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0e1730;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;padding:20px 14px}main{max-width:840px;margin:auto}h1{font-size:clamp(1.6rem,4vw,2.4rem);margin:.3em 0}h2{font-size:1.15rem}p{line-height:1.55}small,.muted{color:#b9c8e7}.card{background:#182442;border:1px solid #334666;border-radius:18px;padding:16px;margin:16px 0}
+label{display:block;font-weight:650;margin-bottom:6px}select,button{font:inherit;border-radius:10px;border:1px solid #64789a;color:inherit;background:#26385b;padding:10px;min-height:44px;max-width:100%}select{width:100%}button{cursor:pointer;font-weight:640}button.primary{background:#435ee0;border-color:#7990ff}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #94bfff;outline-offset:2px}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}ol{padding-left:20px;line-height:1.55;overflow-wrap:anywhere}li+li{margin-top:8px}.result{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}.status{color:#b8defa;font-weight:650}
+</style>
+</head>
+<body><main>
+<h1>Міа · перевірка розмови</h1>
+<p>Безкоштовне локальне демо. Сценарії працюють на вигаданих даних. Мікрофон, звук і мережа лише імітуються. Усі таймери виконуються тут, у браузері. Файл не підключається до AI-Tutor чи зовнішніх сервісів.</p>
+<div class="card">
+<label for="mode">Сценарій відповіді</label>
+<select id="mode">
+<option value="fast">Швидка · перша фраза через 0,3 с</option>
+<option value="slow">Повільна · коротка репліка очікування</option>
+<option value="broken">Обрив мережі після першого пакета</option>
+<option value="timeout">Ліміт очікування 20 с · тривала перша фраза</option>
+</select>
+<div class="buttons"><button class="primary" id="run" type="button">Запустити</button><button id="interrupt" type="button" disabled>Перервати й говорити</button><button id="stop" type="button" disabled>Завершити</button></div>
+<p>Для перевірки перебивання обери повільний сценарій, запусти та натисни «Перервати й говорити» під час фрази. Для завершення зроби те саме з кнопкою «Завершити».</p>
+<button id="memory" type="button">Перевірити привітання, курс і пам’ять</button>
+</div>
+<div class="card"><h2>Стан</h2><p id="status" class="status">Очікує запуску</p><h2>Вимірювання</h2><div id="result" class="result" aria-live="polite">Обери сценарій.</div></div>
+<div class="card"><h2>Хід розмови</h2><ol id="timeline"></ol></div>
+<p class="muted"><small>Версія логіки (SHA-256 джерел): <code>84823039ba010417</code>. Вигляд і справжній голос застосунку тут не перевіряються. Увесь запис демо зберігається лише до перезавантаження сторінки.</small></p>
+</main><script>
+const miaModules = Object.create(null);
+miaModules["jarvis-controls"] = (() => {
+// Only exact local commands. Never infer a URL or run a model/tool from this panel.
+const destinations = [
+  { label: "Огляд", href: "/parent", names: ["головна", "головну", "додому"] },
+  { label: "YouTube", href: "/parent/youtube", names: ["ютуб", "ютюб", "ю туб", "youtube студію"] },
+  { label: "Уроки", href: "/parent/studio", names: ["студію уроків", "майстерню уроків"] },
+  { label: "Курси", href: "/parent/course-studio", names: ["студію курсів", "майстерню курсів"] },
+  { label: "Сценарії", href: "/parent/scenario-studio", names: ["студію сценаріїв"] },
+  { label: "Обговорення", href: "/parent/brainstorm", names: ["діалоги", "мозковий штурм"] },
+  { label: "Бібліотека", href: "/parent/catalog", names: ["бібліотеку", "каталог"] },
+  { label: "Школа", href: "/parent/school", names: ["школу", "розклад", "єдину школу"] },
+  { label: "Предмети", href: "/parent/subjects", names: ["предмети й курси"] },
+  { label: "Налаштування", href: "/parent/settings", names: ["параметри"] },
+];
+
+const controls = [
+  { label: "Темна тема", action: "dark", names: ["увімкни темну тему"] },
+  { label: "Світла тема", action: "light", names: ["увімкни світлу тему"] },
+  { label: "Вгору", action: "top", names: ["нагору", "на початок сторінки"] },
+  { label: "Вниз", action: "bottom", names: ["донизу", "в кінець сторінки"] },
+]         ;
+const commands = [...destinations, ...controls];
+
+function clean(text        ) {
+  return text.toLocaleLowerCase("uk").trim().replace(/[.!?]+$/u, "").replace(/\s+/gu, " ");
+}
+
+function findCommand(text        , name        ) {
+  let value = clean(text);
+  const prefix = clean(name);
+  if (prefix && (value.startsWith(prefix + ", ") || value.startsWith(prefix + " "))) {
+    value = value.slice(prefix.length).replace(/^,? /, "");
+  }
+  const target = value.replace(/^(?:відкрий|покажи|перейди (?:до|в|у)|перемкнись на) (?:розділ )?/u, "");
+  return commands.find(item => {
+    const phrase = "href" in item ? target : value;
+    return clean(item.label) === phrase || item.names.some(alias => alias === phrase);
+  });
+}
+
+return {destinations,commands,findCommand};
+})();
+miaModules["voice-fields"] = (() => {
+function noteFrom(text        ) {
+  const numbers = ["нуль", "один", "два", "три", "чотири", "п'ять", "шість", "сім", "вісім", "дев'ять", "десять"];
+  const normalized = text.replace(/^(.*?(?:уроку|серії|сценарію)\s+(?:номер\s+)?)([а-яіїєґ’ʼ']+)(?=[,: —-])/iu,
+    (full, prefix, word) => {
+      const n = numbers.indexOf(word.toLowerCase().replace(/[’ʼ]/gu, "'"));
+      return n > 0 ? prefix + n : full;
+    });
+  const match = normalized.match(/^(?:(?:додай|запиши|залиш)\s+)?(?:коментар|зауваження|побажання)\s+до\s+(уроку|сценарію|серії)(?:\s+(?:номер\s+)?(\d+))?\s*[:,—-]?\s+(.+)$/iu);
+  if (!match) return null;
+  return { field: match[1] .toLowerCase() === "уроку" ? "data-mia-lesson" : "data-mia-episode",
+    number: match[2], text: match[3] .trim() };
+}
+
+// Only explicitly marked fields in the current editor. Never submit the form.
+function appendNote(note                                          ) {
+  const fields = Array.from(document.querySelectorAll                     ("textarea[" + note.field + "]"))
+    .filter(el => !el.matches(":disabled") && !el.readOnly && (!note.number || el.getAttribute(note.field) === note.number));
+  if (fields.length > 1) return "Уточни номер серії та повтори коментар.";
+  const field = fields[0];
+  if (!field) return "Не бачу відповідного поля. Відкрий потрібний урок або сценарій.";
+  const value = (field.value ? field.value + "\n" : "") + note.text;
+  if (field.maxLength >= 0 && value.length > field.maxLength) return "Коментар не поміститься. Спробуй коротше.";
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  if (!setter) return "Не вдалося заповнити поле.";
+  for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  setter.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.scrollIntoView?.({ block: "center" });
+  return "Додала коментар у поле. Щоб зберегти зміни, натисни «Зберегти».";
+}
+
+return {noteFrom,appendNote};
+})();
+miaModules["mia-presence"] = (() => {
+// Short local lines use the same device voice as the rest of the conversation.
+const lines = {
+  hello: ["Привіт! Рада тебе чути.", "Привіт! Як у тебе справи?", "Вітаю! Про що поговоримо?"],
+  welcomeBack: ["І тобі привіт! Як справи?", "Привіт! Як минув день?"],
+  bye: ["До зустрічі! Було приємно поспілкуватися.", "Бувай! Рада була тебе чути.", "До зв’язку! Бережи себе."],
+  night: ["На добраніч! Гарних снів.", "Добраніч! Відпочивай."],
+  thanks: ["Будь ласка!", "Рада допомогти!"],
+  smile: ["Ось так?", "Усміхаюся!"],
+  think: ["Дай мені хвильку.", "Секундочку, я думаю.", "Хочу точніше відповісти."],
+  archive: ["Шукаю в наших розмовах.", "Хвильку, переглядаю наші розмови."],
+  report: ["Звіряю записи про канали.", "Секундочку, перевіряю дані каналів."],
+};
+                                                      
+                               
+
+function socialIntent(input        , name = "") {
+  const parts = input.toLowerCase().replace(/[’ʼ]/gu, "'").replace(/[.,!?…:—–-]+/gu, " ").trim().split(/\s+/u);
+  const names = ["мія", "міа", "міє", "джарвіс", "джарвісе", name.trim().toLowerCase()];
+  if (names.includes(parts[0] )) parts.shift();
+  if (names.includes(parts.at(-1) )) parts.pop();
+  const phrase = parts.join(" ");
+  if (/^(стоп|вимкни голосовий режим|заверши дзвінок|припини)$/u.test(phrase)) return "stop";
+  if (/^(привіт|привітик|вітаю|добрий (день|ранок|вечір)|доброго (дня|ранку|вечора)|здоровенька була)$/u.test(phrase)) return "hello";
+  if (/^(?:дякую )?(?:на добраніч|добраніч|солодких снів)$/u.test(phrase)) return "night";
+  if (/^(?:дякую )?(?:бувай|до побачення|до зустрічі|до зв'язку|побачимось|побачимося|прощавай|закінчимо|на сьогодні все|гарного дня)$/u.test(phrase)) return "bye";
+  if (/^(дякую|дуже дякую|спасибі|красно дякую)$/u.test(phrase)) return "thanks";
+  if (/^(?:будь ласка )?(?:усміхнись|усміхнися|посміхнись|посміхнися)(?: будь ласка)?$/u.test(phrase)) return "smile";
+}
+
+function createPresence() {
+  const indexes = new Map              ();
+  let lastCue = -Infinity;
+  function line(kind      ) {
+    const variants = lines[kind];
+    const index = indexes.get(kind) ?? 0;
+    indexes.set(kind, (index + 1) % variants.length);
+    return variants[index] ;
+  }
+  // A cue never starts another request, extends its deadline or enters memory.
+  function wait(kind          , active               , say                                         ) {
+    let ended = false;
+    let release                          ;
+    let guard                                           ;
+    let speaking                           ;
+    const done = () => { clearTimeout(guard); release?.(); };
+    const timer = setTimeout(() => {
+      if (ended || !active() || Date.now() - lastCue < 15000) return;
+      lastCue = Date.now();
+      speaking = new Promise      (resolve => { release = resolve; });
+      guard = setTimeout(done, 4000);
+      say(line(kind), done);
+    }, 1800);
+    return {
+      ready() { ended = true; clearTimeout(timer); return speaking; },
+      cancel() { ended = true; clearTimeout(timer); done(); },
+    };
+  }
+  return { line, wait };
+}
+
+return {socialIntent,createPresence};
+})();
+miaModules["mia-dialogue"] = (() => {
+const { findCommand } = miaModules["jarvis-controls"];
+
+const questions = {
+  topic: "Про що буде курс?",
+  audience: "Для кого готуємо курс і що слухачі вже знають?",
+  goal: "Що слухачі мають уміти після курсу?",
+  count: "Скільки уроків заплануємо? Можна від 2 до 60.",
+  style: "Як подати матеріал? Наприклад, через історії чи практичні завдання?",
+};
+                                    
+function courseQuestion(field       ) { return questions[field]; }
+                                            
+                                       
+                                                                          
+                    
+                                                                                
+                                                             
+  
+
+function course(brief       )       {
+  const waiting = (Object.keys(questions)           ).find(k => !brief[k]);
+  if (waiting) return { state: { brief, waiting }, reply: questions[waiting] };
+  const draft = [
+    "Сценарій курсу «" + brief.topic + "».", "Аудиторія: " + brief.audience + ".",
+    "Результат: " + brief.goal + ".", brief.count + " уроків.",
+    "Формат: " + brief.style + ".", "Для кожного уроку підготуй вступ, пояснення, приклад і практичне завдання.",
+  ].join("\n");
+  return { state: {}, reply: "Зібрала побажання. Переглянь завдання перед створенням курсу.", draft, course: true };
+}
+
+function countIn(text        ) {
+  if (/\d\s*[-–—]\s*\d/u.test(text)) return;
+  const word = text.replace(/[’ʼ]/gu, "'").replace(/\s+(?:урок|занят).*$/u, "");
+  const units = "нуль один два три чотири п'ять шість сім вісім дев'ять десять одинадцять дванадцять тринадцять чотирнадцять п'ятнадцять шістнадцять сімнадцять вісімнадцять дев'ятнадцять".split(" ");
+  const tens = ["двадцять", "тридцять", "сорок", "п'ятдесят", "шістдесят"];
+  const [first, second, extra] = word.split(" ");
+  const tensIndex = tens.indexOf(first );
+  const unit = second ? units.indexOf(second) : 0;
+  if (tensIndex >= 0 && !extra && unit >= 0 && unit < 10) {
+    const n = (tensIndex + 2) * 10 + unit;
+    return n <= 60 ? String(n) : undefined;
+  }
+  if (units.indexOf(word) >= 2) return String(units.indexOf(word));
+  const digits = text.match(/(?:^|\s)(\d{1,2})(?:\s*(?:урок|занят)|$)/u)?.[1];
+  return digits && +digits >= 2 && +digits <= 60 ? digits : undefined;
+}
+
+function converse(state          , input        , name        )       {
+  const raw = input.trim();
+  const s = raw.toLocaleLowerCase("uk").replace(/\s+/gu, " ").replace(/[.!?]+$/u, "");
+  const plain = (reply        )       => ({ state: {}, reply });
+  if (/^(скасуй|стоп|забудь|почнемо спочатку|не треба|відміна)$/u.test(s)) return plain("Добре. Про що поговоримо?");
+  const hello = /(?:^|\s|,)(привіт|вітаю|добрий (день|вечір|ранок)|як справи)/u.test(s);
+  const intro = hello ? "Привіт! Я на зв’язку. " : "";
+  if (state.waiting) {
+    if (raw.length > 700) return { state, reply: "Сформулюй, будь ласка, коротше, до 700 символів." };
+    const value = state.waiting === "count" ? countIn(s) : raw;
+    if (!value) return { state, reply: state.waiting === "count" ? "Назви одне число від 2 до 60." : questions[state.waiting] };
+    return course({ ...state.brief, [state.waiting]: value });
+  }
+  if (/^(дякую|спасибі)$/u.test(s)) return plain("Будь ласка!");
+  if (/^(а )?що ти вмієш$/u.test(s)) return plain("Можу підготувати курс, звіт про канали або знайти потрібний розділ.");
+  const destination = s.match(/(?:^|[,!?.]\s*)(?:хочу (?:перейти (?:до|в|у)|подивитися|глянути)|давай (?:зайдемо (?:до|в|у)|глянемо)|де (?:в нас|у нас|моя)|мені (?:потрібна|потрібні|потрібен))\s+(.+?)$/u)?.[1];
+  const command = findCommand(raw, name) ?? (destination ? findCommand(destination, name) : undefined);
+  if (command && !state.waiting && !state.report && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
+  const writing = /письмов|текст|напиши|без голосу|не озвуч|не вголос/u.test(s);
+  const speaking = !writing && /озвуч|вголос|голосом|усно|прочитай|розкажи/u.test(s);
+  const asksCourse = /(?:^|\s)курс(?:у|а|ом|ів)?(?!\p{L})/u.test(s) &&
+    /створи|зроби|підготуй|хочу|напиши|розроби|потрібен/u.test(s) &&
+    !/зміни|додай|обговор|чи варто|виправ|перероби|не хочу/u.test(s);
+  const channels = /канал|youtube|ют[ую]б/u.test(s);
+  const task = /додай|зроби|створи|виправ|зміни|напиши|підготуй/u.test(s);
+  const asksReport = channels && (/звіт/u.test(s) || (!task && /стан канал|справи|як там|що (там|з|на|нового)|огляд|підсум/u.test(s)));
+  const unsupported = /скільки|покажи|назви|яка кількість/u.test(s) && /підписник|перегляд|дохід|аналітик|статист/u.test(s);
+  if (unsupported && channels && !asksCourse) return plain("У мене є лише записи майстерні про завантаження. Для статистики потрібна аналітика YouTube.");
+  if (!asksCourse && (asksReport || state.report && (writing || speaking || channels || /обидв|дитяч|доросл/u.test(s)))) {
+    const kids = /дитяч|дітей|учн/u.test(s);
+    const adult = /доросл|edu/u.test(s);
+    const scope        = kids !== adult ? kids ? "kids" : "adult" : asksReport || /обидв/u.test(s) ? "both" : state.report ?? "both";
+    if (!writing && !speaking) return { state: { report: scope }, reply: intro + "Короткий звіт про канали озвучити чи написати?" };
+    return { state: {}, read: scope, speak: speaking, reply: intro };
+  }
+  if (asksCourse && !asksReport && !/не (пиши|створюй|треба|роби)/u.test(s)) {
+    const brief        = {};
+    const topic = raw.match(/курс(?:у|а)?\s+(?:про|на тему|з|із)\s+(.+?)(?=\s+(?:для|на \d)|[.!?]*$)/iu)?.[1];
+    if (topic && !/^\d/u.test(topic)) brief.topic = topic;
+    const audience = raw.match(/для\s+([^,.!?]+?)(?=\s+(?:на \d|про )|[,.!?]|$)/iu)?.[1];
+    if (audience) brief.audience = audience;
+    if (/урок|занят/u.test(s)) brief.count = countIn(s);
+    const turn = course(brief);
+    return { ...turn, reply: intro + turn.reply };
+  }
+  if (state.report && /^(так|ага|добре|ок)$/u.test(s)) return { state, reply: "Як тобі зручніше отримати звіт — голосом чи текстом?" };
+  if (hello && !s.replace(name.toLocaleLowerCase("uk"), "").replace(/привіт|вітаю|добрий (день|вечір|ранок)|як (?:у тебе )?справи|сьогодні|[,.!?\s]/gu, "")) {
+    return plain(intro + "Готова до роботи. Як твій день?");
+  }
+  return { state: {}, reply: intro + "Можемо опрацювати це разом. Перевір запит перед передачею команді ШІ.", draft: raw };
+}
+
+return {courseQuestion,converse};
+})();
+miaModules["mia-session"] = (() => {
+const { socialIntent } = miaModules["mia-presence"];
+const { courseQuestion, converse,           } = miaModules["mia-dialogue"];
+const { noteFrom } = miaModules["voice-fields"];
+
+                                                                           
+
+                                                                           
+
+function chatTurn(previous             , reply        )              {
+  return { state: previous.state, reply, ...(previous.course ? { course: true, draft: previous.draft } : {}) };
+}
+
+function socialTurn(previous             , intent        , line                          )              {
+  if (intent === "bye" || intent === "night") return { ...chatTurn(previous, line(intent)), farewell: true };
+  const field = previous.state.waiting;
+  if (!field) return chatTurn(previous, line(intent));
+  const reply = intent === "hello" ? "Привіт!" : intent === "smile" ? "Усміхаюся!" : line(intent);
+  return chatTurn(previous, reply + " Повернімося до курсу. " + courseQuestion(field));
+}
+
+function returnGreeting(previous             ) {
+  const field = previous.state.waiting;
+  return "Знову вітаю!" + (field ? " " + courseQuestion(field) : "");
+}
+
+                                            
+                                                    
+                                                                                                 
+
+function confirmation(previous             , words        )                       {
+  const phrase = words.trim().toLowerCase().replace(/[.!?]+$/u, "");
+  const command = previous.command;
+  if (previous.leaving && command && "href" in command) {
+    if (phrase === "перейти без збереження") {
+      return { destination: command.href, next: { state: {}, reply: "Переходжу до розділу." } };
+    }
+    if (/^(так|підтверджую|відкрий|ні|скасуй|залишайся)$/u.test(phrase)) {
+      return { next: { state: {}, reply: "Залишаємось на сторінці." } };
+    }
+    return;
+  }
+  if (!/^(так|підтверджую|відкрий)$/u.test(phrase)) return;
+  if (command && "href" in command) {
+    return { next: { ...previous, leaving: true,
+      reply: "Незбережені зміни можуть зникнути. Скажи «перейти без збереження» або «залишайся»." } };
+  }
+  if (command) return { control: command, next: { state: {}, reply: "Застосовую. " + command.label + "." } };
+  if (previous.course && previous.draft) return { review: true, next: { ...previous, reply: "Відкриваю заповнене завдання." } };
+}
+
+function applyControl(command         , theme                                  ) {
+  const action = command.action;
+  if (action === "dark" || action === "light") theme(action);
+  else window.scrollTo({ top: action === "top" ? 0 : document.documentElement.scrollHeight });
+}
+
+                                                                
+// Never replay effects, pending commands, permissions, or tool requests.
+function replay(rows       , name        )       {
+  let previous              = { state: {}, reply: "" };
+  for (const row of rows) {
+    if (row.chat) { previous = chatTurn(previous, row.answer); continue; }
+    if (!previous.state.waiting && noteFrom(row.question)) continue;
+    previous = confirmation(previous, row.question)?.next ?? converse(previous.state, row.question, name);
+  }
+  return { state: previous.state, reply: rows.at(-1)?.answer ?? "",
+    course: previous.course, draft: previous.course ? previous.draft : undefined };
+}
+
+// A local, extractive index. Do not claim a task was completed.
+function overview(rows       ) {
+  const meaningful = rows.filter(r => !socialIntent(r.question));
+  const title = meaningful.find(r => !/^(так|підтверджую|відкрий|перейти без збереження)[.!?]?$/iu.test(r.question))?.question;
+  const topics = new Set        ();
+  for (const { question } of rows) {
+    if (/курс/iu.test(question)) topics.add("Курси");
+    if (/канал|youtube|ютуб/iu.test(question)) topics.add("Канали");
+    if (noteFrom(question)) topics.add("Коментарі");
+    if (/дослід|знайди|пошук/iu.test(question)) topics.add("Дослідження");
+    if (/код|розроб|баг/iu.test(question)) topics.add("Розробка");
+  }
+  const last = rows.at(-1)?.answer ?? "";
+  const request = title;
+  const result = [...meaningful].reverse().find(r => r.answer && !/^(Переходжу до розділу|Відкриваю заповнене завдання|Незбережені зміни)/u.test(r.answer))?.answer ?? last;
+  const short = (s        ) => s.length > 140 ? s.slice(0, 139) + "…" : s;
+  const synopsis = request ? "Запит «" + short(request) + "». " + short(result) : short(last);
+  return { title: title?.slice(0, 70) || "Розмова", topics: [...topics].join(" · ") || "Розмова",
+    synopsis };
+}
+
+return {socialTurn,returnGreeting,confirmation,applyControl,replay,overview};
+})();
+miaModules["mia-context"] = (() => {
+const { socialIntent } = miaModules["mia-presence"];
+                                                 
+                                                   
+const recall = /^(?:(?:мі[ая]|а|нагадай)[, ]+)*(?:про що (?:ми |з тобою )?(?:говорили|розмовляли|спілкувалися)|на чому (?:ми )?зупинилися|що (?:ми )?обговорювали|що ти пам[’ʼ']ятаєш|що я (?:казав|говорив|сказав))(?: (?:минулого разу|раніше|про .+|у минулій розмові))?[.?!]*$/iu;
+const skip = /^(?:так|ні|добре|стоп|відкрий|підтверджую|перейти без збереження|привіт|дякую)[.!?]*$/iu;
+const tokens = (s        ) => new Set((s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])
+  .filter(t => !/^(говорили|памятаєш|нагадай|обговорювали|розкажи|можеш|давай|знову|минулого|розмові|продовжимо)$/.test(t))
+  .map(t => t.slice(0,5)));
+
+// Inputs newest first. Keep prior speech as quoted data only, never replay actions.
+function contextFor(words        , rows             , session        ) {
+  const explicit = recall.test(words.trim());
+  const term = words.match(/\sпро\s+(.+?)[.!?]*$/iu)?.[1];
+  const keys = tokens(explicit ? term ?? "" : words);
+  const candidates = rows.filter(row => !socialIntent(row.question) && !row.answer.startsWith("Не отримала відповідь.") && !skip.test(row.question) && !recall.test(row.question))
+    .map(row => {
+      const terms = tokens(row.question);
+      return { row, score: [...keys].filter(t => terms.has(t)).length };
+    });
+  const older = candidates.filter(x => x.row.session !== session);
+  const recent = candidates.filter(x => x.row.session === session);
+  const best = older.filter(x => x.score).sort((a,b) => b.score - a.score)[0];
+  const chosen = explicit && term
+    ? candidates.filter(x => x.score).sort((a,b) => b.score - a.score)[0]
+    : older[0];
+  const memory = [best, ...recent.slice(0,4).reverse()].flatMap(item => item ? [{
+    question: item.row.question.slice(0,320), answer: item.row.answer.slice(0,320),
+  }] : []);
+  return { memory, explicit, current: chosen?.row.session === session, quote: chosen?.row.question.slice(0,180) };
+}
+
+function localReply(words        ) {
+  if (/^(?:(?:складний|важкий)[, ]+)?(?:давай |розкажи )?(?:пожартуй|пожартуємо|анекдот)[.!?]*$/iu.test(words)) return "Чому кіт сів на клавіатуру? Бо побачив мишку.";
+  if (/^(?:важкий|складний|втомився|важко)/iu.test(words)) return "Хочеш розповісти, що сталося, чи краще трохи відволіктися?";
+  if (/^як (?:пройшов )?твій день[.!?]*$/iu.test(words)) return "Рада тебе чути. Як минув твій день?";
+}
+
+return {contextFor,localReply};
+})();
+miaModules["mia-stream"] = (() => {
+// Only an entire JSON string can be spoken. Do not guess unfinished escapes.
+function openingPhrase(emit                        ) {
+  let buffer = "";
+  let done = false;
+  return (delta        ) => {
+    if (done) return;
+    buffer += delta;
+    if (buffer.length > 4096) { done = true; return; }
+    const match = /^\s*\{\s*"answerUk"\s*:\s*("(?:[^"\\]|\\.)*")\s*[,}]/u.exec(buffer);
+    if (!match) return;
+    done = true;
+    let first        ;
+    try { first = (JSON.parse(match[1] )          ).trim(); } catch { return; }
+    if (first.length <= 300 && /[\p{L}\p{N}]/u.test(first)) emit(first);
+  };
+}
+
+async function* lines(body                            ) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      rest += decoder.decode(value, { stream: !done });
+      const parts = rest.split(/\r?\n/);
+      rest = parts.pop() ;
+      for (const line of parts) yield line;
+      if (done) { if (rest) yield rest; return; }
+      if (rest.length > 1_000_000) throw new Error("Oversized voice event");
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+// Preserve the completed Responses object for ordinary validation and cost logging.
+async function responsesBody(body                            , delta                        )                   {
+  for await (const line of lines(body)) {
+    if (!line.startsWith("data:")) continue;
+    const data = line.slice(5).trim();
+    if (data === "[DONE]") break;
+    const event = JSON.parse(data);
+    if (event.type === "response.output_text.delta" && typeof event.delta === "string") delta(event.delta);
+    if (event.type === "response.completed" && event.response?.status === "completed") return event.response;
+    if (["error", "response.failed", "response.incomplete"].includes(event.type)) break;
+  }
+  throw new Error("Incomplete voice response");
+}
+
+async function receiveVoice(response          , play                        ) {
+  if (!response.ok) throw new Error("Voice unavailable");
+  if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    const { reply } = await response.json();
+    if (typeof reply !== "string" || !reply.trim()) throw new Error("Empty reply");
+    return { reply, rest: reply };
+  }
+  if (!response.body) throw new Error("Missing voice stream");
+  let first = "";
+  for await (const line of lines(response.body)) {
+    if (!line.trim()) continue;
+    const event = JSON.parse(line);
+    if (event.error) break;
+    if (typeof event.first === "string" && event.first && !first) {
+      first = event.first;
+      play(first);
+    } else if (typeof event.reply === "string" && event.reply.trim() && event.reply.startsWith(first)) {
+      return { reply: event.reply          , rest: (event.reply          ).slice(first.length).trim() };
+    } else break;
+  }
+  throw new Error("Voice stream interrupted");
+}
+
+return {openingPhrase,responsesBody,receiveVoice};
+})();
+miaModules["mia-playback"] = (() => {
+                                              
+
+// Network time and playback time are independent. Only explicit cancellation
+// stops both. The first complete sentence is provisional until final delivery.
+async function voicePlayback(
+  signal             ,
+  receive                                                                          ,
+  play                                                         ,
+  saveInterrupted                         ,
+  deadline = 20000,
+)                  {
+  const network = new AbortController();
+  let first = "";
+  let opening                              ;
+  const cancel = () => {
+    network.abort();
+    if (first) saveInterrupted(first);
+  };
+  if (signal.aborted) throw new Error("Stopped");
+  signal.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(() => network.abort(), deadline);
+  try {
+    let answer                    ;
+    try {
+      answer = await receive(network.signal, text => {
+        if (network.signal.aborted || opening) return;
+        opening = play(text, () => { if (!signal.aborted) first = text; });
+      });
+    } catch {
+      // A failed stream may have delivered a complete spoken phrase.
+    } finally { clearTimeout(timeout); }
+    const played = opening ? await opening : false;
+    if (signal.aborted) throw new Error("Stopped");
+    if (answer) return opening && !played ? { reply: answer.reply, rest: answer.reply } : answer;
+    if (first && played) {
+      const rest = "Далі зв’язок обірвався. Продовжимо?";
+      return { reply: first + " " + rest, rest };
+    }
+    throw new Error("No voice response");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+return {voicePlayback};
+})();
+/* global miaModules */
+// Browser simulation. Timings and speech/mic signals are deliberately mocked.
+// The eight bundled library modules are the actual app's pure logic.
+const { createPresence, socialIntent } = miaModules["mia-presence"];
+const { voicePlayback } = miaModules["mia-playback"];
+const { receiveVoice } = miaModules["mia-stream"];
+const { contextFor } = miaModules["mia-context"];
+const { converse } = miaModules["mia-dialogue"];
+const { socialTurn, replay, returnGreeting } = miaModules["mia-session"];
+
+const scenarios = {
+  fast: { firstAt: 300, finalAt: 700, speechMs: 1000 },
+  slow: { firstAt: 2500, finalAt: 3300, speechMs: 1000 },
+  broken: { firstAt: 300, finalAt: 700, speechMs: 1000, broken: true },
+  timeout: { firstAt: 17000, finalAt: 21000, speechMs: 5000 },
+};
+const opening = "Для демонстрації оберімо тему про гори.";
+const suffix = "Почнемо з простого прикладу.";
+const question = "Розкажи про гори";
+function mockedStream(network, options, log) {
+  const encoder = new TextEncoder();
+  let timers = [];
+  let ended = false;
+  const clear = () => timers.forEach(clearTimeout);
+  return new Response(new ReadableStream({
+    start(controller) {
+      const finish = (aborted = false) => {
+        if (ended) return;
+        ended = true;
+        clear();
+        network.removeEventListener("abort", abort);
+        if (aborted) controller.error(new Error("Mock network stopped"));
+        else controller.close();
+      };
+      const abort = () => { log("network-stop", "Імітовану мережу зупинено"); finish(true); };
+      const packet = event => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      if (network.aborted) { finish(true); return; }
+      network.addEventListener("abort", abort, { once: true });
+      timers = [
+        setTimeout(() => { packet({ first: opening }); log("first-packet", "Перший пакет"); }, options.firstAt),
+        setTimeout(() => {
+          packet(options.broken ? { error: true } : { reply: opening + " " + suffix });
+          log("final-packet", options.broken ? "Імітований обрив" : "Останній пакет");
+          finish();
+        }, options.finalAt),
+      ];
+    },
+    cancel() { ended = true; clear(); },
+  }), { headers: { "content-type": "application/x-ndjson" } });
+}
+
+async function voiceScenario(options, signal, onEvent = () => {}) {
+  const start = performance.now();
+  const events = [];
+  const saved = [];
+  const presence = createPresence();
+  let speaking = false;
+  let overlap = false;
+  const log = (type, message) => {
+    const row = { type, message, ms: Math.round(performance.now() - start) };
+    events.push(row);
+    onEvent(row);
+  };
+  const speak = (text, duration, type) => new Promise(resolve => {
+    if (signal.aborted) { resolve(false); return; }
+    overlap ||= speaking;
+    speaking = true;
+    log(type + "-start", text);
+    const done = (ok) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      speaking = false;
+      log(ok ? type + "-end" : type + "-stop", ok ? "Фразу завершено" : "Озвучення зупинено");
+      resolve(ok);
+    };
+    const stop = () => done(false);
+    const timer = setTimeout(() => done(true), duration);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  const save = text => { saved.push(text); log("saved", "Запис у пам’яті демо: " + text); };
+  log("question", "Ти: " + question + " · мікрофон закрито");
+  const cue = presence.wait("think", () => !signal.aborted,
+    (text, done) => { void speak(text, 1500, "cue").then(done); });
+  const stopCue = () => cue.cancel();
+  signal.addEventListener("abort", stopCue, { once: true });
+  let result;
+  try {
+    result = await voicePlayback(signal, (network, emit) => {
+      log("request", "Один імітований запит (0 реальних)");
+      return receiveVoice(mockedStream(network, options, log), emit);
+    }, async (first, started) => {
+      await cue.ready();
+      if (signal.aborted) return false;
+      started();
+      return speak(first, options.speechMs, "first");
+    }, save);
+    await cue.ready();
+    if (!signal.aborted) {
+      save(result.reply);
+      if (result.rest) await speak(result.rest, 900, "rest");
+    }
+  } catch {
+    await cue.ready();
+    if (!signal.aborted) await speak("Не отримала відповідь. Я слухаю, можемо продовжити.", 900, "rest");
+  } finally {
+    cue.cancel();
+    signal.removeEventListener("abort", stopCue);
+  }
+  if (!signal.aborted || signal.reason === "interrupt") {
+    overlap ||= speaking;
+    log("mic", "Мікрофон готовий (імітація)");
+  } else log("closed", "Дзвінок завершено · мікрофон вимкнено");
+  const first = events.find(e => e.type === "first-start");
+  const firstSound = events.find(e => ["cue-start", "first-start", "rest-start"].includes(e.type));
+  const final = events.find(e => e.type === "final-packet");
+  const mic = events.find(e => e.type === "mic");
+  const lastSpeech = events.findLast(e => /-(?:end|stop)$/.test(e.type));
+  return {
+    events, saved, overlap,
+    requests: events.filter(e => e.type === "request").length,
+    firstMs: first?.ms, soundMs: firstSound?.ms,
+    micGapMs: mic && lastSpeech ? mic.ms - lastSpeech.ms : undefined,
+    firstBeforeFinal: first && final ? first.ms < final.ms : undefined,
+  };
+}
+
+function memoryScenario() {
+  const session = "demo-new";
+  const rows = [
+    { session, question: "Хочу створити курс про гори", answer: "Для кого готуємо курс?" },
+    { session: "demo-old", question: "Для демонстрації обрали тему планети", answer: "Домовилися про шість уроків." },
+    { session: "demo-old", question: "Дякую", answer: "Будь ласка!" },
+  ];
+  const current = contextFor("Що я казав про гори?", rows, session);
+  const old = contextFor("Що я казав про планети?", rows, session);
+  const missing = contextFor("Що я казав про океан?", rows, session);
+  let turn = converse({}, "Створи курс про гори", "Міа");
+  const prompt = turn.reply;
+  const presence = createPresence();
+  const evidence = [];
+  for (const words of ["Привіт!", "Дякую!", "Міа, посміхнись!"]) {
+    turn = socialTurn(turn, socialIntent(words), presence.line);
+    evidence.push({ question: words, reply: turn.reply, passed: turn.state.waiting === "audience" && turn.reply.endsWith(prompt) });
+  }
+  turn = socialTurn(turn, "bye", presence.line);
+  evidence.push({ question: "Новий дзвінок після прощання", reply: returnGreeting(turn), passed: returnGreeting(turn).endsWith(prompt) });
+  const course = ["Створи курс про гори", "Для дітей", "Назвати вершини", "шість", "Історії"]
+    .map(question => ({ question, answer: "Демо" }));
+  const restored = replay([...course, { chat: true, question: "Дякую", answer: "Будь ласка!" }], "Міа");
+  evidence.push({ question: "Курс після подяки в архіві", reply: restored.draft ?? "Чернетку втрачено",
+    passed: restored.course === true && restored.draft?.includes("6 уроків") && !restored.command });
+  evidence.push(
+    { question: "Що я казав про гори?", reply: current.quote ?? "Не знайдено", passed: current.current && current.quote === rows[0].question },
+    { question: "Що я казав про планети?", reply: old.quote ?? "Не знайдено", passed: !old.current && old.quote === rows[1].question },
+    { question: "Що я казав про океан?", reply: missing.quote ?? "Не знайдено", passed: missing.quote === undefined },
+  );
+  return evidence;
+}
+
+// Export for the local Node smoke check, without loading a browser or a service.
+if (typeof document === "undefined") {
+  globalThis.miaDemo = { scenarios, voiceScenario, memoryScenario };
+} else {
+  const el = id => document.getElementById(id);
+  const transcript = el("timeline");
+  let controller;
+  const append = (label, message) => {
+    const row = document.createElement("li");
+    const time = document.createElement("strong");
+    time.textContent = label + " ";
+    row.append(time, document.createTextNode(message));
+    transcript.append(row);
+  };
+  const busy = value => {
+    el("run").disabled = value;
+    el("memory").disabled = value;
+    el("mode").disabled = value;
+    el("interrupt").disabled = !value;
+    el("stop").disabled = !value;
+  };
+  el("run").onclick = async () => {
+    controller = new AbortController();
+    transcript.replaceChildren();
+    el("result").textContent = "Триває симуляція…";
+    busy(true);
+    try {
+      const result = await voiceScenario(scenarios[el("mode").value], controller.signal, row => {
+        append(row.ms + " мс", row.message);
+        const status = row.type.endsWith("-start") ? "Говорить (імітація)" :
+          row.type === "mic" ? "Слухає (імітація)" : row.type === "closed" ? "Завершено" :
+          row.type === "question" || /-(?:end|stop)$/.test(row.type) ? "Задумалась (імітація)" : undefined;
+        if (status) el("status").textContent = status;
+      });
+      const metric = value => value === undefined ? "—" : value + " мс";
+      el("result").textContent = [
+        "До першої озвученої репліки: " + metric(result.soundMs),
+        "До першої змістовної фрази: " + metric(result.firstMs),
+        "Від кінця озвучення до мікрофона: " + metric(result.micGapMs),
+        "Накладання: " + (result.overlap ? "Є" : "Немає"),
+        "Запитів: " + result.requests + " імітований / 0 реальних",
+        "Збережених відповідей: " + result.saved.length,
+      ].join("\n");
+    } catch (error) {
+      el("result").textContent = "Помилка демо: " + error.message;
+    } finally { busy(false); }
+  };
+  el("interrupt").onclick = () => controller?.abort("interrupt");
+  el("stop").onclick = () => controller?.abort("stop");
+  el("memory").onclick = () => {
+    transcript.replaceChildren();
+    const evidence = memoryScenario();
+    for (const row of evidence) append(row.passed ? "✓" : "✗", row.question + " → " + row.reply);
+    el("result").textContent = evidence.filter(x => x.passed).length + "/" + evidence.length + " локальних сценаріїв пройдено.";
+    el("status").textContent = "Локальна перевірка";
+  };
+}
+
+</script></body></html>
