@@ -2,18 +2,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
 
 const stubs = vi.hoisted(() => ({
-  auth: vi.fn(), names: vi.fn(), call: vi.fn(), load: vi.fn(),
+  auth: vi.fn(), names: vi.fn(), call: vi.fn(), load: vi.fn(), provider: vi.fn(),
 }));
 vi.mock("@/server/auth/session", () => ({ getSessionContext: stubs.auth }));
 vi.mock("@/server/brainstorm/backlog", () => ({ privateWords: stubs.names }));
 vi.mock("@/server/ai/router", () => ({
-  callStructured: stubs.call, defaultRouterDeps: { loadRoute: stubs.load },
+  callStructured: stubs.call, defaultRouterDeps: { loadRoute: stubs.load, providers: { structured: { openai: stubs.provider } } },
 }));
 
 const origin = "https://demo.example";
-function request(from = origin, consent = true) {
+function request(from = origin, consent = true, accept = "application/json") {
   return POST(new Request(origin + "/api/parent/mia", {
-    method: "POST", headers: { origin: from, "content-type": "application/json" },
+    method: "POST", headers: { accept, origin: from, "content-type": "application/json" },
     body: JSON.stringify({ consent, question: "Як допомогти Олі?",
       memory: [{ question: "Де Оля?", answer: "Говоримо з Олею." }] }),
   }));
@@ -58,4 +58,19 @@ it("fails closed on privacy lookup error and does not retry budget rejection", a
   stubs.call.mockRejectedValueOnce(new Error("budget blocked"));
   expect((await request()).status).toBe(503);
   expect(stubs.call).toHaveBeenCalledTimes(1);
+});
+
+it("streams a single opening then the validated reply through the configured provider", async () => {
+  stubs.provider.mockImplementation(async ({ onDelta }) => {
+    onDelta('{"answerUk":"Привіт!",');
+    return { data: { answerUk: "Привіт!", moreUk: "Як день?" } };
+  });
+  stubs.call.mockImplementation(async (_role, _data, _ctx, deps) => ({
+    result: (await deps.providers.structured.openai({})).data,
+  }));
+  const response = await request(origin, true, "application/x-ndjson");
+  expect((await response.text()).trim().split("\n").map(line => JSON.parse(line))).toEqual([
+    { first: "Привіт!" }, { reply: "Привіт! Як день?" },
+  ]);
+  expect(stubs.provider).toHaveBeenCalledTimes(1);
 });

@@ -11,7 +11,7 @@ export function contextFor(words: string, rows: MemoryRow[], session: string) {
   const explicit = recall.test(words.trim());
   const term = words.match(/\sпро\s+(.+?)[.!?]*$/iu)?.[1];
   const keys = tokens(explicit ? term ?? "" : words);
-  const candidates = rows.filter(row => !skip.test(row.question) && !recall.test(row.question))
+  const candidates = rows.filter(row => !row.answer.startsWith("Не отримала відповідь.") && !skip.test(row.question) && !recall.test(row.question))
     .map(row => {
       const terms = tokens(row.question);
       return { row, score: [...keys].filter(t => terms.has(t)).length };

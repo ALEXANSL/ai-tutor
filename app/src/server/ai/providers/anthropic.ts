@@ -6,6 +6,7 @@ import { getServerSecret } from "../../env";
 import { AiNotConfiguredError, ProviderError, type PromptContent, type RouteParams, type Usage, type VisionDocument } from "../types";
 
 export interface StructuredRequest<S extends z.ZodType> {
+  onDelta?: (text: string) => void;
   model: string;
   system: string;
   prompt: PromptContent;
@@ -99,9 +100,10 @@ async function runStructured<S extends z.ZodType>(
   content: string | Anthropic.ContentBlockParam[],
   schema: S,
   params: RouteParams,
+  onDelta?: (text: string) => void,
 ): Promise<StructuredResult<z.infer<S>>> {
   try {
-    const response = await anthropic.messages
+    const stream = anthropic.messages
       .stream(
         {
           model,
@@ -114,8 +116,9 @@ async function runStructured<S extends z.ZodType>(
           },
         },
         { timeout: params.timeout_ms ?? 120_000 },
-      )
-      .finalMessage();
+      );
+    if (onDelta) stream.on("text", onDelta);
+    const response = await stream.finalMessage();
     const usage: Usage = {
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
@@ -167,7 +170,7 @@ export async function anthropicStructured<S extends z.ZodType>(
   req: StructuredRequest<S>,
   anthropic: Pick<Anthropic, "messages"> = client(),
 ): Promise<StructuredResult<z.infer<S>>> {
-  return runStructured(anthropic, req.model, req.system, toAnthropicContent(req.prompt), req.schema, req.params);
+  return runStructured(anthropic, req.model, req.system, toAnthropicContent(req.prompt), req.schema, req.params, req.onDelta);
 }
 
 /**

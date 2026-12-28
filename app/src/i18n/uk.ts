@@ -27,7 +27,7 @@ function safetyCategoryUk(category?: string): string {
 const SAFETY_MODE_UK: Record<string, string> = {
   lesson: "урок",
   tutor_chat: "чат теми",
-  friend_chat: "ШІ-друг",
+  friend_chat: "ШІ-друг", mia_voice: "Міа · голосова розмова",
   voice: "голосова розмова",
   tutor_name: "ім'я репетитора",
 };

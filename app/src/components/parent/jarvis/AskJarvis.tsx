@@ -1,4 +1,6 @@
 "use client";
+import { voicePlayback } from "@/lib/mia-playback";
+import { receiveVoice } from "@/lib/mia-stream";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
@@ -78,6 +80,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const request = useRef(0);
   const speech = useSpeech();
   const voice = useDictation(said => setText(t => joined(t, said)));
+  const [caption, setCaption] = useState("");
   const [hands, setHands] = useState(false);
   const [archiveError, setArchiveError] = useState(false);
   const writes = useRef(Promise.resolve());
@@ -93,6 +96,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const running = useRef(false);
   const router = useRouter();
   const stop = useCallback(() => {
+    setCaption("");
     pending.current?.abort();
     freeTalk.current = false;
     running.current = false;
@@ -107,8 +111,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     const hide = () => { if (document.hidden && running.current) stop(); };
     document.addEventListener("visibilitychange", hide);
     return () => {
-      pending.current?.abort();
       running.current = false;
+      pending.current?.abort();
       request.current++;
       document.removeEventListener("visibilitychange", hide);
     };
@@ -159,6 +163,13 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
+    const save = (answer: string) => {
+      const exchange = { chat: talk || recall, session: session.current, question: words, answer };
+      recent.current = [exchange, ...recent.current].slice(0, 25);
+      writes.current = writes.current.then(() => rememberVoice(exchange))
+        .catch(() => setArchiveError(true));
+    };
+    let remainder: string | undefined;
     if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
@@ -174,25 +185,37 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       setBusy(true);
       const controller = new AbortController();
       pending.current = controller;
-      const timeout = setTimeout(() => controller.abort(), 20000);
       const feedback = setTimeout(() => {
         if (running.current && id === request.current && !controller.signal.aborted) speech.say("Думаю…");
       }, 1800);
       try {
-        const response = await fetch("/api/parent/mia", {
-          method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-          body: JSON.stringify({ consent: true, question: words, memory: context.memory }),
+        const answer = await voicePlayback(controller.signal, async (network, emit) => {
+          const response = await fetch("/api/parent/mia", {
+            method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, signal: network,
+            body: JSON.stringify({ consent: true, question: words, memory: context.memory }),
+          });
+          return receiveVoice(response, emit);
+        }, async (first, started) => {
+          clearTimeout(feedback);
+          if (id !== request.current || controller.signal.aborted) return false;
+          started();
+          setCaption(first);
+          return new Promise<boolean>(resolve => {
+            controller.signal.addEventListener("abort", () => resolve(false), { once: true });
+            speech.say(first, resolve);
+          });
+        }, first => {
+          save(first);
+          if (running.current && !document.hidden) setTurn({ state: previous.state, reply: first });
         });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error();
-        next.reply = data.reply;
+        next.reply = answer.reply;
+        remainder = answer.rest;
       } catch {
         if (id !== request.current) return;
         next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
         clearTimeout(feedback);
-        clearTimeout(timeout);
+        if (id === request.current) setCaption("");
         if (pending.current === controller) pending.current = null;
       }
       if (id !== request.current) return;
@@ -219,10 +242,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       return;
     }
 
-    const exchange = { chat: talk || recall, session: session.current, question: words, answer: next.reply };
-    recent.current = [exchange, ...recent.current].slice(0, 25);
-    writes.current = writes.current.then(() => rememberVoice(exchange))
-      .catch(() => setArchiveError(true));
+    save(next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok) { stop(); return; }
@@ -237,7 +257,8 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
     };
     // Keep writes ordered without waiting on the archive to reopen the mic.
     if (next.speak === false) finish(true);
-    else speech.say(next.reply, finish);
+    else if (remainder === "") finish(true);
+    else speech.say(remainder ?? next.reply, finish);
   }
   function reset() {
     session.current = "";
@@ -274,10 +295,13 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
             setHands(true);
             listen({ ...turn, leaving: false });
           }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
-        {hands && !busy && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
+        {hands && speech.speaking && chatting && <button type="button" className="min-h-11 font-bold"
           onClick={() => {
             if (!running.current || !freeTalk.current || voice.listening) return;
             request.current++;
+            setCaption("");
+            pending.current?.abort();
+            setBusy(false);
             speech.stop();
             listen(turn);
           }}>Перервати й говорити</button>}
@@ -293,7 +317,7 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         <summary className="cursor-pointer py-2">Попередні репліки</summary>
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
-      <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Готую відповідь…" : turn.reply}</p>
+      <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{caption || (busy ? "Готую відповідь…" : turn.reply)}</p>
       {!hands && !busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
         <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Це тема для обговорення</button></>}
       {!hands && !busy && !voice.listening && turn.draft && <div className="mb-2">
