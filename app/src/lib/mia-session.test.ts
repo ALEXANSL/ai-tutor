@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { converse } from "./mia-dialogue";
-import { applyControl, confirmation, overview, replay, returnGreeting, socialTurn } from "./mia-session";
+import { applyControl, confirmation, offerDiscussion, overview, replay, returnGreeting, socialTurn } from "./mia-session";
 import { noteFrom } from "./voice-fields";
 
 const ask = (s: string) => converse({}, s, "Міа");
@@ -85,4 +85,17 @@ it("keeps a completed course after thanks without reviving a pending action", ()
   expect(after.command).toBeUndefined();
   expect(after.leaving).toBeUndefined();
   expect(confirmation(after, "перейти без збереження")).toBeUndefined();
+});
+
+it("asks aloud, with the price, before a voice phrase goes to the three AIs", () => {
+  const offer = offerDiscussion(ask("Подумай, як зробити канал цікавішим"), 0.75);
+  expect(offer.reply).toContain("75 центів");
+  expect(confirmation(offer, "Так.")?.discuss).toBe("Подумай, як зробити канал цікавішим");
+  expect(confirmation(offer, "Ні")).toMatchObject({ next: { state: {} } });
+  expect(confirmation(offer, "Ні")?.discuss).toBeUndefined();
+  expect(confirmation(offer, "Відкрий запит")?.review).toBe(true);
+  // Anything else is a new phrase, never a consent.
+  expect(confirmation(offer, "Так, але спершу розкажи про канал")).toBeUndefined();
+  expect(confirmation(confirmation(offer, "так")!.next, "так")).toBeUndefined();
+  expect(offerDiscussion(ask("Подумай про канал"), 1.25).reply).toContain("1 долара 25 центів");
 });

@@ -11,14 +11,16 @@ const exchange = z.strictObject({
 });
 export type Exchange = z.infer<typeof exchange>;
 
-export async function rememberVoice(input: Exchange) {
+/** `false`: the PIN mode on a child's device keeps no archive, the talk itself goes on. */
+export async function rememberVoice(input: Exchange): Promise<boolean> {
   const { familyId, ctx, via } = await requireParentAccess();
-  if (via !== "account") throw new Error("Лише для батьківського акаунта.");
+  if (via !== "account") return false;
   const turn = exchange.parse(input);
   const { error } = await forFamily(familyId).insert("jobs", {
     id: crypto.randomUUID(), status: "done", type, payload: { ...turn, owner: ctx.appUserId },
   });
   if (error) throw new Error("Не вдалося записати діалог.");
+  return true;
 }
 
 export async function readVoice(offset = 0) {

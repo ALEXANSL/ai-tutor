@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { AskJarvis } from "./AskJarvis";
 
 const create = vi.hoisted(() => vi.fn());
-vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: create }));
+vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: create, discussFromVoice: vi.fn() }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-dev", () => ({ orderDevAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), redirect: vi.fn() }));

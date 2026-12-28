@@ -9,7 +9,7 @@ import { readVoice, rememberVoice } from "@/app/actions/mia-archive";
 import { appendNote, noteFrom } from "@/lib/voice-fields";
 import { VoiceArchive } from "./VoiceArchive";
 import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
-import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
+import { createBrainstormAction, discussFromVoice, type CreateState } from "@/app/actions/brainstorm";
 import { makeNewsIssueNow } from "@/app/actions/youtube";
 import { parentButton } from "@/app/parent/ui";
 import { PendingButton } from "@/components/parent/PendingButton";
@@ -24,7 +24,7 @@ import { useJarvisName } from "./Name";
 import { commands, findCommand } from "@/lib/jarvis-controls";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
-import { applyControl, confirmation, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
+import { applyControl, confirmation, offerDiscussion, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
 import { readMiaDecisions } from "@/app/actions/mia-memory";
 import { decisionLabel, decisionMemoryTurn, decisionQuestion, lookupDecisionMemory } from "@/lib/mia-decision-memory";
@@ -38,6 +38,8 @@ import { readingPause, useDictation, useSpeech } from "./useVoice";
 import { ukrainian } from "@/components/homework/ListenButton";
 
 const money = (usd: number) => `$${usd.toFixed(2).replace(".", ",")}`;
+/** Upper estimate of one round of three AIs. */
+const ROUND_USD = 0.25;
 const idle: CreateState = { status: "idle" };
 
 /** Where the wish goes. The colours are those of the studios themselves (core-navigation.ts). */
@@ -106,6 +108,10 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const [chat, setChat] = useState(false);
   const freeTalk = useRef(false);
   const running = useRef(false);
+  /** The editor was opened from a voice talk: going back continues it. */
+  const resumeVoice = useRef(false);
+  const [storedRounds] = useStored("jarvis-rounds");
+  const rounds = storedRounds ? clampRounds(storedRounds) : DEFAULT_ROUNDS;
   const router = useRouter();
   const stop = useCallback(() => {
     cue.current?.cancel();
@@ -201,7 +207,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     const recall = spoken && context.explicit && !memoryQuestion;
     const note = !social && !talk && !recall && !memoryQuestion && !previous.state.waiting && noteFrom(words);
     const decision = spoken && !social && !talk && !recall && !memoryQuestion ? confirmation(previous, words) : undefined;
-    const { destination, review, control } = decision ?? {};
+    const { destination, review, control, discuss } = decision ?? {};
     let next: SessionTurn = social
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
       : talk || recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
@@ -213,10 +219,17 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     const save = (answer: string) => {
       const exchange = { chat: !!social || talk || recall, session: session.current, question: words, answer };
       recent.current = [exchange, ...recent.current].slice(0, 25);
-      writes.current = writes.current.then(() => rememberVoice(exchange))
+      writes.current = writes.current.then(() => rememberVoice(exchange)).then(kept => { if (!kept) setArchiveError(true); })
         .catch(() => setArchiveError(true));
     };
     let remainder: string | undefined;
+    if (discuss) {
+      setBusy(true);
+      const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Немає зв’язку. Запит не передано." }));
+      if (id !== request.current) return;
+      setBusy(false);
+      next.reply = sent.message;
+    }
     if (memoryQuestion) {
       setBusy(true);
       const lookup = waitFor("archive");
@@ -282,7 +295,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       if (reply) {
         delete next.draft;
         next.reply = reply;
-      }
+      } else if (!review) next = offerDiscussion(next, rounds * ROUND_USD);
     }
     if (next.read) {
       setBusy(true);
@@ -317,6 +330,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         router.push(destination);
       } else if (review) {
         stop();
+        resumeVoice.current = true;
         setEditing(true);
       } else listen(next);
     };
@@ -371,7 +385,10 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   }
 
   if (editing) return <div>
-    <button type="button" className={button} onClick={() => setEditing(false)}>← До розмови</button>
+    <button type="button" className={button} onClick={() => {
+      setEditing(false);
+      if (resumeVoice.current) { resumeVoice.current = false; startOrStopVoice(); }
+    }}>← До розмови</button>
     <Editor subjects={subjects} coders={coders} initial={turn.command ? discussion : turn.draft ?? text} talk={!!turn.command} course={turn.course} />
   </div>;
   return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
@@ -435,7 +452,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       {audioError && <p role="alert" className="mb-2 text-sm font-bold">Не вдалося відтворити голос. Перевір медіагучність і український голос на пристрої. Натисни «Голосова розмова», щоб повторити.</p>}
       {!canTalk && <p role="status" className="mb-2 text-sm">Браузер не підтримує розпізнавання мовлення. Можна написати повідомлення.</p>}
       {canTalk && !speech.available && <p role="status" className="mb-2 text-sm">На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Сказане надсилається само.</p>}
-      {archiveError && <p role="alert">Не всі репліки збережено. Архів доступний лише в батьківському акаунті.</p>}
+      {archiveError && <p role="alert">Ця розмова не зберігається повністю. Архів працює, коли ти входиш своїм Google-акаунтом, а не через PIN.</p>}
       {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !speech.available ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? startOrStopVoice : undefined} />}
@@ -532,7 +549,7 @@ function Editor({ subjects = [], coders, initial, course, talk }: Options & { ta
       {state.status === "error" && state.message && <p role="alert" className="mt-2 text-[13px] font-bold text-p-danger">{state.message}</p>}
       <div className="mt-3"><RoundsPicker value={rounds} onChange={n => setStored(String(n))} /></div>
       <p className="mt-2 text-[13px] text-p-muted">
-        Claude, ChatGPT і Gemini обговорять це й зупиняться, щойно дійдуть згоди або мине {roundsLabel(rounds)}: приблизно до {money(rounds * 0.25)}. Сторінку можна закрити.{" "}
+        Claude, ChatGPT і Gemini обговорять це й зупиняться, щойно дійдуть згоди або мине {roundsLabel(rounds)}: приблизно до {money(rounds * ROUND_USD)}. Сторінку можна закрити.{" "}
         <Link href="/parent/brainstorm?new=1#new" className="inline-flex min-h-11 items-center font-bold text-p-primary">З файлами або приватно →</Link>
       </p>
       </>}

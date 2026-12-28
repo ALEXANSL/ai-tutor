@@ -7,8 +7,8 @@ import { decisionQuestion, type DecisionMemoryResult } from "@/lib/mia-decision-
 
 /** Read only, using the existing family's shared memory. Never create a discussion or call a provider. */
 export async function readMiaDecisions(question: string): Promise<DecisionMemoryResult> {
-  const { familyId, via } = await requireParentAccess();
-  const query = via === "account" && typeof question === "string" ? decisionQuestion(question, "") : undefined;
+  const { familyId } = await requireParentAccess();
+  const query = typeof question === "string" ? decisionQuestion(question, "") : undefined;
   if (!query) return { status: "unavailable" };
   try {
     const found = await rememberFor(familyId, query);
