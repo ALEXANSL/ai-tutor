@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "codex/mia-one-tap-voice": false } },
   "framework": "nextjs",
   "regions": [
     "fra1"
