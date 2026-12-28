@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { converse, type Dialogue } from "./mia-dialogue";
+import { confirmation } from "./mia-session";
 
 function chat() {
   let state: Dialogue = {};
@@ -77,4 +78,46 @@ it("accepts spoken lesson counts and clarifies ranges", () => {
   ask("Пояснювати рух планет");
   expect(ask("10-12 уроків").reply).toContain("одне число");
   expect(ask("шість").state.brief?.count).toBe("6");
+});
+
+it("never says the same thing in a circle, whichever way the question is put", () => {
+  const seven = (words: string) => { const ask = chat(); return Array.from({ length: 7 }, () => ask(words)); };
+  for (const words of ["Дай аналітику каналів", "Дай голосом аналітику каналів"]) {
+    const turns = seven(words);
+    expect(turns.map(t => t.read?.focus), words).toEqual(["summary", "top", "traffic", undefined, undefined, undefined, undefined]);
+    expect(turns[3]!.command).toBeUndefined();
+    expect(turns[4]).toMatchObject({ command: { href: "/parent/youtube-growth" }, reply: expect.stringContaining("Відкрити?") });
+    expect(new Set(turns.slice(3, 6).map(t => t.reply)).size).toBe(3);
+    expect(turns[6]!.reply.length).toBeLessThan(70);
+  }
+  const exact = seven("Скільки переглядів на каналах?");
+  expect(exact.map(t => t.read?.focus)).toEqual(["summary", ...Array(6).fill(undefined)]);
+  expect(exact[1]!.reply).toContain("тиждень чи лише один канал");
+  expect(seven("Що у черзі на завантаження на YouTube?")[2]!.command).toMatchObject({ href: "/parent/youtube" });
+});
+
+it("leaves the circle with a new period, one channel or an explicit repeat", () => {
+  for (const [words, read] of [["за тиждень", { span: "7", focus: "summary" }], ["тільки дитячий", { scope: "kids", focus: "summary" }], ["повтори", { focus: "summary" }], ["озвуч", { focus: "summary" }]] as const) {
+    const ask = chat();
+    for (let i = 0; i < 4; i++) ask("Скільки переглядів на каналах?");
+    const turn = ask(words);
+    expect(turn.read, words).toMatchObject(read);
+    expect(turn.state.report?.stuck).toBeUndefined();
+  }
+  expect(chat()("Не про чергу, а про аналітику каналів").read).toMatchObject({ focus: "summary" });
+});
+
+it("tells where a section is, what it is for, and opens it, instead of reading its numbers", () => {
+  const growth = { command: { href: "/parent/youtube-growth" } };
+  for (const words of ["Де знайти аналітику каналів?", "Мія, де статистика каналів", "Марія де знайти статистику каналів", "Як мені подивитися статистику YouTube", "Що таке центр росту?"])
+    expect(chat()(words), words).toMatchObject({ ...growth, reply: expect.stringContaining("Тут перегляди, підписники") });
+  for (const words of ["Відкрий аналітику каналів", "Мія, відкрий статистику", "Перейди до статистики дитячого каналу"]) expect(chat()(words), words).toMatchObject(growth);
+  expect(chat()("Де мені знайти чергу завантажень?").command).toMatchObject({ href: "/parent/youtube" });
+  expect(chat()("Де знайти розклад?").command).toMatchObject({ href: "/parent/school" });
+  expect(chat()("Покажи статистику каналів").read).toMatchObject({ focus: "summary" });
+  for (const words of ["Де знайти статистику навчання?", "Відкрий аналітику каналів і опублікуй", "Не відкривай аналітику каналів", "Де взяти ідеї для каналу"]) expect(chat()(words).command, words).toBeUndefined();
+  expect(confirmation(chat()("Де знайти аналітику каналів?"), "Так")?.next).toMatchObject({ leaving: true, command: growth.command });
+  const ask = chat();
+  ask("Статистика дитячого каналу за тиждень"); ask("Де знайти аналітику каналів?");
+  expect(ask("які відео найкращі").read).toEqual({ scope: "kids", span: "7", focus: "top" });
 });
