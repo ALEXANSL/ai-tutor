@@ -20,6 +20,8 @@ export const VOICE_MONTH_USD = 5;
 /** The month's money for the live talk is spent. */
 export const VOICE_LIMIT_STATUS = 402;
 export class VoiceLimitError extends Error {}
+/** Switched off for everyone (`MIA_VOICE_AI=disabled`). */
+export class VoiceOffError extends VoiceLimitError {}
 
 async function* lines(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
@@ -57,6 +59,7 @@ export async function responsesBody(body: ReadableStream<Uint8Array>, delta: (te
 
 export async function receiveVoice(response: Response, play: (text: string) => void) {
   if (response.status === VOICE_LIMIT_STATUS) throw new VoiceLimitError("Voice limit");
+  if (response.status === 404) throw new VoiceOffError("Voice off");
   if (!response.ok) throw new Error("Voice unavailable");
   if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
     const { reply } = await response.json();

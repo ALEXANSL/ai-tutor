@@ -64,7 +64,7 @@ export async function discussFromVoice(text: string, rounds: number): Promise<{ 
     const found = await recallFor(familyId, question.data).catch(() => null);
     await createSession(familyId, question.data, rounds, found?.kind === "one" ? found.id : undefined, { materials: [], library: true, private: false });
     return { ok: true, message: "Передала. Результат з’явиться в обговореннях. Про що ще поговоримо?" };
-  } catch { return { ok: false, message: "Не вдалося передати запит. Спробуймо ще раз трохи згодом." }; }
+  } catch { return { ok: false, message: "Не вдалося передати запит." }; }
 }
 
 export async function runBrainstormRoundAction(sessionId: string): Promise<BrainstormResult> {

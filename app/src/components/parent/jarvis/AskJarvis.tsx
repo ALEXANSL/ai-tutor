@@ -1,6 +1,6 @@
 "use client";
 import { voicePlayback } from "@/lib/mia-playback";
-import { receiveVoice, VoiceLimitError } from "@/lib/mia-stream";
+import { receiveVoice, VoiceLimitError, VoiceOffError } from "@/lib/mia-stream";
 import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -231,10 +231,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     let remainder: string | undefined;
     if (discuss) {
       setBusy(true);
-      const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Немає зв’язку. Запит не передано." }));
+      const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Зв’язок обірвався, запит міг не дійти." }));
       if (id !== request.current) return;
       setBusy(false);
-      next.reply = sent.message;
+      // A failed hand-over keeps the request: another «так» sends it again.
+      next = sent.ok ? { ...next, reply: sent.message } : { ...previous, reply: sent.message + " Передати ще раз?" };
     }
     if (memoryQuestion) {
       setBusy(true);
@@ -291,7 +292,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         if (error instanceof VoiceLimitError) {
           limited.current = true;
           next = offerDiscussion(unanswered, rounds * ROUND_USD);
-          next.reply = "Ліміт живої розмови на цей місяць вичерпано. " + next.reply;
+          if (!(error instanceof VoiceOffError)) next.reply = "Ліміт живої розмови на цей місяць вичерпано. " + next.reply;
         } else next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
         feedback?.cancel();
@@ -300,7 +301,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       }
       if (id !== request.current) return;
       setBusy(false);
-    } else if (spoken && next.draft && !next.course) {
+    } else if (spoken && next.draft && !next.course && !discuss) {
       const reply = localReply(words);
       if (reply) {
         delete next.draft;
