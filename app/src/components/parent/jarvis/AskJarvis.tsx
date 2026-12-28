@@ -1,6 +1,6 @@
 "use client";
 import { voicePlayback } from "@/lib/mia-playback";
-import { receiveVoice } from "@/lib/mia-stream";
+import { receiveVoice, VoiceLimitError, VoiceOffError } from "@/lib/mia-stream";
 import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,9 +22,10 @@ import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-tas
 import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
 import { commands, findCommand } from "@/lib/jarvis-controls";
+import { VOICE_MONTH_USD } from "@/lib/mia-stream";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
-import { applyControl, confirmation, offerDiscussion, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
+import { applyControl, confirmation, needsModel, offerDiscussion, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
 import { readMiaDecisions } from "@/app/actions/mia-memory";
 import { decisionLabel, decisionMemoryTurn, decisionQuestion, lookupDecisionMemory } from "@/lib/mia-decision-memory";
@@ -105,7 +106,10 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const archiveReady = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const [chatting, setChatting] = useState(false);
-  const [chat, setChat] = useState(false);
+  const [quiet, setQuiet] = useStored("mia-live-talk");
+  const live = quiet !== "off";
+  // The month's money ran out: go on with the free replies until the page is opened again.
+  const limited = useRef(false);
   const freeTalk = useRef(false);
   const running = useRef(false);
   /** The editor was opened from a voice talk: going back continues it. */
@@ -188,7 +192,6 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     const social = intent === "stop" ? undefined : intent;
     if (social) setSmile(value => value + 1);
     const memoryQuestion = social ? undefined : decisionQuestion(words, name);
-    const talk = spoken && freeTalk.current && !social && !memoryQuestion;
     const waitFor = (kind: WaitKind) => {
       if (!spoken) return;
       cue.current?.cancel();
@@ -205,13 +208,16 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     };
     const context = contextFor(words, spoken ? [...recent.current, ...archive.current] : [], session.current);
     const recall = spoken && context.explicit && !memoryQuestion;
-    const note = !social && !talk && !recall && !memoryQuestion && !previous.state.waiting && noteFrom(words);
-    const decision = spoken && !social && !talk && !recall && !memoryQuestion ? confirmation(previous, words) : undefined;
+    const note = !social && !recall && !memoryQuestion && !previous.state.waiting && noteFrom(words);
+    const decision = spoken && !social && !recall && !memoryQuestion ? confirmation(previous, words) : undefined;
     const { destination, review, control, discuss } = decision ?? {};
     let next: SessionTurn = social
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
-      : talk || recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+      : recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
+    const talk = spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
+    const unanswered = next;
+    if (talk) next = { state: previous.state, reply: "" };
     if (control) applyControl(control, applyTheme);
     if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
@@ -225,10 +231,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     let remainder: string | undefined;
     if (discuss) {
       setBusy(true);
-      const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Немає зв’язку. Запит не передано." }));
+      const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Зв’язок обірвався, запит міг не дійти." }));
       if (id !== request.current) return;
       setBusy(false);
-      next.reply = sent.message;
+      // A failed hand-over keeps the request: another «так» sends it again.
+      next = sent.ok ? { ...next, reply: sent.message } : { ...previous, reply: sent.message + " Передати ще раз?" };
     }
     if (memoryQuestion) {
       setBusy(true);
@@ -279,10 +286,14 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         await feedback?.ready();
         next.reply = answer.reply;
         remainder = answer.rest;
-      } catch {
+      } catch (error) {
         await feedback?.ready();
         if (id !== request.current) return;
-        next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
+        if (error instanceof VoiceLimitError) {
+          limited.current = true;
+          next = offerDiscussion(unanswered, rounds * ROUND_USD);
+          if (!(error instanceof VoiceOffError)) next.reply = "Ліміт живої розмови на цей місяць вичерпано. " + next.reply;
+        } else next.reply = "Не отримала відповідь. Я слухаю, можемо продовжити.";
       } finally {
         feedback?.cancel();
         if (id === request.current) setCaption("");
@@ -290,7 +301,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       }
       if (id !== request.current) return;
       setBusy(false);
-    } else if (spoken && next.draft && !next.course) {
+    } else if (spoken && next.draft && !next.course && !discuss) {
       const reply = localReply(words);
       if (reply) {
         delete next.draft;
@@ -357,9 +368,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     if (!canTalk || busy || voice.listening || text.trim() || document.hidden) return;
     setAudioError(false);
     speech.stop();
-    setChatting(chat);
-    freeTalk.current = chat;
-    setChat(false);
+    setChatting(live);
+    freeTalk.current = live;
     preload();
     running.current = true;
     setHands(true);
@@ -421,8 +431,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
             speech.stop();
             listen(turn);
           }}>Перервати й говорити</button>}
-        {!hands && speech.available && voice.available && process.env.NEXT_PUBLIC_MIA_VOICE_AI === "enabled" &&
-          <label className="block py-2 text-sm"><input type="checkbox" checked={chat} onChange={e => setChat(e.target.checked)} /> Вільна розмова без команд · платний API. Дозволяю передати моделі репліку й до 5 фрагментів розмов на цей дзвінок.</label>}
+        {!hands && canTalk &&
+          <label className="block py-2 text-sm"><input type="checkbox" checked={live} onChange={e => setQuiet(e.target.checked ? "" : "off")} /> Жива розмова · до ${VOICE_MONTH_USD} на місяць</label>}
         {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
           onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Читати текстові відповіді ✓" : "Озвучувати текстові відповіді"}</button>}
         {!hands && speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
@@ -459,7 +469,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       {!hands && canTalk && !busy && !voice.listening && (text.trim()
         ? <p className="text-sm">Щоб почати розмову, надішли або очисть чернетку.</p>
         : <button type="button" className="min-h-11 text-sm underline" onClick={voice.toggle}>Надиктувати чернетку</button>)}
-      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
+      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. Для живої відповіді моделі передаються репліка й до 5 уривків розмов без імен. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;

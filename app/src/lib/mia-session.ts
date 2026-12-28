@@ -54,6 +54,13 @@ export function confirmation(previous: SessionTurn, words: string): Decision | u
   if (previous.course && previous.draft) return { review: true, next: { ...previous, reply: "Відкриваю заповнене завдання." } };
 }
 
+const team = /обговоріть|обговори (?:це |цю |ці )?.*(?:втрьох|команд|трьо)|мозков\p{L}* штурм|(?:передай|запитай|спитай|доручи|постав)\p{L}* .*(?:команді|команду|трьо[мх]|ші(?!\p{L}))/iu;
+
+/** Only a phrase that no local rule understood goes to the model. Commands, courses, reports and requests to the three AIs stay local. */
+export function needsModel(turn: SessionTurn) {
+  return Boolean(turn.draft) && !turn.course && !turn.command && !turn.read && !turn.state.waiting && !team.test(turn.draft!);
+}
+
 /** In a voice talk nothing opens by itself: the price is said aloud and «так» is enough. */
 export function offerDiscussion(turn: SessionTurn, usd: number): SessionTurn {
   if (!turn.draft || turn.course) return turn;

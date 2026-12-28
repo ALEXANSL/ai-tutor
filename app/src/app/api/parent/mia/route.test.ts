@@ -2,10 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
 
 const stubs = vi.hoisted(() => ({
-  auth: vi.fn(), names: vi.fn(), call: vi.fn(), load: vi.fn(), provider: vi.fn(),
+  auth: vi.fn(), names: vi.fn(), call: vi.fn(), load: vi.fn(), provider: vi.fn(), limit: vi.fn(),
+  Blocked: class extends Error {},
 }));
 vi.mock("@/server/auth/session", () => ({ getSessionContext: stubs.auth }));
 vi.mock("@/server/brainstorm/backlog", () => ({ privateWords: stubs.names }));
+vi.mock("@/server/jarvis/voice-limit", () => ({ voiceLimitReached: stubs.limit }));
+vi.mock("@/server/ai/types", () => ({ BudgetBlockedError: stubs.Blocked }));
 vi.mock("@/server/ai/router", () => ({
   callStructured: stubs.call, defaultRouterDeps: { loadRoute: stubs.load, providers: { structured: { openai: stubs.provider } } },
 }));
@@ -20,20 +23,21 @@ function request(from = origin, consent = true, accept = "application/json") {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv("MIA_VOICE_AI", "enabled");
+  vi.stubEnv("MIA_VOICE_AI", "");
+  stubs.limit.mockResolvedValue(false);
   stubs.auth.mockResolvedValue({ kind: "user", role: "parent", familyId: "demo" });
   stubs.names.mockResolvedValue(["Оля"]);
   stubs.call.mockResolvedValue({ result: { answerUk: "Почнімо." } });
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-it("requires the feature, same origin, explicit consent and a parent account", async () => {
-  vi.stubEnv("MIA_VOICE_AI", "");
+it("requires the feature, same origin, explicit consent and a parent", async () => {
+  vi.stubEnv("MIA_VOICE_AI", "disabled");
   expect((await request()).status).toBe(404);
-  vi.stubEnv("MIA_VOICE_AI", "enabled");
+  vi.stubEnv("MIA_VOICE_AI", "");
   expect((await request("https://other.example")).status).toBe(403);
   expect((await request(origin, false)).status).toBe(400);
-  for (const parentMode of ["inactive", "active"]) {
+  for (const parentMode of ["none", "expired"]) {
     stubs.auth.mockResolvedValue({ kind: "user", role: "child", parentMode });
     expect((await request()).status).toBe(403);
   }
@@ -49,7 +53,9 @@ it("redacts the new question and both sides of memory, with separate accounting"
   expect(JSON.parse(data.prompt)).toEqual({ question: "Як допомогти дитина?",
     memory: [{ question: "Де дитина?", answer: "Говоримо з дитина." }] });
   stubs.load.mockResolvedValueOnce(null).mockResolvedValueOnce({ role: "friend_chat", params: { web_search: { max_calls: 1 }, budget_policy: "defer" } });
-  expect(await deps.loadRoute("demo", role)).toEqual({ role, params: { budget_policy: "defer" } });
+  expect(await deps.loadRoute("demo", role)).toEqual({ role, params: { budget_policy: "defer" },
+    primary_provider: "openai", primary_model: "gpt-5.4", fallback_provider: "anthropic", fallback_model: "claude-sonnet-5",
+    economy_provider: "openai", economy_model: "gpt-5.4-mini" });
 });
 it("fails closed on privacy lookup error and does not retry budget rejection", async () => {
   stubs.names.mockRejectedValueOnce(new Error("missing profile"));
@@ -73,4 +79,17 @@ it("streams a single opening then the validated reply through the configured pro
     { first: "Привіт!" }, { reply: "Привіт! Як день?" },
   ]);
   expect(stubs.provider).toHaveBeenCalledTimes(1);
+});
+
+it("answers the parent in PIN mode on the shared device", async () => {
+  stubs.auth.mockResolvedValue({ kind: "user", role: "child", parentMode: "active", familyId: "demo" });
+  expect((await request()).status).toBe(200);
+});
+it("calls no model once the month's money is spent, and tells a budget stop from a failure", async () => {
+  stubs.limit.mockResolvedValueOnce(true);
+  expect((await request()).status).toBe(402);
+  expect(stubs.call).not.toHaveBeenCalled();
+  stubs.call.mockRejectedValue(new stubs.Blocked("budget"));
+  expect((await request()).status).toBe(402);
+  expect(JSON.parse(await (await request(origin, true, "application/x-ndjson")).text())).toEqual({ limit: true });
 });

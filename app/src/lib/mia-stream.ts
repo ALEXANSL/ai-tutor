@@ -15,6 +15,14 @@ export function openingPhrase(emit: (text: string) => void) {
   };
 }
 
+/** Alex, 2026-12-28: a live talk for up to $5 a month. */
+export const VOICE_MONTH_USD = 5;
+/** The month's money for the live talk is spent. */
+export const VOICE_LIMIT_STATUS = 402;
+export class VoiceLimitError extends Error {}
+/** Switched off for everyone (`MIA_VOICE_AI=disabled`). */
+export class VoiceOffError extends VoiceLimitError {}
+
 async function* lines(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -50,6 +58,8 @@ export async function responsesBody(body: ReadableStream<Uint8Array>, delta: (te
 }
 
 export async function receiveVoice(response: Response, play: (text: string) => void) {
+  if (response.status === VOICE_LIMIT_STATUS) throw new VoiceLimitError("Voice limit");
+  if (response.status === 404) throw new VoiceOffError("Voice off");
   if (!response.ok) throw new Error("Voice unavailable");
   if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
     const { reply } = await response.json();
@@ -61,6 +71,7 @@ export async function receiveVoice(response: Response, play: (text: string) => v
   for await (const line of lines(response.body)) {
     if (!line.trim()) continue;
     const event = JSON.parse(line);
+    if (event.limit) throw new VoiceLimitError("AI budget");
     if (event.error) break;
     if (typeof event.first === "string" && event.first && !first) {
       first = event.first;
