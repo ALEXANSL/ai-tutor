@@ -8,6 +8,7 @@ const questions = {
   style: "Як подати матеріал? Наприклад, через історії чи практичні завдання?",
 };
 type Field = keyof typeof questions;
+export function courseQuestion(field: Field) { return questions[field]; }
 type Brief = Partial<Record<Field, string>>;
 type Scope = "kids" | "adult" | "both";
 export type Dialogue = { brief?: Brief; waiting?: Field; report?: Scope };

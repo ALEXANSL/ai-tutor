@@ -12,8 +12,8 @@ const rest = (): Mouth => "rest";
 const noop = () => () => {};
 
 /** The base portrait stays visible if the local expression sheet is unavailable. */
-export function JarvisAvatar({ mood, className = "size-12", motion, greet }: {
-  mood: JarvisMood; className?: string; greet?: boolean; motion?: SpeechMotion;
+export function JarvisAvatar({ mood, className = "size-12", motion, greet, smile }: {
+  mood: JarvisMood; className?: string; greet?: boolean; smile?: number; motion?: SpeechMotion;
 }) {
   const mouth = useSyncExternalStore(motion?.subscribe ?? noop, motion?.read ?? rest, rest);
   return (
@@ -21,6 +21,7 @@ export function JarvisAvatar({ mood, className = "size-12", motion, greet }: {
       className={`ava-portrait flex-none ${className}`}>
       {greet && <span className="ava-greeting" />}
       <span className="ava-reaction" />
+      {!!smile && <span key={smile} className="ava-smile" />}
       <span className="ava-signal" />
     </span>
   );
