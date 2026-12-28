@@ -81,7 +81,7 @@ export function channelTurn(input: string, last?: ChannelTalk): ChannelTurn | un
     const next = CLARIFY_ORDER.find(focus => !last.told.includes(focus));
     if (!next) return { clarify: true };
     ask.focus = next;
-    intro += "Додам те, чого ще не казала. ";
+    if (last.told.length) intro += "Додам те, чого ще не казала. ";
   }
   const told = same ? [...new Set([...last.told, ask.focus])] : [ask.focus];
   return { ask, talk: { ...ask, told }, intro };

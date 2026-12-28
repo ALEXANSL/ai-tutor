@@ -310,11 +310,17 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         next.reply = reply;
       } else if (!review) next = offerDiscussion(next, rounds * ROUND_USD);
     }
+    let told = false;
     if (next.read) {
       setBusy(true);
       const checking = next.speak === false ? undefined : waitFor("report");
-      try { next.reply += await channelReport(next.read) + (next.state.report ? channelHint(next.state.report) : ""); }
-      catch { next.reply += "Не вдалося прочитати дані каналів. Спробуй ще раз за хвилину."; }
+      const report = await channelReport(next.read)
+        .catch(() => ({ text: "Не вдалося прочитати дані каналів. Спробуй ще раз за хвилину.", told: false }));
+      const channel = next.state.report;
+      told = report.told;
+      if (told) next.reply += report.text + (channel ? channelHint(channel) : "");
+      // Nothing was said about the channels yet: no promise of more, and the next question tries again.
+      else next = { ...next, reply: report.text, state: channel ? { report: { ...channel, told: [] } } : {} };
       await checking?.ready();
       if (id !== request.current) return;
       setBusy(false);
@@ -333,7 +339,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
 
     // Shared-memory excerpts are read live; never copy them to the voice archive/model context.
     // Google's numbers are not stored either.
-    if (!memoryQuestion) save(next.read ? archivedReport(next.read) : next.reply);
+    if (!memoryQuestion) save(next.read && told ? archivedReport(next.read) : next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok) { audioFailed(); return; }

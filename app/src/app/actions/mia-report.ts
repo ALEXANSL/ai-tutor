@@ -17,25 +17,28 @@ const askSchema = z.strictObject({
   scope: z.enum(["kids", "adult", "both"]), span: z.enum(["7", "28", "90"]), focus: z.enum(["summary", "top", "traffic", "uploads"]),
 });
 
-/** Said by the application itself: no model sees Google's numbers and nothing here is stored. */
-export async function channelReport(input: ChannelAsk): Promise<string> {
+/** `told` is false when no channel could be read, so nothing counts as already said. Said by the application itself: no model sees Google's numbers. */
+export async function channelReport(input: ChannelAsk): Promise<{ text: string; told: boolean }> {
   const { familyId } = await requireParentAccess();
   const { scope, span, focus } = askSchema.parse(input);
   const kinds: YouTubeChannelKind[] = scope === "both" ? ["kids", "adult"] : [scope];
-  if (focus === "uploads") return uploads(familyId, kinds);
+  if (focus === "uploads") return { text: await uploads(familyId, kinds), told: true };
   const now = new Date(), choice = choosePeriod({ span, from: "", to: "" }, lastFinishedDay(now));
-  if (!choice.ok) return choice.why;
+  if (!choice.ok) return { text: choice.why, told: false };
   const latest = parseLatest(new URLSearchParams({ latest: "1" }), choice.period, now);
+  let told = false;
   const lines = await Promise.all(kinds.map(async kind => {
     try {
-      return describeChannel((await readOverview(familyId, kind, choice.period, fetch, latest)).data, focus, now);
+      const { data } = await readOverview(familyId, kind, choice.period, fetch, latest);
+      told = true;
+      return describeChannel(data, focus, now);
     } catch (error) {
       const code = error instanceof GrowthAuthError ? error.code : "source_unavailable";
       console.error("mia channel report", { kind, code });
       return (kind === "kids" ? "Дитячий канал: " : "Канал дорослих курсів: ") + growthError(code, randomUUID()).message;
     }
   }));
-  return lines.join("\n");
+  return { text: lines.join("\n"), told };
 }
 
 async function uploads(familyId: string, kinds: YouTubeChannelKind[]) {

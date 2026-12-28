@@ -52,7 +52,9 @@ it("keeps navigation local until the parent explicitly opts into discussion", as
 
 it("answers with the channel statistics and gives the next part when asked again", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.mocked(channelReport).mockReset().mockResolvedValueOnce("Дитячий канал: 120 переглядів.").mockResolvedValueOnce("Найбільше дивилися: «Дроби».");
+  vi.mocked(channelReport).mockReset()
+    .mockResolvedValueOnce({ text: "Google не відповів.", told: false })
+    .mockResolvedValueOnce({ text: "Дитячий канал: 120 переглядів.", told: true }).mockResolvedValueOnce({ text: "Найбільше дивилися: «Дроби».", told: true });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -68,10 +70,13 @@ it("answers with the channel statistics and gives the next part when asked again
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     };
     await ask("Звіт про канали та статистику");
+    expect(host.textContent).toContain("Google не відповів.");
+    expect(host.textContent).not.toContain("Можу ще розповісти");
+    await ask("Звіт про канали та статистику");
     expect(host.textContent).toContain("120 переглядів");
     await ask("Звіт про канали та статистику");
     expect(host.textContent).toContain("«Дроби»");
-    expect(vi.mocked(channelReport).mock.calls.map(([ask]) => ask.focus)).toEqual(["summary", "top"]);
+    expect(vi.mocked(channelReport).mock.calls.map(([ask]) => ask.focus)).toEqual(["summary", "summary", "top"]);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

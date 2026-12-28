@@ -23,7 +23,7 @@ it("summarizes only the signed-in family without leaking settings", async () => 
   guard.mockResolvedValue({ familyId: "demo" });
   settings.mockResolvedValueOnce({ auto: true, token: "secret", uploads: ["2026-10-01T23:40Z"] })
     .mockResolvedValueOnce({ channelId: "adult", courses: { id: { queue: ["a", "b"] } } });
-  const result = await channelReport(queue);
+  const { text: result } = await channelReport(queue);
   expect(settings.mock.calls).toEqual([["demo", "kids"], ["demo", "adult"]]);
   expect(result).toContain("01.10.2026");
   expect(result).toContain("курсу: 2");
@@ -33,7 +33,7 @@ it("summarizes only the signed-in family without leaking settings", async () => 
 it("does not claim an empty queue when data is missing or mismatched", async () => {
   guard.mockResolvedValue({ familyId: "demo" });
   settings.mockRejectedValueOnce(new Error("private")).mockResolvedValueOnce({ channelId: "other" });
-  const result = await channelReport(queue);
+  const { text: result } = await channelReport(queue);
   expect(result).not.toContain("private");
   expect(result).not.toContain("курсу: 0");
   expect(result).toContain("немає підтверджених даних");
@@ -47,11 +47,18 @@ it("asks Google's statistics for each channel, and one failure does not hide the
     return { data: overview() };
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const result = await channelReport({ scope: "both", span: "7", focus: "summary" });
+  const { text: result } = await channelReport({ scope: "both", span: "7", focus: "summary" });
   expect(growth.read.mock.calls.map(call => call.slice(0, 2))).toEqual([["demo", "kids"], ["demo", "adult"]]);
   expect(result).toContain("120 переглядів");
   expect(result).toContain("Google просить підключити аналітику ще раз");
   expect(settings).not.toHaveBeenCalled();
+});
+
+it("tells when no channel could be read", async () => {
+  guard.mockResolvedValue({ familyId: "demo" });
+  growth.read.mockRejectedValue(new Error("down"));
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect(await channelReport({ scope: "kids", span: "7", focus: "top" })).toMatchObject({ told: false, text: expect.stringContaining("Дитячий канал") });
 });
 
 it("refuses a malformed request", async () => {
