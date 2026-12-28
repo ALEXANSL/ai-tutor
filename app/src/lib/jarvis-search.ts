@@ -56,14 +56,14 @@ function eachLine(text: string, options: readonly Start[], hit: (from: number, t
 const formsOf = (w: string) => { const name = NAMES.find(n => n.some(x => w.startsWith(x))); return name ? [...new Set([w, ...name])] : [w]; };
 
 /** The words that name the subject; a question made only of small words is searched as it is. */
-const isSubject = (w: string) => !SMALL.has(w) && (!REQUEST.test(w) || formsOf(w).length > 1);
+export const isSearchSubject = (w: string) => !SMALL.has(w) && (!REQUEST.test(w) || formsOf(w).length > 1);
 function subject(q: string) {
   const all = [...new Set(wordsOf(flat(q)))];
-  const named = all.filter(isSubject);
+  const named = all.filter(isSearchSubject);
   return named.length ? named : all;
 }
 /** «Що ми обговорювали» names nothing; «про голос» does. */
-const namesSubject = (q: string) => wordsOf(flat(q)).some(isSubject);
+const namesSubject = (q: string) => wordsOf(flat(q)).some(isSearchSubject);
 
 /** At most one letter added, lost, changed or swapped with its neighbour. */
 export function oneSlip(a: string, b: string) {
