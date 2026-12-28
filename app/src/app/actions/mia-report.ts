@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { describeChannel } from "@/lib/mia-channel-words";
+import { describeChannel, hasPart } from "@/lib/mia-channel-words";
 import type { ChannelAsk } from "@/lib/mia-channels";
 import { growthError, lastFinishedDay } from "@/lib/youtube-growth/contracts";
 import { choosePeriod } from "@/lib/youtube-growth/view";
@@ -30,7 +30,7 @@ export async function channelReport(input: ChannelAsk): Promise<{ text: string; 
   const lines = await Promise.all(kinds.map(async kind => {
     try {
       const { data } = await readOverview(familyId, kind, choice.period, fetch, latest);
-      told = true;
+      told ||= hasPart(data, focus);
       return describeChannel(data, focus, now);
     } catch (error) {
       const code = error instanceof GrowthAuthError ? error.code : "source_unavailable";

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { channelReport } from "./mia-report";
+import { growthError } from "@/lib/youtube-growth/contracts";
 import { overview } from "@/lib/mia-channel-words.fixture";
 import { GrowthAuthError } from "@/server/youtube-growth/auth/google";
 
@@ -59,6 +60,13 @@ it("tells when no channel could be read", async () => {
   growth.read.mockRejectedValue(new Error("down"));
   vi.spyOn(console, "error").mockImplementation(() => {});
   expect(await channelReport({ scope: "kids", span: "7", focus: "top" })).toMatchObject({ told: false, text: expect.stringContaining("Дитячий канал") });
+});
+
+it("does not count a failed part as told", async () => {
+  guard.mockResolvedValue({ familyId: "demo" });
+  growth.read.mockResolvedValue({ data: overview({ summary: { state: "failed", error: growthError("source_unavailable", "00000000-0000-4000-8000-000000000000") } }) });
+  expect((await channelReport({ scope: "kids", span: "7", focus: "summary" })).told).toBe(false);
+  expect((await channelReport({ scope: "kids", span: "7", focus: "top" })).told).toBe(true);
 });
 
 it("refuses a malformed request", async () => {

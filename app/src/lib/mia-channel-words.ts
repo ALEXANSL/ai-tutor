@@ -28,8 +28,15 @@ function watched(minutes: number) {
   return minutes < 60 ? count(Math.round(minutes), "хвилина", "хвилини", "хвилин") : count(Math.round(minutes / 60), "година", "години", "годин");
 }
 
+type Part = Exclude<ChannelFocus, "uploads">;
+const sectionOf = ({ sections }: Overview, focus: Part) => focus === "summary" ? sections.summary : focus === "top" ? sections.videos : sections.traffic;
+/** False when Google failed on the very part that was asked for. */
+export const hasPart = (data: Overview, focus: Part) => sectionOf(data, focus).state === "ok";
+const PARTIAL = " Дані за період ще неповні.";
+const partialNote = (rows: (Report["rows"][number] | undefined)[]) => rows.some(row => row?.cells.some(cell => cell.quality === "partial")) ? PARTIAL : "";
+
 /** One channel in words. Only numbers Google gave are said: a gap is named as a gap, never as a zero. */
-export function describeChannel(data: Overview, focus: Exclude<ChannelFocus, "uploads">, now: Date): string {
+export function describeChannel(data: Overview, focus: Part, now: Date): string {
   const { period, sections } = data, head = `${NAME[data.kind]}, з ${day(period.from)} до ${day(period.to)}. `;
   if (sections.days.state === "ok" && !sections.days.report.coverage) return head + "Google ще не віддав даних за ці дні.";
   if (focus === "summary") {
@@ -47,10 +54,9 @@ export function describeChannel(data: Overview, focus: Exclude<ChannelFocus, "up
       gained === null ? "Кількості нових підписників Google не віддав" : gained === 0 ? "Нових підписників немає" + was("subscribersGained")
         : "Нових підписників — " + NUMBER.format(gained) + was("subscribersGained"),
     ];
-    const partial = row?.cells.some(cell => cell.quality === "partial") ? " Дані за період ще неповні." : "";
-    return head + parts.join(". ") + "." + partial;
+    return head + parts.join(". ") + "." + partialNote([row]);
   }
-  const section = focus === "top" ? sections.videos : sections.traffic;
+  const section = sectionOf(data, focus);
   if (section.state === "failed") return head + section.error.message;
   const { report } = section;
   if (focus === "top") {
@@ -58,10 +64,10 @@ export function describeChannel(data: Overview, focus: Exclude<ChannelFocus, "up
     const rows = (report.profile === "video" ? report.rows : [])
       .map(row => ({ title: titles.get(row.videoId), n: value(report, row, "views") }))
       .filter((row): row is { title: string; n: number } => !!row.title && !!row.n).slice(0, 3);
-    return head + (rows.length ? "Найбільше дивилися: " + rows.map(row => `«${row.title}» — ${views(row.n)}`).join("; ") + "." : "Google не назвав відео з переглядами за ці дні.");
+    return head + (rows.length ? "Найбільше дивилися: " + rows.map(row => `«${row.title}» — ${views(row.n)}`).join("; ") + "." + partialNote(report.rows) : "Google не назвав відео з переглядами за ці дні.");
   }
   const rows = (report.profile === "traffic" ? report.rows : [])
     .map(row => ({ name: SOURCE[row.trafficSource] ?? "інші джерела", n: value(report, row, "views") }))
     .filter((row): row is { name: string; n: number } => !!row.n).slice(0, 3);
-  return head + (rows.length ? "Глядачі приходять звідси: " + rows.map(row => `${row.name} — ${views(row.n)}`).join("; ") + "." : "Google не назвав джерел за ці дні.");
+  return head + (rows.length ? "Глядачі приходять звідси: " + rows.map(row => `${row.name} — ${views(row.n)}`).join("; ") + "." + partialNote(report.rows) : "Google не назвав джерел за ці дні.");
 }

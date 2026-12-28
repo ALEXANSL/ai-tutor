@@ -93,6 +93,16 @@ it("says only the numbers Google gave", () => {
   expect(describeChannel(gap, "summary", now)).toContain("ще не віддав даних");
 });
 
+it("marks unfinished numbers in every part", () => {
+  const now = new Date("2026-12-28T10:00:00Z"), data = overview();
+  for (const key of ["summary", "videos", "traffic"] as const) {
+    const section = data.sections[key];
+    if (section.state === "ok") section.report.rows[0]!.cells[0] = { value: 40, quality: "partial" };
+  }
+  for (const focus of ["summary", "top", "traffic"] as const) expect(describeChannel(data, focus, now)).toContain("Дані за період ще неповні.");
+  expect(describeChannel(overview(), "top", now)).not.toContain("неповні");
+});
+
 it("keeps Google's numbers out of the archive and offers the other parts once", () => {
   expect(archivedReport({ scope: "both", span: "28", focus: "summary" })).not.toMatch(/перегляд/u);
   const last: ChannelTalk = { scope: "both", span: "28", focus: "summary", told: ["summary"] };
