@@ -9,6 +9,9 @@ vi.mock("@/server/auth/guards", () => ({ requireParentAccess: guard }));
 vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
 vi.mock("@/app/actions/jarvis-dev", () => ({ orderDevAction: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), redirect: vi.fn() }));
+vi.mock("@/app/actions/mia-archive", () => ({ readVoice: vi.fn(), rememberVoice: vi.fn() }));
+vi.mock("@/app/actions/mia-report", () => ({ channelReport: vi.fn() }));
 vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
 
 it("guards the old URL before redirecting", async () => {
@@ -81,3 +84,4 @@ it("puts the studios on one board and never reads a failure as calm", () => {
   expect(html).toContain("Потрібна твоя дія: 1");
   expect(html).toContain("Створено, ще не запущено");
 });
+

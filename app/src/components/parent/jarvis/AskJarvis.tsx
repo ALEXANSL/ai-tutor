@@ -1,6 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState, startTransition } from "react";
+import { useRouter } from "next/navigation";
+import { rememberVoice } from "@/app/actions/mia-archive";
+import { appendNote, noteFrom } from "@/lib/voice-fields";
+import { VoiceArchive } from "./VoiceArchive";
+import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
 import { makeNewsIssueNow } from "@/app/actions/youtube";
 import { parentButton } from "@/app/parent/ui";
@@ -15,7 +19,8 @@ import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
 import { commands, findCommand } from "@/lib/jarvis-controls";
 import { applyTheme } from "@/components/ThemeToggle";
-import { converse, type Turn } from "@/lib/mia-dialogue";
+import { converse } from "@/lib/mia-dialogue";
+import { applyControl, confirmation, replay, type SessionTurn } from "@/lib/mia-session";
 import { channelReport } from "@/app/actions/mia-report";
 import { JarvisAvatar } from "./JarvisFace";
 import { RoundsPicker } from "./RoundsPicker";
@@ -44,9 +49,7 @@ function CommandPreview({ command, close }: { command: (typeof commands)[number]
   function apply() {
     if ("href" in command) return;
     close();
-    const action = command.action;
-    if (action === "dark" || action === "light") applyTheme(action);
-    else window.scrollTo({ top: action === "top" ? 0 : document.documentElement.scrollHeight });
+    applyControl(command, applyTheme);
   }
 
   return ("href" in command ? (
@@ -65,7 +68,7 @@ type Options = { subjects?: readonly Subject[]; coders?: Record<DevAgent, boolea
 export function AskJarvis({ subjects, coders, status, close }: Options) {
   const name = useJarvisName();
   const [text, setText] = useState("");
-  const [turn, setTurn] = useState<Turn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
+  const [turn, setTurn] = useState<SessionTurn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
   const [discussion, setDiscussion] = useState("");
   const [editing, setEditing] = useState(false);
@@ -74,30 +77,100 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
   const request = useRef(0);
   const speech = useSpeech();
   const voice = useDictation(said => setText(t => joined(t, said)));
-  useEffect(() => () => { request.current++; }, []);
-  async function send() {
-    if (!text.trim() || busy || voice.listening) return;
+  const [hands, setHands] = useState(false);
+  const [archiveError, setArchiveError] = useState(false);
+  const writes = useRef(Promise.resolve());
+  const session = useRef("");
+  const running = useRef(false);
+  const router = useRouter();
+  const stop = useCallback(() => {
+    running.current = false;
+    request.current++;
+    setHands(false);
+    setBusy(false);
+    voice.cancel();
+    speech.stop();
+  }, [voice.cancel, speech.stop]);
+  useEffect(() => {
+    const hide = () => { if (document.hidden && running.current) stop(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      running.current = false;
+      request.current++;
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [stop]);
+
+  function listen(previous: SessionTurn, retry = true) {
+    if (!running.current || document.hidden) { stop(); return; }
+    voice.listen((words, silent) => {
+      if (!running.current) return;
+      if (silent && retry) {
+        const id = request.current;
+        speech.say("Я тут, слухаю.", ok => {
+          if (running.current && id === request.current) {
+            if (ok) listen(previous, false);
+            else stop();
+          }
+        });
+        return;
+      }
+      if (!words || /^(?:стоп|вимкни голосовий режим|закінчимо)[.!?]?$/iu.test(words)) { stop(); return; }
+      void send(words, previous, true);
+    });
+  }
+
+  async function send(words = text, previous = turn, spoken = false) {
+    if (!words.trim() || (!spoken && (busy || voice.listening || running.current))) return;
     speech.stop();
     const id = ++request.current;
-    const next = converse(turn.state, text, name);
-    setHistory(prev => [...prev, turn.reply, text.trim()].slice(-12));
+    const note = !previous.state.waiting && noteFrom(words);
+    const decision = spoken ? confirmation(previous, words) : undefined;
+    const { destination, review, control } = decision ?? {};
+    const next: SessionTurn = decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
+      : converse(previous.state, words, name));
+    if (control) applyControl(control, applyTheme);
+    if (spoken && !review && next.course) next.reply += " Відкрити заповнене завдання?";
+    setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
     setText("");
     if (next.read) {
       setBusy(true);
-      try {
-        next.reply += await channelReport(next.read);
-      } catch {
-        next.reply += "Не вдалося прочитати дані каналів. Спробуй ще раз.";
-      }
+      try { next.reply += await channelReport(next.read); }
+      catch { next.reply += "Не вдалося прочитати дані каналів."; }
       if (id !== request.current) return;
       setBusy(false);
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    setDiscussion(text);
+    setDiscussion(words);
     setTurn(next);
-    if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
+    if (!spoken) {
+      if (speech.available && (next.speak ?? aloud)) speech.say(next.reply);
+      return;
+    }
+    if (!session.current) session.current = crypto.randomUUID();
+    const exchange = { session: session.current, question: words, answer: next.reply };
+    writes.current = writes.current.then(() => rememberVoice(exchange))
+      .catch(() => setArchiveError(true));
+    const finish = (ok: boolean) => {
+      if (id !== request.current || !running.current) return;
+      if (!ok) { stop(); return; }
+      if (destination) {
+        stop();
+        close?.();
+        router.push(destination);
+      } else if (review) {
+        stop();
+        setEditing(true);
+      } else listen(next);
+    };
+    // Keep writes ordered without waiting on the archive to reopen the mic.
+    if (next.speak === false) finish(true);
+    else speech.say(next.reply, finish);
   }
   function reset() {
+    session.current = "";
+    setArchiveError(false);
+    if (running.current) stop();
     request.current++;
     speech.stop();
     setBusy(false);
@@ -116,9 +189,17 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
       <div className="min-w-0">
         {!close && <Link href="/parent/settings#assistant-name" className="wrap-anywhere font-bold underline">{name}</Link>}
         {status && <p className="text-sm text-[#b9c8ee]">{status}</p>}
-        {speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
+        {speech.available && voice.available && <button type="button" aria-pressed={hands}
+          className="block min-h-11 font-bold" disabled={!hands && (busy || voice.listening || !!text.trim())}
+          onClick={() => {
+            if (hands) { stop(); return; }
+            running.current = true;
+            setHands(true);
+            listen({ ...turn, leaving: false });
+          }}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
+        {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
           onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Вголос ✓" : "Відповідати вголос"}</button>}
-        {speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
+        {!hands && speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
       </div>
     </div>
     <div className="rounded-2xl bg-p-surface p-3 text-p-text">
@@ -127,17 +208,27 @@ export function AskJarvis({ subjects, coders, status, close }: Options) {
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{busy ? "Звіряю записи майстерні…" : turn.reply}</p>
-      {!busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
+      {!hands && !busy && !voice.listening && turn.command && <><CommandPreview command={turn.command} close={close ?? reset} />
         <button type="button" className="min-h-11" onClick={() => { speech.stop(); setEditing(true); }}>Це тема для обговорення</button></>}
-      {!busy && !voice.listening && turn.draft && <div className="mb-2">
+      {!hands && !busy && !voice.listening && turn.draft && <div className="mb-2">
         <p className="mb-2 whitespace-pre-line wrap-anywhere text-sm">{turn.draft}</p>
         <button type="button" className={primary} onClick={() => { speech.stop(); setEditing(true); }}>
           {turn.course ? "Переглянути завдання курсу" : "Переглянути запит і вартість"}
         </button>
       </div>}
-      <Composer text={text} onText={setText} onSend={send} disabled={voice.listening} sending={busy}
-        placeholder="Напиши або скажи" voice={voice} />
-      {!voice.listening && <div className="flex flex-wrap justify-between gap-2 text-sm text-p-muted">
+      {archiveError && <p role="alert">Не всі репліки збережено. Архів доступний лише в батьківському акаунті.</p>}
+      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : "Готую відповідь…"}</p> :
+      <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
+        placeholder="Напиши або скажи" voice={voice} />}
+      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Для завершення скажи «Стоп».</p>}
+      {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
+        reset();
+        const last = rows[rows.length - 1]!;
+        session.current = last.session;
+        setTurn(replay(rows, name));
+        setHistory(rows.slice(-6).flatMap((row, i, list) => [i ? list[i - 1]!.answer : "З архіву", row.question]));
+      }} />}
+      {!hands && !voice.listening && <div className="flex flex-wrap justify-between gap-2 text-sm text-p-muted">
         {history.length > 0 && <button type="button" className="min-h-11" onClick={reset}>{turn.state.waiting ? "Скасувати курс" : "Нова розмова"}</button>}
         {!busy && !turn.draft && <button type="button" className={button} onClick={() => { speech.stop(); setEditing(true); }}>Майстерні</button>}
       </div>}
@@ -227,4 +318,3 @@ function Editor({ subjects = [], coders, initial, course, talk }: Options & { ta
     </section>
   );
 }
-
