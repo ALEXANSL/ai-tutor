@@ -24,6 +24,7 @@ function request(from = origin, consent = true, accept = "application/json") {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("MIA_VOICE_AI", "");
+  vi.stubEnv("MIA_WEB_MAX_CALL_USD", "0.08");
   stubs.limit.mockResolvedValue(false);
   stubs.auth.mockResolvedValue({ kind: "user", role: "parent", familyId: "demo" });
   stubs.names.mockResolvedValue(["Оля"]);
@@ -94,16 +95,17 @@ it("calls no model once the month's money is spent, and tells a budget stop from
   expect(JSON.parse(await (await request(origin, true, "application/x-ndjson")).text())).toEqual({ limit: true });
 });
 
-function web(question = "Яка погода в Києві?", memory: unknown[] = []) {
+function web(question = "Яка погода в Києві?", memory: unknown[] = [], webConsent: true | null = true) {
   return POST(new Request(origin + "/api/parent/mia", {
     method: "POST", headers: { origin, "content-type": "application/json" },
-    body: JSON.stringify({ consent: true, web: true, question, memory }),
+    body: JSON.stringify({ consent: true, web: true, webConsent: webConsent ?? undefined, question, memory }),
   }));
 }
 
 it("keeps public search off by default and enforces role, privacy and monthly budget", async () => {
   vi.stubEnv("MIA_PUBLIC_WEB", "");
   expect((await web()).status).toBe(404);
+  expect((await web("Погода", [], null)).status).toBe(403);
   vi.stubEnv("MIA_PUBLIC_WEB", "enabled");
   expect((await web("Пошук", [{ question: "Приватне", answer: "Так" }])).status).toBe(400);
   expect((await (await web("Знайди Олю в інтернеті")).json()).sources).toEqual([]);

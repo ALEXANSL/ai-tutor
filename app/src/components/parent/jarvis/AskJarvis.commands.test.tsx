@@ -49,6 +49,9 @@ it("keeps course questions local and shows verified links for a public query onl
     expect(host.textContent).toContain("завантажено 2 з 3");
     expect(fetcher).not.toHaveBeenCalled();
     await ask("Яка погода у Києві?");
+    expect(fetcher).not.toHaveBeenCalled();
+    await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Вебпошук"]')!.click(); });
+    await ask("Яка погода у Києві?");
     expect(host.querySelector('a[href="https://example.org/news"]')).not.toBeNull();
     await ask("А завтра?");
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -124,6 +127,45 @@ it("answers with the channel statistics and gives the next part when asked again
     await ask("Звіт про канали та статистику");
     expect(host.textContent).toContain("«Дроби»");
     expect(vi.mocked(channelReport).mock.calls.map(([ask]) => ask.focus)).toEqual(["summary", "summary", "top"]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers the screen when the numbers cannot be read again and again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(channelReport).mockReset()
+    .mockResolvedValue({ text: "Google не відповів.", told: false });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<AskJarvis />); });
+    const ask = async (words: string) => {
+      const input = host.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, words);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await ask("Скільки переглядів на каналах?");
+    expect(host.textContent).toContain("Google не відповів.");
+    expect(host.querySelector('a[href="/parent/youtube-growth"]')).toBeNull();
+    await ask("Скільки переглядів на каналах?");
+    expect(host.textContent).toContain("досі не читаються");
+    expect(host.querySelector('a[href="/parent/youtube-growth"]')).not.toBeNull();
+    await ask("Скільки переглядів на каналах?");
+    expect(host.textContent).toContain("Поки без змін");
+    vi.mocked(channelReport).mockResolvedValue({ text: "Дитячий канал: 120 переглядів.", told: true });
+    await ask("Скільки переглядів на каналах?");
+    expect(host.textContent).toContain("120 переглядів");
+    await ask("Скільки переглядів на каналах?");
+    expect(host.textContent).toContain("Або скажи «повтори»");
+    expect(channelReport).toHaveBeenCalledTimes(4);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

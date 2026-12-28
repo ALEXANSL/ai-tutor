@@ -1,4 +1,5 @@
 import "server-only";
+import { WEB_SEARCH_USD } from "@/server/ai/policy";
 import { z } from "zod";
 import { callStructured, type RouterDeps } from "@/server/ai/router";
 import { openaiStructured } from "@/server/ai/providers/openai";
@@ -7,6 +8,11 @@ import { supportedAnswer, type WebRequest } from "@/lib/public-web";
 // Invoke only after checking the caller's permission, budget and sanitized public input.
 // No conversation history, write actions, agent instructions or fallback to a second paid request.
 export async function searchPublicWeb(request: WebRequest, familyId: string, signal: AbortSignal, deps: RouterDeps) {
+  // No guessed default: deployment must specify an approved per-request ceiling
+  // including the tool, retrieved context and model tokens before enabling search.
+  const ceiling = Number(process.env.MIA_WEB_MAX_CALL_USD);
+  if (!Number.isFinite(ceiling) || ceiling <= WEB_SEARCH_USD) throw new Error("Missing web cost ceiling");
+  let dispatched = false;
   const schema = z.object({ text: z.string().max(600), urls: z.array(z.string()).max(3) });
   const { result, sources } = await callStructured("mia_voice", {
     system: [
@@ -19,6 +25,10 @@ export async function searchPublicWeb(request: WebRequest, familyId: string, sig
     prompt: JSON.stringify({ ...request, now: new Date().toISOString() }), schema,
   }, { familyId }, {
     ...deps,
+    recordCall(id, call) {
+      if (!dispatched || call.status !== "error" || call.cost_usd > 0) return deps.recordCall(id, call);
+      return deps.recordCall(id, { ...call, cost_usd: ceiling, error: "web_search: estimated upper bound, usage unknown" });
+    },
     async loadRoute(id, role) {
       const route = await deps.loadRoute(id, role);
       if (!route || route.primary_provider !== "openai") return null;
@@ -31,8 +41,11 @@ export async function searchPublicWeb(request: WebRequest, familyId: string, sig
         if (!await deps.loadPrice("openai", args.model)) throw new Error("Missing search pricing");
         signal.throwIfAborted();
         // Streaming sets store:false. Withhold every delta until evidence has been checked.
-        const response = await openaiStructured({ ...args, onDelta: () => {} }, (url, init) =>
-          fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }));
+        const response = await openaiStructured({ ...args, onDelta: () => {} }, (url, init) => {
+          signal.throwIfAborted();
+          dispatched = true;
+          return fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+        });
         const sources = request.page ? response.openedPages?.map(url => ({ url, title: "" })) : response.sources;
         return { ...response, sources: response.usage.webSearches ? sources ?? [] : [] };
       },

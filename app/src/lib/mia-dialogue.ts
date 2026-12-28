@@ -1,5 +1,5 @@
-import { findCommand } from "./jarvis-controls";
-import { CLARIFY, channelTurn, type ChannelAsk, type ChannelTalk } from "./mia-channels";
+import { findCommand, findPlace, screenFor } from "./jarvis-controls";
+import { askBack, channelTurn, type ChannelAsk, type ChannelTalk } from "./mia-channels";
 
 const questions = {
   topic: "Про що буде курс?",
@@ -63,14 +63,20 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
   const destination = s.match(/(?:^|[,!?.]\s*)(?:хочу (?:перейти (?:до|в|у)|подивитися|глянути)|давай (?:зайдемо (?:до|в|у)|глянемо)|де (?:в нас|у нас|моя)|мені (?:потрібна|потрібні|потрібен))\s+(.+?)$/u)?.[1];
   const command = findCommand(raw, name) ?? (destination ? findCommand(destination, name) : undefined);
   if (command && !state.waiting && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
+  const place = findPlace(raw, name);
+  if (place) return { state, command: place, reply: "Це розділ «" + place.label + "». " + place.about + " Відкрити?" };
   const writing = /письмов|текст|напиши|без голосу|не озвуч|не вголос/u.test(s);
   const speaking = !writing && /озвуч|вголос|голосом|усно|прочитай|розкажи/u.test(s);
   const asksCourse = /(?:^|\s)курс(?:у|а|ом|ів)?(?!\p{L})/u.test(s) &&
     /створи|зроби|підготуй|хочу|напиши|розроби|потрібен/u.test(s) &&
     !/зміни|додай|обговор|чи варто|виправ|перероби|не хочу/u.test(s);
-  const channels = asksCourse ? undefined : channelTurn(raw, state.report);
+  // Course publication belongs to the studio. An explicit channel report still wins.
+  const publishedCourse = /курс/u.test(s) && /опублік|викладен|вже вийш|залит/u.test(s)
+    && !/статистик|аналітик|перегляд|черг|завантаження|звіт/u.test(s);
+  const channels = asksCourse || publishedCourse ? undefined : channelTurn(raw, state.report);
   if (channels) {
-    if ("clarify" in channels) return { state, reply: intro + CLARIFY };
+    if ("clarify" in channels) return { state: { report: channels.talk }, reply: intro + askBack(channels.clarify, channels.talk),
+      ...(channels.talk.stuck! > 1 ? { command: screenFor(channels.talk.focus) } : {}) };
     return { state: { report: channels.talk }, read: channels.ask, speak: writing ? false : speaking || undefined, reply: intro + channels.intro };
   }
   if (asksCourse && !/не (пиши|створюй|треба|роби)/u.test(s)) {

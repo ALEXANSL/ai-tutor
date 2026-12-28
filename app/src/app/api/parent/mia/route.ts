@@ -30,6 +30,7 @@ const voiceDeps: RouterDeps = {
 const input = z.strictObject({
   consent: z.literal(true),
   web: z.literal(true).optional(),
+  webConsent: z.literal(true).optional(),
   question: z.string().trim().min(1).max(1500),
   memory: z.array(z.strictObject({ question: z.string().max(320), answer: z.string().max(320) })).max(5),
 });
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
   const parsed = input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return new Response(null, { status: 400 });
   const { question, memory } = parsed.data;
+  if (parsed.data.web && !parsed.data.webConsent) return new Response(null, { status: 403 });
   if (parsed.data.web && memory.length) return new Response(null, { status: 400 });
   if (parsed.data.web && process.env.MIA_PUBLIC_WEB !== "enabled") return new Response(null, { status: 404 });
   try {

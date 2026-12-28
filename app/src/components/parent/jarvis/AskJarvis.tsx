@@ -24,7 +24,7 @@ import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
-import { commands, findCommand } from "@/lib/jarvis-controls";
+import { commands, destinations, findCommand, screenFor } from "@/lib/jarvis-controls";
 import { VOICE_MONTH_USD } from "@/lib/mia-stream";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
@@ -110,6 +110,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const archiveReady = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const [chatting, setChatting] = useState(false);
+  const [showSections, setShowSections] = useState(false);
+  const [webConsent, setWebConsent] = useState(false);
   const [webAnswer, setWebAnswer] = useState<WebResult>();
   const webContext = useRef<WebTurn | undefined>(undefined);
   const [quiet, setQuiet] = useStored("mia-live-talk");
@@ -222,11 +224,12 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
       : recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
-    const project = !social && !memoryQuestion && !note && !decision && !previous.state.waiting
+    const project = !social && !context.explicit && !memoryQuestion && !note && !decision && !previous.state.waiting && needsModel(next)
       ? projectTopic(words) : undefined;
-    const web = !project && !social && !recall && !memoryQuestion && !note && !decision && !previous.state.waiting && needsModel(next)
+    const web = !project && !social && !context.explicit && !memoryQuestion && !note && !decision && !previous.state.waiting && needsModel(next)
       ? webTurn(words, webContext.current) : undefined;
     webContext.current = undefined;
+    setShowSections(false);
     setWebAnswer(undefined);
     const talk = !project && !web && spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
     const unanswered = next;
@@ -252,6 +255,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       next = sent.ok ? { ...next, reply: sent.message } : { ...previous, reply: sent.message + " Передати ще раз?" };
     }
     if (project) {
+      setShowSections(project === "features");
       const brief = projectBrief(project);
       next = { state: {}, reply: brief ?? "" };
       if (!brief) {
@@ -269,7 +273,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         webContext.current = web;
         next.reply = web.clarify;
       } else if (!publicRequest(web.query)) next.reply = unsafeQuery;
-      else if (!(spoken ? freeTalk.current : live)) next.reply = "Для пошуку потрібна увімкнена жива розмова.";
+      else if (!webConsent) next.reply = "Для пошуку дозволь передачу запиту в OpenAI через перемикач «Вебпошук».";
       else if (limited.current) next.reply = "Ліміт живої розмови вичерпано.";
       else {
         setBusy(true);
@@ -279,7 +283,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         try {
           const response = await fetch("/api/parent/mia", {
             method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-            body: JSON.stringify({ consent: true, web: true, question: web.query, memory: [] }),
+            body: JSON.stringify({ consent: true, web: true, webConsent: true, question: web.query, memory: [] }),
           });
           if (response.status === 404) next.reply = "Вебпошук зараз вимкнений.";
           else if (response.status === 402) next.reply = "Вичерпано бюджет для пошуку.";
@@ -383,7 +387,13 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       told = report.told;
       if (told) next.reply += report.text + (channel ? channelHint(channel) : "");
       // Nothing was said about the channels yet: no promise of more, and the next question tries again.
-      else next = { ...next, reply: report.text, state: channel ? { report: { ...channel, told: [] } } : {} };
+      // When it fails again, she offers the screen instead of reading the same refusal in a circle.
+      // The question is spent: a «так» to that offer must not read again.
+      else {
+        const { focus } = next.read, stuck = (previous.state.report?.stuck ?? 0) + 1;
+        next = { ...next, read: undefined, reply: stuck < 2 ? report.text : stuck === 2 ? "Дані каналів досі не читаються. Стан підключення видно на екрані «Центр росту YouTube». Відкрити?" : "Поки без змін. Скажи «так», і відкрию екран.",
+          state: channel ? { report: { ...channel, told: [], stuck } } : {}, ...(stuck > 1 ? { command: screenFor(focus) } : {}) };
+      }
       await checking?.ready();
       if (id !== request.current) return;
       setBusy(false);
@@ -423,8 +433,10 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     else speak(remainder ?? next.reply, finish);
   }
   function reset() {
+    setShowSections(false);
     setWebAnswer(undefined);
     webContext.current = undefined;
+    setWebConsent(false);
     session.current = "";
     setArchiveError(false);
     if (running.current || pending.current) stop();
@@ -505,6 +517,10 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
             speech.stop();
             listen(turn);
           }}>Перервати й говорити</button>}
+        {!hands && <label className="block py-2 text-sm">
+          <input type="checkbox" aria-label="Вебпошук" checked={webConsent} disabled={busy}
+            onChange={e => setWebConsent(e.target.checked)} /> Вебпошук · дозволити надсилати запити до OpenAI без історії розмови. Можливі витрати за запит.
+        </label>}
         {!hands && canTalk &&
           <label className="block py-2 text-sm"><input type="checkbox" checked={live} onChange={e => setQuiet(e.target.checked ? "" : "off")} /> Жива розмова · до ${VOICE_MONTH_USD} на місяць</label>}
         {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
@@ -518,8 +534,14 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{caption || (busy ? "Готую відповідь…" : turn.reply)}</p>
+      {showSections && turn.reply === projectBrief("features") && <details className="mb-3 text-sm">
+        <summary className="cursor-pointer py-2">Що можна зробити в кожному розділі</summary>
+        {destinations.map(item => <p className="py-2" key={item.href}>
+          <Link href={item.href} className="font-bold underline" onClick={stop}>{item.label}</Link> · {item.about}
+        </p>)}
+      </details>}
       {!busy && webAnswer?.checkedAt && turn.reply === webAnswer.reply && <section aria-label="Вебджерела" className="mb-3 text-sm">
-        <p>Перевірено {new Date(webAnswer.checkedAt).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" })} за Києвом</p>
+        <p>Перевірено {new Date(webAnswer.checkedAt).toLocaleString("uk-UA", { timeZoneName: "short" })}</p>
         {webAnswer.sources.map((url, i) => <a key={url} className="block py-2 underline wrap-anywhere"
           href={url} target="_blank" rel="noopener noreferrer">{i + 1}. {new URL(url).hostname}</a>)}
       </section>}

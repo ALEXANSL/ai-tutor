@@ -41,20 +41,20 @@ it("never answers the same question twice in a row with the same report", () => 
   expect(focus("Звіт про канали")).toBe("summary");
   expect(focus("Звіт про канали")).toBe("top");
   expect(focus("детальніше")).toBe("traffic");
-  expect(focus("ще детальніше")).toEqual({ clarify: true });
+  expect(focus("ще детальніше")).toMatchObject({ clarify: "part" });
   expect(focus("повтори")).toBe("traffic");
-  expect(focus("ти не зрозуміла")).toEqual({ clarify: true });
+  expect(focus("ти не зрозуміла")).toMatchObject({ clarify: "part" });
   expect(focus("не те, я про завантаження")).toBe("uploads");
-  expect(focus("звіт про завантаження на канали")).toEqual({ clarify: true });
+  expect(focus("звіт про завантаження на канали")).toMatchObject({ clarify: "same" });
   const other = talk();
   other("Що у черзі на завантаження на канали");
-  expect(other("Що у черзі на завантаження на канали")).toMatchObject({ ask: { focus: "summary" } });
+  expect(other("Що у черзі на завантаження на канали")).toMatchObject({ clarify: "same" });
 });
 
 it("goes through the parts in order when only the general question is repeated", () => {
   const ask = talk();
   const seen = Array.from({ length: 4 }, () => { const turn = ask("Звіт про канали"); return turn && "ask" in turn ? turn.ask.focus : turn; });
-  expect(seen).toEqual(["summary", "top", "traffic", { clarify: true }]);
+  expect(seen).toMatchObject(["summary", "top", "traffic", { clarify: "part" }]);
 });
 
 it("starts with the popular videos or the viewers without the word channel", () => {
@@ -63,11 +63,12 @@ it("starts with the popular videos or the viewers without the word channel", () 
   expect(asked("Знайди найкращі відео про динозаврів")).toBeUndefined();
 });
 
-it("gives a part named exactly, even right after it was told", () => {
+it("never swaps a part named exactly for another one", () => {
   const ask = talk();
   ask("Звіт про канали"); ask("Звіт про канали");
-  expect(ask("які відео найкращі")).toMatchObject({ ask: { focus: "top" }, intro: expect.stringContaining("Повторюю") });
-  expect(ask("ні, не те")).toEqual({ clarify: true });
+  expect(ask("які відео найкращі")).toMatchObject({ clarify: "same" });
+  expect(ask("повтори")).toMatchObject({ ask: { focus: "top" } });
+  expect(ask("ні, не те")).toMatchObject({ clarify: "part" });
   expect(ask("перегляди й підписників")).toMatchObject({ ask: { focus: "summary" }, intro: "" });
 });
 

@@ -5,11 +5,25 @@ export type ChannelScope = Kind | "both";
 export type ChannelFocus = "summary" | "top" | "traffic" | "uploads";
 export type ChannelAsk = { scope: ChannelScope; span: "7" | "28" | "90"; focus: ChannelFocus };
 /** What the last report was about, and which parts were already told for the same channel and period. */
-export type ChannelTalk = ChannelAsk & { told: ChannelFocus[] };
-export type ChannelTurn = { ask: ChannelAsk; talk: ChannelTalk; intro: string } | { clarify: true };
+export type ChannelTalk = ChannelAsk & {
+  told: ChannelFocus[];
+  /** How many times in a row Mia had to ask back or could not read the numbers. */
+  stuck?: number;
+};
+/** `clarify`: which question to ask back. `same` means the very same numbers were asked for again. */
+export type ChannelTurn = { ask: ChannelAsk; talk: ChannelTalk; intro: string } | { clarify: "part" | "same"; talk: ChannelTalk };
 
 const CLARIFY_ORDER: ChannelFocus[] = ["summary", "top", "traffic"];
 export const CLARIFY = "Скажи, що саме розповісти: перегляди й підписників, найкращі відео, звідки приходять глядачі чи завантаження?";
+/** Asked back once, then Mia offers the screen, and after that only a short reminder: the same words are never read out in a circle. */
+export function askBack(kind: "part" | "same", { focus, span, scope, stuck = 0 }: ChannelTalk): string {
+  if (stuck > 2) return "Скажи «так», і відкрию екран, або назви інший період.";
+  if (stuck > 1) return "Схоже, потрібне щось інше. " + (focus === "uploads" ? "Уся черга є на екрані «YouTube»." : "Усі показники є на екрані «Центр росту YouTube».") + " Відкрити?";
+  if (kind === "part") return CLARIFY;
+  if (focus === "uploads") return "Про завантаження щойно розповіла. Якщо потрібні перегляди, скажи «статистика». Або скажи «повтори».";
+  const what = { summary: "перегляди й підписників", top: "найкращі відео", traffic: "джерела глядачів" }[focus];
+  return `Щойно розповіла про ${what} за ${span} днів. Узяти ${span === "7" ? "місяць" : "тиждень"}${scope === "both" ? " чи лише один канал" : ""}? Або скажи «повтори».`;
+}
 
 const channelWord = /канал|youtube|ют[ую]б/u;
 const statWord = /статист|аналітик|перегляд|підписник|підписк|показник|скільки (?:людей|глядачів)/u;
@@ -29,7 +43,9 @@ const trafficWord = /звідки|джерел|трафік/u;
 const ownVideos = /(?:найпопулярн|найкращ|популярн|топ)\p{L}*[^.]*(?:відео|ролик)|(?:відео|ролик)\p{L}*[^.]*(?:найпопулярн|найкращ|популярн)/u;
 const viewers = /(?:звідки|джерел)[^.]*(?:глядач|перегляд|трафік)/u;
 const uploadWord = /черг|завантаж|опублікован|публікац|вийшло|останн\p{L}* (?:відео|урок|ролик)/u;
-const again = /повтори|ще раз|не почу|не розчу|озвуч|прочитай|вголос|голосом|текстом|письмово/u;
+const again = /повтори|ще раз|не почу|не розчу/u;
+/** How to answer, not what: a repeat only when nothing else was asked («озвуч», «текстом»). */
+const manner = /озвуч|прочитай|вголос|голосом|текстом|письмово/u;
 const more = /детальніш|докладніш|подробиц|що ще|ще щось|розкажи більше|далі/u;
 const missed = /не те(?!\p{L})|не про те|не зрозумі|(?:просив|питав|мав на увазі) (?:про )?(?:інше|не)/u;
 
@@ -65,9 +81,9 @@ export function channelTurn(input: string, last?: ChannelTalk): ChannelTurn | un
   const fresh = !otherSubject.test(s) && (
     channels ? reportWord.test(s) || state || named !== undefined
       : /статист|аналітик/u.test(s) || viewed.test(s) || viewers.test(s) || (ownVideos.test(s) && !/(?:^|\s)(?:про|для|на тему)\s/u.test(s)) || (/перегляд|підписник/u.test(s) && /скільки|покажи|назви|розкажи|кількість|звіт/u.test(s)));
-  if (last && missed.test(s) && !named && words(s) <= 12) return { clarify: true };
+  if (last && missed.test(s) && !named && words(s) <= 12) return { clarify: "part", talk: { ...last, stuck: (last.stuck ?? 0) + 1 } };
   const short = words(s) <= 8 && !otherSubject.test(s) && !make.test(s);
-  const wantsMore = more.test(s), repeat = again.test(s);
+  const wantsMore = more.test(s), repeat = again.test(s) || (manner.test(s) && !fresh);
   if (!fresh && !(last && short && (named || scope || period || wantsMore || repeat || reportWord.test(s)))) return;
 
   const ask: ChannelAsk = {
@@ -77,12 +93,13 @@ export function channelTurn(input: string, last?: ChannelTalk): ChannelTurn | un
   };
   const same = last && last.scope === ask.scope && last.span === ask.span;
   let intro = period?.note ?? "";
-  // «Звіт» or «статистика» can mean any part, so asking again brings the next one. A part named exactly is given as asked.
-  const exact = named === "top" || named === "traffic" || (named === "summary" && !reportWord.test(s) && !/статист|аналітик/u.test(s));
-  if (same && !repeat && last.focus === ask.focus && exact) intro += "Повторюю. Якщо треба інше, скажи «не те». ";
-  else if (same && !repeat && !exact && (ask.focus === "uploads" ? last.focus === "uploads" : last.told.includes(ask.focus))) {
+  // «Звіт» or «статистика» can mean any part, so asking again brings the next one. A part named exactly is never swapped for another.
+  const exact = named === "top" || named === "uploads" || named === "traffic" || (named === "summary" && !reportWord.test(s) && !/статист|аналітик/u.test(s));
+  const back = (kind: "part" | "same"): ChannelTurn => ({ clarify: kind, talk: { ...last!, stuck: (last!.stuck ?? 0) + 1 } });
+  if (same && !repeat && exact && last.focus === ask.focus && last.told.includes(ask.focus)) return back("same");
+  if (same && !repeat && !exact && last.told.includes(ask.focus)) {
     const next = CLARIFY_ORDER.find(focus => !last.told.includes(focus));
-    if (!next) return { clarify: true };
+    if (!next) return back("part");
     ask.focus = next;
     if (last.told.length) intro += "Додам те, чого ще не казала. ";
   }

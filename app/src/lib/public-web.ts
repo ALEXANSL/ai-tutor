@@ -4,12 +4,13 @@ export const unavailable = "Не вдалося підтвердити відп�
 export const unsafeQuery = "Сформулюй короткий публічний запит без особистих даних, кодів чи приватних посилань.";
 
 // Only pass public HTTPS references to the provider. Never fetch user URLs on our server.
-export function publicPage(raw: string): string | undefined {
+function publicPage(raw: string, evidence = false): string | undefined {
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash ||
+    if (url.protocol !== "https:" || url.port || url.username || url.password || (!evidence && url.search) || url.hash ||
         !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) ||
         /\.(?:local|internal|localhost|lan|home|test|invalid|arpa)$/i.test(url.hostname)) return;
+    if (evidence && url.searchParams.has("utm_source", "openai")) url.searchParams.delete("utm_source", "openai");
     return url.href;
   } catch { return; }
 }
@@ -20,9 +21,9 @@ export function publicRequest(words: string): WebRequest | undefined {
   if (/\b(?:file|data|javascript|ftp):|\bwww\.|\b(?:localhost|127\.0\.0\.1)\b|\d{1,3}\.\d{4,}\s*[,;]\s*\d{1,3}\.\d{4,}/iu.test(query)) return;
   const links = query.match(/\S*:\/\/\S+/gu) ?? [];
   if (!links.length) return { query };
-  const page = publicPage(links[0]!);
+  const page = publicPage(links[0]!.replace(/[.,!…]+$/u, ""));
   if (!page || links.length !== 1) return;
-  return { query, page };
+  return { query: query.replace(links[0]!, page), page };
 }
 
 export type WebTurn = { query: string; clarify?: string };
@@ -35,7 +36,8 @@ export function webTurn(words: string, previous?: WebTurn): WebTurn | undefined 
     return { query: previous.query + ". Уточнення періоду: " + s };
   const explicit = /(?:пошукай|знайди|перевір|подивися|покажи).*(?:інтернет|мережі|онлайн|гугл|на сайті)|загугли|(?:знайди|пошукай) (?:мені )?(?:дані|інформацію|відомості) про|https?:\/\//iu.test(s);
   if (!explicit && /канал|youtube|ютуб|наш[іа] (?:дані|рішення)|урок|створи|запиши|додай|оплати|купи/iu.test(s)) return;
-  if (!explicit && !/погод[аиуою](?!\p{L})|прогноз погоди|кінотеатр|кіносеанс|афіш[ауі]|акці[їяй].*(?:магазин|аврор)|знижки в|курс (?:євро|долара)|останні новини/iu.test(s)) return;
+  if (!explicit && !/погод[аиуою](?!\p{L})|прогноз погоди|кінотеатр|кіносеанс|що (?:йде|показують) (?:в|у) кіно|коли вийшла нова версія|афіш[ауі]|акці[їяй].*(?:магазин|аврор)|знижки в|курс (?:євро|долара)|останні новини/iu.test(s)) return;
+  if (/^що (?:йде|показують) (?:в|у) кіно[?!.]*$/iu.test(s)) return { query: s, clarify: "У якому місті шукати сеанси?" };
   if (/найближч|поруч зі мною|біля мене/iu.test(s) && !/біля (?!мене)|поруч з (?!і?мною)|районі|метро /iu.test(s))
     return { query: s, clarify: "Назви місто й район або орієнтир для пошуку." };
   return { query: s };
@@ -44,8 +46,8 @@ export function webTurn(words: string, previous?: WebTurn): WebTurn | undefined 
 // A generated link is insufficient. Match it against actual tool output before speaking.
 export function supportedAnswer(request: WebRequest, answer: { text: string; urls: string[] },
   found: { url: string }[], now: Date): WebResult {
-  const evidence = new Set(found.map(item => publicPage(item.url)).filter(Boolean));
-  const sources = [...new Set(answer.urls.map(publicPage).filter((url): url is string =>
+  const evidence = new Set(found.map(item => publicPage(item.url, true)).filter(Boolean));
+  const sources = [...new Set(answer.urls.map(url => publicPage(url, true)).filter((url): url is string =>
     !!url && evidence.has(url) && (!request.page || url === request.page)))];
   if (!sources.length || sources.length !== answer.urls.length || !answer.text.trim() || /https?:\/\//iu.test(answer.text))
     return { reply: unavailable, sources: [] };

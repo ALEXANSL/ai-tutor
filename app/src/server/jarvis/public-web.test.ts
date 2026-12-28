@@ -1,18 +1,24 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { searchPublicWeb } from "./public-web";
 import type { RouterDeps } from "@/server/ai/router";
 
 vi.mock("@/server/env", () => ({ getServerSecret: () => "test-only" }));
 vi.mock("@/server/ai/router", () => ({
   async callStructured(_role: string, req: object, _ctx: object, deps: RouterDeps) {
-    const res = await deps.providers.structured.openai!({
-      ...(req as Parameters<RouterDeps["providers"]["structured"][string]>[0]),
-      model: "mock", params: { web_search: { max_calls: 1 } },
-    });
-    return { result: res.data, sources: res.sources };
+    try {
+      const res = await deps.providers.structured.openai!({
+        ...(req as Parameters<RouterDeps["providers"]["structured"][string]>[0]),
+        model: "mock", params: { web_search: { max_calls: 1 } },
+      });
+      return { result: res.data, sources: res.sources };
+    } catch (error) {
+      await deps.recordCall("demo", { status: "error", cost_usd: 0 } as Parameters<RouterDeps["recordCall"]>[1]);
+      throw error;
+    }
   },
 }));
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => { vi.stubEnv("MIA_WEB_MAX_CALL_USD", "0.08"); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it("requires an actual completed page read, not a mention in search results", async () => {
   const page = "https://example.org/article";
@@ -33,4 +39,19 @@ it("requires an actual completed page read, not a mention in search results", as
       store: false, tools: [{ type: "web_search" }], max_tool_calls: 1,
     });
   }
+});
+
+it("reserves the configured ceiling only after dispatch and never retries", async () => {
+  const recordCall = vi.fn();
+  const deps = { loadPrice: async () => ({}), recordCall, providers: {} } as unknown as RouterDeps;
+  const fetcher = vi.fn().mockRejectedValue(new Error("network"));
+  vi.stubGlobal("fetch", fetcher);
+  const run = (signal: AbortSignal) => searchPublicWeb({ query: "Демо" }, "demo", signal, deps);
+  await expect(run(AbortSignal.abort())).rejects.toThrow();
+  expect(recordCall).toHaveBeenLastCalledWith("demo", expect.objectContaining({ cost_usd: 0 }));
+  await expect(run(new AbortController().signal)).rejects.toThrow();
+  expect(recordCall).toHaveBeenLastCalledWith("demo", expect.objectContaining({ cost_usd: 0.08 }));
+  vi.stubEnv("MIA_WEB_MAX_CALL_USD", "");
+  await expect(run(new AbortController().signal)).rejects.toThrow("ceiling");
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
