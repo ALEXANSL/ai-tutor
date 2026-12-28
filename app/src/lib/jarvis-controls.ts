@@ -2,6 +2,7 @@
 export const destinations = [
   { label: "Огляд", href: "/parent", names: ["головна", "головну", "додому"] },
   { label: "YouTube", href: "/parent/youtube", names: ["ютуб", "ютюб", "ю туб", "youtube студію"] },
+  { label: "Центр росту YouTube", href: "/parent/youtube-growth", names: ["центр росту", "ріст youtube", "ріст ютуб"] },
   { label: "Уроки", href: "/parent/studio", names: ["студію уроків", "майстерню уроків"] },
   { label: "Курси", href: "/parent/course-studio", names: ["студію курсів", "майстерню курсів"] },
   { label: "Сценарії", href: "/parent/scenario-studio", names: ["студію сценаріїв"] },

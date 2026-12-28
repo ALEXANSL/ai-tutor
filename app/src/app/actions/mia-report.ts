@@ -1,13 +1,44 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { describeChannel } from "@/lib/mia-channel-words";
+import type { ChannelAsk } from "@/lib/mia-channels";
+import { growthError, lastFinishedDay } from "@/lib/youtube-growth/contracts";
+import { choosePeriod } from "@/lib/youtube-growth/view";
+import { GrowthAuthError } from "@/server/youtube-growth/auth/google";
+import { parseLatest, readOverview } from "@/server/youtube-growth/read/overview";
 import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { requireParentAccess } from "@/server/auth/guards";
 import { ADULT_CHANNEL_ID } from "@/lib/adult-channel";
 import { getYouTubeSettings, type YouTubeChannelKind } from "@/server/youtube/settings";
 
-export async function channelReport(scope: "both" | YouTubeChannelKind) {
+const askSchema = z.strictObject({
+  scope: z.enum(["kids", "adult", "both"]), span: z.enum(["7", "28", "90"]), focus: z.enum(["summary", "top", "traffic", "uploads"]),
+});
+
+/** Said by the application itself: no model sees Google's numbers and nothing here is stored. */
+export async function channelReport(input: ChannelAsk): Promise<string> {
   const { familyId } = await requireParentAccess();
-  if (scope !== "both" && scope !== "kids" && scope !== "adult") throw new Error("Invalid channel");
+  const { scope, span, focus } = askSchema.parse(input);
+  const kinds: YouTubeChannelKind[] = scope === "both" ? ["kids", "adult"] : [scope];
+  if (focus === "uploads") return uploads(familyId, kinds);
+  const now = new Date(), choice = choosePeriod({ span, from: "", to: "" }, lastFinishedDay(now));
+  if (!choice.ok) return choice.why;
+  const latest = parseLatest(new URLSearchParams({ latest: "1" }), choice.period, now);
+  const lines = await Promise.all(kinds.map(async kind => {
+    try {
+      return describeChannel((await readOverview(familyId, kind, choice.period, fetch, latest)).data, focus, now);
+    } catch (error) {
+      const code = error instanceof GrowthAuthError ? error.code : "source_unavailable";
+      console.error("mia channel report", { kind, code });
+      return (kind === "kids" ? "Дитячий канал: " : "Канал дорослих курсів: ") + growthError(code, randomUUID()).message;
+    }
+  }));
+  return lines.join("\n");
+}
+
+async function uploads(familyId: string, kinds: YouTubeChannelKind[]) {
   async function describe(kind: YouTubeChannelKind) {
     const label = kind === "kids" ? "Дитячий канал" : "Дорослий канал";
     const unavailable = label + " — немає підтверджених даних про підключення.";
@@ -27,6 +58,5 @@ export async function channelReport(scope: "both" | YouTubeChannelKind) {
       return unavailable;
     }
   }
-  const lines = scope === "both" ? await Promise.all([describe("kids"), describe("adult")]) : [await describe(scope)];
-  return "За записами майстерні YouTube.\n" + lines.join("\n");
+  return "За записами майстерні YouTube.\n" + (await Promise.all(kinds.map(describe))).join("\n");
 }

@@ -1,4 +1,5 @@
 import { findCommand } from "./jarvis-controls";
+import { CLARIFY, channelTurn, type ChannelAsk, type ChannelTalk } from "./mia-channels";
 
 const questions = {
   topic: "Про що буде курс?",
@@ -10,10 +11,9 @@ const questions = {
 type Field = keyof typeof questions;
 export function courseQuestion(field: Field) { return questions[field]; }
 type Brief = Partial<Record<Field, string>>;
-type Scope = "kids" | "adult" | "both";
-export type Dialogue = { brief?: Brief; waiting?: Field; report?: Scope };
+export type Dialogue = { brief?: Brief; waiting?: Field; report?: ChannelTalk };
 export type Turn = {
-  state: Dialogue; reply: string; speak?: boolean; read?: Scope; draft?: string;
+  state: Dialogue; reply: string; speak?: boolean; read?: ChannelAsk; draft?: string;
   course?: boolean; command?: ReturnType<typeof findCommand>;
 };
 
@@ -62,25 +62,18 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
   if (/^(а )?що ти вмієш$/u.test(s)) return plain("Можу підготувати курс, звіт про канали або знайти потрібний розділ.");
   const destination = s.match(/(?:^|[,!?.]\s*)(?:хочу (?:перейти (?:до|в|у)|подивитися|глянути)|давай (?:зайдемо (?:до|в|у)|глянемо)|де (?:в нас|у нас|моя)|мені (?:потрібна|потрібні|потрібен))\s+(.+?)$/u)?.[1];
   const command = findCommand(raw, name) ?? (destination ? findCommand(destination, name) : undefined);
-  if (command && !state.waiting && !state.report && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
+  if (command && !state.waiting && (!destination || "href" in command)) return { state, command, reply: "Ти про «" + command.label + "»?" };
   const writing = /письмов|текст|напиши|без голосу|не озвуч|не вголос/u.test(s);
   const speaking = !writing && /озвуч|вголос|голосом|усно|прочитай|розкажи/u.test(s);
   const asksCourse = /(?:^|\s)курс(?:у|а|ом|ів)?(?!\p{L})/u.test(s) &&
     /створи|зроби|підготуй|хочу|напиши|розроби|потрібен/u.test(s) &&
     !/зміни|додай|обговор|чи варто|виправ|перероби|не хочу/u.test(s);
-  const channels = /канал|youtube|ют[ую]б/u.test(s);
-  const task = /додай|зроби|створи|виправ|зміни|напиши|підготуй/u.test(s);
-  const asksReport = channels && (/звіт/u.test(s) || (!task && /стан канал|справи|як там|що (там|з|на|нового)|огляд|підсум/u.test(s)));
-  const unsupported = /скільки|покажи|назви|яка кількість/u.test(s) && /підписник|перегляд|дохід|аналітик|статист/u.test(s);
-  if (unsupported && channels && !asksCourse) return plain("У мене є лише записи майстерні про завантаження. Для статистики потрібна аналітика YouTube.");
-  if (!asksCourse && (asksReport || state.report && (writing || speaking || channels || /обидв|дитяч|доросл/u.test(s)))) {
-    const kids = /дитяч|дітей|учн/u.test(s);
-    const adult = /доросл|edu/u.test(s);
-    const scope: Scope = kids !== adult ? kids ? "kids" : "adult" : asksReport || /обидв/u.test(s) ? "both" : state.report ?? "both";
-    if (!writing && !speaking) return { state: { report: scope }, reply: intro + "Короткий звіт про канали озвучити чи написати?" };
-    return { state: {}, read: scope, speak: speaking, reply: intro };
+  const channels = asksCourse ? undefined : channelTurn(raw, state.report);
+  if (channels) {
+    if ("clarify" in channels) return { state, reply: intro + CLARIFY };
+    return { state: { report: channels.talk }, read: channels.ask, speak: writing ? false : speaking || undefined, reply: intro + channels.intro };
   }
-  if (asksCourse && !asksReport && !/не (пиши|створюй|треба|роби)/u.test(s)) {
+  if (asksCourse && !/не (пиши|створюй|треба|роби)/u.test(s)) {
     const brief: Brief = {};
     const topic = raw.match(/курс(?:у|а)?\s+(?:про|на тему|з|із)\s+(.+?)(?=\s+(?:для|на \d)|[.!?]*$)/iu)?.[1];
     if (topic && !/^\d/u.test(topic)) brief.topic = topic;
@@ -90,7 +83,6 @@ export function converse(state: Dialogue, input: string, name: string): Turn {
     const turn = course(brief);
     return { ...turn, reply: intro + turn.reply };
   }
-  if (state.report && /^(так|ага|добре|ок)$/u.test(s)) return { state, reply: "Як тобі зручніше отримати звіт — голосом чи текстом?" };
   if (hello && !s.replace(name.toLocaleLowerCase("uk"), "").replace(/привіт|вітаю|добрий (день|вечір|ранок)|як (?:у тебе )?справи|сьогодні|[,.!?\s]/gu, "")) {
     return plain(intro + "Готова до роботи. Як твій день?");
   }

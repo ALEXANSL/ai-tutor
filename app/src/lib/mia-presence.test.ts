@@ -18,7 +18,7 @@ it("rotates local lines and describes only the actual operation", () => {
   const p = createPresence();
   expect(new Set([p.line("hello"), p.line("hello"), p.line("hello")]).size).toBe(3);
   expect(p.line("archive")).toContain("розмовах");
-  expect(p.line("report")).toContain("канали");
+  expect(p.line("report")).toContain("каналів");
   expect(p.line("think")).toContain("хвильку");
 });
 it("skips quick replies, limits repeats, and cancels stopped or stale cues", async () => {
