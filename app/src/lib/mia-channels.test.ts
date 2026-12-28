@@ -51,6 +51,18 @@ it("never answers the same question twice in a row with the same report", () => 
   expect(other("Що у черзі на завантаження на канали")).toMatchObject({ ask: { focus: "summary" } });
 });
 
+it("goes through the parts in order when only the general question is repeated", () => {
+  const ask = talk();
+  const seen = Array.from({ length: 4 }, () => { const turn = ask("Звіт про канали"); return turn && "ask" in turn ? turn.ask.focus : turn; });
+  expect(seen).toEqual(["summary", "top", "traffic", { clarify: true }]);
+});
+
+it("starts with the popular videos or the viewers without the word channel", () => {
+  expect(asked("Які відео найпопулярніші")).toMatchObject({ focus: "top" });
+  expect(asked("Звідки приходять глядачі")).toMatchObject({ focus: "traffic" });
+  expect(asked("Знайди найкращі відео про динозаврів")).toBeUndefined();
+});
+
 it("gives a part named exactly, even right after it was told", () => {
   const ask = talk();
   ask("Звіт про канали"); ask("Звіт про канали");

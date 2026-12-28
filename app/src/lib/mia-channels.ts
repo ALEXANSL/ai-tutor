@@ -25,6 +25,9 @@ const made = /ролик|відео|урок|курс|сценар|шортс|о
 
 const topWord = /найкращ|найпопулярн|популярн|(?:^|\s)топ|(?:які|яке|яких|якому) (?:саме )?відео|лідер/u;
 const trafficWord = /звідки|джерел|трафік/u;
+/** Clear without the word «канал»: our popular videos, or where the viewers come from. */
+const ownVideos = /(?:найпопулярн|найкращ|популярн|топ)\p{L}*[^.]*(?:відео|ролик)|(?:відео|ролик)\p{L}*[^.]*(?:найпопулярн|найкращ|популярн)/u;
+const viewers = /(?:звідки|джерел)[^.]*(?:глядач|перегляд|трафік)/u;
 const uploadWord = /черг|завантаж|опублікован|публікац|вийшло|останн\p{L}* (?:відео|урок|ролик)/u;
 const again = /повтори|ще раз|не почу|не розчу|озвуч|прочитай|вголос|голосом|текстом|письмово/u;
 const more = /детальніш|докладніш|подробиц|що ще|ще щось|розкажи більше|далі/u;
@@ -61,7 +64,7 @@ export function channelTurn(input: string, last?: ChannelTalk): ChannelTurn | un
   const state = /стан канал|справи|як там|що (?:там|з|на|нового)|огляд|підсум/u.test(s) && !make.test(s);
   const fresh = !otherSubject.test(s) && (
     channels ? reportWord.test(s) || state || named !== undefined
-      : /статист|аналітик/u.test(s) || viewed.test(s) || (/перегляд|підписник/u.test(s) && /скільки|покажи|назви|розкажи|кількість|звіт/u.test(s)));
+      : /статист|аналітик/u.test(s) || viewed.test(s) || viewers.test(s) || (ownVideos.test(s) && !/(?:^|\s)(?:про|для|на тему)\s/u.test(s)) || (/перегляд|підписник/u.test(s) && /скільки|покажи|назви|розкажи|кількість|звіт/u.test(s)));
   if (last && missed.test(s) && !named && words(s) <= 12) return { clarify: true };
   const short = words(s) <= 8 && !otherSubject.test(s) && !make.test(s);
   const wantsMore = more.test(s), repeat = again.test(s);
@@ -77,7 +80,7 @@ export function channelTurn(input: string, last?: ChannelTalk): ChannelTurn | un
   // «Звіт» or «статистика» can mean any part, so asking again brings the next one. A part named exactly is given as asked.
   const exact = named === "top" || named === "traffic" || (named === "summary" && !reportWord.test(s) && !/статист|аналітик/u.test(s));
   if (same && !repeat && last.focus === ask.focus && exact) intro += "Повторюю. Якщо треба інше, скажи «не те». ";
-  else if (same && !repeat && last.focus === ask.focus) {
+  else if (same && !repeat && !exact && (ask.focus === "uploads" ? last.focus === "uploads" : last.told.includes(ask.focus))) {
     const next = CLARIFY_ORDER.find(focus => !last.told.includes(focus));
     if (!next) return { clarify: true };
     ask.focus = next;
