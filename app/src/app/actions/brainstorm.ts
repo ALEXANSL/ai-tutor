@@ -55,6 +55,18 @@ export async function createBrainstormAction(_: CreateState, form: FormData): Pr
   redirect(`/parent/brainstorm/${sessionId}`);
 }
 
+/** The same discussion started from a voice talk: the parent heard the price and said «так». No page change. */
+export async function discussFromVoice(text: string, rounds: number): Promise<{ ok: boolean; message: string }> {
+  const { familyId } = await requireParentAccess();
+  const question = z.string().trim().min(5).max(8000).safeParse(text);
+  if (!question.success) return { ok: false, message: "Запит має містити від 5 до 8000 символів." };
+  try {
+    const found = await recallFor(familyId, question.data).catch(() => null);
+    await createSession(familyId, question.data, rounds, found?.kind === "one" ? found.id : undefined, { materials: [], library: true, private: false });
+    return { ok: true, message: "Передала. Результат з’явиться в обговореннях. Про що ще поговоримо?" };
+  } catch { return { ok: false, message: "Не вдалося передати запит. Спробуймо ще раз трохи згодом." }; }
+}
+
 export async function runBrainstormRoundAction(sessionId: string): Promise<BrainstormResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };

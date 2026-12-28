@@ -15,9 +15,13 @@ it("reads only the authenticated family's memory for an explicit question", asyn
   expect(await readMiaDecisions("Що ми вирішили про голос?")).toEqual({ status: "ok", found: [{ id: "demo-room", title: "Голос", kind: "decision", text: "Пауза після фрази", at: "2026-12-20" }] });
   expect(remember).toHaveBeenCalledExactlyOnceWith("demo-family", "Що ми вирішили про голос?");
 });
-it("rejects tablet access and ordinary requests without reading private memory", async () => {
+it("answers in the parent's PIN mode too, where the discussions themselves are already open", async () => {
   guard.mockResolvedValueOnce({ via: "tablet", familyId: "demo-family" });
-  expect(await readMiaDecisions("Що ми вирішили про голос?")).toEqual({ status: "unavailable" });
+  expect((await readMiaDecisions("Що ми вирішили про голос?")).status).toBe("ok");
+});
+it("never reads memory without parent access or for an ordinary request", async () => {
+  guard.mockRejectedValueOnce(new Error("denied"));
+  await expect(readMiaDecisions("Що ми вирішили про голос?")).rejects.toThrow("denied");
   expect(await readMiaDecisions("Створи курс про гори")).toEqual({ status: "unavailable" });
   expect(remember).not.toHaveBeenCalled();
 });

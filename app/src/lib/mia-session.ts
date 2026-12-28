@@ -2,7 +2,7 @@ import { socialIntent } from "./mia-presence";
 import { courseQuestion, converse, type Turn } from "./mia-dialogue";
 import { noteFrom } from "./voice-fields";
 
-export type SessionTurn = Turn & { leaving?: boolean; farewell?: boolean };
+export type SessionTurn = Turn & { leaving?: boolean; farewell?: boolean; /** Asked aloud: hand the draft to the three AIs? */ offer?: boolean };
 
 type Social = Exclude<ReturnType<typeof socialIntent>, "stop" | undefined>;
 
@@ -25,7 +25,7 @@ export function returnGreeting(previous: SessionTurn) {
 
 type Command = NonNullable<Turn["command"]>;
 type Control = Extract<Command, { action: string }>;
-type Decision = { next: SessionTurn; destination?: string; control?: Control; review?: boolean };
+type Decision = { next: SessionTurn; destination?: string; control?: Control; review?: boolean; discuss?: string };
 
 export function confirmation(previous: SessionTurn, words: string): Decision | undefined {
   const phrase = words.trim().toLowerCase().replace(/[.!?]+$/u, "");
@@ -39,6 +39,12 @@ export function confirmation(previous: SessionTurn, words: string): Decision | u
     }
     return;
   }
+  if (previous.offer && previous.draft) {
+    if (/^(так|так,? передай|передай|підтверджую)$/u.test(phrase)) return { discuss: previous.draft, next: { state: {}, reply: "" } };
+    if (/^(ні|не треба|не передавай|скасуй)$/u.test(phrase)) return { next: { state: {}, reply: "Добре, не передаю. Про що ще поговоримо?" } };
+    if (/^(відкрий|покажи)( запит| завдання)?$/u.test(phrase)) return { review: true, next: { ...previous, reply: "Відкриваю запит." } };
+    return;
+  }
   if (!/^(так|підтверджую|відкрий)$/u.test(phrase)) return;
   if (command && "href" in command) {
     return { next: { ...previous, leaving: true,
@@ -46,6 +52,15 @@ export function confirmation(previous: SessionTurn, words: string): Decision | u
   }
   if (command) return { control: command, next: { state: {}, reply: "Застосовую. " + command.label + "." } };
   if (previous.course && previous.draft) return { review: true, next: { ...previous, reply: "Відкриваю заповнене завдання." } };
+}
+
+/** In a voice talk nothing opens by itself: the price is said aloud and «так» is enough. */
+export function offerDiscussion(turn: SessionTurn, usd: number): SessionTurn {
+  if (!turn.draft || turn.course) return turn;
+  if (turn.draft.length < 5) return { state: {}, reply: "Розкажи, будь ласка, трохи більше." };
+  const cents = Math.round(usd * 100);
+  const price = cents % 100 ? `${Math.floor(cents / 100)} долара ${cents % 100} центів`.replace(/^0 долара /u, "") : `${cents / 100} доларів`;
+  return { ...turn, offer: true, reply: "Можу передати це на обговорення трьом ШІ. Це коштуватиме до " + price + ". Передати?" };
 }
 
 export function applyControl(command: Control, theme: (mode: "dark" | "light") => void) {

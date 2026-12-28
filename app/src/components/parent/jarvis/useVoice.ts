@@ -129,6 +129,9 @@ export function phrases(text: string) {
   return (spokenText(text).match(/[^.!?…]+[.!?…]*\s*/g) ?? []).map(x => x.trim()).filter(x => /[\p{L}\p{N}]/u.test(x));
 }
 
+/** Time to read a reply that the device cannot say aloud. */
+export const readingPause = (text: string) => Math.min(5000, 900 + spokenText(text).length * 40);
+
 /** Reading aloud with the device's own Ukrainian voice (free). */
 export function useSpeech() {
   const available = useSyncExternalStore(subscribe, () => Boolean(ukrainian()), () => false);
