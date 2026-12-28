@@ -59,6 +59,7 @@ export function useDictation(onText: (text: string) => void) {
   }, []);
   function listen(complete?: (words: string, silent?: boolean) => void) {
     let words = "";
+    let release: ReturnType<typeof setTimeout> | undefined;
     let silent = false;
     let failed = false;
     if (active.current) { active.current.stop(); return; }
@@ -77,7 +78,16 @@ export function useDictation(onText: (text: string) => void) {
         if (r.isFinal) final += r[0].transcript; else partial += r[0].transcript;
       }
       setHeard(partial);
-      if (complete) words += final;
+      if (complete) {
+        words += final;
+        clearTimeout(release);
+        // Some engines keep the mic open well after a final result.
+        // Never release on interim speech or while a partial fragment remains.
+        if (words.trim() && !partial.trim()) release = setTimeout(() => {
+          if (active.current !== it || failed) return;
+          try { it.stop(); } catch { /* already ending */ }
+        }, 180);
+      }
       else if (final.trim()) deliver.current(final.trim());
     };
     it.onerror = e => {
@@ -86,6 +96,7 @@ export function useDictation(onText: (text: string) => void) {
       if (active.current === it) setProblem(voiceProblem(e.error));
     };
     it.onend = () => {
+      clearTimeout(release);
       if (active.current !== it) return;
       active.current = microphone = null;
       setListening(false);

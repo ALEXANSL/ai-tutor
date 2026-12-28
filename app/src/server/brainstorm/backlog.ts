@@ -18,8 +18,9 @@ export function backlogConfigured() {
 }
 
 export async function privateWords(familyId: string) {
-  const { data } = await forFamily(familyId).select("child_profile", "nickname").returns<{ nickname: string | null }[]>();
-  return (data ?? []).map(r => r.nickname ?? "").filter(Boolean);
+  const { data, error } = await forFamily(familyId).select("child_profile", "nickname").returns<{ nickname: string | null }[]>();
+  if (error || !data) throw new Error("Не вдалося перевірити приватні дані.");
+  return data.map(r => r.nickname ?? "").filter(Boolean);
 }
 
 export interface BacklogPreview { markdown: string; json: string; paths: { md: string; json: string }; hidden: string[] }

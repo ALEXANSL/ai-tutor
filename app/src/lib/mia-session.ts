@@ -33,11 +33,12 @@ export function applyControl(command: Control, theme: (mode: "dark" | "light") =
   else window.scrollTo({ top: action === "top" ? 0 : document.documentElement.scrollHeight });
 }
 
-type Row = { question: string; answer: string };
+type Row = { chat?: boolean; question: string; answer: string };
 // Never replay effects, pending commands, permissions, or tool requests.
 export function replay(rows: Row[], name: string): Turn {
   let previous: SessionTurn = { state: {}, reply: "" };
   for (const row of rows) {
+    if (row.chat) { previous = { state: previous.state, reply: row.answer }; continue; }
     if (!previous.state.waiting && noteFrom(row.question)) continue;
     previous = confirmation(previous, row.question)?.next ?? converse(previous.state, row.question, name);
   }
