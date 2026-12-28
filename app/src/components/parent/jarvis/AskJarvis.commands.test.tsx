@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { channelReport } from "@/app/actions/mia-report";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -12,7 +13,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), redire
 vi.mock("@/app/actions/mia-archive", () => ({ readVoice: vi.fn(), rememberVoice: vi.fn() }));
 vi.mock("@/app/actions/youtube", () => ({ makeNewsIssueNow: vi.fn() }));
 vi.mock("@/app/actions/mia-report", () => ({ channelReport: vi.fn() }));
-vi.mock("./useVoice", () => ({ useSpeech: () => ({ available: false, stop: vi.fn() }), useDictation: () => ({ available: false, listening: false }) }));
+vi.mock("./useVoice", () => {
+  const speech = { available: false, stop: vi.fn() }, dictation = { available: false, listening: false };
+  return { useSpeech: () => speech, useDictation: () => dictation };
+});
 
 it("keeps navigation local until the parent explicitly opts into discussion", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -45,3 +49,37 @@ it("keeps navigation local until the parent explicitly opts into discussion", as
   }
 });
 
+
+it("answers with the channel statistics and gives the next part when asked again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(channelReport).mockReset()
+    .mockResolvedValueOnce({ text: "Google не відповів.", told: false })
+    .mockResolvedValueOnce({ text: "Дитячий канал: 120 переглядів.", told: true }).mockResolvedValueOnce({ text: "Найбільше дивилися: «Дроби».", told: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<AskJarvis />); });
+    const ask = async (words: string) => {
+      const input = host.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, words);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await ask("Звіт про канали та статистику");
+    expect(host.textContent).toContain("Google не відповів.");
+    expect(host.textContent).not.toContain("Можу ще розповісти");
+    await ask("Звіт про канали та статистику");
+    expect(host.textContent).toContain("120 переглядів");
+    await ask("Звіт про канали та статистику");
+    expect(host.textContent).toContain("«Дроби»");
+    expect(vi.mocked(channelReport).mock.calls.map(([ask]) => ask.focus)).toEqual(["summary", "summary", "top"]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

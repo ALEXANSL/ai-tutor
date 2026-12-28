@@ -10,22 +10,14 @@ function chat() {
   };
 }
 
-it("retains the channel and asks how to deliver a report", () => {
+it("reads a channel report at once, spoken or written as asked", () => {
   const ask = chat();
-  expect(ask("Привіт, як справи сьогодні, зроби мені короткий звіт про стан каналів").state.report).toBe("both");
-  expect(ask("тільки дитячий").state.report).toBe("kids");
-  expect(ask("так").read).toBeUndefined();
-  const t = ask("озвуч, будь ласка");
-  expect(t.read).toBe("kids");
-  expect(t.speak).toBe(true);
-  expect(ask("озвуч").read).toBeUndefined();
-});
-
-it("does not speak a written report or invent analytics", () => {
-  const ask = chat();
-  expect(ask("Як там дорослий канал?").state.report).toBe("adult");
-  expect(ask("текстом, не озвучуй").speak).toBe(false);
-  expect(ask("Скільки переглядів на каналах?").read).toBeUndefined();
+  const t = ask("Привіт, як справи сьогодні, зроби мені короткий звіт про стан каналів");
+  expect(t.read).toEqual({ scope: "both", span: "28", focus: "summary" });
+  expect(t.reply).toContain("Привіт");
+  expect(ask("тільки дитячий").read).toEqual({ scope: "kids", span: "28", focus: "summary" });
+  expect(ask("озвуч, будь ласка")).toMatchObject({ read: { scope: "kids", focus: "summary" }, speak: true });
+  expect(ask("текстом, не озвучуй")).toMatchObject({ read: { scope: "kids", focus: "summary" }, speak: false });
 });
 
 it("collects the missing parts of a course one at a time", () => {

@@ -26,6 +26,7 @@ import { VOICE_MONTH_USD } from "@/lib/mia-stream";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
 import { applyControl, confirmation, needsModel, offerDiscussion, replay, returnGreeting, socialTurn, type SessionTurn } from "@/lib/mia-session";
+import { archivedReport, channelHint } from "@/lib/mia-channels";
 import { channelReport } from "@/app/actions/mia-report";
 import { readMiaDecisions } from "@/app/actions/mia-memory";
 import { decisionLabel, decisionMemoryTurn, decisionQuestion, lookupDecisionMemory } from "@/lib/mia-decision-memory";
@@ -217,7 +218,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       : converse(previous.state, words, name));
     const talk = spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
     const unanswered = next;
-    if (talk) next = { state: previous.state, reply: "" };
+    // A free answer changes the subject, so a later «детальніше» is not about the channels.
+    if (talk) next = { state: next.state, reply: "" };
     if (control) applyControl(control, applyTheme);
     if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
@@ -276,7 +278,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
           if (id !== request.current || controller.signal.aborted) return false;
           started();
           setDecisionSources([]);
-          setTurn({ state: previous.state, reply: first });
+          setTurn({ state: unanswered.state, reply: first });
           setCaption(first);
           return new Promise<boolean>(resolve => {
             controller.signal.addEventListener("abort", () => resolve(false), { once: true });
@@ -308,11 +310,17 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         next.reply = reply;
       } else if (!review) next = offerDiscussion(next, rounds * ROUND_USD);
     }
+    let told = false;
     if (next.read) {
       setBusy(true);
       const checking = next.speak === false ? undefined : waitFor("report");
-      try { next.reply += await channelReport(next.read); }
-      catch { next.reply += "Не вдалося прочитати дані каналів."; }
+      const report = await channelReport(next.read)
+        .catch(() => ({ text: "Не вдалося прочитати дані каналів. Спробуй ще раз за хвилину.", told: false }));
+      const channel = next.state.report;
+      told = report.told;
+      if (told) next.reply += report.text + (channel ? channelHint(channel) : "");
+      // Nothing was said about the channels yet: no promise of more, and the next question tries again.
+      else next = { ...next, reply: report.text, state: channel ? { report: { ...channel, told: [] } } : {} };
       await checking?.ready();
       if (id !== request.current) return;
       setBusy(false);
@@ -330,7 +338,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     }
 
     // Shared-memory excerpts are read live; never copy them to the voice archive/model context.
-    if (!memoryQuestion) save(next.reply);
+    // Google's numbers are not stored either.
+    if (!memoryQuestion) save(next.read && told ? archivedReport(next.read) : next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok) { audioFailed(); return; }
