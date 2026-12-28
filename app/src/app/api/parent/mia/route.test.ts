@@ -93,3 +93,41 @@ it("calls no model once the month's money is spent, and tells a budget stop from
   expect((await request()).status).toBe(402);
   expect(JSON.parse(await (await request(origin, true, "application/x-ndjson")).text())).toEqual({ limit: true });
 });
+
+function web(question = "Яка погода в Києві?", memory: unknown[] = []) {
+  return POST(new Request(origin + "/api/parent/mia", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ consent: true, web: true, question, memory }),
+  }));
+}
+
+it("keeps public search off by default and enforces role, privacy and monthly budget", async () => {
+  vi.stubEnv("MIA_PUBLIC_WEB", "");
+  expect((await web()).status).toBe(404);
+  vi.stubEnv("MIA_PUBLIC_WEB", "enabled");
+  expect((await web("Пошук", [{ question: "Приватне", answer: "Так" }])).status).toBe(400);
+  expect((await (await web("Знайди Олю в інтернеті")).json()).sources).toEqual([]);
+  stubs.limit.mockResolvedValueOnce(true);
+  expect((await web()).status).toBe(402);
+  stubs.auth.mockResolvedValueOnce({ kind: "user", role: "child" });
+  expect((await web()).status).toBe(403);
+  expect(stubs.call).not.toHaveBeenCalled();
+});
+
+it("uses one budgeted lookup without memory or fallback and requires evidence", async () => {
+  vi.stubEnv("MIA_PUBLIC_WEB", "enabled");
+  const url = "https://example.org/weather";
+  const result = { text: "Демо прогноз", urls: [url] };
+  stubs.call.mockResolvedValueOnce({ result, sources: [{ url }] }).mockResolvedValueOnce({ result });
+  const response = await web();
+  expect(await response.json()).toMatchObject({ reply: result.text, sources: [url] });
+  const [role, data, ctx, deps] = stubs.call.mock.calls[0]!;
+  expect(role).toBe("mia_voice");
+  expect(JSON.parse(data.prompt)).not.toHaveProperty("memory");
+  stubs.load.mockResolvedValueOnce({ role, params: {}, primary_provider: "openai" });
+  expect(await deps.loadRoute(ctx.familyId, role)).toMatchObject({
+    fallback_provider: null, params: { web_search: { max_calls: 1 } },
+  });
+  expect((await (await web()).json()).sources).toEqual([]);
+  expect(stubs.call).toHaveBeenCalledTimes(2);
+});

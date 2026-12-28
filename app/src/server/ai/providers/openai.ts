@@ -129,6 +129,7 @@ export interface OpenAiStructuredResult<T> {
   usage: Usage;
   /** D-175: pages the web search returned or the answer cited (only when `params.web_search`). */
   sources?: WebSource[];
+  openedPages?: string[];
 }
 
 /**
@@ -245,7 +246,8 @@ export interface OpenAiResponseBody {
   output?: {
     type?: string;
     content?: { type: string; text?: string; annotations?: { type?: string; url?: string; title?: string }[] }[];
-    action?: { sources?: { url?: string; title?: string }[] };
+    status?: string;
+    action?: { type?: string; url?: string; sources?: { url?: string; title?: string }[] };
   }[];
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 }
@@ -358,6 +360,10 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
       ...(body.service_tier === "flex" ? { halfPrice: true } : {}),
     },
     ...(req.params.web_search ? { sources: openAiWebSources(body) } : {}),
+    ...(req.params.web_search && body.output?.some(item => item.action?.type === "open_page") ? {
+      openedPages: body.output.flatMap(item => item.type === "web_search_call" && item.status === "completed" &&
+        item.action?.type === "open_page" && item.action.url ? [item.action.url] : []),
+    } : {}),
   };
 }
 

@@ -1,4 +1,7 @@
 "use client";
+import { projectTopic, projectBrief } from "@/lib/mia-project";
+import { readMiaCourses } from "@/app/actions/mia-courses";
+import { webTurn, publicRequest, unsafeQuery, unavailable, type WebResult, type WebTurn } from "@/lib/public-web";
 import { voicePlayback } from "@/lib/mia-playback";
 import { receiveVoice, VoiceLimitError, VoiceOffError } from "@/lib/mia-stream";
 import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
@@ -107,6 +110,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const archiveReady = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const [chatting, setChatting] = useState(false);
+  const [webAnswer, setWebAnswer] = useState<WebResult>();
+  const webContext = useRef<WebTurn | undefined>(undefined);
   const [quiet, setQuiet] = useStored("mia-live-talk");
   const live = quiet !== "off";
   // The month's money ran out: go on with the free replies until the page is opened again.
@@ -123,6 +128,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     setWelcoming(false);
     setCaption("");
     pending.current?.abort();
+    webContext.current = undefined;
     freeTalk.current = false;
     running.current = false;
     request.current++;
@@ -216,7 +222,13 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
       : recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
-    const talk = spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
+    const project = !social && !memoryQuestion && !note && !decision && !previous.state.waiting
+      ? projectTopic(words) : undefined;
+    const web = !project && !social && !recall && !memoryQuestion && !note && !decision && !previous.state.waiting && needsModel(next)
+      ? webTurn(words, webContext.current) : undefined;
+    webContext.current = undefined;
+    setWebAnswer(undefined);
+    const talk = !project && !web && spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
     const unanswered = next;
     // A free answer changes the subject, so a later «детальніше» is not about the channels.
     if (talk) next = { state: next.state, reply: "" };
@@ -239,7 +251,58 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       // A failed hand-over keeps the request: another «так» sends it again.
       next = sent.ok ? { ...next, reply: sent.message } : { ...previous, reply: sent.message + " Передати ще раз?" };
     }
-    if (memoryQuestion) {
+    if (project) {
+      const brief = projectBrief(project);
+      next = { state: {}, reply: brief ?? "" };
+      if (!brief) {
+        setBusy(true);
+        const lookup = waitFor("archive");
+        next.reply = await readMiaCourses(project === "published")
+          .catch(() => "Не змогла перевірити Майстерню курсів. Статус не підтверджено.");
+        await lookup?.ready();
+        if (id !== request.current) return;
+        setBusy(false);
+      }
+    } else if (web) {
+      next = { state: {}, reply: unavailable };
+      if (web.clarify) {
+        webContext.current = web;
+        next.reply = web.clarify;
+      } else if (!publicRequest(web.query)) next.reply = unsafeQuery;
+      else if (!(spoken ? freeTalk.current : live)) next.reply = "Для пошуку потрібна увімкнена жива розмова.";
+      else if (limited.current) next.reply = "Ліміт живої розмови вичерпано.";
+      else {
+        setBusy(true);
+        const controller = new AbortController();
+        pending.current = controller;
+        const feedback = waitFor("think");
+        try {
+          const response = await fetch("/api/parent/mia", {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+            body: JSON.stringify({ consent: true, web: true, question: web.query, memory: [] }),
+          });
+          if (response.status === 404) next.reply = "Вебпошук зараз вимкнений.";
+          else if (response.status === 402) next.reply = "Вичерпано бюджет для пошуку.";
+          else if (response.ok) {
+            const data: WebResult = await response.json();
+            if (id !== request.current) return;
+            if (typeof data.reply === "string" && Array.isArray(data.sources)) {
+              next.reply = data.reply;
+              if (data.sources.length) {
+                webContext.current = web;
+                setWebAnswer(data);
+              }
+            }
+          }
+        } catch { next.reply = unavailable; }
+        finally {
+          await feedback?.ready();
+          if (pending.current === controller) pending.current = null;
+        }
+        if (id !== request.current) return;
+        setBusy(false);
+      }
+    } else if (memoryQuestion) {
       setBusy(true);
       const lookup = waitFor("archive");
       const result = await lookupDecisionMemory(memoryQuestion, readMiaDecisions);
@@ -326,7 +389,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       setBusy(false);
       if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    if (!social && !memoryQuestion) setDiscussion(words);
+    if (!social && !memoryQuestion) setDiscussion(web || project ? "" : words);
     if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);
     if (!spoken) {
@@ -339,7 +402,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
 
     // Shared-memory excerpts are read live; never copy them to the voice archive/model context.
     // Google's numbers are not stored either.
-    if (!memoryQuestion) save(next.read && told ? archivedReport(next.read) : next.reply);
+    if (!memoryQuestion && !project && !web) save(next.read && told ? archivedReport(next.read) : next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok) { audioFailed(); return; }
@@ -360,9 +423,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     else speak(remainder ?? next.reply, finish);
   }
   function reset() {
+    setWebAnswer(undefined);
+    webContext.current = undefined;
     session.current = "";
     setArchiveError(false);
-    if (running.current) stop();
+    if (running.current || pending.current) stop();
     request.current++;
     speech.stop();
     setBusy(false);
@@ -453,6 +518,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{caption || (busy ? "Готую відповідь…" : turn.reply)}</p>
+      {!busy && webAnswer?.checkedAt && turn.reply === webAnswer.reply && <section aria-label="Вебджерела" className="mb-3 text-sm">
+        <p>Перевірено {new Date(webAnswer.checkedAt).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" })} за Києвом</p>
+        {webAnswer.sources.map((url, i) => <a key={url} className="block py-2 underline wrap-anywhere"
+          href={url} target="_blank" rel="noopener noreferrer">{i + 1}. {new URL(url).hostname}</a>)}
+      </section>}
       {decisionSources.length > 0 && <section aria-label="Джерела зі спільної пам’яті" className="mb-3 space-y-2">
         {decisionSources.map((source, i) => <div key={source.id + "-" + i} className="rounded-xl border border-p-line p-3 text-sm wrap-anywhere">
           <p className="font-bold">{decisionLabel(source.kind)} · {new Date(source.at).toLocaleDateString("uk-UA")}</p>

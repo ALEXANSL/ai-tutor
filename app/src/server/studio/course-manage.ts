@@ -49,7 +49,10 @@ export async function coursesModuleCounts(family: string, courses: { id: string;
   const wanted = courses.filter(course => course.modules && course.planned > 0)
     .map(course => ({ id: course.id, ids: Array.from({ length: course.planned }, (_, index) => studioDeckId(family, course.id, index)) }));
   const rows = await readCards(family, wanted.flatMap(course => course.ids));
-  return new Map(wanted.map(course => [course.id, countModules(course.ids.map(id => moduleStateKey(rows.get(id))))]));
+  return new Map(wanted.map(course => [course.id, {
+    ...countModules(course.ids.map(id => moduleStateKey(rows.get(id)))),
+    youtubeUploads: course.ids.filter(id => rows.get(id)?.youtube).length,
+  }]));
 }
 
 export type ManageResult = { status: "ok"; message: string } | { status: "error"; message: string };

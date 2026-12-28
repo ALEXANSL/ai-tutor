@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { readMiaCourses } from "@/app/actions/mia-courses";
 import { channelReport } from "@/app/actions/mia-report";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { AskJarvis } from "./AskJarvis";
 
+vi.mock("@/app/actions/mia-courses", () => ({ readMiaCourses: vi.fn() }));
+vi.mock("@/app/actions/mia-memory", () => ({ readMiaDecisions: vi.fn() }));
 const create = vi.hoisted(() => vi.fn());
 vi.mock("@/app/actions/brainstorm", () => ({ createBrainstormAction: create, discussFromVoice: vi.fn() }));
 vi.mock("@/app/actions/jarvis-task", () => ({ createTaskAction: vi.fn(), startTaskAction: vi.fn() }));
@@ -16,6 +19,50 @@ vi.mock("@/app/actions/mia-report", () => ({ channelReport: vi.fn() }));
 vi.mock("./useVoice", () => {
   const speech = { available: false, stop: vi.fn() }, dictation = { available: false, listening: false };
   return { useSpeech: () => speech, useDictation: () => dictation };
+});
+
+it("keeps course questions local and shows verified links for a public query only", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const fetcher = vi.fn<(url: string, options: RequestInit) => Promise<Response>>(async () => Response.json({
+    reply: "Демонстраційний прогноз", sources: ["https://example.org/news"], checkedAt: "2026-01-01T00:00:00Z",
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  vi.mocked(readMiaCourses).mockResolvedValue("Демо курс: завантажено 2 з 3.");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<AskJarvis />); });
+    const ask = async (words: string) => {
+      const input = host.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, words);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await ask("Які плани на наступний дорослий курс?");
+    expect(host.textContent).toContain("ChatGPT Middle");
+    await ask("Який курс уже опубліковано на YouTube?");
+    expect(readMiaCourses).toHaveBeenCalledWith(true);
+    expect(host.textContent).toContain("завантажено 2 з 3");
+    expect(fetcher).not.toHaveBeenCalled();
+    await ask("Яка погода у Києві?");
+    expect(host.querySelector('a[href="https://example.org/news"]')).not.toBeNull();
+    await ask("А завтра?");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toMatchObject({
+      web: true, memory: [], question: expect.stringMatching(/Києві.*завтра/u),
+    });
+    await ask("Що вже зроблено в додатку?");
+    expect(host.textContent).toContain("Бібліотека");
+    expect(host.querySelector('a[href="https://example.org/news"]')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("keeps navigation local until the parent explicitly opts into discussion", async () => {
