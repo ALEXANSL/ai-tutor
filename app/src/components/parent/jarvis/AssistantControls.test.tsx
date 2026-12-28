@@ -21,8 +21,8 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   start.mockClear();
-  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
-  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false; });
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.open = false; };
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -40,6 +40,14 @@ it("starts once in the same gesture, even under StrictMode", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
   expect(start).toHaveBeenCalledTimes(1);
+});
+
+it("asks for the device voices before the first tap", () => {
+  const getVoices = vi.fn(() => []);
+  vi.stubGlobal("speechSynthesis", { getVoices });
+  act(() => root.render(<AssistantControls />));
+  expect(getVoices).toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
 });
 
 it("a custom launcher does not start the microphone", () => {

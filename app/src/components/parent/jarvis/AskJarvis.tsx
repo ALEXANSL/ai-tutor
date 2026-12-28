@@ -34,7 +34,8 @@ import { RoundsPicker } from "./RoundsPicker";
 import { DevMaker } from "./DevMaker";
 import { TaskMaker } from "./TaskMaker";
 import { useStored } from "./useStored";
-import { useDictation, useSpeech } from "./useVoice";
+import { readingPause, useDictation, useSpeech } from "./useVoice";
+import { ukrainian } from "@/components/homework/ListenButton";
 
 const money = (usd: number) => `$${usd.toFixed(2).replace(".", ",")}`;
 const idle: CreateState = { status: "idle" };
@@ -138,6 +139,12 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     stop();
   }
 
+  /** Without a Ukrainian voice the talk still goes on: the reply stays on screen for a while, then the microphone opens. */
+  function speak(line: string, done: (ok: boolean) => void) {
+    if (ukrainian()) speech.say(line, done);
+    else setTimeout(() => done(true), readingPause(line));
+  }
+
   function preload() {
     if (loading.current) return;
     archiveReady.current = false;
@@ -153,7 +160,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       if (!running.current) return;
       if (silent && retry) {
         const id = request.current;
-        speech.say("Я тут, слухаю.", ok => {
+        speak("Я тут, слухаю.", ok => {
           if (running.current && id === request.current) {
             if (ok) listen(previous, false);
             else audioFailed();
@@ -182,7 +189,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       const waiting = presence.wait(kind, () => id === request.current && running.current && !document.hidden,
         (line, done) => {
           setCaption(line);
-          speech.say(line, () => {
+          speak(line, () => {
             if (id === request.current) setCaption("");
             done();
           });
@@ -253,7 +260,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
           setCaption(first);
           return new Promise<boolean>(resolve => {
             controller.signal.addEventListener("abort", () => resolve(false), { once: true });
-            speech.say(first, resolve);
+            speak(first, resolve);
           });
         }, save);
         await feedback?.ready();
@@ -316,7 +323,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     // Keep writes ordered without waiting on the archive to reopen the mic.
     if (next.speak === false) finish(true);
     else if (remainder === "") finish(true);
-    else speech.say(remainder ?? next.reply, finish);
+    else speak(remainder ?? next.reply, finish);
   }
   function reset() {
     session.current = "";
@@ -330,7 +337,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     setDecisionSources([]);
     setText("");
   }
-  const canTalk = voice.available && speech.available;
+  const canTalk = voice.available;
   function startOrStopVoice() {
     if (running.current) { stop(); return; }
     if (!canTalk || busy || voice.listening || text.trim() || document.hidden) return;
@@ -354,7 +361,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     setSmile(value => value + 1);
     setWelcoming(true);
     setCaption(greeting);
-    speech.say(greeting, ok => {
+    speak(greeting, ok => {
       if (!running.current || id !== request.current) return;
       if (!ok) { audioFailed(); return; }
       setCaption("");
@@ -426,17 +433,16 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         </button>
       </div>}
       {audioError && <p role="alert" className="mb-2 text-sm font-bold">Не вдалося відтворити голос. Перевір медіагучність і український голос на пристрої. Натисни «Голосова розмова», щоб повторити.</p>}
-      {!hands && !canTalk && <p role="status" className="mb-2 text-sm">
-        {!voice.available ? "Браузер не підтримує розпізнавання мовлення." : "Браузер не знайшов українського голосу. Перевір налаштування синтезу мовлення на пристрої."} Можна написати повідомлення.
-      </p>}
+      {!canTalk && <p role="status" className="mb-2 text-sm">Браузер не підтримує розпізнавання мовлення. Можна написати повідомлення.</p>}
+      {canTalk && !speech.available && <p role="status" className="mb-2 text-sm">На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Сказане надсилається само.</p>}
       {archiveError && <p role="alert">Не всі репліки збережено. Архів доступний лише в батьківському акаунті.</p>}
-      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : "Готую відповідь…"}</p> :
+      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !speech.available ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? startOrStopVoice : undefined} />}
       {!hands && canTalk && !busy && !voice.listening && (text.trim()
         ? <p className="text-sm">Щоб почати розмову, надішли або очисть чернетку.</p>
         : <button type="button" className="min-h-11 text-sm underline" onClick={voice.toggle}>Надиктувати чернетку</button>)}
-      {voice.available && speech.available && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
+      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;
