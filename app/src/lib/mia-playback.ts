@@ -1,3 +1,5 @@
+import { VoiceLimitError } from "./mia-stream";
+
 type Answer = { reply: string; rest: string };
 
 // Network time and playback time are independent. Only explicit cancellation
@@ -26,7 +28,8 @@ export async function voicePlayback(
         if (network.signal.aborted || opening) return;
         opening = play(text, () => { if (!signal.aborted) first = text; });
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof VoiceLimitError) throw error;
       // A failed stream may have delivered a complete spoken phrase.
     } finally { clearTimeout(timeout); }
     const played = opening ? await opening : false;

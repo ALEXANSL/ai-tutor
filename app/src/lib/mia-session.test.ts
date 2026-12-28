@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { converse } from "./mia-dialogue";
-import { applyControl, confirmation, offerDiscussion, overview, replay, returnGreeting, socialTurn } from "./mia-session";
+import { applyControl, confirmation, needsModel, offerDiscussion, overview, replay, returnGreeting, socialTurn } from "./mia-session";
 import { noteFrom } from "./voice-fields";
 
 const ask = (s: string) => converse({}, s, "Міа");
@@ -98,4 +98,9 @@ it("asks aloud, with the price, before a voice phrase goes to the three AIs", ()
   expect(confirmation(offer, "Так, але спершу розкажи про канал")).toBeUndefined();
   expect(confirmation(confirmation(offer, "так")!.next, "так")).toBeUndefined();
   expect(offerDiscussion(ask("Подумай про канал"), 1.25).reply).toContain("1 долара 25 центів");
+});
+
+it("sends to the model only what no local rule understood", () => {
+  for (const phrase of ["Розкажи, чому небо синє", "Щось я сьогодні втомлений", "Порадь ідею для вихідних"]) expect(needsModel(ask(phrase)), phrase).toBe(true);
+  for (const phrase of ["Створи курс про гори", "Відкрий YouTube", "Дай звіт про канали", "Привіт", "Обговоріть це втрьох", "Передай команді: нова обкладинка", "Запитай трьох ШІ про канал"]) expect(needsModel(ask(phrase)), phrase).toBe(false);
 });
