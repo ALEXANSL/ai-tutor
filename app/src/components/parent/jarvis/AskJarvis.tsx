@@ -111,6 +111,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const live = quiet !== "off";
   // The month's money ran out: go on with the free replies until the page is opened again.
   const limited = useRef(false);
+  // The online voice refused (limit, no connection): the replies stay on screen until the page is opened again.
+  const [mute, setMute] = useState(false);
+  const muted = useRef(false);
+  const online = !speech.available && live && !mute;
+  const audible = speech.available || online;
   const freeTalk = useRef(false);
   const running = useRef(false);
   /** The editor was opened from a voice talk: going back continues it. */
@@ -150,10 +155,20 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     stop();
   }
 
-  /** Without a Ukrainian voice the talk still goes on: the reply stays on screen for a while, then the microphone opens. */
-  function speak(line: string, done: (ok: boolean) => void) {
+  /**
+   * Without a Ukrainian voice on the device the online one speaks. Without that one too, the talk still goes on:
+   * the reply stays on screen for a while, then the microphone opens.
+   * `aloud` replaces what must not leave the app: channel numbers (D-255) and shared-memory excerpts.
+   */
+  function speak(line: string, done: (ok: boolean) => void, aloud?: string) {
+    const read = () => { setTimeout(() => done(true), readingPause(line)); };
     if (ukrainian()) speech.say(line, done);
-    else setTimeout(() => done(true), readingPause(line));
+    else if (!live || muted.current) read();
+    else speech.sayOnline(aloud ?? line, ok => {
+      if (!ok) setMute(muted.current = true);
+      if (ok && aloud === undefined) done(true);
+      else read();
+    });
   }
 
   function preload() {
@@ -231,6 +246,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         .catch(() => setArchiveError(true));
     };
     let remainder: string | undefined;
+    let excerpt = false;
     if (discuss) {
       setBusy(true);
       const sent = await discussFromVoice(discuss, rounds).catch(() => ({ ok: false, message: "Зв’язок обірвався, запит міг не дійти." }));
@@ -247,7 +263,9 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       if (id !== request.current) return;
       setBusy(false);
       next = decisionMemoryTurn(previous, result);
-      setDecisionSources(result.status === "ok" ? result.found : []);
+      const found = result.status === "ok" ? result.found : [];
+      excerpt = found.length > 0;
+      setDecisionSources(found);
     } else if (recall) {
       if (loading.current && !context.quote) {
         setBusy(true);
@@ -330,15 +348,16 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       await checking?.ready();
       if (id !== request.current) return;
       setBusy(false);
-      if (next.speak && !speech.available) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
+      if (next.speak && !audible) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
     if (!social && !memoryQuestion) setDiscussion(words);
     if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);
+    const onScreen = told ? "Показую числа на екрані." : excerpt ? "Знайшла. Запис на екрані." : undefined;
     if (!spoken) {
-      if (speech.available && (next.speak ?? aloud)) {
+      if (audible && (next.speak ?? aloud)) {
         setAudioError(false);
-        speech.say(next.reply, ok => { if (!ok && id === request.current) setAudioError(true); });
+        speak(next.reply, ok => { if (!ok && id === request.current) setAudioError(true); }, onScreen);
       }
       return;
     }
@@ -363,7 +382,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     // Keep writes ordered without waiting on the archive to reopen the mic.
     if (next.speak === false) finish(true);
     else if (remainder === "") finish(true);
-    else speak(remainder ?? next.reply, finish);
+    else speak(remainder ?? next.reply, finish, onScreen);
   }
   function reset() {
     session.current = "";
@@ -448,7 +467,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
           }}>Перервати й говорити</button>}
         {!hands && canTalk &&
           <label className="block py-2 text-sm"><input type="checkbox" checked={live} onChange={e => setQuiet(e.target.checked ? "" : "off")} /> Жива розмова · до ${VOICE_MONTH_USD} на місяць</label>}
-        {!hands && speech.available && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
+        {!hands && audible && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
           onClick={() => { speech.stop(); setAloud(!aloud); }}>{aloud ? "Читати текстові відповіді ✓" : "Озвучувати текстові відповіді"}</button>}
         {!hands && speech.speaking && <button type="button" className="min-h-11" onClick={speech.stop}>Зупинити</button>}
       </div>
@@ -476,15 +495,17 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       </div>}
       {audioError && <p role="alert" className="mb-2 text-sm font-bold">Не вдалося відтворити голос. Перевір медіагучність і український голос на пристрої. Натисни «Голосова розмова», щоб повторити.</p>}
       {!canTalk && <p role="status" className="mb-2 text-sm">Браузер не підтримує розпізнавання мовлення. Можна написати повідомлення.</p>}
-      {canTalk && !speech.available && <p role="status" className="mb-2 text-sm">На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Сказане надсилається само.</p>}
+      {canTalk && !audible && <p role="status" className="mb-2 text-sm">{live
+        ? "Онлайн-голос зараз недоступний, тому відповіді з’являються текстом. Сказане надсилається само."
+        : "На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Увімкни «Жива розмова», і я говоритиму."}</p>}
       {archiveError && <p role="alert">Ця розмова не зберігається повністю. Архів працює, коли ти входиш своїм Google-акаунтом, а не через PIN.</p>}
-      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !speech.available ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
+      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !audible ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
       <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? startOrStopVoice : undefined} />}
       {!hands && canTalk && !busy && !voice.listening && (text.trim()
         ? <p className="text-sm">Щоб почати розмову, надішли або очисть чернетку.</p>
         : <button type="button" className="min-h-11 text-sm underline" onClick={voice.toggle}>Надиктувати чернетку</button>)}
-      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. Для живої відповіді моделі передаються репліка й до 5 уривків розмов без імен. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
+      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. Для живої відповіді моделі передаються репліка й до 5 уривків розмов без імен. Якщо на пристрої немає українського голосу, відповідь без імен озвучує ElevenLabs. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;
