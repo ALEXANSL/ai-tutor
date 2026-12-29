@@ -129,7 +129,7 @@ async function advance(familyId: string, id: string, s: State): Promise<{ next: 
   const notes = [promptSection(FILE, "course_research_task"), promptSection(FILE, kind), s.wishes && `Побажання власника: ${s.wishes}`].filter(Boolean).join("\n\n");
   switch (s.step) {
     case "research": {
-      const { input } = await knownOf(familyId), brief = await researchBrief(familyId, { kind: quality(kind), title: "Наступний практичний курс про ШІ для дорослих: одна навичка, 4–5 модулів по 20 хвилин", notes, material: input, ref });
+      const { input } = await knownOf(familyId), brief = await researchBrief(familyId, { kind: quality(kind), title: "Наступний практичний курс про ШІ для дорослих: одна навичка, 4–5 модулів по 20–28 хвилин", notes, material: input, ref });
       return at({ brief }, "strategy", brief);
     }
     case "strategy": case "fix": {

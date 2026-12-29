@@ -52,10 +52,10 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
   review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
   editor: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
 };
-/** D-145/D-147: a full lesson is 15–20 minutes of short linked micro-slides. The teacher and the
+/** D-145/D-147: a full lesson is 15–20 minutes (an adult course module up to ~28) of short linked micro-slides. The teacher and the
  * editor write at most this many slides per call, so one call stays well inside the worker's time limit. */
 export const DECK_PART_SLIDES = 8;
-/** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them. */
+/** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them and an adult module up to 52. */
 export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 
@@ -217,7 +217,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         const fs = team.factSheet!;
         const brief = await researchBrief(family, {
           kind: "lesson", title: deck.title, notes: generated.wishes ?? "", subject: subject ?? fs.subject,
-          audience: course?.audience === "adult" ? `дорослі слухачі курсу${course.language === "en" ? " (англомовна версія для міжнародної аудиторії)" : ""}; модуль до 20 хвилин, багато практики й реальних прикладів`
+          audience: course?.audience === "adult" ? `дорослі слухачі курсу${course.language === "en" ? " (англомовна версія для міжнародної аудиторії)" : ""}; модуль 20–28 хвилин, багато практики й реальних прикладів`
             : "учениця 11–12 років (урок також на YouTube для українських дітей за кордоном)",
           material: { topic: fs.topic, goals: fs.textbookGoals, keyFacts: fs.keyFacts.map(f => f.fact).slice(0, 40), terms: fs.terms.map(t => t.term), people: fs.people.map(p => p.name), places: fs.places.map(p => p.name), dates: fs.dates, doubts: fs.doubts },
           ref: { table: "jobs", id },
