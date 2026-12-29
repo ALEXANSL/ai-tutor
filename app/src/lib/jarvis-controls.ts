@@ -17,6 +17,7 @@ export const destinations: { label: string; href: string; names: string[]; about
   { label: "Сценарії", href: "/parent/scenario-studio", names: ["студію сценаріїв"], about: "Тут готують серії й мультфільми для відео." },
   { label: "Обговорення", href: "/parent/brainstorm", names: ["діалоги", "мозковий штурм"], about: "Тут ідеї обговорюють три ШІ." },
   { label: "Бібліотека", href: "/parent/catalog", names: ["бібліотеку", "каталог"], about: "Тут книги, відео, аудіо й усі уроки." },
+  { label: "Майстерня агентів", href: "/parent/agent-lab", names: ["майстерню агентів", "агентів", "скіли", "команду маркетологів курсів"], about: "Тут у демо створюють агентів і скіли, навчають на прикладах та оцінюють теми курсів." },
   { label: "Школа", href: "/parent/school", names: ["школу", "розклад", "єдину школу"], about: "Тут щоденник, розклад і домашні завдання." },
   { label: "Предмети", href: "/parent/subjects", names: ["предмети й курси"], about: "Тут предмети, курси й уроки, які бачить дитина." },
   { label: "Налаштування", href: "/parent/settings", names: ["параметри"], about: "Тут профіль, розмови, бюджет і PIN." },
