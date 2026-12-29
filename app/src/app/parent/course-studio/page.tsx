@@ -6,7 +6,7 @@ import { CourseList } from "@/components/parent/course-studio/CourseList";
 import { CourseAudienceTabs, COURSE_FLOWS as FLOWS } from "@/components/parent/course-studio/CourseAudienceTabs";
 import { ADULT_CHANNEL, courseAudienceParam } from "@/lib/course-studio";
 import { CourseManageActions } from "@/components/parent/course-studio/CourseManageActions";
-import { PageTitle } from "../ui";
+import { PageTitle, parentButton } from "../ui";
 
 
 /**
@@ -33,7 +33,7 @@ export default async function CourseStudioPage({ searchParams }: { searchParams:
   return <div className="mx-auto max-w-6xl">
     <PageTitle>Майстерня курсів</PageTitle>
     <CourseAudienceTabs audience={audience} />
-    <div className="mb-4"><Link href={flow.create} className="inline-flex min-h-12 items-center rounded-xl bg-p-primary px-5 text-[15px] font-bold text-white">{flow.button}</Link></div>
+    <div className="mb-4"><Link href={flow.create} className={parentButton}>{flow.button}</Link></div>
     <p className="mb-6 max-w-3xl text-sm leading-relaxed text-p-muted">{flow.intro} {audience === "adult"
       ? <>Готові курси підуть на канал <a href={ADULT_CHANNEL.url} target="_blank" rel="noreferrer" className="font-bold text-p-primary">{ADULT_CHANNEL.handle}</a> (викладання туди — наступний етап).</>
       : <>Окремі уроки — у <Link href="/parent/studio" className="font-bold text-p-primary">Майстерні ШІ</Link>.</>}</p>
