@@ -19,6 +19,8 @@ export function openingPhrase(emit: (text: string) => void) {
 export const VOICE_MONTH_USD = 5;
 /** The month's money for the live talk is spent. */
 export const VOICE_LIMIT_STATUS = 402;
+/** The longest line the online voice says at once. */
+export const ONLINE_VOICE_CHARS = 400;
 export class VoiceLimitError extends Error {}
 /** Switched off for everyone (`MIA_VOICE_AI=disabled`). */
 export class VoiceOffError extends VoiceLimitError {}
