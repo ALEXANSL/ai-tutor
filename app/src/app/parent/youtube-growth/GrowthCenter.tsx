@@ -9,6 +9,7 @@ import { Sources } from "@/components/youtube-growth/connections/Sources";
 import { OverviewPanel } from "@/components/youtube-growth/dashboard/OverviewPanel";
 import { VideoDetail, Videos, type LinkTo } from "@/components/youtube-growth/dashboard/Videos";
 import { Decisions } from "@/components/youtube-growth/editorial/Decisions";
+import { CourseChoice } from "@/components/youtube-growth/promo/CourseChoice";
 import { PromoTeam } from "@/components/youtube-growth/promo/PromoTeam";
 import { Reports } from "@/components/youtube-growth/reports/Reports";
 import { Topics } from "@/components/youtube-growth/research/Topics";
@@ -78,7 +79,10 @@ function ChannelPanel({ kind, connection, view, chosen, lastDay, compact, when, 
   if (view.tab === "sources") return <Sources key={kind} connection={connection} when={when} onChanged={onChanged} />;
   if (view.tab === "decisions") return GROWTH_FLAGS.editorial ? <Decisions key={`${kind}|${view.video}`} kind={kind} videoId={view.video} canManage={connection.canManage} when={when} link={link} /> : <Note title="Рішення поки недоступні">Цей розділ ще вимкнено.</Note>;
   if (view.tab === "topics") return <Topics key={kind} kind={kind} when={when} openId={view.topic} />;
-  if (view.tab === "team") return GROWTH_FLAGS.team ? <PromoTeam key={kind} kind={kind} when={when} link={link} /> : <Note title="Просування поки недоступне">Цей розділ ще вимкнено.</Note>;
+  if (view.tab === "team") return GROWTH_FLAGS.team ? <div className="grid min-w-0 gap-4">
+    {kind === "adult" && <nav aria-label="Завдання команди" className="flex flex-wrap gap-2">{([["", "Просунути канал"], ["course", "Обрати наступний курс"]] as const).map(([goal, name]) => <a key={goal} {...link({ goal })} aria-current={view.goal === goal ? "true" : undefined} className={view.goal === goal ? chosenButton : button}>{name}</a>)}</nav>}
+    {kind === "adult" && view.goal === "course" ? <CourseChoice when={when} /> : <PromoTeam key={kind} kind={kind} when={when} link={link} />}
+  </div> : <Note title="Просування поки недоступне">Цей розділ ще вимкнено.</Note>;
   if (view.tab === "reports") return GROWTH_FLAGS.reports ? <Reports key={kind} kind={kind} connection={connection} when={when} link={link} /> : <Note title="Звіти поки недоступні">Цей розділ ще вимкнено.</Note>;
   if (!connected) return <ConnectionNote connection={connection} />;
   if (!chosen.ok) return null;
