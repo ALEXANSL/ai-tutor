@@ -19,7 +19,7 @@ it("restores the real browser URL on a cached return and follows subsequent hist
   const old = window.location.href;
   const box = document.createElement("div"), root = createRoot(box);
   const empty = parseCatalogFilters(new URLSearchParams());
-  const render = () => root.render(<MaterialCatalog items={[item]} initialFilters={empty} timeZone="Europe/Kyiv" />);
+  const render = () => root.render(<MaterialCatalog items={[item]} initialFilters={empty} timeZone="UTC" />);
   try {
     window.history.replaceState(null, "", "/parent/catalog?level=extended&subject=s1");
     act(render);
