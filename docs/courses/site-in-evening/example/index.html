@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ланцюг і спиця: ремонт велосипедів</title>
+<meta name="description" content="Ремонт велосипедів: ціну називаємо до початку роботи. Обслуговування, гальма, колеса, перемикачі.">
+<style>
+:root{--ink:#17211f;--paper:#f3f5f1;--white:#fff;--green:#0f5a4a;--sun:#ffc83d;--muted:#53625e;--line:#cfd7d2}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 "Segoe UI",Roboto,Arial,sans-serif}
+a{color:inherit}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header{background:var(--green);color:var(--white)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 0}
+.top b{font-size:20px}
+.top nav a{margin-left:22px;text-decoration:none}
+.top nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;padding:48px 0 64px}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.06;margin:0 0 18px;letter-spacing:-.02em;text-wrap:balance}
+.hero p{font-size:20px;max-width:34em;margin:0 0 26px}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 24px;border-radius:8px;font-weight:700;text-decoration:none;background:var(--sun);color:var(--ink)}
+.btn.line{background:transparent;color:inherit;border:2px solid currentColor}
+.hero svg{width:100%;height:auto}
+section{padding:60px 0}
+h2{font-size:clamp(26px,3.6vw,38px);line-height:1.15;margin:0 0 22px;letter-spacing:-.01em}
+.prices{width:100%;border-collapse:collapse;background:var(--white);border-radius:10px;overflow:hidden}
+.prices th,.prices td{text-align:left;padding:16px 20px;border-bottom:1px solid var(--line);vertical-align:top}
+.prices thead th{background:var(--ink);color:var(--white);font-size:16px}
+.prices tbody th{font-weight:700}
+.prices td:last-child,.prices th:last-child{text-align:right;white-space:nowrap}
+.note{color:var(--muted);margin:14px 0 0}
+.how{background:var(--white)}
+.how ol{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.how li{counter-increment:s;border-top:4px solid var(--green);padding-top:14px}
+.how li b{display:block;font-size:20px;margin-bottom:6px}
+.how li b:before{content:counter(s) ". "}
+details{border-bottom:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;font-weight:700;font-size:19px}
+details p{margin:10px 0 0;max-width:44em}
+.contact{background:var(--ink);color:var(--white)}
+.contact .grid{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.contact dl{margin:0}
+.contact dt{color:#b9c6c1;font-size:16px}
+.contact dd{margin:0 0 16px;font-size:20px}
+footer{padding:22px 0 26px;color:var(--muted);font-size:16px}
+.callbar{display:none}
+@media(max-width:760px){
+ .top nav{display:none}
+ .hero,.how ol,.contact .grid{grid-template-columns:1fr;gap:26px}
+ .hero{padding:26px 0 40px}
+ .hero svg{max-width:320px}
+ section{padding:44px 0}
+ .prices th,.prices td{padding:14px 12px}
+ .callbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--sun);color:var(--ink);min-height:58px;align-items:center;justify-content:center;font-weight:700;text-decoration:none}
+ body{padding-bottom:58px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="top"><b>Ланцюг і спиця</b><nav aria-label="Розділи"><a href="#prices">Ціни</a><a href="#how">Як працюємо</a><a href="#faq">Питання</a><a href="#contact">Контакти</a></nav></div>
+  <div class="hero">
+   <div>
+    <h1>Ремонт велосипедів без сюрпризів у ціні</h1>
+    <p>Оглядаємо велосипед при вас, називаємо суму й беремося до роботи лише після вашої згоди.</p>
+    <div class="btns"><a class="btn" href="tel:+380000000000">Подзвонити</a><a class="btn line" href="#prices">Дивитися ціни</a></div>
+   </div>
+   <svg viewBox="0 0 440 300" role="img" aria-label="Малюнок велосипеда">
+    <g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+     <circle cx="105" cy="200" r="78"/><circle cx="335" cy="200" r="78"/>
+     <path stroke="#ffc83d" d="M105 200 165 95h130L210 200H105M165 95l45 105M295 95l40 105"/>
+     <path d="M165 95l-9-24M136 70h42M295 95l-12-38h34"/>
+     <path stroke-width="2" d="M105 122v156M27 200h156M50 145l110 110M160 145 50 255M335 122v156M257 200h156M280 145l110 110M390 145 280 255"/>
+     <circle cx="210" cy="200" r="17"/><path d="M210 200l22 26M221 228h24"/>
+    </g>
+   </svg>
+  </div>
+ </div>
+</header>
+<main>
+<section id="prices"><div class="wrap">
+ <h2>Послуги й ціни</h2>
+ <table class="prices"><thead><tr><th>Робота</th><th>Ціна</th></tr></thead><tbody>
+  <tr><th>Сезонне обслуговування</th><td>від 900 грн</td></tr>
+  <tr><th>Налаштування гальм</th><td>250 грн</td></tr>
+  <tr><th>Налаштування перемикачів</th><td>300 грн</td></tr>
+  <tr><th>Заміна камери</th><td>150 грн</td></tr>
+  <tr><th>Вирівнювання колеса</th><td>від 350 грн</td></tr>
+ </tbody></table>
+ <p class="note">Ціни за роботу, без деталей. Станом на січень 2027 року.</p>
+</div></section>
+<section id="how" class="how"><div class="wrap">
+ <h2>Як усе відбувається</h2>
+ <ol><li><b>Дзвоните</b>Кажете, що сталося, і домовляємося про час.</li><li><b>Оглядаємо</b>При вас визначаємо несправність і називаємо ціну.</li><li><b>Забираєте</b>Пробуєте велосипед на ходу й лише тоді платите.</li></ol>
+</div></section>
+<section id="faq"><div class="wrap">
+ <h2>Часті питання</h2>
+ <details open><summary>Скільки чекати?</summary><p>Просту роботу, як-от заміна камери, робимо того самого дня. Для складнішої називаємо дату після огляду.</p></details>
+ <details><summary>Чи можна принести свої деталі?</summary><p>Так. Спершу перевіримо, чи вони підходять до вашого велосипеда.</p></details>
+ <details><summary>Чи ремонтуєте електровелосипеди?</summary><p>Механічну частину так: гальма, колеса, перемикачі. Акумулятори й електроніку не ремонтуємо.</p></details>
+</div></section>
+<section id="contact" class="contact"><div class="wrap grid">
+ <div><h2>Приходьте або телефонуйте</h2><dl>
+  <dt>Телефон</dt><dd><a href="tel:+380000000000">+38 000 000 00 00</a></dd>
+  <dt>Адреса</dt><dd>вул. Прикладна, 1</dd>
+  <dt>Години роботи</dt><dd>Вівторок–субота, 10:00–18:00</dd></dl></div>
+ <div><h2>Напишіть нам</h2><p>Додайте фото несправності й модель велосипеда. Паспортні дані й номер картки надсилати не треба.</p>
+  <div class="btns"><a class="btn" href="mailto:maisternia@example.com?subject=%D0%A0%D0%B5%D0%BC%D0%BE%D0%BD%D1%82%20%D0%B2%D0%B5%D0%BB%D0%BE%D1%81%D0%B8%D0%BF%D0%B5%D0%B4%D0%B0">Написати листа</a><a class="btn line" href="https://www.google.com/maps/search/?api=1&amp;query=%D1%80%D0%B5%D0%BC%D0%BE%D0%BD%D1%82%20%D0%B2%D0%B5%D0%BB%D0%BE%D1%81%D0%B8%D0%BF%D0%B5%D0%B4%D1%96%D0%B2">Відкрити карту</a></div></div>
+</div></section>
+</main>
+<footer><div class="wrap">Навчальний приклад: майстерня, адреса, телефон і ціни вигадані.</div></footer>
+<a class="callbar" href="tel:+380000000000">Подзвонити</a>
+</body>
+</html>
