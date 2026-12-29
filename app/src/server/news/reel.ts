@@ -142,7 +142,7 @@ export const reelVideoPath = (family: string, id: string, lang: ReelLang) => `${
  * 2026-12-29: a try killed at the time limit never reaches its `finally`, so its work folder stays in
  * /tmp of the warm instance; after one such try the next ones ran out of disk ("No space left on device").
  */
-async function removeStaleReelDirs(maxAgeMs = 10 * 60_000) {
+async function removeStaleReelDirs(maxAgeMs = 15 * 60_000) { // longer than the 800 s limit, so a live render is never touched
   const root = tmpdir();
   const names = await readdir(root).catch(() => [] as string[]);
   for (const name of names.filter(n => n.startsWith("reel-"))) {
