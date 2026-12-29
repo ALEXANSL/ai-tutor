@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { openaiStructured } from "./openai";
+import { openaiStructured, retrieveOpenAiWebAnswer } from "./openai";
 afterEach(() => vi.unstubAllEnvs());
 
 it("D-175: turns on OpenAI web search, counts searches and returns the pages found or cited", async () => {
@@ -34,4 +34,20 @@ it("D-175: a call without web search sends no tools and returns no sources", asy
   const result = await openaiStructured({ model: "gpt-5.4", system: "", prompt: "", params: {}, schema: z.object({ answer: z.string() }) }, fetcher);
   expect(JSON.parse(fetcher.mock.calls[0]![1].body).tools).toBeUndefined();
   expect(result.sources).toBeUndefined();
+});
+
+it("D-237: a background answer is retrieved with its web search sources", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "fake-test-key");
+  const body = {
+    id: "resp_abc123", status: "completed",
+    output: [
+      { type: "web_search_call", action: { sources: [{ url: "https://openai.com/index/news-item", title: "News" }] } },
+      { type: "message", content: [{ type: "output_text", text: JSON.stringify({ answer: "ok" }), annotations: [] }] },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(body)));
+  const result = await retrieveOpenAiWebAnswer("resp_abc123", z.object({ answer: z.string() }), fetcher);
+  expect(String(fetcher.mock.calls[0]![0])).toBe("https://api.openai.com/v1/responses/resp_abc123?include[]=web_search_call.action.sources");
+  expect("sources" in result && result.sources).toEqual([{ url: "https://openai.com/index/news-item", title: "News" }]);
 });

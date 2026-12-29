@@ -277,7 +277,10 @@ export async function retrieveOpenAiWebAnswer(id: string, schema: z.ZodType, fet
   if (!key) throw new AiNotConfiguredError("OPENAI_API_KEY is not set");
   let response: Response;
   try {
-    response = await fetchImpl(RESPONSES_ENDPOINT + "/" + id, { headers: { authorization: "Bearer " + key }, signal: AbortSignal.timeout(20000), cache: "no-store" });
+    // 2026-12-28: without `include` a retrieved response carries no web_search_call sources (only the
+    // answer's own citations, which a JSON answer often lacks), so every candidate looked unfound and
+    // the issue for 21–27 Dec was held with 0 news. The create call's `include` is not remembered.
+    response = await fetchImpl(RESPONSES_ENDPOINT + "/" + id + "?include[]=web_search_call.action.sources", { headers: { authorization: "Bearer " + key }, signal: AbortSignal.timeout(20000), cache: "no-store" });
   } catch { throw new ProviderError("OpenAI retrieval interrupted", "openai", null, true, "network"); }
   if (!response.ok) throw new ProviderError(`OpenAI retrieval failed ${response.status}`, "openai", response.status, response.status === 429 || response.status >= 500, "http");
   let body: OpenAiResponseBody;
