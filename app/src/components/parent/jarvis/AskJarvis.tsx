@@ -1,5 +1,4 @@
 "use client";
-import { initialGate, voiceGate, type Gate } from "./voiceGate";
 import { voicePlayback } from "@/lib/mia-playback";
 import { receiveVoice, VoiceLimitError, VoiceOffError } from "@/lib/mia-stream";
 import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
@@ -8,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
 import { readVoice, rememberVoice } from "@/app/actions/mia-archive";
 import { appendNote, noteFrom } from "@/lib/voice-fields";
+import { initialGate, voiceGate, type Gate } from "./voiceGate";
 import { VoiceArchive } from "./VoiceArchive";
 import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { createBrainstormAction, discussFromVoice, type CreateState } from "@/app/actions/brainstorm";
@@ -76,11 +76,13 @@ function CommandPreview({ command, close }: { command: (typeof commands)[number]
 }
 
 
-type Options = { voiceButton?: React.RefObject<HTMLButtonElement | null>; subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string; close?: () => void };
+type Options = { recovery?: React.MutableRefObject<string>; voiceButton?: React.RefObject<HTMLButtonElement | null>; subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string; close?: () => void };
 
-export function AskJarvis({ subjects, coders, status, close, voiceButton }: Options) {
+export function AskJarvis({ recovery, subjects, coders, status, close, voiceButton }: Options) {
   const name = useJarvisName();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(recovery?.current ?? "");
+  const [longReview, reviewLong] = useState(false);
+  const draftBox = useRef<HTMLParagraphElement>(null);
   const [turn, setTurn] = useState<SessionTurn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
   const [decisionSources, setDecisionSources] = useState<Remembered[]>([]);
@@ -124,14 +126,20 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const [storedRounds] = useStored("jarvis-rounds");
   const rounds = storedRounds ? clampRounds(storedRounds) : DEFAULT_ROUNDS;
   const router = useRouter();
+  const submitting = useRef("");
   const gate = useRef<Gate>(initialGate);
   const [mode, showMode] = useState(initialGate);
+  useEffect(() => {
+    if (recovery) recovery.current = mode.draft ?? (submitting.current || text);
+    if (draftBox.current) draftBox.current.scrollTop = draftBox.current.scrollHeight;
+  }, [mode.draft, text, recovery]);
   const expiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const restart = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stop = useCallback(() => {
     clearTimeout(expiry.current);
     clearTimeout(restart.current);
-    if (gate.current.draft) setText(gate.current.draft);
+    if (gate.current.draft || submitting.current) setText(gate.current.draft || submitting.current);
+    submitting.current = "";
     gate.current = initialGate;
     showMode(initialGate);
     cue.current?.cancel();
@@ -221,7 +229,13 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         return;
       }
       if ("send" in action) {
+        if (gate.current.draft !== null && action.send.length > 700) {
+          stop();
+          reviewLong(true);
+          return;
+        }
         if (gate.current.draft === null && socialIntent(words, name) === "stop") { stop(); return; }
+        submitting.current = gate.current.draft ?? "";
         clearTimeout(expiry.current);
         gate.current = initialGate;
         showMode(initialGate);
@@ -239,6 +253,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   }
 
   async function send(words = text, previous = turn, spoken = false) {
+    if (!spoken && words.length > 700) { reviewLong(true); if (words.length <= 8000) setEditing(true); return; }
     if (!words.trim() || (!spoken && (busy || voice.listening || running.current))) return;
     speech.stop();
     const id = ++request.current;
@@ -277,6 +292,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     if (control) applyControl(control, applyTheme);
     if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
+    reviewLong(false);
     setText("");
     const save = (answer: string) => {
       const exchange = { chat: !!social || talk || recall, session: session.current, question: words, answer };
@@ -348,6 +364,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       } catch (error) {
         await feedback?.ready();
         if (id !== request.current) return;
+        if (submitting.current) { stop(); return; }
         if (error instanceof VoiceLimitError) {
           limited.current = true;
           next = offerDiscussion(unanswered, rounds * ROUND_USD);
@@ -389,6 +406,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       setBusy(false);
       if (next.speak && !audible) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
+    submitting.current = "";
     if (!social && !memoryQuestion) setDiscussion(words);
     if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);
@@ -433,6 +451,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     setTurn({ state: {}, reply: "Про що поговоримо?" });
     setHistory([]);
     setDecisionSources([]);
+    reviewLong(false);
     setText("");
   }
   const canTalk = voice.available;
@@ -479,7 +498,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       setEditing(false);
       if (resumeVoice.current) { resumeVoice.current = false; startOrStopVoice(); }
     }}>← До розмови</button>
-    <Editor subjects={subjects} coders={coders} initial={turn.command ? discussion : turn.draft ?? text} talk={!!turn.command} course={turn.course} />
+    <Editor subjects={subjects} coders={coders} initial={longReview ? text : turn.command ? discussion : turn.draft ?? text} talk={longReview || !!turn.command} course={longReview ? undefined : turn.course} />
   </div>;
   return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
     <div className="flex items-center gap-3 px-2 py-3">
@@ -545,14 +564,19 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         ? "Онлайн-голос зараз недоступний, тому відповіді з’являються текстом. У звичайній розмові сказане надсилається автоматично."
         : "На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Увімкни «Жива розмова», і я говоритиму."}</p>}
       {archiveError && <p role="alert">Ця розмова не зберігається повністю. Архів працює, коли ти входиш своїм Google-акаунтом, а не через PIN.</p>}
-      {hands && mode.draft !== null && <div className="max-h-40 overflow-auto break-words rounded-xl bg-p-bg p-3">
+      {hands && mode.draft !== null && <div className="break-words rounded-xl bg-p-bg p-3">
         <b>Чернетка · {mode.draft.length} знаків</b>
-        <p>{mode.draft}</p>
+        <p ref={draftBox} className="max-h-32 overflow-auto">{mode.draft}</p>
+        До 700 знаків — діалог, до 8000 — перегляд завдання перед обговоренням.
         Скажи окремо «Міа, оброби» або «Міа, скасуй диктування». Після 2 хв тиші чернетка перейде в текст.
+      </div>}
+      {!hands && text.length > 700 && <div role="status">
+        {text.length > 8000 ? "Скороти до 8000 знаків або розділи завдання. Текст збережено в полі." :
+          <button className={button} type="button" onClick={() => { reviewLong(true); setEditing(true); }}>Переглянути довге завдання у Мозковому штурмі · {text.length}/8000</button>}
       </div>}
       {hands && !mode.paused && mode.draft === null && <p className="text-sm">Для довгого завдання спочатку скажи «Дослухай до кінця». «Пауза» залишає мікрофон увімкненим до 2 хв. «Стоп» вимикає його.</p>}
       {hands ? <p role="status">{mode.paused ? "Пауза · мікрофон слухає команди до 2 хв. Скажи «Продовжити» або «Стоп»." : voice.listening ? voice.heard || "Слухаю…" : mode.draft !== null ? "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !audible ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
-      <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
+      <Composer text={text} onText={value => { reviewLong(false); setText(value); }} onSend={() => void send()} disabled={voice.listening} sending={busy}
         placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? () => startOrStopVoice() : undefined} />}
       {!hands && canTalk && !busy && !voice.listening && (text.trim()
         ? <p className="text-sm">Щоб почати розмову, надішли або очисть чернетку.</p>

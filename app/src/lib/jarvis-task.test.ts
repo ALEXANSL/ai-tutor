@@ -30,6 +30,7 @@ it.each([
 
 it("reads the number, length and look from the words", () => {
   expect(guessTask("course", "Зроби курс з шести уроків", subjects).count).toBe(6);
+  expect(guessTask("course", "Зроби курс для дорослих", subjects).count).toBe(4);
   expect(guessTask("course", "Зроби курс про космос", subjects).count).toBe(8);
   expect(guessTask("series", "Мультфільм про Роа, 7 серій по 3 хвилини", subjects)).toMatchObject({ count: 7, minutes: 3, format: "cartoon" });
   expect(guessTask("series", "Серія про піраміди", subjects)).toMatchObject({ count: 5, minutes: 5, format: "documentary" });

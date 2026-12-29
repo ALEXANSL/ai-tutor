@@ -11,11 +11,26 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
   books: LibraryBook[]; parent: boolean; query?: string; decks?: LibraryDeck[];
 }) {
   const [active, setActive] = useState<Shelf | null>(null);
+  const [subject, selectSubject] = useState("");
+  const [limit, setLimit] = useState(12);
+  function openShelf(key: Shelf | null) { setActive(key); selectSubject(""); setLimit(12); }
   const groups = (Object.keys(shelves) as Shelf[]).map(key => {
     const items = books.filter(book => (book.shelf ?? "file") === key);
     return { key, ...shelves[key], items, count: items.length + (key === "presentation" ? decks.length : 0) };
   }).filter(group => group.count);
   const selected = groups.some(g => g.key === active) ? active : null;
+  const rows = [
+    ...(selected === "presentation" ? decks.map(deck => ({deck, book:undefined, name:deck.subject, title:deck.title})) : []),
+    ...books.filter(b=>(b.shelf ?? "file") === selected).map(book => ({book, deck:undefined, name:book.subject, title:book.title}))
+  ].sort((a,b)=>a.title.localeCompare(b.title,"uk",{numeric:true}));
+  const subjects = new Map<string,number>();
+  for (const row of rows) {
+    const key = row.name || "Без предмета";
+    subjects.set(key,(subjects.get(key) ?? 0)+1);
+  }
+  const choose = subjects.size > 1 && !subjects.has(subject);
+  const listed = subjects.size <= 1 ? rows : rows.filter(r=>(r.name || "Без предмета")===subject);
+  const page = listed.slice(0,limit);
   return <>
     {parent && <form className="mb-5 flex flex-wrap gap-2">
       <label className="sr-only" htmlFor="library-search">Пошук у бібліотеці</label>
@@ -24,24 +39,29 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
     </form>}
     {groups.length > 0 && <div role="group" aria-label="Полиці бібліотеки" className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
       {groups.map(g => <button key={g.key} type="button" aria-pressed={selected === g.key}
-        onClick={() => setActive(selected === g.key ? null : g.key)}
+        onClick={() => openShelf(selected === g.key ? null : g.key)}
         className={`rounded-2xl p-4 text-left font-extrabold motion-safe:transition-transform motion-safe:hover:-translate-y-1 ${g.color} ${selected === g.key ? "ring-2 ring-primary ring-offset-2" : ""}`}>
         <span className="mb-2 flex items-center justify-between"><span aria-hidden="true" className="text-3xl">{g.icon}</span><span className="rounded-full bg-white/70 px-3 py-1">{g.count}</span></span>
         {g.label}
       </button>)}
     </div>}
-    {selected && <button type="button" className="mb-3 min-h-11 font-bold text-primary" onClick={() => setActive(null)}>← Усі полиці</button>}
-    {groups.filter(g => !selected || g.key === selected).map(g => <section key={g.key} className="mb-7">
+    {selected && <button type="button" className="mb-3 min-h-11 font-bold text-primary" onClick={() => openShelf(null)}>← Усі полиці</button>}
+    {selected && subjects.size > 1 && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {[...subjects].sort(([a],[b])=>a.localeCompare(b,"uk")).map(([name,n])=>
+        <button key={name} type="button" aria-pressed={subject===name} className="min-h-16 break-words rounded-2xl border-b-4 border-secondary bg-surface p-3 font-bold aria-pressed:ring-2"
+          onClick={()=>{selectSubject(subject===name?"":name);setLimit(12);}}>{name} · {n}</button>)}
+    </div>}
+    {!choose && groups.filter(g => g.key === selected).map(g => <section key={g.key} className="mb-7">
       <h2 className="mb-3 text-xl font-extrabold">{g.label}</h2>
       <div className={g.key === "presentation" ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4"}>
-        {g.key === "presentation" && decks.map(deck => <Link key={"deck:" + deck.id} href={`/presentations/${deck.id}`} className={tile}>
+        {page.flatMap(r=>r.deck ? [r.deck] : []).map(deck => <Link key={"deck:" + deck.id} href={`/presentations/${deck.id}`} className={tile}>
           <LibraryPreview wide subject={deck.subject} src={`/api/library/preview/deck/${deck.id}`} />
           <div className="p-4">
             <p className="text-sm font-bold text-muted">{deck.subject}</p>
             <h3 className="mt-1 break-words text-lg font-extrabold leading-snug">{deck.title}</h3>
           </div>
         </Link>)}
-        {g.items.map(book => <Link key={"book:" + book.id} href={`${parent ? "/parent/library/books" : "/library"}/${book.id}`} className={tile}>
+        {page.flatMap(r=>r.book ? [r.book] : []).map(book => <Link key={"book:" + book.id} href={`${parent ? "/parent/library/books" : "/library"}/${book.id}`} className={tile}>
           <LibraryPreview wide={g.key === "presentation"} subject={book.subject} src={`/api/library/preview/book/${book.id}`} />
           <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
             <h3 className="break-words font-extrabold leading-snug sm:text-lg">{book.title}</h3>
@@ -52,6 +72,7 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
           </div>
         </Link>)}
       </div>
+      {listed.length > limit && <button className="min-h-12 font-bold" onClick={()=>setLimit(n=>n+12)}>Ще матеріали · {limit} з {listed.length}</button>}
     </section>)}
     {!groups.length && <p className="rounded-2xl border border-line p-6 text-muted">Матеріалів не знайдено.</p>}
   </>;

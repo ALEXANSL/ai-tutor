@@ -67,7 +67,7 @@ const bookStatus = (status: string): CatalogStatus => ["ready", "ready_partial"]
 
 export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   const scope = forFamily(familyId);
-  const [subjects, topics, decks, videos, audio, books, archived] = await Promise.all([
+  const [subjects, topics, decks, videos, audio, books, archived, extensions] = await Promise.all([
     pages<SubjectRow>((a, b) => scope.select("subjects", "id, name_uk, active").order("id").range(a, b).returns<SubjectRow[]>(), "Не вдалося прочитати предмети."),
     pages<TopicRow>((a, b) => scope.select("topics", "id, title, subject_id, grade, created_at").order("id").range(a, b).returns<TopicRow[]>(), "Не вдалося прочитати уроки."),
     pages<DeckRow>((a, b) => scope.select("jobs", "id,created_at,title:deck_card->>title,state:deck_card->>state,published:deck_card->>published,subjectId:deck_card->>subjectId,topicId:deck_card->>topicId,videoState:deck_card->video->>state,cover:deck_card->>cover,slides:deck_card->>slides").eq("type", DECK_TYPE).eq("deck_card->>digest", "false").order("id").range(a, b).returns<DeckRow[]>(), "Не вдалося прочитати презентації."),
@@ -75,7 +75,13 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
     listAudioCards(familyId),
     listBooks(familyId),
     listArchivedKeys(familyId),
+    pages<{ lessons: { topicId: string }[] | null }>((a, b) =>
+      scope.select("jobs", "id,lessons:payload->publication->lessons")
+        .eq("type", "studio.project").eq("payload->request->>mode", "extension")
+        .order("id").range(a, b).returns<{ lessons: { topicId: string }[] | null }[]>(),
+      "Не вдалося перевірити розширені уроки."),
   ]);
+  const extended = new Set(extensions.flatMap(row => (row.lessons ?? []).map(l => l.topicId)));
   const subjectById = new Map(subjects.map(subject => [subject.id, subject]));
   const topicById = new Map(topics.map(topic => [topic.id, topic]));
   const lessonByTopic = new Map<string, unknown>();
@@ -96,7 +102,7 @@ export async function loadCatalog(familyId: string): Promise<CatalogItem[]> {
   for (const topic of topics) {
     if (!lessonByTopic.has(topic.id)) continue;
     const subject = subjectOf(topic.subject_id);
-    items.push({ key: `lesson:${topic.id}`, kind: "lesson", title: topic.title, subjectId: topic.subject_id, subjectName: subject?.name_uk ?? null, topicTitle: null, grade: topic.grade, createdAt: topic.created_at, status: subject?.active === false ? "off" : "child", href: `/parent/subjects/${topic.subject_id}`, cover: coverByTopic.get(topic.id) ?? null, notes: [] });
+    items.push({ key: `lesson:${topic.id}`, kind: "lesson", lessonLevel: extended.has(topic.id) ? "extended" : "base", title: topic.title, subjectId: topic.subject_id, subjectName: subject?.name_uk ?? null, topicTitle: null, grade: topic.grade, createdAt: topic.created_at, status: subject?.active === false ? "off" : "child", href: `/parent/subjects/${topic.subject_id}`, cover: coverByTopic.get(topic.id) ?? null, notes: [] });
   }
   for (const deck of decks) {
     const topic = deck.topicId ? topicById.get(deck.topicId) : undefined;

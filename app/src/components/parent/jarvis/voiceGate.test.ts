@@ -24,3 +24,8 @@ it("holds dictation through pauses and requires a separate addressed command", (
   expect(voiceGate(full, "Міа, оброби!")).toEqual({ send: full.draft });
   expect(voiceGate(full, "Міа, скасуй диктування")).toEqual(idle);
 });
+
+it("retains the entire long task for review instead of truncating it",()=>{
+ const draft="Дослідити попит. ".repeat(110);
+ expect(voiceGate({paused:false,draft},"Міа, оброби")).toEqual({send:draft});
+});

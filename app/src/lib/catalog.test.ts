@@ -39,3 +39,13 @@ describe("material catalog filters (D-142)", () => {
     expect(catalogQueryString(base)).toBe("");
   });
 });
+
+it("separates extensions, base lessons and material without a subject",()=>{
+  const extended=item({key:"lesson:ext",lessonLevel:"extended"});
+  const all=[...items,extended];
+  expect(filterCatalog(all,{...base,level:"base"},now)).toEqual([items[0]]);
+  const f=parseCatalogFilters(new URLSearchParams("subject=s1&level=extended"));
+  expect(filterCatalog(all,f,now)).toEqual([extended]);
+  expect(parseCatalogFilters(new URLSearchParams(catalogQueryString(f)))).toEqual(f);
+  expect(filterCatalog(all,{...base,archived:true,subject:"none"},now)).toEqual([items[3]]);
+});

@@ -9,7 +9,12 @@ export function RoomFocus() {
       const id = window.location.hash.slice(1);
       if (!/^room-[a-f0-9-]{36}$/i.test(id)) return;
       const room = document.getElementById(id);
-      if (room instanceof HTMLAnchorElement) room.focus({ preventScroll: true });
+      if (room instanceof HTMLAnchorElement) {
+        const panel = room.closest("details");
+        if (panel) panel.open = true;
+        room.focus({ preventScroll: true });
+        room.scrollIntoView?.({block:"nearest"});
+      }
     }
     restore();
     window.addEventListener("hashchange", restore);

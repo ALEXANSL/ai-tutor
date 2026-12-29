@@ -1,3 +1,4 @@
+import { SettingsFocus } from "./SettingsFocus";
 import { NameForm } from "@/components/parent/jarvis/NameForm";
 import { SectionTabs } from "@/components/parent/SectionTabs";
 import { listLiteratureCandidateMaterials } from "@/app/actions/literature-extraction";
@@ -62,6 +63,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
+      <SettingsFocus />
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
       <div className="grid gap-3 sm:grid-cols-2">

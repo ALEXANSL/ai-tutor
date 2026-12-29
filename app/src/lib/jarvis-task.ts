@@ -100,7 +100,7 @@ export function guessTask(kind: TaskKind, text: string, subjects: readonly Subje
   const n = countIn(text);
   return {
     title: text.trim() ? titleOf(text) : "",
-    count: kind === "lesson" ? 1 : kind === "series" ? Math.min(n ?? 5, SCENARIO_MAX_EPISODES) : n && n >= 2 ? Math.min(n, 60) : COURSE_DEFAULT_LESSONS,
+    count: kind === "lesson" ? 1 : kind === "series" ? Math.min(n ?? 5, SCENARIO_MAX_EPISODES) : n && n >= 2 ? Math.min(n, 60) : forAdults(text) ? 4 : COURSE_DEFAULT_LESSONS,
     subjectId: kind === "lesson" || kind === "course" ? subjectIn(text, subjects) : null,
     format: word("мульт").test(text) ? "cartoon" : word("реалістичн|художн|реконструкц").test(text) ? "realistic" : "documentary",
     minutes: minutesIn(text) ?? 5,
