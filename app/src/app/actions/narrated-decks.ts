@@ -1,4 +1,5 @@
 "use server";
+import { deckOutline, remarkedDeckPatch } from "@/server/decks/remark";
 import { isAdultDeck } from "@/lib/narrated-deck";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -241,14 +242,25 @@ export async function remakeDeckWithTeam(id: string, form?: FormData) {
   const math = deck.generated.math ?? (isMathSubject(subject) ? { format: "theory" as const } : undefined);
   // D-195: the ready lesson is kept aside, so «Зупинити підготовку» can bring it back.
   if (deck.state === "ready") await saveDeckBackup(familyId, id, deck).catch(error => console.warn(`deck ${id} backup skipped: ${(error as Error).message}`));
-  const previousOutline = revisionNotes ? deck.generated.plan?.slides.map((slide, index) =>
-    `${index + 1}. ${slide.heading.slice(0, 150)} — ${slide.takeaway.slice(0, 180)}`).join("\n").slice(0, 11000) : undefined;
+  const previousOutline = revisionNotes ? deckOutline(deck.generated.plan) : undefined;
   await updateDeck(familyId, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
     generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse, ...(deck.generated.course ? { course: deck.generated.course } : {}), ...(revisionNotes ? { revisionNotes, previousOutline } : {}),
       // D-165: a remade maths lesson keeps its module (and an older maths deck becomes a theory module).
       ...(math ? { math } : {}) },
   });
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-264: a remark to a course module that is still being prepared. The checked facts and the research stay; the script is written again with the remark. */
+export async function remarkWorkingDeck(id: string, form: FormData) {
+  const { familyId } = await requireParentAccess();
+  const remark = z.string().trim().min(5, "Опиши, що змінити.").max(3000, "Зауваження має містити до 3000 символів.").parse(form.get("remarks") ?? "");
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  const generated = deck?.generated;
+  if (!deck || !generated?.course || deck.state !== "processing" || generated.layoutOnly) throw new Error("Модуль уже готовий або зупинений. Онови сторінку й натисни «Переробити модуль».");
+  await updateDeck(familyId, id, deck, remarkedDeckPatch(generated, remark));
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
 }

@@ -91,8 +91,10 @@ export interface DeckTeamState {
   recheck?: boolean;
   /** D-203: a course module: stricter review (score 4 also goes to the editor) and always a second round. */
   strict?: boolean;
-  /** D-175: 2 while the editor works on the second round's fixes. */
+  /** D-175: the review round whose fixes the editor works on (missing = the first). */
   round?: number;
+  /** D-264: at most this many review rounds (missing = 2). A module for adults is reviewed until it is clean. */
+  maxRounds?: number;
   /** D-175: every review round, for the short report on the deck page. */
   rounds?: { round: number; verdict: DeckReview["verdict"]; scores: DeckReview["scores"]; summary: string; fixes: number }[];
   /** D-175: what the second review still found serious after both rounds — shown to Alex. */
@@ -113,6 +115,18 @@ export const DECK_TEAM_STAGE: Record<DeckTeamRole, string> = {
   editor: "Редактор виправляє зауваження рецензента.",
 };
 
+/** D-264: review rounds of a course module for adults. */
+export const ADULT_MODULE_ROUNDS = 4;
+
+/** After the editor: does the reviewer look again? Always once; an adult module again while the last review was serious. */
+export function reviewDueAfterEdit(team: Pick<DeckTeamState, "recheck" | "round" | "maxRounds" | "review">) {
+  if (!team.recheck) return false;
+  const round = team.round ?? 1;
+  if (round < 2) return true;
+  return round < (team.maxRounds ?? 2) && !!team.review && seriousReview(team.review);
+}
+export const seriousReview = (review: DeckReview) => review.verdict === "revise" || REVIEW_CRITERIA.some(key => review.scores[key] <= 3);
+
 /** The next role to run, or undefined when the plan is ready. */
 export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | undefined {
   if (!team?.factSheet) return "analyst";
@@ -123,6 +137,6 @@ export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | un
   if (!team.review) return "review";
   if (!team.edited && needsEditing(team.review, team.strict)) return "editor";
   // D-175: after the editor, the reviewer looks once more (round 2) unless that was switched off.
-  if (team.edited && team.recheck && (team.round ?? 1) < 2) return "review";
+  if (team.edited && reviewDueAfterEdit(team)) return "review";
   return undefined;
 }

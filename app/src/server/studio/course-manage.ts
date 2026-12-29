@@ -10,6 +10,7 @@ import { countModules, moduleStateKey, type ModuleCounts, type ModuleStateKey } 
 import { studioActive, type StudioProject } from "@/lib/studio";
 import { readStudioProject, saveStudioProject, STUDIO_PROJECT, STUDIO_STEP } from "./store";
 import { STUDIO_FORM_DRAFT } from "./drafts";
+import { PLAN_NOTE } from "./plan-notes";
 
 /**
  * D-227 (Alex 2026-12-18): a course that stays a draft or was stopped must show that it is a draft and
@@ -93,6 +94,7 @@ export async function deleteStudioCourse(family: string, id: string): Promise<Ma
   const steps = await scope.delete("jobs").eq("type", STUDIO_STEP).eq("payload->>projectId", id).neq("status", "running");
   const units = await scope.delete("jobs").eq("type", "studio.unit").eq("payload->>projectId", id);
   const media = await scope.delete("jobs").eq("type", "studio.course_media").eq("payload->>projectId", id);
+  await scope.delete("jobs").eq("type", PLAN_NOTE).eq("payload->>projectId", id);
   const row = await scope.delete("jobs").eq("type", STUDIO_PROJECT).eq("id", id);
   if (steps.error || units.error || media.error || row.error) throw new Error("Не вдалося видалити курс. Спробуй ще раз.");
   if (project.request.versionOf) await unlinkEnglish(family, project.request.versionOf, id);

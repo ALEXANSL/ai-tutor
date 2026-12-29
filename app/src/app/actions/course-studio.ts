@@ -8,7 +8,7 @@ import { startEnglishVersion } from "@/server/studio/language-versions";
 import { kickStudio } from "@/server/studio/wake";
 import { archiveStudioCourse, deleteStudioCourse, manageCourseFormDraft, type ManageResult } from "@/server/studio/course-manage";
 import { studioDeckId } from "@/server/decks/lesson-deck";
-import { remakeDeckWithTeam } from "./narrated-decks";
+import { remakeDeckWithTeam, remarkWorkingDeck } from "./narrated-decks";
 
 /** D-200: «🇬🇧 Зробити англійську версію» of a Ukrainian adult course (a separate English course). */
 export async function makeEnglishVersionAction(form: FormData) {
@@ -39,12 +39,23 @@ export async function manageCourseAction(input: z.input<typeof manageSchema>): P
   }
 }
 
-/** D-227: remake one module of a course with the parent's remarks, even a ready and voiced one. */
-export async function remakeCourseModuleAction(projectId: string, deckId: string, form: FormData) {
+async function requireCourseModule(projectId: string, deckId: string) {
   const { familyId } = await requireParentAccess();
   z.uuid().parse(projectId);
   const project = await readStudioProject(familyId, projectId);
   if (!project?.plan || !project.plan.lessons.some((_, index) => studioDeckId(familyId, projectId, index) === deckId)) throw new Error("Модуль не знайдено в цьому курсі.");
+}
+
+/** D-264: a remark to a module the team is still working on. */
+export async function remarkCourseModuleAction(projectId: string, deckId: string, form: FormData) {
+  await requireCourseModule(projectId, deckId);
+  await remarkWorkingDeck(deckId, form);
+  revalidatePath(`/parent/studio/${projectId}`);
+}
+
+/** D-227: remake one module of a course with the parent's remarks, even a ready and voiced one. */
+export async function remakeCourseModuleAction(projectId: string, deckId: string, form: FormData) {
+  await requireCourseModule(projectId, deckId);
   await remakeDeckWithTeam(deckId, form);
   revalidatePath(`/parent/studio/${projectId}`);
 }

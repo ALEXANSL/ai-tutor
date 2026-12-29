@@ -5,9 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { studioProjectFixture, studioPlanFixture, studioLessonFixture, studioVisualFixture } from "@/server/studio/__fixtures__/project";
 import type { StudioProject as Project, StudioActivity } from "@/lib/studio";
-const f = vi.hoisted(() => ({ command: vi.fn(), poll: vi.fn(), pause: vi.fn(), access: vi.fn(), save: vi.fn() }));
+const f = vi.hoisted(() => ({ command: vi.fn(), poll: vi.fn(), pause: vi.fn(), access: vi.fn(), save: vi.fn(), note: vi.fn() }));
 vi.mock("next/navigation", () => { const router = { refresh: vi.fn() }; return { useRouter: () => router }; });
-vi.mock("@/app/actions/studio", () => ({ commandStudioAction: f.command, pollStudioAction: f.poll, pauseStudioAction: f.pause, withdrawStudioAction: vi.fn(), setStudioAccessAction: f.access, saveStudioLessonAction: f.save }));
+vi.mock("@/app/actions/studio", () => ({ commandStudioAction: f.command, pollStudioAction: f.poll, pauseStudioAction: f.pause, withdrawStudioAction: vi.fn(), setStudioAccessAction: f.access, saveStudioLessonAction: f.save, addPlanNoteAction: f.note }));
 vi.mock("./StudioPreview", () => ({ StudioPreview: () => <p>Попередній матеріал уроку</p> }));
 import { StudioProject } from "./StudioProject";
 const id = "11111111-1111-4111-8111-111111111111";
@@ -115,4 +115,38 @@ it("makes unknown-response verification distinct from an explicit paid restart",
 it("opens a ready presentation project, which has no text lessons to illustrate", () => {
   render(project({ state: "ready", units: [], request: { ...studioProjectFixture().request, output: "presentation" } }));
   expect(container.textContent).toContain("Презентації передано в чергу");
+});
+
+const courseProject = (changes: Partial<Project> = {}) => {
+  const base = project({ state: "plan_ready", phase: "plan", units: [], ...changes });
+  return { ...base, request: { ...base.request, mode: "course" as const, lessonCount: 5 } };
+};
+const openReview = [{ round: 5, verdict: "fix" as const, scores: { request: 4, rules: 4, facts: 3, craft: 4 }, report: "Є зауваження.", issues: 1, model: "m",
+  forAlex: [{ where: "Модуль 3", severity: "major" as const, rule: "r", problem: "немає ціни домену", fix: "додати ціну й дату", source: "" }] }];
+async function write(label: string, text: string) {
+  const field = container.querySelector(`[aria-label="${label}"] textarea`)!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+it("offers rework, not approval, while the plan has open remarks (D-264)", async () => {
+  f.command.mockResolvedValue({ status: "ok" }); f.poll.mockResolvedValue(observed(courseProject({ state: "planning", revision: 1, planReview: openReview })));
+  render(courseProject({ planReview: openReview }));
+  expect(container.textContent).toContain("План ще не готовий"); expect(container.textContent).toContain("додати ціну й дату");
+  expect(container.querySelector("details form")).not.toBeNull();
+  await click("Доопрацювати план");
+  expect(f.command.mock.calls[0]![0]).toMatchObject({ command: "revise_plan", feedback: "" });
+});
+it("needs the parent's words to rework a clean plan, and sends them (D-264)", async () => {
+  f.command.mockResolvedValue({ status: "ok" }); f.poll.mockResolvedValue(observed(courseProject({ state: "planning", revision: 1 })));
+  render(courseProject({ planReview: [{ ...openReview[0]!, verdict: "pass", forAlex: [] }] }));
+  expect(button("Доопрацювати план").disabled).toBe(true);
+  await write("Зауваження до плану", "Почни з готового сайту"); await click("Доопрацювати план");
+  expect(f.command.mock.calls[0]![0]).toMatchObject({ command: "revise_plan", feedback: "Почни з готового сайту" });
+});
+it("hands a remark to the team while the plan is being prepared (D-264)", async () => {
+  const working = courseProject({ state: "planning" });
+  f.note.mockResolvedValue({ status: "ok" }); f.poll.mockResolvedValue(observed(working));
+  render(working); await act(async () => {});
+  await write("Зауваження до плану", "Більше прикладів"); await click("Передати команді");
+  expect(f.note).toHaveBeenCalledWith({ id, text: "Більше прикладів" });
+  expect(container.textContent).toContain("Зауваження передано"); expect(f.command).not.toHaveBeenCalled();
 });

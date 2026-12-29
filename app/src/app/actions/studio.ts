@@ -10,11 +10,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireParentAccess, requireChild } from "@/server/auth/guards";
-import { studioPlanSchema, studioRequestSchema, studioLessonSchema, studioCanAutoResumeReview, studioActive, studioPublicationVisible, type StudioActivity } from "@/lib/studio";
+import { studioPlanSchema, studioRequestSchema, studioLessonSchema, studioCanAutoResumeReview, studioActive, studioPlanNeedsApproval, studioPublicationVisible, type StudioActivity } from "@/lib/studio";
 import { readStudioProject, saveStudioProject, STUDIO_STEP } from "@/server/studio/store";
 import { resumeLegacyStudioReview, validateStudioLesson, scheduleStudio, pauseStudio, resumeStudio, startStudio } from "@/server/studio/workflow";
 import { activateStudioPublication } from "@/server/studio/publish";
 import { kickStudio } from "@/server/studio/wake";
+import { addPlanNote, readPlanNotes, removePlanNotes } from "@/server/studio/plan-notes";
 import { forFamily } from "@/server/db/family-scope";
 import { studioLinksForPath } from "@/server/studio/links";
 const idSchema = z.string().uuid();
@@ -70,11 +71,32 @@ export async function pollStudioAction(rawId: string, rawLessonIndex?: number) {
   }
   return { status: "ok" as const, project: studioParentView(await studioDiagnosticFromHistory(familyId, id, project), rawLessonIndex === undefined ? undefined : z.number().int().safe().min(0).parse(rawLessonIndex)), activity };
 }
-const commandSchema = z.object({ id: idSchema, revision: z.number().int().nonnegative(), command: z.enum(["approve", "retry", "revise", "publish", "review", "regenerate", "restart"]), plan: studioPlanSchema.optional(), feedback: z.string().max(3000).optional(), budgetUsd: z.number().min(0.5).max(STUDIO_MAX_BUDGET).optional(), lessonIndex: z.number().int().safe().min(0).optional(), media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional() }).strict();
+const commandSchema = z.object({ id: idSchema, revision: z.number().int().nonnegative(), command: z.enum(["approve", "revise_plan", "retry", "revise", "publish", "review", "regenerate", "restart"]), plan: studioPlanSchema.optional(), feedback: z.string().max(3000).optional(), budgetUsd: z.number().min(0.5).max(STUDIO_MAX_BUDGET).optional(), lessonIndex: z.number().int().safe().min(0).optional(), media: z.array(courseMediaSchema).max(COURSE_MEDIA_MAX).optional() }).strict();
 export async function commandStudioAction(raw: unknown) {
   const { familyId } = await requireParentAccess();
   try { const input = commandSchema.parse(raw); await resumeStudio(familyId, input.id, input.revision, input.command, input.plan, input.feedback, input.budgetUsd, input.lessonIndex, undefined, undefined, input.media); kickStudio(familyId, input.id); revalidatePath("/parent/studio"); return { status: "ok" as const }; }
   catch (error) { return { status: "error" as const, message: message(error) }; }
+}
+/** D-264: a remark written while the agents are still busy with the course plan; they take it at the next step. */
+export async function addPlanNoteAction(raw: unknown) {
+  const { familyId } = await requireParentAccess();
+  try {
+    const { id, text } = z.object({ id: idSchema, text: z.string().trim().min(3, "Напиши зауваження.").max(3000) }).strict().parse(raw);
+    const inPlan = (project: Awaited<ReturnType<typeof readStudioProject>>) => !!project && studioPlanNeedsApproval(project.request) && (project.state === "plan_ready" || (["resolve", "assess", "analyze", "outline", "plan"].includes(project.phase) && ["planning", "paused", "failed"].includes(project.state)));
+    if (!inPlan(await readStudioProject(familyId, id))) throw new Error("План уже погоджено. Зауваження до модуля пиши біля самого модуля.");
+    await addPlanNote(familyId, id, text);
+    // The plan may have become ready in the meantime: then the team is started again with this remark.
+    const now = await readStudioProject(familyId, id);
+    if (now?.state === "plan_ready") {
+      const waiting = await readPlanNotes(familyId, id);
+      if (waiting.length) {
+        await resumeStudio(familyId, id, now.revision, "revise_plan", undefined, waiting.map(note => note.text).join("\n"));
+        await removePlanNotes(familyId, waiting);
+        kickStudio(familyId, id);
+      }
+    }
+    return { status: "ok" as const };
+  } catch (error) { return { status: "error" as const, message: message(error) }; }
 }
 export async function pauseStudioAction(rawId: string, revision: number) {
   const { familyId } = await requireParentAccess();

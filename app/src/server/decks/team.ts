@@ -17,7 +17,7 @@ import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { cleanSketchSvg } from "./math/sketch";
 import type { Sketch } from "@/lib/lesson-slide-plan";
 import {
-  deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, scriptSchema, teachingBriefSchema, REVIEW_CRITERIA,
+  ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckReview, type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
@@ -207,7 +207,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
       const readings = readingsForDeck(extractReadings(material, answer.result.readings ?? []), course);
       // D-175: with research switched off the council follows at once (no extra step).
-      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
+      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(course?.audience === "adult" && !course.news ? { maxRounds: ADULT_MODULE_ROUNDS } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
       // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
       // D-237: a news issue tells only its checked material; a fresh search would bring unchecked facts.
@@ -256,26 +256,28 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const draft = slides.map((s, i) => ({ ...s, ...visuals[i]! }));
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
+      const round = recheck ? (team.round ?? 1) + 1 : 1;
       // D-175: round 2 reviews the editor's slides; the reviewer may check facts on the web.
       const reviewed = (recheck ? team.editedParts!.flat() : team.draft!.slides) as MathDraftSlide[];
       const answer = await call({ title: deck.title, wishes: generated.wishes, lesson: material.slice(0, 80000), factSheet: team.factSheet, brief: team.brief, ...researchNote, slides: reviewed, ...verbatimNote(team), ...(ownMedia.length ? { ownMedia } : {}),
-        ...(recheck ? { round: 2, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
+        ...(recheck ? { round, previousFixes: team.review!.fixes } : {}) }, deckReviewSchema, settings.research ? REVIEW_SEARCHES : 0);
       // D-159/D-180: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
       const wrong = [...(math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format), ...solutionFixes(reviewed, math)] : []),
         ...(course?.language === "en" ? ukrainianTextFixes(reviewed) : [])];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review, team.strict);
-      const rounds = [...(team.rounds ?? []), { round: recheck ? 2 : 1, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
+      const rounds = [...(team.rounds ?? []), { round, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
       const models = { ...team.models, review: answer.model };
       if (!recheck) {
         await save({ review, rounds, models }, done ? finalPlan(deck.title, reviewed, team, math, course) : undefined);
       } else if (done) {
-        await save({ review, rounds, round: 2, models }, finalPlan(deck.title, reviewed, team, math, course));
+        await save({ review, rounds, round, forAlex: [], models }, finalPlan(deck.title, reviewed, team, math, course));
       } else {
-        // The editor fixes the second round's remarks on its own slides; facts still weak are shown to Alex.
-        const forAlex = review.scores.facts <= 2 ? review.fixes : [];
-        await save({ review, rounds, round: 2, draft: { slides: reviewed }, editedParts: [], edited: false, forAlex, models });
+        // The editor fixes this round's remarks on its own slides; what the last round found serious is shown to Alex.
+        const last = !reviewDueAfterEdit({ ...team, review, round });
+        const forAlex = last && (review.scores.facts <= 2 || ((team.maxRounds ?? 2) > 2 && seriousReview(review))) ? review.fixes : [];
+        await save({ review, rounds, round, draft: { slides: reviewed }, editedParts: [], edited: false, forAlex, models });
       }
     } else {
       const all = team.draft!.slides;
@@ -298,7 +300,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const next = [...done, edited];
       const finished = to >= all.length;
       // D-175: with the second review round due, the plan waits for it.
-      const recheckDue = !!team.recheck && (team.round ?? 1) < 2;
+      const recheckDue = reviewDueAfterEdit(team);
       // D-180 check_answers: wrong numbers or missing solutions get one more editor pass before the plan
       // is final; what is still wrong after it keeps the video off YouTube (publish.ts).
       const remaining = math && finished && !recheckDue && !team.numbersFixed
