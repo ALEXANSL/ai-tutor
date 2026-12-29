@@ -28,7 +28,7 @@ it("starts only from the button that names the price", async () => {
 });
 it("shows the counted price and marks a subject without a source", async () => {
   await show({ skill: "2", latest: run(), previous: null });
-  expect(host.textContent).toContain("5 модулів по 20 хвилин · орієнтовно 29 $"); expect(host.textContent).toContain("4 модулі по 20 хвилин · орієнтовно 24 $"); expect(host.textContent!.match(/Без джерела/g)).toHaveLength(1);
+  expect(host.textContent).toContain("5 модулів по 20–28 хвилин · орієнтовно 29 $"); expect(host.textContent).toContain("4 модулі по 20–28 хвилин · орієнтовно 24 $"); expect(host.textContent!.match(/Без джерела/g)).toHaveLength(1);
 });
 it("opens the draft in the Studio", async () => {
   await show({ skill: "2", latest: run({ taken: ["course:1"] }), previous: null }, { href: "/parent/studio/new?draft=x" }); expect(button("Відкрити чернетку")).toBeDefined();

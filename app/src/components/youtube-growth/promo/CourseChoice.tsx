@@ -44,7 +44,7 @@ function Comparison({ run, when, busy, onDraft }: { run: CourseRun; when: (iso: 
 
 function Idea({ idea, place, price, taken, busy, working, onDraft }: { idea: CourseIdea; place: number; price: CoursePrice | null; taken: boolean; busy: string; working: boolean; onDraft: () => void }) {
   return <article className={`${card} grid gap-3`}>
-    <div><h3 className="text-lg font-bold">{place}. {idea.title}</h3><p className="text-sm font-bold">{idea.modules.length} {idea.modules.length === 4 ? "модулі" : "модулів"} по 20 хвилин{price && ` · орієнтовно ${courseUsd(price, idea.modules.length)} $`}</p></div>
+    <div><h3 className="text-lg font-bold">{place}. {idea.title}</h3><p className="text-sm font-bold">{idea.modules.length} {idea.modules.length === 4 ? "модулі" : "модулів"} по 20–28 хвилин{price && ` · орієнтовно ${courseUsd(price, idea.modules.length)} $`}</p></div>
     <dl className="grid gap-2 text-sm">{([["Готовий результат", idea.outcome], ["Для кого", idea.audience], ["Інструмент", idea.tool], ["Чого немає в наших курсах", idea.gap], ["Чому зараз", idea.why], ["Чому це місце в черзі", idea.order]] as const).map(([name, value]) => <div key={name}><dt className="font-bold">{name}</dt><dd>{value}</dd></div>)}</dl>
     {idea.source ? <Out url={idea.source}>Джерело</Out> : <p className="text-sm font-bold">⚠ Без джерела: попит на цю тему є припущенням команди.</p>}
     <details><summary className="min-h-11 cursor-pointer content-center text-sm font-bold">Модулі, приклад і ризик</summary>
