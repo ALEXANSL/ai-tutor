@@ -70,3 +70,22 @@ it("keeps hundreds of books folded until a subject is selected",()=>{
    expect(box.querySelectorAll("a")).toHaveLength(24);
  } finally {act(()=>root.unmount());vi.unstubAllGlobals()}
 });
+
+it("shows parent search results immediately across shelves and subjects, with one bounded page", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const box = document.createElement("div"), root = createRoot(box);
+  const books = Array.from({ length: 13 }, (_, i) => ({ ...bookFixture, id: String(i), title: "Знайдено " + i,
+    shelf: i % 2 ? "book" as const : "textbook" as const, subject: i % 3 ? "Історія" : "Фізика" }));
+  try {
+    act(() => root.render(<LibraryCatalog parent query="знайдено" books={books} />));
+    expect(box.querySelector('[aria-label="Полиці бібліотеки"]')).toBeNull();
+    expect(box.querySelectorAll("a")).toHaveLength(12);
+    expect(box.querySelector('a[href="/parent/library/books/0"]')).toBeTruthy();
+    expect(box.querySelector('a[href="/parent/library/books/1"]')).toBeTruthy();
+    act(() => [...box.querySelectorAll("button")].find(b => b.textContent?.includes("Ще матеріали"))!.click());
+    expect(box.querySelectorAll("a")).toHaveLength(13);
+    expect(new Set([...box.querySelectorAll("a")].map(a => a.href)).size).toBe(13);
+    act(() => root.render(<LibraryCatalog parent query="немає" books={[]} />));
+    expect(box.textContent).toContain("Матеріалів не знайдено.");
+  } finally { act(() => root.unmount()); vi.unstubAllGlobals(); }
+});

@@ -68,9 +68,11 @@ export function parseCatalogFilters(params: { get(name: string): string | null }
 }
 
 /** Only non-default values go to the URL, so a shared link stays short. */
-export function catalogQueryString(filters: CatalogFilters): string {
+export function catalogQueryString(filters: CatalogFilters, preserveSearchWhitespace = false): string {
   const params = new URLSearchParams();
-  if (filters.q.trim()) params.set("q", filters.q.trim());
+  // Preserve typed spaces so a URL-backed controlled input can enter multiple words.
+  const q = preserveSearchWhitespace ? filters.q.slice(0, 120) : filters.q.trim();
+  if (q) params.set("q", q);
   if (filters.level) params.set("level", filters.level);
   if (filters.kind) params.set("type", filters.kind);
   if (filters.subject) params.set("subject", filters.subject);

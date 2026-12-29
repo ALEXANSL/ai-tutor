@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
 import { readVoice, rememberVoice } from "@/app/actions/mia-archive";
 import { appendNote, noteFrom } from "@/lib/voice-fields";
-import { initialGate, voiceGate, type Gate } from "./voiceGate";
+import { acceptVoiceDraft, initialGate, voiceGate, type Gate } from "./voiceGate";
 import { VoiceArchive } from "./VoiceArchive";
 import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { createBrainstormAction, discussFromVoice, type CreateState } from "@/app/actions/brainstorm";
@@ -406,7 +406,7 @@ export function AskJarvis({ recovery, subjects, coders, status, close, voiceButt
       setBusy(false);
       if (next.speak && !audible) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    submitting.current = "";
+    acceptVoiceDraft(submitting, recovery);
     if (!social && !memoryQuestion) setDiscussion(words);
     if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);

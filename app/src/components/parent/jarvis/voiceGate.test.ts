@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { initialGate as idle, voiceGate } from "./voiceGate";
+import { acceptVoiceDraft, initialGate as idle, voiceGate } from "./voiceGate";
 it("separates text, close, and ordinary phrases", () => {
   expect(voiceGate(idle, "Міа, заверши голосовий чат!")).toBe("text");
   expect(voiceGate(idle, "Завершити розмову")).toBe("close");
@@ -28,4 +28,18 @@ it("holds dictation through pauses and requires a separate addressed command", (
 it("retains the entire long task for review instead of truncating it",()=>{
  const draft="Дослідити попит. ".repeat(110);
  expect(voiceGate({paused:false,draft},"Міа, оброби")).toEqual({send:draft});
+});
+
+it("clears accepted dictation from both pending and reopen recovery, but leaves unrelated text alone", () => {
+  const submitting = { current: "Знайди підручник" };
+  const recovery = { current: submitting.current };
+  acceptVoiceDraft(submitting, recovery);
+  expect(submitting.current).toBe("");
+  expect(recovery.current).toBe("");
+  recovery.current = "Нове незбережене завдання";
+  acceptVoiceDraft(submitting, recovery);
+  expect(recovery.current).toBe("Нове незбережене завдання");
+  const standalone = { current: "Текст" };
+  acceptVoiceDraft(standalone);
+  expect(standalone.current).toBe("");
 });

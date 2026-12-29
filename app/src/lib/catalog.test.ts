@@ -49,3 +49,11 @@ it("separates extensions, base lessons and material without a subject",()=>{
   expect(parseCatalogFilters(new URLSearchParams(catalogQueryString(f)))).toEqual(f);
   expect(filterCatalog(all,{...base,archived:true,subject:"none"},now)).toEqual([items[3]]);
 });
+
+it("retains spaces while typing a multiword URL-backed search", () => {
+  for (const q of [" ", "давня ", "давня Греція"]) {
+    const f = { ...base, q, subject: "s1" };
+    expect(parseCatalogFilters(new URLSearchParams(catalogQueryString(f, true)))).toEqual(f);
+  }
+  expect(catalogQueryString({ ...base, q: "  давня  " })).toBe("?q=%D0%B4%D0%B0%D0%B2%D0%BD%D1%8F");
+});

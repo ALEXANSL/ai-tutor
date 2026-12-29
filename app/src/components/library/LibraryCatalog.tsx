@@ -18,18 +18,19 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
     const items = books.filter(book => (book.shelf ?? "file") === key);
     return { key, ...shelves[key], items, count: items.length + (key === "presentation" ? decks.length : 0) };
   }).filter(group => group.count);
+  const searching = parent && !!query.trim();
   const selected = groups.some(g => g.key === active) ? active : null;
   const rows = [
-    ...(selected === "presentation" ? decks.map(deck => ({deck, book:undefined, name:deck.subject, title:deck.title})) : []),
-    ...books.filter(b=>(b.shelf ?? "file") === selected).map(book => ({book, deck:undefined, name:book.subject, title:book.title}))
+    ...(!searching && selected === "presentation" ? decks.map(deck => ({deck, book:undefined, name:deck.subject, title:deck.title})) : []),
+    ...books.filter(b=>searching || (b.shelf ?? "file") === selected).map(book => ({book, deck:undefined, name:book.subject, title:book.title}))
   ].sort((a,b)=>a.title.localeCompare(b.title,"uk",{numeric:true}));
   const subjects = new Map<string,number>();
   for (const row of rows) {
     const key = row.name || "Без предмета";
     subjects.set(key,(subjects.get(key) ?? 0)+1);
   }
-  const choose = subjects.size > 1 && !subjects.has(subject);
-  const listed = subjects.size <= 1 ? rows : rows.filter(r=>(r.name || "Без предмета")===subject);
+  const choose = !searching && subjects.size > 1 && !subjects.has(subject);
+  const listed = searching || subjects.size <= 1 ? rows : rows.filter(r=>(r.name || "Без предмета")===subject);
   const page = listed.slice(0,limit);
   return <>
     {parent && <form className="mb-5 flex flex-wrap gap-2">
@@ -37,7 +38,7 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
       <input id="library-search" name="q" defaultValue={query} type="search" maxLength={120} placeholder="Назва, автор, предмет або файл" className="min-h-12 min-w-0 flex-1 rounded-xl border border-line bg-surface px-4" />
       <button className="min-h-12 rounded-xl bg-primary px-5 font-bold text-white">Знайти</button>
     </form>}
-    {groups.length > 0 && <div role="group" aria-label="Полиці бібліотеки" className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+    {!searching && groups.length > 0 && <div role="group" aria-label="Полиці бібліотеки" className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
       {groups.map(g => <button key={g.key} type="button" aria-pressed={selected === g.key}
         onClick={() => openShelf(selected === g.key ? null : g.key)}
         className={`rounded-2xl p-4 text-left font-extrabold motion-safe:transition-transform motion-safe:hover:-translate-y-1 ${g.color} ${selected === g.key ? "ring-2 ring-primary ring-offset-2" : ""}`}>
@@ -45,13 +46,14 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
         {g.label}
       </button>)}
     </div>}
-    {selected && <button type="button" className="mb-3 min-h-11 font-bold text-primary" onClick={() => openShelf(null)}>← Усі полиці</button>}
-    {selected && subjects.size > 1 && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+    {!searching && selected && <button type="button" className="mb-3 min-h-11 font-bold text-primary" onClick={() => openShelf(null)}>← Усі полиці</button>}
+    {!searching && selected && subjects.size > 1 && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
       {[...subjects].sort(([a],[b])=>a.localeCompare(b,"uk")).map(([name,n])=>
         <button key={name} type="button" aria-pressed={subject===name} className="min-h-16 break-words rounded-2xl border-b-4 border-secondary bg-surface p-3 font-bold aria-pressed:ring-2"
           onClick={()=>{selectSubject(subject===name?"":name);setLimit(12);}}>{name} · {n}</button>)}
     </div>}
-    {!choose && groups.filter(g => g.key === selected).map(g => <section key={g.key} className="mb-7">
+    {searching && <p role="status" className="mb-3 font-bold">Знайдено матеріалів: {listed.length}</p>}
+    {!choose && groups.filter(g => searching ? page.some(row => row.book && (row.book.shelf ?? "file") === g.key) : g.key === selected).map(g => <section key={g.key} className="mb-7">
       <h2 className="mb-3 text-xl font-extrabold">{g.label}</h2>
       <div className={g.key === "presentation" ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4"}>
         {page.flatMap(r=>r.deck ? [r.deck] : []).map(deck => <Link key={"deck:" + deck.id} href={`/presentations/${deck.id}`} className={tile}>
@@ -61,7 +63,7 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
             <h3 className="mt-1 break-words text-lg font-extrabold leading-snug">{deck.title}</h3>
           </div>
         </Link>)}
-        {page.flatMap(r=>r.book ? [r.book] : []).map(book => <Link key={"book:" + book.id} href={`${parent ? "/parent/library/books" : "/library"}/${book.id}`} className={tile}>
+        {page.flatMap(r=>r.book && (r.book.shelf ?? "file") === g.key ? [r.book] : []).map(book => <Link key={"book:" + book.id} href={`${parent ? "/parent/library/books" : "/library"}/${book.id}`} className={tile}>
           <LibraryPreview wide={g.key === "presentation"} subject={book.subject} src={`/api/library/preview/book/${book.id}`} />
           <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
             <h3 className="break-words font-extrabold leading-snug sm:text-lg">{book.title}</h3>
@@ -72,8 +74,8 @@ export function LibraryCatalog({ books, parent, query = "", decks = [] }: {
           </div>
         </Link>)}
       </div>
-      {listed.length > limit && <button className="min-h-12 font-bold" onClick={()=>setLimit(n=>n+12)}>Ще матеріали · {limit} з {listed.length}</button>}
     </section>)}
-    {!groups.length && <p className="rounded-2xl border border-line p-6 text-muted">Матеріалів не знайдено.</p>}
+    {!choose && listed.length > limit && <button className="min-h-12 font-bold" onClick={()=>setLimit(n=>n+12)}>Ще матеріали · {limit} з {listed.length}</button>}
+    {(searching ? !listed.length : !groups.length) && <p className="rounded-2xl border border-line p-6 text-muted">Матеріалів не знайдено.</p>}
   </>;
 }

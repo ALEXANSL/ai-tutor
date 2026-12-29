@@ -1,15 +1,25 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { setCatalogArchivedAction } from "@/app/actions/catalog";
 import { AutoCover } from "@/components/brand/AutoCover";
 import { parentInput } from "@/app/parent/ui";
 import {
   CATALOG_KINDS, CATALOG_PERIODS, CATALOG_SORTS, CATALOG_STATUSES, catalogQueryString, filterCatalog, kindCounts, kindIcons, kindLabels, kindPlural,
-  periodLabels, sortLabels, statusLabels, type CatalogFilters, type CatalogItem, type CatalogStatus,
+  parseCatalogFilters, periodLabels, sortLabels, statusLabels, type CatalogFilters, type CatalogItem, type CatalogStatus,
 } from "@/lib/catalog";
 
 const PAGE = 24;
+const locationChanged = "ai-tutor:catalog-location";
+const readSearch = () => window.location.search;
+function subscribeSearch(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  window.addEventListener(locationChanged, notify);
+  return () => {
+    window.removeEventListener("popstate", notify);
+    window.removeEventListener(locationChanged, notify);
+  };
+}
 const statusTone: Record<CatalogStatus, string> = {
   child: "text-p-success border-p-success", review: "text-p-primary border-p-primary", preparing: "text-p-muted border-p-line",
   attention: "text-p-danger border-p-danger", ready: "text-p-success border-p-success", off: "text-p-muted border-p-line",
@@ -20,7 +30,10 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
   const [items, setItems] = useState(initialItems);
   const [previous, setPrevious] = useState(initialItems);
   if (previous !== initialItems) { setPrevious(initialItems); setItems(initialItems); }
-  const [filters, setFilters] = useState(initialFilters);
+  // The browser URL is authoritative, including when Next restores a cached page.
+  const search = useSyncExternalStore(subscribeSearch, readSearch, () => catalogQueryString(initialFilters, true));
+  const filters = useMemo(() => parseCatalogFilters(new URLSearchParams(search)), [search]);
+  const [previousSearch, setPreviousSearch] = useState(search);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<string[]>([]);
   // Checkboxes appear only when the parent chooses to pick several (deeper review 2026-12-06).
@@ -29,8 +42,10 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
   const [notice, setNotice] = useState<{ text: string; undo?: { keys: string[]; archived: boolean } } | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
 
-  // Filters live in the URL (shareable, survive reload) without a server round trip.
-  useEffect(() => { const next = `${window.location.pathname}${catalogQueryString(filters)}`; if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next); }, [filters]);
+  // Restore the filters without overwriting a history entry with stale server props.
+  if (previousSearch !== search) {
+    setPreviousSearch(search); setLimit(PAGE); setSelected([]); setPicking(false);
+  }
 
   const subjects = useMemo(() => [...new Map(items.filter(item => item.subjectId && item.subjectName).map(item => [item.subjectId!, item.subjectName!])).entries()].sort((a, b) => a[1].localeCompare(b[1], "uk")), [items]);
   const grades = useMemo(() => [...new Set(items.map(item => item.grade).filter((grade): grade is number => grade !== null))].sort((a, b) => a - b), [items]);
@@ -48,7 +63,15 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
     groups.set(id,group);
   }
 
-  const update = (patch: Partial<CatalogFilters>) => { setFilters(current => ({ ...current, ...patch })); setLimit(PAGE); setSelected([]); setPicking(false); };
+  const update = (patch: Partial<CatalogFilters>) => {
+    const current = parseCatalogFilters(new URLSearchParams(readSearch()));
+    const next = catalogQueryString({ ...current, ...patch }, true);
+    if (next !== readSearch()) {
+      window.history.replaceState(null, "", `${window.location.pathname}${next}${window.location.hash}`);
+      window.dispatchEvent(new Event(locationChanged));
+    }
+    setLimit(PAGE); setSelected([]); setPicking(false);
+  };
   const subjectName = (id: string) => id === "none" ? "Без предмета" : subjects.find(([key]) => key === id)?.[1] ?? "Предмет";
   const active: { label: string; clear: Partial<CatalogFilters> }[] = [
     ...(filters.level ? [{ label: filters.level === "base" ? "Базові уроки" : "Розширені уроки", clear: {level: "" as const} }] : []),
@@ -80,7 +103,7 @@ export function MaterialCatalog({ items: initialItems, initialFilters, timeZone 
   return <div className="space-y-4">
     <div ref={toolbar} tabIndex={-1} className="space-y-3 outline-none">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-0 flex-1 basis-72 text-sm font-semibold">Пошук<input type="search" value={filters.q} onChange={event => update({ q: event.target.value })} placeholder="Тема, параграф, предмет або книга" className={`${parentInput} mt-1.5`} /></label>
+        <label className="min-w-0 flex-1 basis-72 text-sm font-semibold">Пошук<input type="search" maxLength={120} value={filters.q} onChange={event => update({ q: event.target.value })} placeholder="Тема, параграф, предмет або книга" className={`${parentInput} mt-1.5`} /></label>
         <div role="group" aria-label="Що показати" className="flex rounded-xl border border-p-line p-1">
           {[false, true].map(archived => <button key={String(archived)} type="button" aria-pressed={filters.archived === archived} onClick={() => { update({ archived }); setSelected([]); }} className={`min-h-9 rounded-lg px-3 text-sm font-bold ${filters.archived === archived ? "bg-p-primary text-white" : "text-p-muted"}`}>{archived ? `Архів (${archivedTotal})` : "Активні"}</button>)}
         </div>

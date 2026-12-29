@@ -51,3 +51,9 @@ export function voiceGate(
     draft: [state.draft, words.trim()].filter(Boolean).join(" "),
   };
 }
+
+/** A successful dictated submission must not be restored when the dialog reopens. */
+export function acceptVoiceDraft(submitting: { current: string }, recovery?: { current: string }) {
+  if (submitting.current && recovery) recovery.current = "";
+  submitting.current = "";
+}
