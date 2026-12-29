@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 interface Row { id: string; type: string; status: string; created_at: string; payload: Record<string, unknown>; dedupe_key?: string }
-const f = vi.hoisted(() => ({ rows: [] as unknown[], calls: [] as { id: string; ref_id: string; cost_usd: string }[], courses: [] as unknown[], drafts: [] as unknown[], call: vi.fn(), research: vi.fn(), review: vi.fn(), readDraft: vi.fn(), saveDraft: vi.fn() }));
+const f = vi.hoisted(() => ({ rows: [] as unknown[], calls: [] as { id: string; ref_id: string; cost_usd: string; status?: string }[], courses: [] as unknown[], drafts: [] as unknown[], call: vi.fn(), research: vi.fn(), review: vi.fn(), readDraft: vi.fn(), saveDraft: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/ai/router", () => ({ callStructured: f.call, defaultRouterDeps: {} }));
 vi.mock("@/server/ai/seeded-route", () => ({ seededRoute: async () => ({ params: {} }) }));
@@ -72,6 +72,10 @@ it("counts every page of the journal, and says when nothing is measured yet", as
   f.calls = Array.from({ length: 1500 }, (_, i) => ({ id: String(i).padStart(5, "0"), ref_id: "A-0", cost_usd: "0.01" })); await startCourses(actor, ""); expect((await finish()).price).toEqual({ moduleUsd: 7.5, modules: 2 });
   f.rows.length = 0; f.courses = [course("A", { moduleCounts: { ready: 1 } })]; await startCourses(actor, ""); expect((await finish()).price).toEqual({ moduleUsd: 5, modules: 0 });
 });
+it("leaves out a course with a call of unknown price, but not one with a failed call", async () => {
+  f.courses.push(course("B", { title: "Інший" })); f.calls.push({ id: "5", ref_id: "B-0", cost_usd: "2" }, { id: "6", ref_id: "B-1", cost_usd: "0", status: "ok" }, { id: "7", ref_id: "A-1", cost_usd: "0", status: "error" });
+  await startCourses(actor, ""); expect((await finish()).price).toEqual({ moduleUsd: 5.75, modules: 2 });
+});
 it("sends remarks back with the old comparison, and reads the corrected one again", async () => {
   f.review.mockResolvedValueOnce(review("fix")); await startCourses(actor, "");
   expect(await finish()).toMatchObject({ check: "passed", remarks: [] });
@@ -89,6 +93,8 @@ it("drops repeats, wrong sizes and unsafe words, and says why", () => {
 });
 it("does not take a new skill in the same tool for a repeat", () => {
   expect(sameCourse("ChatGPT для повсякденного життя: від першого запиту до впевненої роботи", "Місяць контенту з ChatGPT")).toBe(false); expect(sameCourse("ChatGPT", "Місяць контенту з ChatGPT для бізнесу")).toBe(false); expect(sameCourse("Для вас", "Для нас")).toBe(false);
+  expect(sameCourse("Контент для малого бізнесу з ChatGPT", "Сайт для малого бізнесу з ChatGPT")).toBe(false); expect(sameCourse("ChatGPT для бізнесу", "Контент для бізнесу з ChatGPT")).toBe(false);
+  expect(sameCourse("Сайт для малого бізнесу", "Сайт для бізнесу з Claude")).toBe(true); expect(sameCourse("ChatGPT для новачків", "Для новачків: ChatGPT")).toBe(true);
 });
 it("opens one filled-in draft for one idea and never overwrites the parent's changes", async () => {
   await startCourses(actor, ""); const { id } = await finish(), { href } = await draftCourse(actor, { run: id, index: 1 });

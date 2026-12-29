@@ -36,10 +36,17 @@ interface Row { id: string; status: string; created_at: string; payload: State }
 
 /** The first letters of the words that carry the meaning, so that endings do not hide a repeat. */
 const EMPTY = new Set(["курс", "курси", "для", "свій", "свого", "своєї", "власний", "with", "your", "from", "course"]);
-const stems = (title: string) => new Set((title.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter(w => w.length > 2 && !EMPTY.has(w)).map(w => w.slice(0, 4)));
+/** Who it is for and which AI it uses: courses may share these and still teach different skills. */
+const SETTING = /^(chatgpt|claude|gemini|copilot|бізнес|мал(ий|ого|ому)$|підприєм|новачк|початків)/u;
+const stems = (title: string) => {
+  const words = (title.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter(w => w.length > 2 && !EMPTY.has(w)), of = (list: string[]) => new Set(list.map(w => w.slice(0, 4)));
+  return { all: of(words), skill: of(words.filter(w => !SETTING.test(w))) };
+};
+/** A repeat adds no new word about the skill. A repeat in other words is the reviewer's job. */
 export function sameCourse(a: string, b: string): boolean {
-  const x = stems(a), y = stems(b), both = [...x].filter(w => y.has(w)).length;
-  return both > 0 && both / Math.min(x.size, y.size) >= 0.75 && both / Math.max(x.size, y.size) >= 0.5;
+  const x = stems(a), y = stems(b), named = x.skill.size > 0 && y.skill.size > 0, [s, t] = named ? [x.skill, y.skill] : [x.all, y.all];
+  const both = [...s].filter(w => t.has(w)).length;
+  return both > 0 && both === Math.min(s.size, t.size) && both / Math.max(s.size, t.size) >= (named ? 0.5 : 1);
 }
 
 /** The last word belongs to code: no repeat of our own course, 4–5 modules, only pages the search returned, no unsafe text. */
@@ -66,18 +73,23 @@ export function cleanChoice(draft: ChoiceDraft, known: { titles: string[]; sourc
 const PAGE = 1000;
 /** What one finished module of our Ukrainian adult courses really cost, with its share of the course plan and the voice. */
 async function modulePrice(familyId: string, courses: { id: string; modules: number; ready: number }[]): Promise<CoursePrice> {
-  const measured = courses.filter(c => c.modules > 0 && c.ready === c.modules), count = measured.reduce((n, c) => n + c.modules, 0);
-  const works = measured.flatMap(c => [c.id, ...Array.from({ length: c.modules }, (_, i) => studioDeckId(familyId, c.id, i))]);
-  let total = 0;
+  const finished = courses.filter(c => c.modules > 0 && c.ready === c.modules).map(c => ({ ...c, usd: 0, known: true }));
+  const owner = new Map(finished.flatMap(c => [c.id, ...Array.from({ length: c.modules }, (_, i) => studioDeckId(familyId, c.id, i))].map(work => [work, c] as const))), works = [...owner.keys()];
   for (let after = ""; works.length;) {
-    let query = forFamily(familyId).select("ai_calls", "id,cost_usd").eq("ref_table", "jobs").in("ref_id", works);
+    let query = forFamily(familyId).select("ai_calls", "id,ref_id,status,cost_usd").eq("ref_table", "jobs").in("ref_id", works);
     if (after) query = query.gt("id", after);
-    const { data, error } = await query.order("id", { ascending: true }).limit(PAGE).returns<{ id: string; cost_usd: number | string | null }[]>();
+    const { data, error } = await query.order("id", { ascending: true }).limit(PAGE).returns<{ id: string; ref_id: string; status: string; cost_usd: number | string | null }[]>();
     failed(error);
-    total += (data ?? []).reduce((n, r) => n + Number(r.cost_usd ?? 0), 0);
+    for (const r of data ?? []) {
+      const course = owner.get(r.ref_id)!, usd = Number(r.cost_usd ?? 0);
+      course.usd += usd;
+      // The router writes 0 when a model has no price: a successful call for 0 is unknown, not free (as in reports/costs.ts).
+      if (r.status === "ok" && !(usd > 0)) course.known = false;
+    }
     if ((data?.length ?? 0) < PAGE) break;
     after = data!.at(-1)!.id;
   }
+  const measured = finished.filter(c => c.known), count = measured.reduce((n, c) => n + c.modules, 0), total = measured.reduce((n, c) => n + c.usd, 0);
   return total > 0 ? { moduleUsd: Math.round(total / count * 100) / 100 || 0.01, modules: count } : { moduleUsd: COURSE_LESSON_ESTIMATE_USD, modules: 0 };
 }
 

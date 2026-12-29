@@ -36,7 +36,7 @@ function Comparison({ run, when, busy, onDraft }: { run: CourseRun; when: (iso: 
     {summary && <p>{summary}</p>}
     <Checked run={run} />
     {!ideas.length && <p className={`${card} text-sm`}>Цього разу жодна тема не пройшла перевірку. Уточни побажання й спробуй ще раз.</p>}
-    {price && ideas.length > 0 && <p className="text-sm text-p-muted">{price.modules ? `Ціну рахує застосунок: модуль наших українських курсів коштував у середньому ${usd(price.moduleUsd)} (виміряно на ${price.modules} модулях, разом з озвученням).` : `Готових курсів ще немає, тому ціна приблизна: ${usd(price.moduleUsd)} за модуль.`}</p>}
+    {price && ideas.length > 0 && <p className="text-sm text-p-muted">{price.modules ? `Ціну рахує застосунок: модуль наших українських курсів коштував у середньому ${usd(price.moduleUsd)} (виміряно на ${price.modules} модулях, разом з озвученням).` : `Повних витрат готового курсу ще немає, тому ціна приблизна: ${usd(price.moduleUsd)} за модуль.`}</p>}
     {ideas.length > 0 && <ol className="grid min-w-0 grid-cols-1 gap-4">{ideas.map((idea, i) => <li key={i}><Idea idea={idea} place={i + 1} price={price} taken={run.taken.includes(`course:${i}`)} busy={busy} working={busy === `course:${i}`} onDraft={() => onDraft(i)} /></li>)}</ol>}
     <Sources run={run} />
   </section>;
