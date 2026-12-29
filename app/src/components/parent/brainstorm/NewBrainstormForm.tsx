@@ -38,7 +38,12 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
       {question.trim() && <div className="rounded-2xl bg-p-bg p-4">
         <h3 className="font-bold">Хто готує обговорення</h3>
         {selection.team.map(t=><p key={t.role}>{t.role} · {t.skill}</p>)}
-        {selection.selection && <p className="mt-2 text-sm">Перед вибором курсу перевіримо новини з дозволеної бібліотеки й попит. Додай рядок у запит або файл TXT чи CSV. Формат для порівняння запитів за два місяці — Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL. Без даних раунди не почнуться автоматично.</p>}
+        {selection.selection && <div className="mt-2 space-y-2 text-sm">
+          <p>Спершу перевіримо попит і новини з дозволеної бібліотеки. Можна додати файл TXT або CSV. Якщо даних замало, ти зможеш одним натисканням обрати обговорення гіпотез.</p>
+          <details><summary className="cursor-pointer font-bold">Формат даних про попит</summary>
+            <p className="break-words">Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL</p>
+          </details>
+        </div>}
       </div>}
       <fieldset className="space-y-2 rounded-xl border border-p-line px-3 py-2.5">
         <legend className="px-1 text-sm font-bold">Матеріали для ШІ (за бажанням)</legend>

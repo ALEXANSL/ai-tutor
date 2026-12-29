@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/server/ai/router";
 import { AiNotConfiguredError, ProviderError, type ModelRoute } from "@/server/ai/types";
-import { forFamily } from "@/server/db/family-scope";
+import { forFamily, getFamilyTimezone } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { geminiStudio } from "@/server/studio/gemini";
 import { buildAttachments, libraryIndex, type MaterialRequest } from "@/server/brainstorm/materials";
@@ -227,7 +227,8 @@ const ROUND_LEASE_MS = 290_000;
 /** Runs the next round if the session is running; returns the saved session. */
 /** `away`: the server goes on by itself, so what it stops at waits for the parent. */
 async function briefing(familyId: string, s: BrainstormSession) {
-  const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Kyiv",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const timeZone = await getFamilyTimezone(forFamily(familyId));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   // Library consent and private mode also govern the published news archive.
   const news = s.libraryIndex && !s.private && teamFor(teamQuestion(s)).market
     ? await import("@/server/news/store").then(async ({listNewsIssues}) =>
@@ -245,9 +246,11 @@ export async function runRound(familyId: string, id: string, away = false): Prom
   const known = await withCase(s, id => loadSession(familyId, id));
   const brief = await briefing(familyId,known);
   if (brief.hold) {
-    const paused: BrainstormSession = {...s, state:"paused", busyUntil:undefined, tries:undefined,
+    const paused: BrainstormSession = {...s, state:"paused", busyUntil:undefined,
       ...(away ? {awaits:true as const}:{}),
-      note:"Підготовка до раунду · "+brief.gaps.join(", ")+". Моделі не викликали. Додай порівняння попиту й перевірені джерела або обери один раунд гіпотез.",
+      note: "Підготовка до раунду · " + brief.gaps.join(", ") + ". Моделі не викликали. " +
+        (brief.rejected ? `Відхилено рядків попиту: ${brief.rejected}. ${brief.issues.join(" ")} ` : "") +
+        "Додай дані або обери обговорення з тим, що є.",
       updatedAt:new Date().toISOString()};
     return (await save(familyId,paused,s.updatedAt)) ? paused : (await loadSession(familyId,id)) ?? s;
   }
@@ -317,11 +320,11 @@ async function withSummary(familyId: string, s: BrainstormSession): Promise<Brai
   }
 }
 
-export async function continueSession(familyId: string, id: string, comment: string, rounds: number) {
+export async function continueSession(familyId: string, id: string, comment: string, rounds: number, hypotheses = false) {
   const s = await loadSession(familyId, id);
   if (!s) throw new Error("Сесію не знайдено.");
   if (s.state === "running") return s;
-  const next = continueWith(s, comment, rounds, new Date().toISOString());
+  const next = continueWith(s, comment, rounds, new Date().toISOString(), hypotheses === true);
   if (!(await save(familyId, next, s.updatedAt))) throw new Error("Сесія щойно змінилась. Онови сторінку.");
   return next;
 }

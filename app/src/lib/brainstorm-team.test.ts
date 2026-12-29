@@ -63,10 +63,10 @@ it("does not confuse news, a course exchange rate or invalid data with demand", 
 });
 it("rejects old, unrelated and future facts and respects private sessions or disabled library", () => {
   for (const f of [
-    { ...fact, publishedDate: "2026-12-22" },
+    { ...fact, publishedDate: "2026-12-15" },
     { ...fact, publishedDate: "2026-12-30" },
     { ...fact, facts: "Спорт", headline: "Матч" },
-    { ...fact, sourceUrl: "https://user:pass@news.example/x" },
+    { ...fact, sourceUrl: "https://user:pass@example.com/x" },
   ]) {
     expect(prepareTeam(input, [f], today).facts).toEqual([]);
   }
@@ -79,13 +79,61 @@ it("rejects old, unrelated and future facts and respects private sessions or dis
     prepareTeam(input, [{ ...fact, sourceKind: "press" }], today).hold,
   ).toBe(true);
 });
-it("only permits one explicit hypotheses round and leaves unrelated tasks running", () => {
-  const once = continueWith(session, "Обговорити лише гіпотези", 1, today);
-  expect(prepareTeam(once, [], today).hold).toBe(false);
-  expect(prepareTeam({ ...once, round: 1 }, [], today).hold).toBe(true);
-  expect(
-    prepareTeam({ ...session, question: "Як покращити навігацію?" }, [], today)
-      .hold,
-  ).toBe(false);
+it("permits only a new-course selection to hold before round one", () => {
+  for (const question of [
+    "Чому в курсі ChatGPT не грає звук у темах 2 і 3?",
+    "Онови тему модуля 3 в курсі ChatGPT",
+    "Запропонуй обкладинку для курсу Claude",
+    "Як виправити темну тему на сторінці курсу?",
+    "Які курси вже опубліковані?",
+    "Перевір тему наступного курсу на помилки",
+  ]) {
+    expect(teamFor(question).selection, question).toBe(false);
+    expect(prepareTeam({ ...session, question }, [], today).hold).toBe(false);
+  }
+  for (const question of [
+    "Який курс зробити першим?",
+    "Які нові курси зробити?",
+    "Пропрацювати тему наступного курсу",
+    "Запропонуй теми наступних курсів",
+    "Визначити тематику наступних курсів",
+    "Обери наступний курс",
+    "Обери наступний курс\nМає бути практичним",
+    "Яка тема наступного курсу?",
+  ]) {
+    expect(teamFor(question).selection, question).toBe(true);
+    expect(prepareTeam({ ...session, question }, [], today).hold).toBe(true);
+  }
+  const later = continueWith({ ...session, question: "Як покращити навігацію?", round: 1 }, "А ще запропонуй тему наступного курсу", 5, today);
+  expect(prepareTeam(later, [], today)).toMatchObject({ selection: true, hold: false });
+  expect(roundPrompt(later, "claude", 2, prepareTeam(later, [], today))).toContain("Висновки тільки як гіпотези");
+});
+it("stores explicit permission across selected cycles; typing the old magic phrase is not permission", () => {
+  const typed = continueWith(session, "Обговорити лише гіпотези", 5, today);
+  expect(prepareTeam(typed, [], today).hold).toBe(true);
+  const allowed = continueWith(session, "", 5, today, true);
+  expect(allowed.hypotheses).toBe(true);
+  expect(allowed.pauseAt).toBe(5);
+  expect(prepareTeam(allowed, [], today)).toMatchObject({ hold: false, hypotheses: true });
+  const again = continueWith({ ...allowed, round: 5, state: "paused" }, "Продовжимо", 7, today);
+  expect(again.pauseAt).toBe(12);
+  expect(prepareTeam(again, [], today)).toMatchObject({ hold: false, hypotheses: true });
   expect(teamFor("Щось нове").team[0]?.role).toBe("Аналітик теми");
+});
+it("accepts ordinary dates, grouped thousands, BOM and public Trends filters; gives reasons for rejects", () => {
+  const good = " \uFEFFПопит;Таблиці;25.12.2026;1 000;1\u202f200;https://trends.google.com/trends/explore?date=today%205-y&geo=UA&q=Таблиці";
+  const context = { ...session, question: question + "\n" + good };
+  const b = prepareTeam(context, [{ ...fact, publishedDate: "2026-12-21" }], today);
+  expect(b.hold).toBe(false);
+  expect(b.demands[0]).toMatchObject({ date: "2026-12-25", change: 20 });
+  expect(b.facts).toHaveLength(1);
+  const invalid = [good.replace("25.12.2026", "31.11.2026"), good.replace("1 000", "1 00"), good + "&secret=private"];
+  const rejected = prepareTeam({ ...session, question: question + "\n" + invalid.join("\n") }, [fact], today);
+  expect(rejected.hold).toBe(true);
+  expect(rejected.demands).toHaveLength(0);
+  expect(rejected.rejected).toBe(3);
+  expect(rejected.issues.join(" ")).toContain("дата некоректна");
+  expect(rejected.issues.join(" ")).toContain("попереднє число");
+  expect(rejected.issues.join(" ")).toContain("безпечне публічне HTTPS");
+  expect(rejected.issues.join(" ")).not.toContain("secret=private");
 });

@@ -73,11 +73,11 @@ export async function runBrainstormRoundAction(sessionId: string): Promise<Brain
   try { return { status: "ok", session: await runRound(familyId, sessionId) }; } catch (e) { return fail(e); }
 }
 
-export async function continueBrainstormAction(sessionId: string, comment: string, rounds: number): Promise<BrainstormResult> {
+export async function continueBrainstormAction(sessionId: string, comment: string, rounds: number, hypotheses = false): Promise<BrainstormResult> {
   const { familyId } = await requireParentAccess();
   if (!id.safeParse(sessionId).success) return { status: "error", message: "Невідома сесія." };
   if (comment.length > 8000) return { status: "error", message: "Коментар задовгий: до 8000 символів." };
-  try { return { status: "ok", session: await continueSession(familyId, sessionId, comment, rounds) }; } catch (e) { return fail(e); }
+  try { return { status: "ok", session: await continueSession(familyId, sessionId, comment, rounds, hypotheses === true) }; } catch (e) { return fail(e); }
 }
 
 export async function finishBrainstormAction(sessionId: string): Promise<BrainstormResult> {

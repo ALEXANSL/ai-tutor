@@ -105,9 +105,9 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   // Opened: what stopped while the parent was away no longer waits for him.
   useEffect(() => { if (s.awaits) void seenBrainstormAction(s.id).catch(() => undefined); }, [s.awaits, s.id, s.updatedAt]);
 
-  const goOn = async (text: string) => {
+  const goOn = async (text: string, hypotheses = false) => {
     speech.stop();
-    return act("continue", () => continueBrainstormAction(s.id, text, rounds));
+    return act("continue", () => continueBrainstormAction(s.id, text, rounds, hypotheses));
   };
   const toDraft = (text: string) => setDraft(d => (d.trim() ? `${text}\n${d}` : text));
   const send = async () => {
@@ -217,12 +217,22 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           <p role="status" className="mt-1 text-[13px] text-p-muted">Надішлю, щойно завершиться цей раунд.</p>
         </div>}
         {busy === "plan" && <p role="status" className="px-1 text-[14px] text-p-muted">Складаю план. Це 1–3 хвилини, не закривай сторінку.</p>}
-        {!running && s.note?.startsWith("Підготовка до раунду ·") && <div className="rounded-2xl border border-p-line p-4">
-          <p>Для перевірки попиту додай рядок із датою виміру, кількістю запитів за попередній та останній місяці й публічним посиланням.</p>
-          <p className="break-words">Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL</p>
-          <p>Новини беруться з опублікованих випусків за 7 днів, якщо дозволено бібліотеку і розмова не приватна.</p>
-          <button className={secondary} type="button" disabled={busy!==null} onClick={()=>void goOn("")}>Перевірити додані матеріали й почати за наявності даних</button>
-          <button className={secondary} type="button" disabled={busy!==null} onClick={()=>void act("continue",()=>continueBrainstormAction(s.id,"Обговорити лише гіпотези",1))}>Обговорити лише гіпотези · 1 платний раунд</button>
+        {s.hypotheses && <p className="rounded-xl bg-p-surface px-4 py-3 text-sm">Режим гіпотез: непідтверджені висновки не є рекомендаціями.</p>}
+        {!running && s.note?.startsWith("Підготовка до раунду ·") && <div className="space-y-3 rounded-2xl border border-p-line p-4">
+          <p className="font-bold">Можемо продовжити з тим, що є</p>
+          <p>Без достатніх джерел ШІ позначатимуть припущення як гіпотези. Ця перевірка не викликала моделей.</p>
+          <RoundsPicker name="rounds-preflight" legend="Скільки раундів обговорити" value={rounds} onChange={setRounds} />
+          <button className={parentButton} type="button" disabled={busy !== null} onClick={() => void goOn("", true)}>Обговорити з тим, що є · {roundsLabel(rounds)}</button>
+          <p className="text-sm text-p-muted">Це запускає обрану кількість платних раундів у межах звичайного бюджету обговорення. Режим гіпотез зберігається для наступних раундів.</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={secondary} type="button" disabled={busy !== null} onClick={() => setSheet("files")}>Додати дані</button>
+            <button className={secondary} type="button" disabled={busy !== null} onClick={() => void goOn("")}>Перевірити додані матеріали</button>
+          </div>
+          <details className="text-sm text-p-muted">
+            <summary className="cursor-pointer font-bold">Формат порівняння попиту для TXT або CSV</summary>
+            <p className="break-words">Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL</p>
+            <p>Можна використовувати дату ДД.ММ.РРРР і пробіли між тисячами. Новини — з дозволеної бібліотеки за 14 днів.</p>
+          </details>
         </div>}
         {s.note && <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p>}
         {error && <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">{error}{" "}
