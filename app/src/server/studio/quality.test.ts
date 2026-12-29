@@ -98,14 +98,20 @@ describe("Курс: the team works until the plan is clean (D-264)", () => {
     f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });
     f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
     await runStudioQualityStep("fam", "id", course(), on);
-    expect(saved()).toEqual({ planNotes: ["Більше прикладів"] });
+    expect(saved()).toMatchObject({ planNotes: ["Більше прикладів"], plan: null, planPrevious: plan, planReviewDue: false, state: "planning" });
     expect(f.save).toHaveBeenCalledTimes(1);
     expect(f.review).not.toHaveBeenCalled();
     expect(f.save.mock.invocationCallOrder[0]!).toBeLessThan(f.drop.mock.invocationCallOrder[0]!);
   });
+  it("does not lose a remark to a finished plan when the budget has no room for a review", async () => {
+    f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
+    await runStudioQualityStep("fam", "id", course({ spentUsd: 7.9 }), on);
+    expect(saved()).toMatchObject({ plan: null, planPrevious: plan, state: "planning", planNotes: ["Більше прикладів"] });
+  });
   it("takes a remark before the planner call too, and leaves the call to the next step", async () => {
     f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
     expect(await runStudioQualityStep("fam", "id", course({ plan: null, planReviewDue: false, research: { skipped: "error" } }), on)).toEqual({ requeue: true });
+    expect(saved()).toEqual({ planNotes: ["Більше прикладів"] });
     expect(await runStudioQualityStep("fam", "id", course({ plan: null, planReviewDue: false, research: { skipped: "error" } }), on)).toBeNull();
   });
   it("sends a clean plan back when a remark came during the review", async () => {

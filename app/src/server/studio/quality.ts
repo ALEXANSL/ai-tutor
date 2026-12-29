@@ -98,7 +98,9 @@ export async function runStudioQualityStep(familyId: string, id: string, project
   if (studioPlanNeedsApproval(project.request)) {
     const fresh = await readPlanNotes(familyId, id).catch(() => []);
     if (fresh.length) {
-      await saveStudioProject(familyId, id, project, { planNotes: mergePlanNotes(project.planNotes, fresh) });
+      const planNotes = mergePlanNotes(project.planNotes, fresh);
+      // A finished version goes straight back to the planner; an unfinished one gets the remark in its next call.
+      await saveStudioProject(familyId, id, project, project.planReviewDue && project.plan ? planRevision({ ...project, planNotes }, "", true) : { planNotes });
       await removePlanNotes(familyId, fresh);
       // The caller holds the older revision, so the work goes on in the next step.
       return { requeue: true };
