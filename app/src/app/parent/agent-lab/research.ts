@@ -8,11 +8,20 @@ export const metrics = {
 export type Metric = keyof typeof metrics;
 export type Skill = { name: string; metric: Metric; versions: number[] };
 export type Example = { value: number; pass: boolean };
-export type Agent = { name: string; skill: number; version: number; examples: Example[] };
+export type Agent = {
+  name: string;
+  skill: number;
+  version: number;
+  examples: (Example & { version: number })[];
+};
 export const skills: Skill[] = [
   { name: "Виявити зростання попиту", metric: "demand", versions: [15] },
   { name: "Відрізнити тренд від однієї новини", metric: "news", versions: [2] },
-  { name: "Знайти прогалини в курсах конкурентів", metric: "gap", versions: [1] },
+  {
+    name: "Знайти прогалини в курсах конкурентів",
+    metric: "gap",
+    versions: [1],
+  },
   { name: "Перевірити кількість джерел", metric: "evidence", versions: [2] },
 ];
 export const agents: Agent[] = [
@@ -39,7 +48,12 @@ export function threshold(base: number, examples: Example[]) {
   return low > high ? null : Math.max(low, Math.min(high, base));
 }
 
-export type Topic = { title: string; demand: number; news: number; gap: number };
+export type Topic = {
+  title: string;
+  demand: number;
+  news: number;
+  gap: number;
+};
 export type Source = {
   publisher: string;
   lesson: string;
@@ -63,7 +77,13 @@ export function status(s: Source, day: number) {
   return "Без змін";
 }
 
-export function shortlist(topics: Topic[], sources: Source[], day: number, team: Agent[], catalog: Skill[]) {
+export function shortlist(
+  topics: Topic[],
+  sources: Source[],
+  day: number,
+  team: Agent[],
+  catalog: Skill[],
+) {
   return topics
     .map((topic) => {
       const rows = sources.filter((s) => s.topic === topic.title);
@@ -76,7 +96,10 @@ export function shortlist(topics: Topic[], sources: Source[], day: number, team:
       const signals = { ...topic, evidence };
       const verdicts = team.map((a) => {
         const skill = catalog[a.skill]!;
-        const cut = threshold(skill.versions[a.version - 1]!, a.examples);
+        const cut = threshold(
+          skill.versions[a.version - 1]!,
+          a.examples.filter((x) => x.version === a.version),
+        );
         const value = signals[skill.metric];
         return {
           name: a.name,
@@ -90,9 +113,16 @@ export function shortlist(topics: Topic[], sources: Source[], day: number, team:
       const ready =
         evidence >= 2 &&
         rows.every((s) => status(s, day) === "Без змін") &&
-        Object.keys(metrics).every((key) => verdicts.some((v) => v.metric === key)) &&
+        Object.keys(metrics).every((key) =>
+          verdicts.some((v) => v.metric === key),
+        ) &&
         verdicts.every((v) => v.pass);
       return { ...signals, verdicts, ready };
     })
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || b.demand - a.demand || b.gap - a.gap);
+    .sort(
+      (a, b) =>
+        Number(b.ready) - Number(a.ready) ||
+        b.demand - a.demand ||
+        b.gap - a.gap,
+    );
 }

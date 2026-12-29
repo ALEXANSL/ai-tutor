@@ -1,3 +1,4 @@
+import { coursePlan } from "./plans";
 import { readRevision } from "./official";
 import { expect, it, vi } from "vitest";
 import { agents, skills, threshold, shortlist, status } from "./research";
@@ -23,22 +24,39 @@ it("pins versions until the agent switches", () => {
       topics,
       sources,
       0,
-      agents.map((a, i) => (i ? a : { ...a, version })),
+      agents.map((a, i) =>
+        i
+          ? a
+          : {
+              ...a,
+              version,
+              examples: [{ version: 1, value: 10, pass: true }],
+            },
+      ),
       updated,
     )
       .filter((t) => t.ready)
       .map((t) => t.title);
   expect(run(1)).toEqual(topics.slice(0, 2).map((t) => t.title));
   expect(run(2)).toEqual([]);
+  expect(run(1)).toHaveLength(2);
 });
 
 it("does not let training bypass evidence checks, even for the fastest growing topic", () => {
-  const team = agents.map((a) => ({ ...a, examples: [{ value: 0, pass: true }] }));
-  const ready = (rows: typeof sources) => shortlist(topics, rows, 0, team, skills).filter((t) => t.ready);
+  const team = agents.map((a) => ({
+    ...a,
+    examples: [{ version: 1, value: 0, pass: true }],
+  }));
+  const ready = (rows: typeof sources) =>
+    shortlist(topics, rows, 0, team, skills).filter((t) => t.ready);
   expect(ready(sources)).toHaveLength(2);
-  expect(ready(sources.map((s) => ({ ...s, publisher: "same" })))).toHaveLength(0);
+  expect(ready(sources.map((s) => ({ ...s, publisher: "same" })))).toHaveLength(
+    0,
+  );
   expect(ready([])).toHaveLength(0);
-  expect(shortlist(topics, sources, 1, team, skills).some((t) => t.ready)).toBe(false);
+  expect(shortlist(topics, sources, 1, team, skills).some((t) => t.ready)).toBe(
+    false,
+  );
 });
 
 it("checks on schedule, retains unapproved changes and retries failures", async () => {
@@ -77,11 +95,28 @@ it("uses a fixed URL without credentials or redirects, rejecting arbitrary URLs 
       credentials: "omit",
     }),
   );
-  await expect(readRevision("google", async () => new Response("login"))).rejects.toThrow();
+  await expect(
+    readRevision("google", async () => new Response("login")),
+  ).rejects.toThrow();
   await expect(
     readRevision(
       "google",
-      async () => new Response("<rss><item>", { headers: { "content-type": "text/xml" } }),
+      async () =>
+        new Response("<rss><item>", {
+          headers: { "content-type": "text/xml" },
+        }),
     ),
   ).rejects.toThrow();
+});
+
+it("quotes focused series only with explicit rates", () => {
+  for (const t of topics) {
+    expect(coursePlan(t.title, 4, "10", "0.12")).toMatchObject({
+      minutes: 80,
+      budgetUSD: 19.6,
+    });
+    expect(coursePlan(t.title, 5, "0", "1")?.modules).toHaveLength(5);
+    expect(coursePlan(t.title, 5, "", "1")?.budgetUSD).toBeNull();
+    expect(coursePlan(t.title, 16, "1", "1")).toBeNull();
+  }
 });

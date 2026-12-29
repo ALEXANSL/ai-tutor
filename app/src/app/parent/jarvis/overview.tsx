@@ -88,7 +88,6 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
             <Link href="/parent/brainstorm?view=all" className={link}>Усі обговорення →</Link>
             <Link href="/parent/brainstorm?view=archive" className={link}>Архів рішень →</Link>
             <Link href="/parent/jarvis/dev" className={link}>Розробка →</Link>
-            <Link href="/parent/agent-lab" className={link}>Майстерня агентів →</Link>
             <Link href="/parent/jarvis/lessons" className={link}>Уроки агентів →</Link>
           </div>
         </Panel>

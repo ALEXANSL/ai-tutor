@@ -1,15 +1,27 @@
 "use client";
 
+import { coursePlan } from "./plans";
 import React, { useState } from "react";
-import { agents, skills, metrics, threshold, shortlist, status, valid, type Metric } from "./research";
+import {
+  agents,
+  skills,
+  metrics,
+  threshold,
+  shortlist,
+  status,
+  valid,
+  type Metric,
+} from "./research";
 import { sources, topics } from "./fixtures";
 import { monitor } from "./monitor";
 
 const tabs = ["Теми курсів", "Команда", "Скіли", "Джерела"];
-const primary = "min-h-11 rounded-xl bg-p-primary px-4 font-semibold text-white";
+const primary =
+  "min-h-11 rounded-xl bg-p-primary px-4 font-semibold text-white";
 const secondary = "min-h-11 rounded-xl border border-p-line px-3";
 const card = "grid gap-3 rounded-2xl border border-p-line p-4";
-const input = "block min-h-11 w-full rounded-xl border border-p-line bg-transparent px-3";
+const input =
+  "block min-h-11 w-full rounded-xl border border-p-line bg-transparent px-3";
 
 export default function Lab() {
   const [tab, select] = useState(0);
@@ -20,7 +32,20 @@ export default function Lab() {
   const [message, report] = useState("");
   const [market, setMarket] = useState(topics);
   const results = shortlist(market, rows, day, team, catalog);
-  function form(label: string, fields: React.ReactNode, save: (data: FormData) => boolean) {
+  const [count, setCount] = useState(4);
+  const [fixed, setFixed] = useState("");
+  const [rate, setRate] = useState("");
+  const picks = results
+    .filter((t) => t.ready)
+    .map((t) => ({
+      signals: t,
+      plan: coursePlan(t.title, count, fixed, rate),
+    }));
+  function form(
+    label: string,
+    fields: React.ReactNode,
+    save: (data: FormData) => boolean,
+  ) {
     return (
       <form
         className="grid gap-3"
@@ -41,7 +66,15 @@ export default function Lab() {
   const number = (label: string, name: string, value?: number) => (
     <label>
       {label}
-      <input className={input} type="number" name={name} min={0} max={10000} required defaultValue={value} />
+      <input
+        className={input}
+        type="number"
+        name={name}
+        min={0}
+        max={10000}
+        required
+        defaultValue={value}
+      />
     </label>
   );
   const nameField = (
@@ -51,7 +84,8 @@ export default function Lab() {
     </label>
   );
   function unique(name: string, list: { name: string }[]) {
-    if (name && !list.some((x) => x.name.toLowerCase() === name.toLowerCase())) return true;
+    if (name && !list.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+      return true;
     report("Введіть непорожню унікальну назву.");
     return false;
   }
@@ -59,8 +93,8 @@ export default function Lab() {
     <section className="mx-auto grid max-w-4xl gap-5 p-4">
       <h1 className="text-2xl font-bold">Майстерня агентів</h1>
       <p>
-        Демо на вигаданих даних. Правила працюють локально, без викликів ШІ. Зміни зникнуть після
-        перезавантаження.
+        Демо на вигаданих даних. Правила працюють локально, без викликів ШІ.
+        Зміни зникнуть після перезавантаження.
       </p>
       <div className="flex flex-wrap gap-2">
         {tabs.map((label, i) => (
@@ -81,12 +115,90 @@ export default function Lab() {
       {tab === 0 && (
         <>
           <h2 className="text-xl font-bold">
-            {results[0]?.ready ? "Наступний курс · " + results[0].title : "Поки немає теми для розгляду"}
+            {results[0]?.ready
+              ? "Демо · кандидат на курс · " + results[0].title
+              : "Поки немає теми для розгляду"}
           </h2>
           <p>
-            Потрібна згода всієї команди та два різні актуальні джерела без відкритих зауважень. Серед
-            відібраних тем першою йде та, де попит зростає найшвидше.
+            Потрібна згода всієї команди та два різні актуальні джерела без
+            відкритих зауважень. Серед відібраних тем першою йде та, де попит
+            зростає найшвидше.
           </p>
+          <section className={card}>
+            <h3 className="font-bold">План серії на YouTube · одна тема</h3>
+            <label>
+              Кількість модулів по 20 хв
+              <select
+                className={input}
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+              >
+                <option value={4}>4 · 80 хв</option>
+                <option value={5}>5 · 100 хв</option>
+              </select>
+            </label>
+            <label>
+              Підготовка одного курсу, USD
+              <input
+                className={input}
+                type="number"
+                min="0"
+                step="0.01"
+                value={fixed}
+                onChange={(e) => setFixed(e.target.value)}
+              />
+            </label>
+            <label>
+              Виробництво хвилини, USD
+              <input
+                className={input}
+                type="number"
+                min="0"
+                step="0.01"
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
+              />
+            </label>
+            {picks.map(
+              ({ plan: p }) =>
+                p && (
+                  <details key={p.title}>
+                    <summary className="cursor-pointer py-3 font-bold">
+                      {p.title} ·{" "}
+                      {p.budgetUSD === null
+                        ? "Вкажіть обидві ставки"
+                        : "$" + p.budgetUSD.toFixed(2)}
+                    </summary>
+                    <p>{p.level}</p>
+                    <p>{p.tools}</p>
+                    <p>{p.owner}</p>
+                    <ol className="list-decimal pl-6">
+                      {p.modules.map((m) => (
+                        <li key={m.topic}>{m.topic} · 20 хв</li>
+                      ))}
+                    </ol>
+                  </details>
+                ),
+            )}
+            {picks.length > 0 && (
+              <a
+                className="py-3 font-bold underline"
+                download="demo-courses.json"
+                href={
+                  "data:application/json;charset=utf-8," +
+                  encodeURIComponent(
+                    JSON.stringify(
+                      { demo: true, day, fixed, rate, picks },
+                      null,
+                      2,
+                    ),
+                  )
+                }
+              >
+                Зберегти рекомендації й програми на пристрій ({picks.length})
+              </a>
+            )}
+          </section>
           {results.map((t) => (
             <article className={card} key={t.title}>
               <h3 className="font-bold">
@@ -94,11 +206,14 @@ export default function Lab() {
               </h3>
               {t.verdicts.map((v) => (
                 <p key={v.name}>
-                  {v.pass ? "✓" : "✗"} {v.name} · {metrics[v.metric]} — {v.value}, мінімум {v.cut}
+                  {v.pass ? "✓" : "✗"} {v.name} · {metrics[v.metric]} —{" "}
+                  {v.value}, мінімум {v.cut}
                 </p>
               ))}
               {rows
-                .filter((r) => r.topic === t.title && status(r, day) !== "Без змін")
+                .filter(
+                  (r) => r.topic === t.title && status(r, day) !== "Без змін",
+                )
                 .map((r) => (
                   <p key={r.lesson}>
                     {r.lesson} · {status(r, day)}
@@ -161,17 +276,26 @@ export default function Lab() {
                 const name = String(data.get("name")).trim(),
                   skill = Number(data.get("skill"));
                 if (!unique(name, team)) return false;
-                setTeam([...team, { name, skill, version: catalog[skill]!.versions.length, examples: [] }]);
+                setTeam([
+                  ...team,
+                  {
+                    name,
+                    skill,
+                    version: catalog[skill]!.versions.length,
+                    examples: [],
+                  },
+                ]);
                 return true;
               },
             )}
           </div>
           <p>
-            Приклад навчає агента підбирати мінімум. Якщо 20 замало, новий мінімум буде щонайменше 21. Решта
-            агентів не зміниться.
+            Приклад навчає агента підбирати мінімум. Якщо 20 замало, новий
+            мінімум буде щонайменше 21. Решта агентів не зміниться.
           </p>
           {team.map((a, i) => {
             const s = catalog[a.skill]!;
+            const active = a.examples.filter((x) => x.version === a.version);
             const update = (change: Partial<typeof a>) => {
               setTeam(team.map((b, j) => (i === j ? { ...a, ...change } : b)));
               report("Рішення команди перераховано.");
@@ -186,7 +310,9 @@ export default function Lab() {
                   <select
                     className={input}
                     value={a.version}
-                    onChange={(e) => update({ version: Number(e.target.value) })}
+                    onChange={(e) =>
+                      update({ version: Number(e.target.value) })
+                    }
                   >
                     {s.versions.map((v, j) => (
                       <option key={j} value={j + 1}>
@@ -195,14 +321,24 @@ export default function Lab() {
                     ))}
                   </select>
                 </label>
-                <p>Мінімум після навчання — {threshold(s.versions[a.version - 1]!, a.examples)}</p>
-                {a.examples.map((x) => (
+                <p>
+                  Мінімум після навчання —{" "}
+                  {threshold(s.versions[a.version - 1]!, active)}
+                </p>
+                {active.map((x) => (
                   <p key={x.value}>
                     {x.value} — {x.pass ? "достатньо" : "замало"}
                   </p>
                 ))}
-                {a.examples.length > 0 && (
-                  <button className={secondary} onClick={() => update({ examples: a.examples.slice(0, -1) })}>
+                {active.length > 0 && (
+                  <button
+                    className={secondary}
+                    onClick={() =>
+                      update({
+                        examples: a.examples.filter((x) => x !== active.at(-1)),
+                      })
+                    }
+                  >
                     Скасувати останній приклад
                   </button>
                 )}
@@ -220,12 +356,24 @@ export default function Lab() {
                   </>,
                   (data) => {
                     const value = Number(data.get("example"));
-                    const examples = [...a.examples, { value, pass: data.get("decision") === "yes" }];
+                    const examples = [
+                      ...a.examples,
+                      {
+                        version: a.version,
+                        value,
+                        pass: data.get("decision") === "yes",
+                      },
+                    ];
                     if (
-                      a.examples.some((x) => x.value === value) ||
-                      threshold(s.versions[a.version - 1]!, examples) === null
+                      active.some((x) => x.value === value) ||
+                      threshold(
+                        s.versions[a.version - 1]!,
+                        examples.filter((x) => x.version === a.version),
+                      ) === null
                     ) {
-                      report("Приклад повторюється або суперечить попереднім оцінкам.");
+                      report(
+                        "Приклад повторюється або суперечить попереднім оцінкам.",
+                      );
                       return false;
                     }
                     update({ examples });
@@ -272,21 +420,26 @@ export default function Lab() {
                 if (!unique(name, catalog)) return false;
                 setCatalog([
                   ...catalog,
-                  { name, metric: data.get("metric") as Metric, versions: [Number(data.get("min"))] },
+                  {
+                    name,
+                    metric: data.get("metric") as Metric,
+                    versions: [Number(data.get("min"))],
+                  },
                 ]);
                 return true;
               },
             )}
           </div>
           <p>
-            Нова версія не змінює чинних агентів. Виберіть її у вкладці «Команда», щоб застосувати або
-            повернути попередню.
+            Нова версія не змінює чинних агентів. Виберіть її у вкладці
+            «Команда», щоб застосувати або повернути попередню.
           </p>
           {catalog.map((s, i) => (
             <article key={s.name} className={card}>
               <h3 className="font-bold">{s.name}</h3>
               <p>
-                {metrics[s.metric]} · {s.versions.map((v, j) => "v" + (j + 1) + " ≥ " + v).join(", ")}
+                {metrics[s.metric]} ·{" "}
+                {s.versions.map((v, j) => "v" + (j + 1) + " ≥ " + v).join(", ")}
               </p>
               {form("Додати версію", number("Новий мінімум", "min"), (data) => {
                 const n = Number(data.get("min"));
@@ -294,7 +447,11 @@ export default function Lab() {
                   report("Введіть інший мінімум.");
                   return false;
                 }
-                setCatalog(catalog.map((r, j) => (i === j ? { ...r, versions: [...s.versions, n] } : r)));
+                setCatalog(
+                  catalog.map((r, j) =>
+                    i === j ? { ...r, versions: [...s.versions, n] } : r,
+                  ),
+                );
                 return true;
               })}
             </article>
@@ -304,8 +461,9 @@ export default function Lab() {
       {tab === 3 && (
         <>
           <p>
-            День {day}. Симуляція перевіряє довідки щодня, дослідження щотижня. На другий день зміниться
-            довідка про таблиці. Зміна або збій зупиняє рекомендацію до перевірки.
+            День {day}. Симуляція перевіряє довідки щодня, дослідження щотижня.
+            На другий день зміниться довідка про таблиці. Зміна або збій зупиняє
+            рекомендацію до перевірки.
           </p>
           <button
             className={primary}
@@ -313,8 +471,10 @@ export default function Lab() {
               const next = day + 1;
               setRows(
                 await monitor(rows, next, async (_publisher, lesson) => {
-                  if (next === 3 && lesson === sources[2]!.lesson) throw new Error("Offline");
-                  return lesson === sources[4]!.lesson || (next >= 2 && lesson === sources[0]!.lesson)
+                  if (next === 3 && lesson === sources[2]!.lesson)
+                    throw new Error("Offline");
+                  return lesson === sources[4]!.lesson ||
+                    (next >= 2 && lesson === sources[0]!.lesson)
                     ? "v2"
                     : "v1";
                 }),
@@ -332,14 +492,18 @@ export default function Lab() {
                 {r.publisher} · {status(r, day)}
               </p>
               <p>
-                Схвалено {r.approved} · отримано {r.observed ?? "—"} · остання успішна перевірка — день{" "}
-                {r.checked}
+                Схвалено {r.approved} · отримано {r.observed ?? "—"} · остання
+                успішна перевірка — день {r.checked}
               </p>
               {r.observed && r.observed !== r.approved && (
                 <button
                   className={secondary}
                   onClick={() => {
-                    setRows(rows.map((x) => (x === r ? { ...x, approved: r.observed! } : x)));
+                    setRows(
+                      rows.map((x) =>
+                        x === r ? { ...x, approved: r.observed! } : x,
+                      ),
+                    );
                     report("Перегляд демоуроку підтверджено.");
                   }}
                 >
