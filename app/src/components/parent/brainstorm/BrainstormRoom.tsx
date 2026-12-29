@@ -1,5 +1,6 @@
 "use client";
 
+import { teamQuestion, teamFor } from "@/lib/brainstorm-team";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -59,6 +60,7 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const retryRevision = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
+  const team = teamFor(teamQuestion(s));
   const running = s.state === "running";
 
   const apply = (r: BrainstormResult) => {
@@ -158,6 +160,10 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           <button type="button" aria-label="Меню розмови" aria-haspopup="dialog" className={headButton} onClick={() => setSheet("menu")}><Icon d="M5 12h.01M12 12h.01M19 12h.01" /></button>
         </span>
       </header>
+      <details className="mb-3 rounded-2xl bg-p-surface p-3">
+        <summary className="cursor-pointer font-bold">Команда й навички · {team.team.length}</summary>
+        {team.team.map(t=><p key={t.role}>{AGENT_LABEL[t.owner]} · {t.role} · {t.skill} v{t.version}</p>)}
+      </details>
       <h1 className="mb-4 text-[20px] font-bold wrap-anywhere">{displayTitle(s) || "Розмова"}</h1>
 
       <div className="flex-1 space-y-3" role="log" aria-label="Розмова">
@@ -211,6 +217,13 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           <p role="status" className="mt-1 text-[13px] text-p-muted">Надішлю, щойно завершиться цей раунд.</p>
         </div>}
         {busy === "plan" && <p role="status" className="px-1 text-[14px] text-p-muted">Складаю план. Це 1–3 хвилини, не закривай сторінку.</p>}
+        {!running && s.note?.startsWith("Підготовка до раунду ·") && <div className="rounded-2xl border border-p-line p-4">
+          <p>Для перевірки попиту додай рядок із датою виміру, кількістю запитів за попередній та останній місяці й публічним посиланням.</p>
+          <p className="break-words">Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL</p>
+          <p>Новини беруться з опублікованих випусків за 7 днів, якщо дозволено бібліотеку і розмова не приватна.</p>
+          <button className={secondary} type="button" disabled={busy!==null} onClick={()=>void goOn("")}>Перевірити додані матеріали й почати за наявності даних</button>
+          <button className={secondary} type="button" disabled={busy!==null} onClick={()=>void act("continue",()=>continueBrainstormAction(s.id,"Обговорити лише гіпотези",1))}>Обговорити лише гіпотези · 1 платний раунд</button>
+        </div>}
         {s.note && <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p>}
         {error && <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">{error}{" "}
           <button type="button" className="min-h-11 font-bold underline" onClick={() => setError(null)}>{running ? "Спробувати ще раз" : "Зрозуміло"}</button>

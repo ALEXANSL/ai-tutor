@@ -1,3 +1,4 @@
+import { teamPrompt, type TeamBrief } from "./brainstorm-team";
 import type { DeferredIdea } from "./deferred-ideas";
 import { z } from "zod";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
@@ -502,7 +503,7 @@ export function transcript(s: Pick<BrainstormSession, "messages">) {
 }
 
 /** The user prompt for one AI in one round. */
-export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
+export function roundPrompt(s: BrainstormSession, agent: Agent, round: number, brief?: TeamBrief) {
   const others = AGENTS.filter(a => a !== agent).map(a => AGENT_LABEL[a]).join(" і ");
   const history = transcript(s);
   const lastAlex = [...s.messages].reverse().find(m => m.speaker === "alex");
@@ -522,6 +523,7 @@ export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
     `Питання Алекса:\n${s.question}`,
     basedOnContext(s),
     decisionsContext(s),
+    brief ? teamPrompt(brief, agent) : "",
     materialsBlock(s.attachments, s.libraryIndex),
     history ? `Обговорення досі:\n\n${history}` : "",
     stage,
@@ -534,10 +536,10 @@ function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
   return s.basedOn ? `Це продовження попереднього обговорення «${s.basedOn.title}». Його висновок:\n${s.basedOn.verdict}` : "";
 }
 
-export function summaryPrompt(s: BrainstormSession) {
+export function summaryPrompt(s: BrainstormSession, brief?: TeamBrief) {
   const decided = decisionsContext(s);
   const materials = materialsBlock(s.attachments, s.libraryIndex);
-  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  return `${brief ? teamPrompt(brief, "summary") + "\n\n" : ""}Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {

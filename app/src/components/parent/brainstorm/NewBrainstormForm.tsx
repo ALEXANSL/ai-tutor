@@ -1,5 +1,6 @@
 "use client";
 
+import {teamFor} from "@/lib/brainstorm-team";
 import { useActionState, useState } from "react";
 import { createBrainstormAction, type CreateState } from "@/app/actions/brainstorm";
 import { parentButton, parentInput } from "@/app/parent/ui";
@@ -14,6 +15,8 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
   const [state, action, pending] = useActionState(createBrainstormAction, idle);
   const [materials, setMaterials] = useState<MaterialRequest[]>([]);
   const [rounds, setRounds] = useState<number>(DEFAULT_ROUNDS);
+  const [question,setQuestion] = useState("");
+  const selection = teamFor(question);
   const files = materials.filter(m => m.kind === "file").length;
   return (
     <form action={action} className="space-y-3">
@@ -22,7 +25,7 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
       <label className="block text-sm font-bold">
         Питання або ідея
         <textarea
-          name="question"
+          name="question" value={question} onChange={e=>setQuestion(e.target.value)}
           required
           rows={4}
           autoFocus
@@ -32,11 +35,16 @@ export function NewBrainstormForm({ fromId }: { fromId?: string }) {
         />
       </label>
 
+      {question.trim() && <div className="rounded-2xl bg-p-bg p-4">
+        <h3 className="font-bold">Хто готує обговорення</h3>
+        {selection.team.map(t=><p key={t.role}>{t.role} · {t.skill}</p>)}
+        {selection.selection && <p className="mt-2 text-sm">Перед вибором курсу перевіримо новини з дозволеної бібліотеки й попит. Додай рядок у запит або файл TXT чи CSV. Формат для порівняння запитів за два місяці — Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL. Без даних раунди не почнуться автоматично.</p>}
+      </div>}
       <fieldset className="space-y-2 rounded-xl border border-p-line px-3 py-2.5">
         <legend className="px-1 text-sm font-bold">Матеріали для ШІ (за бажанням)</legend>
         <label className="flex min-h-11 items-start gap-2 text-[14px]">
           <input type="checkbox" name="library" defaultChecked className="mt-1 size-5" />
-          <span>Показати ШІ, що вже є в застосунку: уроки, презентації, відео, книги <span className="text-p-muted">(щоб не пропонували зробити наново те, що вже є)</span></span>
+          <span>Показати ШІ, що вже є в застосунку: уроки, презентації, відео, книги й опубліковані новини <span className="text-p-muted">(щоб не пропонували зробити наново те, що вже є)</span></span>
         </label>
         {materials.length ? (
           <ul className="space-y-1 text-[14px]">
