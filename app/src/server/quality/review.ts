@@ -24,6 +24,8 @@ export interface ReviewRequest {
   notes?: string | null;
   audience?: string | null;
   brief?: StoredResearch | null;
+  /** The author's own text the work is based on; without it the reviewer takes quotes from it for inventions (D-264). */
+  material?: string | null;
   /** The result to check (JSON-friendly; trimmed to ~90k characters). */
   output: unknown;
   /** The provider that wrote it, so the reviewer is a different one. */
@@ -47,6 +49,7 @@ export async function reviewOutput(familyId: string, request: ReviewRequest, rou
     prompt: JSON.stringify({
       request: { kind: request.kind, title: request.title, notes: request.notes ?? "", audience: request.audience ?? "" },
       brief: briefForAuthor(request.brief),
+      ...(request.material ? { material: request.material.slice(0, 40000), materialComplete: request.material.length <= 40000 } : {}),
       output: request.output,
     }).slice(0, 90000),
     schema: qualityReviewSchema,

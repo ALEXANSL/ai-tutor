@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StudioProject } from "@/lib/studio";
 import type { QualityReview } from "@/lib/quality";
 
-const f = vi.hoisted(() => ({ research: vi.fn(), review: vi.fn(), save: vi.fn() }));
+const f = vi.hoisted(() => ({ research: vi.fn(), review: vi.fn(), save: vi.fn(), notes: vi.fn(), drop: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/quality/review", () => ({ reviewOutput: f.review }));
 vi.mock("./store", () => ({ saveStudioProject: f.save }));
-import { runStudioQualityStep } from "./quality";
+vi.mock("./plan-notes", async original => ({ ...await original<typeof import("./plan-notes")>(), readPlanNotes: f.notes, removePlanNotes: f.drop }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: vi.fn() }));
+import { planRevision, runStudioQualityStep } from "./quality";
 
 const on = { research: true, recheck: true, rules: "" };
 const plan = { title: "Динозаври", overview: "Курс", objectives: ["знати"], prerequisites: [], limitations: [], lessons: [{ title: "Тріас", goal: "Пояснити", topics: [] }] };
@@ -18,7 +20,7 @@ const base = (patch: Partial<StudioProject> = {}) => ({
 const review = (patch: Partial<QualityReview> = {}): QualityReview => ({ verdict: "pass", scores: { request: 5, rules: 5, facts: 5, craft: 5 }, issues: [], report: "Добре.", ...patch });
 const major = { where: "урок 1", severity: "major" as const, rule: "без загальників", problem: "загально", fix: "конкретні види", source: "" };
 
-beforeEach(() => { vi.resetAllMocks(); f.save.mockResolvedValue({}); });
+beforeEach(() => { vi.resetAllMocks(); f.notes.mockResolvedValue([]); f.save.mockImplementation(async (_f: string, _i: string, project: object, patch: object) => ({ ...project, ...patch })); });
 
 describe("Майстерня: research and plan review (D-175)", () => {
   it("does nothing when research is switched off", async () => {
@@ -54,5 +56,62 @@ describe("Майстерня: research and plan review (D-175)", () => {
     f.review.mockRejectedValue(new Error("down"));
     await runStudioQualityStep("fam", "id", base({ plan, planReviewDue: true }), on);
     expect(f.save.mock.calls[1]![3]).toMatchObject({ state: "generating", planReviewDue: false });
+  });
+});
+
+describe("Курс: the team works until the plan is clean (D-264)", () => {
+  const course = (patch: Partial<StudioProject> = {}, request: object = {}) => {
+    const project = base({ plan: plan as never, planReviewDue: true, autonomous: false, ...patch });
+    return { ...project, request: { ...project.request, mode: "course", output: "presentation", audience: "adult", sourceText: "Запит 2. Чесні тексти", ...request } } as StudioProject;
+  };
+  const round = (n: number) => ({ round: n, verdict: "fix" as const, scores: review().scores, report: "", issues: 1, forAlex: [], model: "m" });
+  const saved = (call = 0) => f.save.mock.calls[call]![3];
+
+  it("gives the reviewer the author's material and the previous remarks", async () => {
+    f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });
+    await runStudioQualityStep("fam", "id", course({ planReview: [round(1)], planFixes: "урок 1: загально", planNotes: ["Додай майстерню"] }), on);
+    const asked = f.review.mock.calls[0]![1];
+    expect(asked).toMatchObject({ kind: "adult_course", material: "Запит 2. Чесні тексти" });
+    expect(asked.notes).toContain("урок 1: загально");
+    expect(asked.notes).toContain("Додай майстерню");
+    expect(saved()).toMatchObject({ state: "plan_ready" });
+  });
+  it("keeps fixing the same plan through the fourth round and stops at the fifth with the remarks open", async () => {
+    f.review.mockResolvedValue({ review: review({ verdict: "fix", issues: [major] }), model: "m", costUsd: 0.1 });
+    await runStudioQualityStep("fam", "id", course({ planReview: [1, 2, 3].map(round) }), on);
+    expect(saved()).toMatchObject({ plan: null, planPrevious: plan, state: "planning" });
+    await runStudioQualityStep("fam", "id", course({ planReview: [1, 2, 3, 4].map(round) }), on);
+    expect(saved(1)).toMatchObject({ state: "plan_ready" });
+    expect(saved(1).planReview[4]).toMatchObject({ round: 5, verdict: "fix", forAlex: [{ where: "урок 1" }] });
+  });
+  it("does not start another round the course budget cannot pay for", async () => {
+    f.review.mockResolvedValue({ review: review({ verdict: "fix", issues: [major] }), model: "m", costUsd: 0.1 });
+    await runStudioQualityStep("fam", "id", course({ spentUsd: 7.35 }), on);
+    expect(saved()).toMatchObject({ state: "plan_ready" });
+  });
+  it("tries the review again before giving up on it", async () => {
+    f.review.mockRejectedValue(new Error("down"));
+    expect(await runStudioQualityStep("fam", "id", course(), on)).toEqual({ requeue: true, delaySeconds: 60 });
+    expect(saved()).toEqual({ planReviewErrors: 1 });
+  });
+  it("saves a waiting remark in the project before removing it from the queue", async () => {
+    f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });
+    f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
+    await runStudioQualityStep("fam", "id", course(), on);
+    expect(saved()).toEqual({ planNotes: ["Більше прикладів"] });
+    expect(f.save.mock.invocationCallOrder[0]!).toBeLessThan(f.drop.mock.invocationCallOrder[0]!);
+    expect(f.review.mock.calls[0]![1].notes).toContain("Більше прикладів");
+  });
+  it("sends a clean plan back when a remark came during the review", async () => {
+    f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });
+    f.notes.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "n1", text: "Почни з результату" }]);
+    await runStudioQualityStep("fam", "id", course(), on);
+    expect(saved(0)).toMatchObject({ state: "plan_ready" });
+    expect(saved(1)).toMatchObject({ state: "planning", plan: null, planPrevious: plan, planNotes: ["Почни з результату"], planRoundsFrom: 1 });
+  });
+  it("a rework by the parent starts a fresh count of rounds and needs a reason", () => {
+    const open = { ...round(2), forAlex: [major] };
+    expect(planRevision(course({ planReview: [round(1), open] }), "")).toMatchObject({ planFixes: "урок 1: загально → конкретні види", planRoundsFrom: 2, state: "planning", phase: "plan" });
+    expect(() => planRevision(course({ planReview: [{ ...round(1), verdict: "pass" }] }), " ")).toThrow("Напиши");
   });
 });

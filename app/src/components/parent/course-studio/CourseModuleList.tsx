@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { remakeCourseModuleAction } from "@/app/actions/course-studio";
+import { remakeCourseModuleAction, remarkCourseModuleAction } from "@/app/actions/course-studio";
+import { ModuleRemark } from "./ModuleRemark";
 import { moduleStateLabels, moduleStateTone } from "@/lib/course-status";
 import type { ModuleCard } from "@/server/studio/course-manage";
 import { COURSE_LESSON_ESTIMATE_USD } from "@/lib/course-studio";
@@ -32,7 +33,7 @@ export function CourseModuleList({ projectId, modules, back }: { projectId: stri
           <button className={parentButton}>Переробити модуль {card.index + 1}</button>
         </form>
       </details>}
-      {card.key === "working" && <p className="text-xs text-p-muted">Готується. Зупинити можна на сторінці модуля або кнопкою «Зупинити модулі курсу» нижче.</p>}
+      {card.key === "working" && <><p className="text-xs text-p-muted">Готується. Зупинити можна на сторінці модуля або кнопкою «Зупинити модулі курсу» нижче.</p><ModuleRemark action={remarkCourseModuleAction.bind(null, projectId, card.id)} /></>}
     </li>)}</ol>
   </section>;
 }

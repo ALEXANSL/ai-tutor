@@ -523,3 +523,14 @@ it("lets another AI try after three unusable answers instead of stopping", async
   expect(project.providerAvoid?.["studio.plan"]).toEqual(["openai"]);
   expect(project.regeneration?.attempt).toBe(1);
 });
+
+it("sends an unapproved plan back to the planner with the previous version, the remarks and the parent's words (D-264)", async () => {
+  await step(); expect(project.state).toBe("plan_ready");
+  project = { ...project, planReview: [{ round: 1, verdict: "fix", scores: { request: 4, rules: 4, facts: 3, craft: 4 }, report: "", issues: 1, model: "m", forAlex: [{ where: "Модуль 3", severity: "major", rule: "", problem: "немає ціни", fix: "додати ціну", source: "" }] }] };
+  await resumeStudio("family", id, project.revision, "revise_plan", undefined, "Почни з результату");
+  expect(project).toMatchObject({ state: "planning", phase: "plan", plan: null });
+  f.call.mockClear(); await step();
+  const sent = JSON.stringify(f.call.mock.calls[0]);
+  expect(f.call.mock.calls[0]![2]).toBe("studio.plan");
+  for (const part of ["Модуль 3: немає ціни → додати ціну", "Почни з результату", "previousPlan"]) expect(sent).toContain(part);
+});

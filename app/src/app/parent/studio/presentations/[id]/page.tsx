@@ -6,9 +6,10 @@ import { getDeck } from "@/server/decks/store";
 import { reconcileDeck } from "@/server/decks/recovery";
 import { DeckProgress } from "@/components/decks/DeckProgress";
 import { DeckPlayer } from "@/components/decks/DeckPlayer";
+import { ModuleRemark } from "@/components/parent/course-studio/ModuleRemark";
 import { DeckShortPanel } from "@/components/decks/DeckShortPanel";
 import { deckLessonOptions } from "@/server/decks/placement";
-import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, reformatDeck, retryDeck, revoiceDeck, stopDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
+import { changeDeckPlacement, publishDeck, redrawDeckIllustrations, remakeDeckVideo, remakeDeckWithTeam, remarkWorkingDeck, reformatDeck, retryDeck, revoiceDeck, stopDeck, uploadDeckToYouTube } from "@/app/actions/narrated-decks";
 import { getYouTubeSettings } from "@/server/youtube/settings";
 import { REVIEW_CRITERIA, REVIEW_LABELS } from "@/lib/deck-team";
 import { deckProgressView } from "@/lib/deck-progress";
@@ -88,6 +89,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
       <p className="text-sm">{deck.generated?.layoutOnly ? "Зараз урок лише перескладається зі збереженого тексту." : "Якщо урок переробляється, після зупинки повернеться його попередня готова версія. Нічого нового за зупинку не платиться."}</p>
       <button className={parentButton}>Зупинити підготовку</button>
     </form>}
+    {deck.state === "processing" && deck.generated?.course && !deck.generated.layoutOnly && <ModuleRemark action={remarkWorkingDeck.bind(null, id)} notes={deck.generated.revisionNotes} />}
     {deck.state === "error" && <><p role="alert">Підготовка зупинилась. {deck.error}</p><form action={retryDeck.bind(null, id)}><button className={parentButton}>Продовжити зі збереженого слайда</button></form></>}
     {deck.state === "ready" && <><p>{deck.published ? (deck.topicId ? "Опубліковано як додатковий матеріал уроку." : "Опубліковано в додаткових матеріалах предмета.") : "Готово до попереднього перегляду."}</p>{!adult && <form action={publishDeck.bind(null, id, !deck.published)}><button className={parentButton}>{deck.published ? "Приховати від дитини" : "Опублікувати дитині"}</button></form>}<DeckPlayer id={id} version={deck.revision} scripts={deck.slides.map(s => s.narration)} preview />
       {deck.voice === "openai" && <p role="alert" className="font-bold">Цей урок озвучив запасний голос: у ElevenLabs лишалось {Math.round((deck.voiceNote?.left ?? 0) / 1000)} тис. символів, а уроку потрібно {Math.round((deck.voiceNote?.needed ?? 0) / 1000)} тис. Після поповнення ElevenLabs натисніть «Переозвучити» нижче, і урок отримає голос ElevenLabs.</p>}
@@ -97,7 +99,7 @@ export default async function ParentDeckPage({ params, searchParams }: { params:
         <button className={parentButton}>Переозвучити</button></form>
       {team?.research && !("skipped" in team.research) && <details className="text-sm"><summary className="cursor-pointer font-semibold">Дослідження перед уроком{team.research.web ? ` · ${team.research.sources.length} джерел з інтернету` : " · без інтернету"}</summary><p className="mt-1">{team.research.summary}</p>{team.research.must.length > 0 && <p className="mt-1"><b>Обов’язково:</b> {team.research.must.join("; ")}</p>}{team.research.methods.length > 0 && <p className="mt-1"><b>Методики:</b> {team.research.methods.map(m => m.name).join("; ")}</p>}{team.research.corrections.length > 0 && <p className="mt-1"><b>Виправлені помилки:</b> {team.research.corrections.map(c => `${c.claim} → ${c.correct}`).join("; ")}</p>}{team.research.sources.length > 0 && <ul className="mt-1 list-disc pl-5">{team.research.sources.slice(0, 12).map(src => <li key={src.url}><a href={src.url} target="_blank" rel="noreferrer" className="underline break-all">{src.title || src.url}</a></li>)}</ul>}</details>}
       {!!team?.rounds?.length && <p className="text-sm">Перевірка якості: {team.rounds.map(r => `раунд ${r.round} — ${r.verdict === "ok" ? "без зауважень" : `${r.fixes} правок відправлено редактору`}`).join(" · ")}</p>}
-      {!!team?.forAlex?.length && <section aria-label="Варто глянути" className="rounded-xl border border-p-danger p-3 text-sm"><p className="font-semibold">Варто глянути: після двох раундів у фактах ще були сумніви (редактор виправив, але ще раз це перевірить YouTube-контроль)</p><ul className="list-disc pl-5">{team.forAlex.slice(0, 6).map((f, i) => <li key={i}>Слайд {f.slide}: {f.problem}</li>)}</ul></section>}
+      {!!team?.forAlex?.length && <section aria-label="Варто глянути" className="rounded-xl border border-p-danger p-3 text-sm"><p className="font-semibold">Варто глянути: остання перевірка ще мала серйозні зауваження. Редактор їх виправив, але рецензент цього вже не перевіряв</p><ul className="list-disc pl-5">{team.forAlex.slice(0, 6).map((f, i) => <li key={i}>Слайд {f.slide}: {f.problem}</li>)}</ul></section>}
       {team?.review && <section aria-label="Як команда готувала урок" className="space-y-1 text-sm"><p className="font-semibold">Рецензія команди ШІ{team.edited ? " (зауваження виправлено редактором)" : ""}</p><p>{team.review.summary}</p><p>{REVIEW_CRITERIA.map(key => `${REVIEW_LABELS[key]} ${team.review!.scores[key]}/5`).join(" · ")}</p>{team.models && <p className="opacity-70">Моделі: {Object.entries(team.models).map(([role, model]) => `${role} — ${model}`).join(", ")}</p>}</section>}
       {plan && <form action={reformatDeck.bind(null, id)} className="space-y-2">
         {deck.generated?.layoutChecked && <p className="text-sm font-semibold">Текстові поля перевірено під час складання презентації.</p>}

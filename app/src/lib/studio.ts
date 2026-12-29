@@ -84,9 +84,17 @@ export interface StudioProject {
   research?: StoredResearch | { skipped: string };
   /** D-175: the plan is complete and waits for the independent reviewer (its own background step). */
   planReviewDue?: boolean;
-  /** D-175: each review round of the plan; round 1 with fixes re-plans once with `planFixes`. */
+  /** D-175/D-264: each review round of the plan; while a round leaves serious remarks, the plan is fixed with `planFixes` and reviewed again. */
   planReview?: { round: number; verdict: QualityReview["verdict"]; scores: QualityReview["scores"]; report: string; issues: number; forAlex: QualityReview["issues"]; model: string }[];
   planFixes?: string;
+  /** D-264: the version being fixed, so the planner keeps what was already good. */
+  planPrevious?: StudioPlan;
+  /** D-264: how many review rounds were behind when the parent last sent the plan back (each time gives a fresh set of rounds). */
+  planRoundsFrom?: number;
+  /** D-264: the parent's own comments on the plan, oldest first; every next round must keep to them. */
+  planNotes?: string[];
+  /** D-264: the review call failed this many times in a row. */
+  planReviewErrors?: number;
   unavailableSpecialists?: string[];
   /** D-210: providers that failed for a role (timeout, outage, no funds): the next call of that role uses another of the three. */
   providerAvoid?: Partial<Record<string, string[]>>;
@@ -180,6 +188,13 @@ export const isEnglishStudio = (request: Pick<StudioRequest, "audience" | "langu
  */
 export const studioPlanNeedsApproval = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience" | "versionOf">) =>
   request.mode === "course" && request.lessonCount > 1;
+/** D-264: a course plan is fixed and reviewed again until it is clean, at most this many reviews in one go; the budget caps it too. */
+export const PLAN_REVIEW_ROUNDS = 5;
+/** D-264: the last review still has serious remarks, so the plan is not ready for the parent's approval. */
+export const studioPlanHasRemarks = (project: Pick<StudioProject, "planReview">) => {
+  const last = project.planReview?.at(-1);
+  return !!last && (last.verdict === "fix" || last.forAlex.length > 0);
+};
 /** A «Майстерня курсів» course (its presentations are course modules; see studioDeckCourse). */
 export const studioIsCourse = (request: Pick<StudioRequest, "mode" | "lessonCount" | "audience">) =>
   request.audience === "adult" || (request.mode === "course" && request.lessonCount > 1);
