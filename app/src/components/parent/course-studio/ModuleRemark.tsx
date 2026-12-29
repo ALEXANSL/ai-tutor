@@ -3,7 +3,7 @@ import { parentButton, parentInput } from "@/app/parent/ui";
 /** D-264: a remark to a course module the team is still working on. */
 export function ModuleRemark({ action, notes }: { action: (form: FormData) => Promise<void>; notes?: string }) {
   return <details className="mt-1 text-sm">
-    <summary className="inline-flex min-h-11 cursor-pointer items-center font-bold">✏️ Додати зауваження</summary>
+    <summary className="cursor-pointer py-3 font-bold">✏️ Додати зауваження</summary>
     {notes && <p className="whitespace-pre-wrap break-words text-p-muted">Уже передано: {notes}</p>}
     <form action={action} className="mt-2 space-y-2">
       <label className="block font-bold">Що врахувати команді?

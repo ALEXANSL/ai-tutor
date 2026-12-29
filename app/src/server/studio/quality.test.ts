@@ -99,8 +99,14 @@ describe("Курс: the team works until the plan is clean (D-264)", () => {
     f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
     await runStudioQualityStep("fam", "id", course(), on);
     expect(saved()).toEqual({ planNotes: ["Більше прикладів"] });
+    expect(f.save).toHaveBeenCalledTimes(1);
+    expect(f.review).not.toHaveBeenCalled();
     expect(f.save.mock.invocationCallOrder[0]!).toBeLessThan(f.drop.mock.invocationCallOrder[0]!);
-    expect(f.review.mock.calls[0]![1].notes).toContain("Більше прикладів");
+  });
+  it("takes a remark before the planner call too, and leaves the call to the next step", async () => {
+    f.notes.mockResolvedValueOnce([{ id: "n1", text: "Більше прикладів" }]);
+    expect(await runStudioQualityStep("fam", "id", course({ plan: null, planReviewDue: false, research: { skipped: "error" } }), on)).toEqual({ requeue: true });
+    expect(await runStudioQualityStep("fam", "id", course({ plan: null, planReviewDue: false, research: { skipped: "error" } }), on)).toBeNull();
   });
   it("sends a clean plan back when a remark came during the review", async () => {
     f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });

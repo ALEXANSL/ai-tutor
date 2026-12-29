@@ -27,7 +27,7 @@ import { studioRepairSchema, applyStudioRepair } from "./repair";
 import { saveStudioReviewEvent } from "./review-history";
 import { activateStudioPublication, prepareStudioPublication } from "./publish";
 import { queueStudioDecks, queueStudioDraftDecks, queueStudioPresentation } from "./decks";
-import { PLAN_AUTHOR_RULES, planRevision, runStudioQualityStep } from "./quality";
+import { PLAN_AUTHOR_RULES, planRevision, reviseByWaitingNotes, runStudioQualityStep } from "./quality";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 
@@ -406,6 +406,8 @@ export async function runStudioStep(job: JobRow, deadline: number) {
     await startEnglishVersion(job.family_id, id, next).catch(error => console.error("studio english version failed", id, error instanceof Error ? error.message : error));
   }
   if (next.state === "ready" && project.state !== "ready" && !next.publication) await queueStudioDraftDecks(job.family_id, id, next);
+  // D-264: without the plan review this is the last step of the plan, so a remark that came meanwhile is taken here.
+  if (next.state === "plan_ready" && studioPlanNeedsApproval(next.request) && await reviseByWaitingNotes(job.family_id, id, next)) return { requeue: true as const };
   if (studioActive(next.state)) return { requeue: true as const };
 }
 export async function resumeStudio(familyId: string, id: string, revision: number, command: "approve" | "revise_plan" | "retry" | "revise" | "publish" | "review" | "regenerate" | "restart", plan?: StudioPlan, feedback = "", budgetUsd?: number, lessonIndex?: number, revisionRequestId?: string, learner?: { age: number; grade: number }, media?: StudioRequest["media"]) {

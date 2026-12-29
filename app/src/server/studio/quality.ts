@@ -98,20 +98,23 @@ export async function runStudioQualityStep(familyId: string, id: string, project
   if (studioPlanNeedsApproval(project.request)) {
     const fresh = await readPlanNotes(familyId, id).catch(() => []);
     if (fresh.length) {
-      project = await saveStudioProject(familyId, id, project, { planNotes: mergePlanNotes(project.planNotes, fresh) });
+      await saveStudioProject(familyId, id, project, { planNotes: mergePlanNotes(project.planNotes, fresh) });
       await removePlanNotes(familyId, fresh);
+      // The caller holds the older revision, so the work goes on in the next step.
+      return { requeue: true };
     }
   }
 
   if (project.planReviewDue && project.plan) {
-    const rounds = project.planReview ?? [];
-    const go = project.autonomous && !studioPlanNeedsApproval(project.request) ? { state: "generating" as const, phase: "author" as const, cursor: 0 } : { state: "plan_ready" as const };
-    if (!room) {
-      await saveStudioProject(familyId, id, project, { planReviewDue: false, ...go });
-      return { requeue: true };
-    }
     // Only a plan that waits for the parent loops until it is clean; a single lesson keeps one fix round.
     const gate = studioPlanNeedsApproval(project.request);
+    const rounds = project.planReview ?? [];
+    const go = project.autonomous && !gate ? { state: "generating" as const, phase: "author" as const, cursor: 0 } : { state: "plan_ready" as const };
+    if (!room) {
+      const saved = await saveStudioProject(familyId, id, project, { planReviewDue: false, ...go });
+      if (gate) await reviseByWaitingNotes(familyId, id, saved);
+      return { requeue: true };
+    }
     const last = rounds.at(-1);
     let checked: Awaited<ReturnType<typeof reviewOutput>> | null = null;
     try {
@@ -129,7 +132,8 @@ export async function runStudioQualityStep(familyId: string, id: string, project
       return { requeue: true, delaySeconds: 60 };
     }
     if (!checked) {
-      await saveStudioProject(familyId, id, project, { planReviewDue: false, ...go });
+      const saved = await saveStudioProject(familyId, id, project, { planReviewDue: false, ...go });
+      if (gate) await reviseByWaitingNotes(familyId, id, saved);
       return { requeue: true };
     }
     const { review, model, costUsd } = checked;

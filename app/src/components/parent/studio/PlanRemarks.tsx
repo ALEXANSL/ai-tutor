@@ -27,8 +27,8 @@ export function PlanRemarks({ id, project, disabled, onRevise }: { id: string; p
   return <section aria-label="Зауваження до плану" className="rounded-2xl border border-p-line bg-p-surface p-5 text-sm leading-relaxed">
     <h2 className="text-lg font-bold">Зауваження до плану</h2>
     {open && last && <div role="status" className="mt-2"><p className="font-bold">Рецензент ще має зауваження:</p>
-      {last.forAlex.length ? <ul className="mt-1 list-disc space-y-1 pl-5">{last.forAlex.map((issue, i) => <li key={i} className="break-words"><b>{issue.where}:</b> {issue.problem}{issue.fix ? ` Що зробити: ${issue.fix}` : ""}</li>)}</ul> : <p className="mt-1">{last.report}</p>}</div>}
-    {!!project.planNotes?.length && <details className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center font-bold">Твої зауваження ({project.planNotes.length})</summary><ul className="list-disc space-y-1 pl-5">{project.planNotes.map((item, i) => <li key={i} className="whitespace-pre-wrap break-words">{item}</li>)}</ul></details>}
+      {last.forAlex.length ? <ul className="mt-1 list-disc space-y-1 pl-5">{last.forAlex.map((issue, i) => <li key={i} className="break-words"><b>{issue.where}:</b> {issue.problem.replace(/[.\s]+$/, "")}.{issue.fix ? ` Що зробити: ${issue.fix}` : ""}</li>)}</ul> : <p className="mt-1">{last.report}</p>}</div>}
+    {!!project.planNotes?.length && <details className="mt-2"><summary className="cursor-pointer py-3 font-bold">Твої зауваження ({project.planNotes.length})</summary><ul className="list-disc space-y-1 pl-5">{project.planNotes.map((item, i) => <li key={i} className="whitespace-pre-wrap break-words">{item}</li>)}</ul></details>}
     <label className="mt-3 block font-bold">Твоє зауваження{open ? " (необов’язково)" : ""}
       <textarea value={text} onChange={event => setText(event.target.value)} rows={3} maxLength={3000} disabled={busy || disabled} className={`${parentInput} mt-1 w-full py-2 font-normal`} placeholder="Наприклад: у модулі 2 додати приклад для майстерні з ремонту; модуль 4 почати з готового результату." />
     </label>
