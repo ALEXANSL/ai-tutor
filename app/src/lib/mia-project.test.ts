@@ -8,7 +8,7 @@ it("distinguishes the roadmap, release evidence and commands", () => {
   expect(projectTopic("Що вже зроблено в додатку?")).toBe("features");
   for (const item of destinations) expect(projectBrief("features")).toContain(item.label);
   expect(projectTopic("Які плани на наступний дорослий курс?")).toBe("plan");
-  expect(projectBrief("plan")).toContain("12 модулів");
+  expect(projectBrief("plan")).toContain("Власний сайт за вечір");
   expect(projectTopic("Який курс уже опубліковано на YouTube?")).toBe("published");
   expect(projectTopic("Створи курс для дорослих")).toBeUndefined();
   expect(projectTopic("Курс долара на завтра")).toBeUndefined();
@@ -26,12 +26,20 @@ it("does not equate readiness or uploads with public visibility", () => {
 });
 
 it("keeps the spoken curriculum in sync with the published plan", () => {
-  const plan = readFileSync(join(__dirname, "../../../docs/chatgpt-middle/README.md"), "utf8");
+  const plan = readFileSync(join(__dirname, "../../../docs/courses/skill-courses.md"), "utf8");
   const answer = projectBrief("plan")!;
-  for (const fact of ["ChatGPT Middle", "Від діалогу до перевіреного рішення", "12 модулів", "8–12 хвилин", "18 модулів"]) {
+  for (const fact of ["Власний сайт за вечір", "20–28 хвилин", "ChatGPT Middle"]) {
     expect(plan).toContain(fact);
     expect(answer).toContain(fact);
   }
+  const firstCourse = plan.split("### 1. Власний сайт за вечір")[1]!.split("### 2.")[0]!;
+  const modules = firstCourse.match(/^\| [1-5]\. /gm) ?? [];
+  expect(modules).toHaveLength(5);
+  expect(answer).toContain("5 модулів");
+  expect(plan).toContain("відкладаємо");
+  expect(answer).toContain("ChatGPT Middle відкладено");
+  expect(answer).not.toContain("12 модулів");
+  expect(answer).not.toContain("8–12 хвилин");
 });
 
 it("leaves other intents to their existing handlers", () => {
@@ -52,11 +60,17 @@ it("routes only read-only questions scoped to our course catalogue or series", (
     "Які наші курси варто переробити?", "Чи можна переробити наш дорослий курс?",
     "Яка ціна наших курсів?", "Що потрібно змінити в нашому курсі?",
     "Чи опублікували курс акцій на YouTube?", "Які наші курси треба переробити, якщо їх вже опублікували?",
+    "Які курси вже опубліковані в університеті?", "Які курси готові до оновлення?", "Розкажи про наші курси і зміни назви",
   ]) expect(projectTopic(words), words).toBeUndefined();
   for (const words of ["Які дорослі курси?", "Які є курси для дорослих?", "Які в нас дорослі курси?",
     "Скільки готових дорослих курсів?", "Чи є наші дорослі курси?", "Які курси в Майстерні?"])
     expect(projectTopic(words), words).toBe("courses");
   expect(projectTopic("Чи опублікували наш дорослий курс?")).toBe("published");
+  expect(projectTopic("Які курси вже опубліковані?")).toBe("published");
+  expect(projectTopic("Міа, які курси уже опубліковані?")).toBe("published");
+  expect(projectTopic("Які курси готові?")).toBe("courses");
+  expect(projectTopic("Розкажи про наші курси")).toBe("courses");
+  expect(projectTopic("Які плани на наші курси?")).toBe("plan");
   expect(projectTopic("Які плани на ChatGPT Advanced?")).toBe("advanced");
 });
 
