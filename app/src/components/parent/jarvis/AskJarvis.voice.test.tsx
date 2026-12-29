@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { AskJarvis } from "./AskJarvis";
+import { MiaWebProvider } from "./MiaWebAvailability";
 
 const voice = vi.hoisted(() => ({ hear: undefined as ((words: string) => void) | undefined, push: vi.fn() }));
 vi.mock("@/app/actions/mia-courses", () => ({ readMiaCourses: vi.fn() }));
@@ -53,3 +54,44 @@ it("opens the offered screen by voice after the numbers could not be read twice"
     vi.unstubAllGlobals();
   }
 }, 20_000);
+
+it("asks for spoken consent, declines locally, and requests distinct consent for a follow-up", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.hear = undefined;
+  const fetcher = vi.fn<(url: string, options: RequestInit) => Promise<Response>>(async () =>
+    Response.json({ reply: "Демонстраційний прогноз", sources: ["https://example.org/news"], checkedAt: "2026-01-01T00:00:00Z" }));
+  vi.stubGlobal("fetch", fetcher);
+  const host = document.createElement("div"), root = createRoot(host);
+  document.body.append(host);
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  const say = async (words: string) => {
+    await vi.waitFor(async () => { await settle(); expect(voice.hear).toBeDefined(); }, 8000);
+    const hear = voice.hear!;
+    voice.hear = undefined;
+    await act(async () => { hear(words); });
+    await vi.waitFor(async () => { await settle(); expect(voice.hear).toBeDefined(); }, 8000);
+  };
+  try {
+    await act(async () => { root.render(<MiaWebProvider enabled><AskJarvis /></MiaWebProvider>); });
+    await act(async () => { [...host.querySelectorAll("button")].find(b => b.textContent === "Голосова розмова")!.click(); });
+    await say("Яка погода у Києві?");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Запит піде в OpenAI");
+    expect(fetcher).not.toHaveBeenCalled();
+    await say("ні");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("не шукатиму");
+    expect(fetcher).not.toHaveBeenCalled();
+    await say("Яка погода у Києві?");
+    await say("так");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toMatchObject({
+      web: true, webConsent: true, memory: [], question: "Яка погода у Києві?",
+    });
+    await say("А завтра?");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await say("так");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toMatchObject({
+      web: true, webConsent: true, memory: [], question: expect.stringMatching(/Києві.*завтра/u),
+    });
+  } finally { await act(async () => { root.unmount(); }); host.remove(); vi.unstubAllGlobals(); }
+}, 25_000);

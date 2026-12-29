@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createMotion, trackSpeech } from "./speechMotion";
+import { playOnline } from "./onlineVoice";
 import { spokenText, subscribe, ukrainian } from "@/components/homework/ListenButton";
 import { stopCurrentlyPlaying } from "@/components/shared/singleAudioPlayback";
 
@@ -117,7 +118,7 @@ export function useDictation(onText: (text: string) => void) {
 }
 
 // Starting dictation also clears the face on devices that omit cancellation events.
-let activeTrack: ReturnType<typeof trackSpeech> | null = null;
+let activeTrack: { dispose(): void } | null = null;
 function silence() {
   activeTrack?.dispose();
   activeTrack = null;
@@ -137,7 +138,7 @@ export function useSpeech() {
   const available = useSyncExternalStore(subscribe, () => Boolean(ukrainian()), () => false);
   const [speaking, setSpeaking] = useState(false);
   const [motion] = useState(createMotion);
-  const owned = useRef<ReturnType<typeof trackSpeech> | null>(null);
+  const owned = useRef<{ dispose(): void } | null>(null);
   const stop = useCallback(() => {
     if (owned.current && activeTrack === owned.current) silence();
     owned.current = null;
@@ -173,5 +174,18 @@ export function useSpeech() {
       done?.(false);
     }
   }, [motion, stop]);
-  return { available, speaking, say, stop, motion };
+  /** The paid online voice, for a device without a Ukrainian one. `done(false)` means nothing more will be heard. */
+  const sayOnline = useCallback((text: string, done?: (ok: boolean) => void) => {
+    const list = phrases(text);
+    if (microphone || !list.length) { done?.(false); return; }
+    silence();
+    stopCurrentlyPlaying();
+    const track = playOnline(list, motion, setSpeaking, ok => {
+      if (activeTrack === track) activeTrack = null;
+      if (owned.current === track) owned.current = null;
+      done?.(ok);
+    });
+    activeTrack = owned.current = track;
+  }, [motion]);
+  return { available, speaking, say, sayOnline, stop, motion };
 }

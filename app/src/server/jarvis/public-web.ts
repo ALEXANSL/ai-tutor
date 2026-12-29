@@ -41,10 +41,14 @@ export async function searchPublicWeb(request: WebRequest, familyId: string, sig
         if (!await deps.loadPrice("openai", args.model)) throw new Error("Missing search pricing");
         signal.throwIfAborted();
         // Streaming sets store:false. Withhold every delta until evidence has been checked.
-        const response = await openaiStructured({ ...args, onDelta: () => {} }, (url, init) => {
+        const response = await openaiStructured({ ...args, onDelta: () => {} }, async (url, init) => {
           signal.throwIfAborted();
           dispatched = true;
-          return fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+          const res = await fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+          // An explicit authentication/permission/rate-limit refusal did not run the search.
+          // Network errors, timeouts, unreadable success responses and server failures remain uncertain.
+          if ([401, 403, 429].includes(res.status)) dispatched = false;
+          return res;
         });
         const sources = request.page ? response.openedPages?.map(url => ({ url, title: "" })) : response.sources;
         return { ...response, sources: response.usage.webSearches ? sources ?? [] : [] };

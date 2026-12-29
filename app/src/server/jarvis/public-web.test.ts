@@ -55,3 +55,15 @@ it("reserves the configured ceiling only after dispatch and never retries", asyn
   await expect(run(new AbortController().signal)).rejects.toThrow("ceiling");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("does not debit the estimated ceiling for explicit refusals, but still records uncertain failures", async () => {
+  const recordCall = vi.fn();
+  const deps = { loadPrice: async () => ({}), recordCall, providers: {} } as unknown as RouterDeps;
+  for (const status of [401, 403, 429, 503]) {
+    const fetcher = vi.fn(async () => new Response("{}", { status }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(searchPublicWeb({ query: "Демо" }, "demo", new AbortController().signal, deps)).rejects.toThrow();
+    expect(recordCall).toHaveBeenLastCalledWith("demo", expect.objectContaining({ cost_usd: status === 503 ? 0.08 : 0 }));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  }
+});

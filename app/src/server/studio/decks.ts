@@ -27,6 +27,8 @@ export async function queueStudioDecks(family: string, projectId: string, projec
   return queued;
 }
 
+/** Alex 2026-12-29: adult modules are not shortened to 20 minutes; a shorter length the parent chose still holds. */
+export const adultLength = (minutes: number) => minutes < 20 ? `Тривалість модуля: до ${minutes} хвилин.` : `Тривалість модуля: 20–28 хвилин. Зміст плану не скорочуй.`;
 /** The parent's request (topic, homework, wishes) guides the presentation too. */
 const studioDeckWishes = (project: StudioProject) => project.request.idea.slice(0, 2000);
 
@@ -82,7 +84,7 @@ export async function queueStudioPresentation(family: string, projectId: string,
     title: course?.module ? courseModuleTitle(lesson.title, course.module, course.language) : lesson.title, href: project.baseHref ?? "", source, standaloneCourse: !project.request.subjectId,
     ...(course ? { course } : {}), ...(project.request.voiceId ? { voiceId: project.request.voiceId } : {}),
     wishes: [
-      adult ? `Аудиторія: дорослі слухачі (курс для дорослих). Модуль курсу: ${project.cursor + 1} з ${project.plan!.lessons.length}. Тривалість модуля: до ${Math.min(project.request.minutes, 20)} хвилин.`
+      adult ? `Аудиторія: дорослі слухачі (курс для дорослих). Модуль курсу: ${project.cursor + 1} з ${project.plan!.lessons.length}. ${adultLength(project.request.minutes)}`
         : `Вік: ${project.request.age}. Клас: ${project.request.grade}. Орієнтовна тривалість: ${project.request.minutes} хвилин.`,
       course?.language === "en" ? "Мова модуля: англійська. Усе, що на екрані й у голосі, — англійською (англомовна аудиторія)." : "",
       project.request.targetLanguage ? `Мова, яку вивчаємо: ${project.request.targetLanguage}. Пояснюй українською, приклади подавай мовою оригіналу.` : "",

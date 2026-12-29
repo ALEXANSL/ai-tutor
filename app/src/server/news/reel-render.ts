@@ -293,7 +293,7 @@ async function renderCards(input: ReelRenderInput, cards: TimedCard[], total: nu
   const seconds = cards.reduce((s, c) => s + c.duration, 0);
   const frames = Math.round(seconds * REEL_FPS);
   const proc = spawn(input.ffmpeg, ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${REEL_W}x${REEL_H}`, "-r", String(REEL_FPS), "-i", "-",
-    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", out], { stdio: ["pipe", "ignore", "pipe"] });
+    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", out], { stdio: ["pipe", "ignore", "pipe"] });
   let err = "";
   proc.stderr.on("data", d => { err += String(d); });
   const done = new Promise<void>((resolve, reject) => {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { courseSummary, projectBrief, projectTopic } from "./mia-project";
+import { courseSummary, projectBrief, projectTopic, projectVoiceCue } from "./mia-project";
 import { destinations } from "./jarvis-controls";
 
 it("distinguishes the roadmap, release evidence and commands", () => {
@@ -41,4 +41,29 @@ it("leaves other intents to their existing handlers", () => {
     "Скільки переглядів на каналі дорослих курсів", "Які завантаження на каналі дорослих курсів",
     "Що я казав про дорослий курс?", "Чи запланована нова модель ChatGPT",
   ]) expect(projectTopic(words), words).toBeUndefined();
+});
+
+
+it("routes only read-only questions scoped to our course catalogue or series", () => {
+  for (const words of [
+    "Онови дорослий курс про ChatGPT", "Перероби дорослий курс",
+    "Скільки коштує дорослий курс англійської у Києві", "Чи опублікували курс акцій",
+    "Коли наступний курс лікування", "Які дорослі курси англійської в Києві?",
+    "Які наші курси варто переробити?", "Чи можна переробити наш дорослий курс?",
+    "Яка ціна наших курсів?", "Що потрібно змінити в нашому курсі?",
+    "Чи опублікували курс акцій на YouTube?", "Які наші курси треба переробити, якщо їх вже опублікували?",
+  ]) expect(projectTopic(words), words).toBeUndefined();
+  for (const words of ["Які дорослі курси?", "Які є курси для дорослих?", "Які в нас дорослі курси?",
+    "Скільки готових дорослих курсів?", "Чи є наші дорослі курси?", "Які курси в Майстерні?"])
+    expect(projectTopic(words), words).toBe("courses");
+  expect(projectTopic("Чи опублікували наш дорослий курс?")).toBe("published");
+  expect(projectTopic("Які плани на ChatGPT Advanced?")).toBe("advanced");
+});
+
+it("uses a generic external-voice cue for private course summaries only", () => {
+  expect(projectVoiceCue("published")).toBe("Відомості про курси показую на екрані.");
+  expect(projectVoiceCue("courses")).toBe("Відомості про курси показую на екрані.");
+  expect(projectVoiceCue("plan")).toBeUndefined();
+  expect(projectVoiceCue("features")).toBeUndefined();
+  expect(projectVoiceCue(undefined)).toBeUndefined();
 });

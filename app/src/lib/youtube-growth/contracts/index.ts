@@ -1,6 +1,7 @@
 export * from "./actions";
 export * from "./cell";
 export * from "./connection";
+export * from "./courses";
 export * from "./errors";
 export * from "./imports";
 export * from "./links";

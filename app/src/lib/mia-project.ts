@@ -4,15 +4,34 @@ import { destinations } from "./jarvis-controls";
 export type ProjectTopic = "features" | "plan" | "published" | "courses" | "advanced";
 
 export function projectTopic(words: string): ProjectTopic | undefined {
-  const s = words.toLowerCase();
+  const s = words.trim().toLocaleLowerCase("uk").replace(/\s+/gu, " ");
   if (/підготуй|напиши|хочу курс|що я казав|створи|запусти|опублікуй|завантажити|додай|відкрий|видали|в інтернеті|пошукай|https?:/u.test(s)) return;
   if (/що (?:вже |ми вже |у нас вже )?(?:зроблено|реалізовано|зробили|працює)(?: (?:в|у) (?:нас|додатку|застосунку))?[?!. ]*$|(?:що (?:вміє|може)|можливості|функції) (?:наш\p{L}* )?(?:додат|застосун|джарвіс|мі[ая])|які (?:є )?(?:функції|модулі) (?:в|у) (?:додатку|застосунку)/u.test(s)) return "features";
-  if (!/курс(?!ор)|мідл|middle|advanced/u.test(s) || /курс (?:євро|валют|долара)|дитяч|для дітей/u.test(s)) return;
-  if (/канал/u.test(s) && /статистик|перегляд|завантаження/u.test(s)) return;
-  if (/опублік|викладен|вже вийш|залит|завантажен/u.test(s)) return "published";
-  if (/advanced|едванс/u.test(s)) return "advanced";
-  if (/middle|мідл|наступн|запланован|план[иу]? (?:на|для|щодо)/u.test(s) && !/долар|валют|біткоїн|обмін|євро/u.test(s)) return "plan";
-  if (/доросл|наші курси|курси ми|у нас курс/u.test(s)) return "courses";
+
+  // Only read-only questions about our courses. An unknown course or a change request
+  // must reach the ordinary dialogue, where the user's draft is retained.
+  const q = s.replace(/^(?:міа|мія|джарвіс),? /u, "").replace(/[?!.]+$/u, "").trim();
+  const series = /(?:^|[^\p{L}])(?:chatgpt (?:middle|advanced)|мідл|едванс)(?=$|[^\p{L}])/u.test(q);
+  const course = /(?:^|[^\p{L}])курс(?:и|ів|у|ом|ами|ах|і|а)?(?=$|[^\p{L}])/u.test(q);
+  if ((!course && !series) || /курс (?:євро|валют|долара)|дитяч|для дітей/u.test(q)) return;
+  if (/канал/u.test(q) && /статистик|перегляд|завантаження/u.test(q)) return;
+
+  const ours = /наш\p{L}* (?:доросл\p{L}* )?курс|курс\p{L}*(?: для дорослих)? (?:наш\p{L}*|у нас|в нас)|(?:у|в) (?:нас|майстерні)|youtube|ют[ую]б/u.test(q) || series;
+  const generalAdult = /^(?:які (?:є )?(?:дорослі курси|курси для дорослих)|чи є (?:дорослі курси|курси для дорослих)|скільки (?:вже )?(?:готових |активних |опублікованих )?дорослих курсів)(?: (?:зараз|готово|вже готово))?$/u.test(q)
+    || /^(?:які плани на|коли) наступний (?:дорослий курс|курс для дорослих)$/u.test(q)
+    || /^(?:який дорослий курс|які дорослі курси) (?:вже )?(?:опубліковано|викладено|вийшов|вийшли|завантажено)$/u.test(q);
+  if (!ours && !generalAdult) return;
+
+  const publicationQuestion =
+    /^(?:який|які|скільки) (?:(?:наш\p{L}*|доросл\p{L}*) )*курс(?:и|ів)?(?: для дорослих)? (?:(?:вже|уже|зараз) )?(?:опубліковано|опубліковані|викладено|викладені|вийшов|вийшли|залито|завантажено)(?: (?:на youtube|на ют[ую]бі|у нас|в нас))*$/u.test(q)
+    || /^чи (?:(?:вже|уже) )?(?:опублікували|опубліковано|викладено|залито|завантажено) (?:(?:наш\p{L}*|доросл\p{L}*) )*курс(?:и|ів)?(?: для дорослих)?(?: (?:на youtube|на ют[ую]бі|у нас|в нас))*$/u.test(q)
+    || /^чи (?:(?:наш\p{L}*|доросл\p{L}*) )*курс(?:и|ів)?(?: для дорослих)? (?:(?:вже|уже) )?(?:опубліковано|опубліковані|викладено|вийшов|вийшли|залито|завантажено)(?: (?:на youtube|на ют[ую]бі|у нас|в нас))*$/u.test(q);
+  if (publicationQuestion) return "published";
+  if ((series || /наступн|запланован|план[иу]? (?:на|для|щодо)/u.test(q)) &&
+      /^(?:які плани|що заплановано|коли (?:наступн|вийде|почнеться)|чи (?:вже )?запланован|що (?:з|із) (?:наш\p{L}* )?(?:курс\p{L}* )?(?:chatgpt|мідл|едванс))/u.test(q)) {
+    return /advanced|едванс/u.test(q) ? "advanced" : "plan";
+  }
+  if (/^(?:які|скільки|чи є) (?:(?:є|вже|зараз|в нас|у нас|наш\p{L}*|доросл\p{L}*|готов\p{L}*|активн\p{L}*) )*курс(?:и|ів)(?: для дорослих)?(?: (?:у нас|в нас|у майстерні|в майстерні|зараз|є|вже готові|вже готово|готові|готово|активні))*$/u.test(q)) return "courses";
 }
 
 // Source: docs/chatgpt-middle/README.md. This describes the curriculum, never deployment status.
@@ -21,6 +40,11 @@ export function projectBrief(topic: ProjectTopic) {
     destinations.map(item => item.label).join(", ") + ". Це огляд можливостей, без перевірки доступності сервісів.";
   if (topic === "advanced") return "Для ChatGPT Advanced у плані серії поки є критерії вступу. Дату виходу не підтверджено.";
   if (topic === "plan") return "За планом серії після початкового курсу з 18 модулів іде ChatGPT Middle «Від діалогу до перевіреного рішення». Це 12 модулів по 8–12 хвилин із практикою. Мета — навчитися обґрунтовувати рішення за неповних даних і переглядати їх після уточнень.";
+}
+
+/** Course names/counts are family data; use only a generic cue with an external TTS provider. */
+export function projectVoiceCue(topic: ProjectTopic | undefined) {
+  return topic === "published" || topic === "courses" ? "Відомості про курси показую на екрані." : undefined;
 }
 
 type Summary = Pick<StudioCourse, "audience" | "title" | "language" | "moduleCounts" | "status" | "archived">;

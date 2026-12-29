@@ -29,15 +29,17 @@ export const promoCheckSchema = z.enum(["passed", "fixed", "open", "none"]);
 export type PromoCheck = z.infer<typeof promoCheckSchema>;
 export const promoErrorSchema = z.enum(["budget", "money", "limit", "failed"]);
 
-export const promoRunSchema = z.strictObject({
-  id: z.uuid(), kind: kindSchema, state: z.enum(["working", "ready", "failed"]), step: promoStepSchema, at: z.iso.datetime(), wishes: z.string(), spentUsd: z.number().nonnegative(),
+/** What a run looks like whatever it was asked for. */
+export const promoRunBase = z.strictObject({
+  id: z.uuid(), state: z.enum(["working", "ready", "failed"]), step: promoStepSchema, at: z.iso.datetime(), wishes: z.string(), spentUsd: z.number().nonnegative(),
   /** Version of prompts/marketing_team.md the run was made with. */
-  skill: z.string(), models: z.array(z.strictObject({ step: promoStepSchema, model: z.string() })),
-  plan: promoPlanSchema.nullable(), sources: z.array(z.strictObject({ title: z.string(), url: z.string() })),
+  skill: z.string(), models: z.array(z.strictObject({ step: promoStepSchema, model: z.string() })), sources: z.array(z.strictObject({ title: z.string(), url: z.string() })),
   check: promoCheckSchema.nullable(), report: z.string(), remarks: z.array(z.string()),
-  /** Already moved on, as "topic:0" or "video:1". */
+  /** Already moved on, as "topic:0", "video:1" or "course:2". */
   taken: z.array(z.string()), error: promoErrorSchema.nullable(),
 });
+export type PromoRunBase = z.infer<typeof promoRunBase>;
+export const promoRunSchema = promoRunBase.extend({ kind: kindSchema, plan: promoPlanSchema.nullable() });
 export type PromoRun = z.infer<typeof promoRunSchema>;
 export const promoSchema = z.strictObject({ skill: z.string(), latest: promoRunSchema.nullable(), /** The newest finished plan, when the latest run has none. */ previous: promoRunSchema.nullable() });
 export type Promo = z.infer<typeof promoSchema>;

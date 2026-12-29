@@ -5,7 +5,7 @@ import { studioLessonFixture, studioPlanFixture, studioProjectFixture } from "./
 import { canMakeEnglishVersion, englishVersionId, englishVersionRequest } from "./language-versions";
 import { studioAudienceRules } from "./prompts";
 import { validateStudioLesson } from "./workflow";
-import { studioDeckCourse } from "./decks";
+import { studioDeckCourse, adultLength } from "./decks";
 import { courseModuleTitle } from "@/lib/narrated-deck";
 import { videoTitle } from "@/lib/youtube-metadata";
 import { universalTitle } from "@/lib/universal-lesson";
@@ -32,6 +32,12 @@ const englishLesson: StudioLesson = {
 const asModel = (lesson: StudioLesson) => ({ ...lesson, blocks: lesson.blocks.map(block => ({ ...block, narration: null })) });
 
 describe("D-200 adult courses", () => {
+  it("lets a 20-minute module run longer but keeps a shorter length the parent chose", () => {
+    expect(adultLength(20)).toBe("Тривалість модуля: 20–28 хвилин. Зміст плану не скорочуй.");
+    expect(adultLength(15)).toBe("Тривалість модуля: до 15 хвилин.");
+    expect(adultLength(45)).toBe("Тривалість модуля: 20–28 хвилин. Зміст плану не скорочуй.");
+  });
+
   it("keeps adult courses away from school subjects and English away from kids' courses", () => {
     const base = studioProjectFixture().request;
     expect(studioRequestSchema.safeParse({ ...base, audience: "adult", language: "en", subjectId: null, topicId: null }).success).toBe(true);

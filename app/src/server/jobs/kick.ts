@@ -10,6 +10,7 @@ import { registerNotifyJobs } from "../notify/jobs";
 import { runJobs } from "./runner";
 import { registerStudioImageJobs } from "../studio/image-generation";
 import { registerStudioJobs } from "../studio/workflow";
+import { registerCourseChoiceJob } from "../youtube-growth/promo/courses";
 import { registerPromoJobs } from "../youtube-growth/promo/team";
 import { registerScenarioJobs } from "../scenarios/service";
 
@@ -26,6 +27,7 @@ export function ensureJobHandlers(): void {
   registerStudioImageJobs();
   registerScenarioJobs(); // D-169: Майстерня сценаріїв writes plans and scripts in the background.
   registerPromoJobs(); // D-262: the marketing team of the YouTube growth center.
+  registerCourseChoiceJob(); // D-263: the same team chooses the next adult course.
 }
 
 /**

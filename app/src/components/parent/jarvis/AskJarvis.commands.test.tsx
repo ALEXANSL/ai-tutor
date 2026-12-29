@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { AskJarvis } from "./AskJarvis";
+import { MiaWebProvider } from "./MiaWebAvailability";
 
 vi.mock("@/app/actions/mia-courses", () => ({ readMiaCourses: vi.fn() }));
 vi.mock("@/app/actions/mia-memory", () => ({ readMiaDecisions: vi.fn() }));
@@ -50,6 +51,12 @@ it("keeps course questions local and shows verified links for a public query onl
     expect(fetcher).not.toHaveBeenCalled();
     await ask("Яка погода у Києві?");
     expect(fetcher).not.toHaveBeenCalled();
+    expect(host.querySelector('input[aria-label="Вебпошук"]')).toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).not.toContain("перемикач");
+    await act(async () => { root.render(<MiaWebProvider enabled><AskJarvis /></MiaWebProvider>); });
+    await ask("Яка погода у Києві?");
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("перемикач");
     await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Вебпошук"]')!.click(); });
     await ask("Яка погода у Києві?");
     expect(host.querySelector('a[href="https://example.org/news"]')).not.toBeNull();
@@ -61,6 +68,11 @@ it("keeps course questions local and shows verified links for a public query onl
     await ask("Що вже зроблено в додатку?");
     expect(host.textContent).toContain("Бібліотека");
     expect(host.querySelector('a[href="https://example.org/news"]')).toBeNull();
+    vi.mocked(readMiaCourses).mockClear();
+    await ask("Онови дорослий курс про ChatGPT");
+    expect(readMiaCourses).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Онови дорослий курс про ChatGPT");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Перевір запит");
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

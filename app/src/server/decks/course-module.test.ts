@@ -8,7 +8,7 @@ vi.mock("@/server/quality/rules", () => ({ qualitySettings: vi.fn(), ownerRules:
 vi.mock("@/server/quality/research", () => ({ researchBrief: vi.fn() }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: vi.fn() }));
-import { courseTeamAddendum, finalPlan, ownMediaList } from "./team";
+import { courseTeamAddendum, DECK_MAX_SLIDES, finalPlan, ownMediaList } from "./team";
 import { needsEditing, nextTeamRole, type DeckReview } from "@/lib/deck-team";
 import { ownMediaVisual } from "./visuals";
 import { speechText } from "./speech";
@@ -28,6 +28,16 @@ describe("D-203 course modules", () => {
     expect(adult).toContain("дорослі слухачі"); expect(adult).toContain("природною англійською"); expect(adult).toContain("own:own-N"); expect(adult).toContain("суворіша");
     expect(ownMediaList({ media: [shot] })).toEqual([{ key: "own-1", caption: "Фейковий магазин" }]);
   });
+  it("does not cut an adult module to 20 minutes, and its length fits the slide limit (Alex 2026-12-29)", () => {
+    for (const role of ["council", "teacher", "review", "editor"] as const) {
+      const adult = courseTeamAddendum(role, { audience: "adult" });
+      expect(adult).toContain("звичайний модуль — 20–28 хвилин, 36–52 мікрослайди"); expect(adult).not.toContain("Модуль триває не довше 20 хвилин");
+      expect(courseTeamAddendum(role, {})).toContain("Модуль для дитини триває не довше 20 хвилин");
+    }
+    expect(courseTeamAddendum("review", { audience: "adult" })).toContain("не скорочуй за саму довжину");
+    expect(DECK_MAX_SLIDES).toBeGreaterThanOrEqual(52);
+  });
+
   it("is stricter: a 4 goes to the editor, and a second round always follows", () => {
     const review: DeckReview = { verdict: "ok", scores: { facts: 5, coverage: 4, age: 5, pedagogy: 5, voice: 5, visuals: 5 }, summary: "", fixes: [] };
     expect(needsEditing(review)).toBe(false);
@@ -76,7 +86,7 @@ describe("weekly AI news issue deck (D-237)", () => {
     const news = { audience: "adult" as const, news: { issueId: "i" } };
     const teacher = courseTeamAddendum("teacher", news);
     expect(teacher).toContain("щотижневий огляд новин ШІ");
-    expect(teacher).not.toContain("Модуль триває не довше 20 хвилин");
+    expect(teacher).not.toContain("Довжина модуля — за його змістом");
     expect(courseTeamAddendum("review", news)).toContain("Рецензія новинного випуску");
     expect(courseTeamAddendum("teacher", news)).not.toContain("Рецензія новинного випуску");
   });

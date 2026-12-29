@@ -20,8 +20,8 @@ export interface Known {
   videos: Map<string, string>;
   sources: { url: string }[];
 }
-const cut = (s: string, max: number) => { const t = s.trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
-const same = (url: string) => url.trim().replace(/[?&]utm_source=openai$/, "").replace(/\/$/, "").toLowerCase();
+export const cut = (s: string, max: number) => { const t = s.trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
+export const same = (url: string) => url.trim().replace(/[?&]utm_source=openai$/, "").replace(/\/$/, "").toLowerCase();
 
 /**
  * The last word belongs to code, not to a model: only our own videos, only pages the search returned,
