@@ -9,12 +9,14 @@ export type View = {
   kind: (typeof CHANNELS)[number]; tab: (typeof TABS)[number]; video: string;
   /** The idea to open on «Теми». */
   topic: string;
+  /** What the team on «Просування» is asked for: the channel's plan, or the next course (D-263). */
+  goal: "" | "course";
   span: (typeof SPANS)[number]; from: string; to: string; metric: (typeof METRICS)[number];
   format: (typeof FORMATS)[number]; sort: (typeof SORTS)[number];
   /** A subject or a course, `-` for videos without one. */
   group: string; lang: (typeof LANGS)[number];
 };
-const DEFAULTS: View = { kind: "kids", tab: "overview", video: "", topic: "", span: "28", from: "", to: "", metric: "views", format: "", sort: "views", group: "", lang: "" };
+const DEFAULTS: View = { kind: "kids", tab: "overview", video: "", topic: "", goal: "", span: "28", from: "", to: "", metric: "views", format: "", sort: "views", group: "", lang: "" };
 
 const pick = <T extends string>(allowed: readonly T[], value: string | null, fallback: T): T => allowed.find(a => a === value) ?? fallback;
 export function readView(q: { get(name: string): string | null }): View {
@@ -23,6 +25,7 @@ export function readView(q: { get(name: string): string | null }): View {
   return {
     kind, tab, video: (tab === "videos" || tab === "decisions") && /^[\w-]{11}$/.test(q.get("video") ?? "") ? q.get("video")! : "",
     topic: tab === "topics" && /^[\da-f-]{36}$/.test(q.get("topic") ?? "") ? q.get("topic")! : "",
+    goal: kind === "adult" && tab === "team" ? pick(["", "course"], q.get("goal"), "") : "",
     span: pick(SPANS, q.get("span"), DEFAULTS.span), from: date("from"), to: date("to"), metric: pick(METRICS, q.get("metric"), DEFAULTS.metric),
     format: pick(FORMATS, q.get("format"), DEFAULTS.format), sort: pick(SORTS, q.get("sort"), DEFAULTS.sort),
     group: (q.get("group") ?? "").slice(0, 200), lang: pick(LANGS, q.get("lang"), DEFAULTS.lang),

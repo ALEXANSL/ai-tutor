@@ -97,6 +97,7 @@ const ROLE_LABELS_UK: Record<string, string> = {
   "studio.review": "Майстерня — рецензія",
   "youtube.promo.strategist": "Просування YouTube: стратег",
   "youtube.promo.editor": "Просування YouTube: редактор",
+  "youtube.promo.product": "Просування YouTube: продакт курсів",
   "quality.research": "Дослідження теми в інтернеті",
   "quality.review": "Незалежна перевірка якості",
   lesson_tutor: "Репетитор уроків (OpenAI)",
