@@ -1,5 +1,5 @@
 import "server-only";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { send } from "@vercel/queue";
@@ -138,6 +138,20 @@ const asWords = (w: [string, number, number][]) => w.map(([word, start, end]) =>
 
 export const reelVideoPath = (family: string, id: string, lang: ReelLang) => `${family}/news/${id}-${lang}.mp4`;
 
+/**
+ * 2026-12-29: a try killed at the time limit never reaches its `finally`, so its work folder stays in
+ * /tmp of the warm instance; after one such try the next ones ran out of disk ("No space left on device").
+ */
+async function removeStaleReelDirs(maxAgeMs = 10 * 60_000) {
+  const root = tmpdir();
+  const names = await readdir(root).catch(() => [] as string[]);
+  for (const name of names.filter(n => n.startsWith("reel-"))) {
+    const path = join(root, name);
+    const info = await stat(path).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > maxAgeMs) await rm(path, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 /** Makes one language's video (called in the function that has ffmpeg). Returns false when nothing was left to render. */
 export async function renderNextReel(family: string, id: string): Promise<boolean> {
   const issue = await readNewsIssue(family, id);
@@ -148,6 +162,7 @@ export async function renderNextReel(family: string, id: string): Promise<boolea
   const script = reel.script!;
   const ffmpeg = ffmpegBinary();
   if (!ffmpeg) throw new Error("ffmpeg недоступний у цій функції.");
+  await removeStaleReelDirs();
   const dir = await mkdtemp(join(tmpdir(), "reel-"));
   try {
     const voice: Record<string, string> = {};
