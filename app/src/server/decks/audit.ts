@@ -87,11 +87,20 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
 /** A lesson under repair is not shown to the child, so only a few are repaired at the same time. */
 export const REPAIRS_AT_ONCE = 3;
 
+/** Repairs queued together run side by side in one pass: each counts only after the one before it is saved. */
+let turn: Promise<unknown> = Promise.resolve();
+
 /**
  * One lesson of a repair the parent approved for many lessons at once: the same as pressing
  * «Виправити зауваження» on its page. Only a verdict for the lesson's present words is acted on.
  */
-export async function repairStep(family: string, id: string, deck: NarratedDeck): Promise<"wait" | "started" | "nothing"> {
+export function repairStep(family: string, id: string, deck: NarratedDeck): Promise<"wait" | "started" | "nothing"> {
+  const mine = turn.then(() => repairNow(family, id, deck));
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
+async function repairNow(family: string, id: string, deck: NarratedDeck): Promise<"wait" | "started" | "nothing"> {
   const view = gateView(deck.gate, narrationHash(deck.slides));
   if (deck.state !== "ready" || deck.gate?.status !== "audit" || !view?.blocked || view.outdated) return "nothing";
   const { count, error } = await createServiceClient().from("jobs").select("id", { count: "exact", head: true })

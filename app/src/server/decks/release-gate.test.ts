@@ -160,6 +160,18 @@ describe("ready lessons (D-265)", () => {
     await auditStep("f", "d", deck);
     expect(await repairStep("f", "d", deck)).toBe("nothing");
   });
+  it("repairs queued together never take more places than there are", async () => {
+    ready();
+    f.call.mockResolvedValue(review([issue(2)]));
+    await auditStep("f", "d", deck);
+    const original = deck;
+    let started = 0;
+    f.busy.mockImplementation(() => started);
+    f.save.mockRejectedValueOnce(new Error("storage"));
+    f.update.mockImplementation(async (_f, _i, prev, patch) => { await new Promise(r => setTimeout(r, 2)); started++; return { ...prev, ...patch }; });
+    const results = await Promise.allSettled([1, 2, 3, 4, 5, 6].map(n => repairStep("f", `d${n}`, original)));
+    expect(results.map(r => r.status === "fulfilled" ? r.value : "failed")).toEqual(["failed", "started", "started", "started", "wait", "wait"]);
+  });
   it("starts over only the slides with small remarks when no critical one is left", () => {
     expect(startFix(newGate(), [issue(3, "screen", "minor")]).todo).toEqual([3]);
   });
