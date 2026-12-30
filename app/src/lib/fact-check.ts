@@ -26,6 +26,8 @@ export const factCheckSchema = z.object({
 export type FactClaim = z.infer<typeof factCheckSchema>["claims"][number];
 export interface FactRecord { slide: number; claim: string; source: "lesson" | "web"; evidence: string }
 export interface FactState {
+  /** Slides whose statements are already listed. */
+  read?: number[];
   /** Statements whose source was not found in the first look: the second look searches the web for them. */
   open?: FactClaim[];
   confirmed: FactRecord[];
