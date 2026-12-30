@@ -15,7 +15,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
-import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
+import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
@@ -27,6 +27,7 @@ const issue = (n: number, where: GateIssue["where"] = "narration", severity: Gat
 const edited = (narration: string, extra = {}) => ({ heading: "Замок", ...base, narration, example: { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" }, ...extra });
 const review = (issues: GateIssue[] = [], scores = good) => ({ result: { scores, summary: "Підсумок.", issues }, model: "openai/x" });
 
+const checkedFacts = { confirmed: [], issues: [], done: true as const };
 type Remark = { n: number; solved: boolean; left: string; fix: string };
 const recheck = (remarks: Remark[] = [], newIssues: GateIssue[] = [], removeTogether: number[] = []) => ({ result: { remarks, newIssues, removeTogether, summary: "Перевірено." }, model: "openai/x" });
 const sent = (n: number) => JSON.parse(f.call.mock.calls[n]![4].prompt);
@@ -35,7 +36,7 @@ let deck: NarratedDeck;
 const step = async () => { const result = await runGateStep("f", "d", deck); return result; };
 beforeEach(() => {
   vi.resetAllMocks();
-  deck = { title: "Замки", subjectId: "s", driveId: "", state: "processing", published: false, revision: 1, slides: [], error: "", gate: newGate(),
+  deck = { title: "Замки", subjectId: "s", driveId: "", state: "processing", published: false, revision: 1, slides: [], error: "", gate: { ...newGate(), facts: checkedFacts },
     generated: { href: "", wishes: "", source: "Матеріал", plan: { slides: [cover, slide("Замок збудували в 1340 році."), slide("Другий слайд."), outro] } } };
   f.update.mockImplementation(async (_f, _i, prev, patch) => (deck = { ...prev, ...patch, revision: prev.revision + 1 }));
 });
@@ -57,6 +58,23 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate).toMatchObject({ status: "pictures", round: 2 });
     expect(deck.gate!.rounds.at(-1)!.issues).toMatchObject([{ slide: 3, severity: "minor" }]);
     expect(gateDue(deck)).toBe(false);
+  });
+
+  it("gives every statement a source before the reviewer reads the lesson", async () => {
+    deck.gate = newGate();
+    deck.generated!.source = "Замок збудували в 1340 році за наказом князя.";
+    const claim = { n: 0, slide: 2, claim: "Замок збудували 1340 року", verdict: "true", source: "lesson", evidence: "Замок збудували в 1340 році", correct: "" };
+    f.call.mockResolvedValueOnce({ result: { claims: [claim, { ...claim, slide: 3, claim: "У замку 200 веж", source: "none", verdict: "unknown", evidence: "" }] }, model: "x/x", sources: [] });
+    expect(await step()).toEqual({ requeue: true });
+    expect(deck.gate).toMatchObject({ status: "check", round: 0, facts: { confirmed: [{ slide: 2 }], open: [{ slide: 3 }] } });
+    f.call.mockResolvedValueOnce({ result: { claims: [{ ...claim, n: 1, verdict: "unknown", source: "none", evidence: "" }] }, model: "x/x", sources: [] });
+    await step();
+    expect(sent(1)).toMatchObject({ stage: "second", claims: [{ n: 1, slide: 3 }] });
+    expect(deck.gate!.facts).toMatchObject({ done: true, issues: [{ slide: 3, severity: "critical" }] });
+    f.call.mockResolvedValueOnce(review());
+    await step();
+    expect(sent(2).knownIssues).toHaveLength(1);
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [3] });
   });
 
   it("a remark the reviewer did not answer is not solved", async () => {
@@ -101,7 +119,7 @@ describe("release gate steps (D-265)", () => {
     expect(reviewParts(12)).toHaveLength(1);
     expect(reviewParts(60).flat()).toHaveLength(60);
     deck.generated!.plan!.slides = [cover, ...Array.from({ length: 18 }, (_, i) => slide(`Слайд ${i}.`)), outro];
-    deck.gate = { ...newGate(), repair: true, fixing: [issue(4)] };
+    deck.gate = { ...newGate(), facts: checkedFacts, repair: true, fixing: [issue(4)] };
     f.call.mockResolvedValueOnce(review([issue(5), issue(15)])).mockResolvedValueOnce(review([issue(16), issue(6)], { ...good, age: 4 }));
     await step();
     expect([sent(0).onlySlides, sent(1).onlySlides]).toEqual([[1, 10], [11, 20]]);
@@ -177,6 +195,11 @@ describe("ready lessons (D-265)", () => {
     ready();
     f.call.mockResolvedValue(review([issue(2), issue(3, "screen", "minor")]));
     await auditStep("f", "d", deck);
+    // A lesson whose facts were never checked is read again first; a checked one goes straight to the editor.
+    const unchecked = deck;
+    await startRepair("f", "d", deck, [issue(2)]);
+    expect(deck.gate).toMatchObject({ status: "check", repair: true, fixing: [{ slide: 2 }] });
+    deck = { ...unchecked, gate: { ...unchecked.gate!, facts: checkedFacts } };
     const original = deck;
     await startRepair("f", "d", deck, [issue(2)]);
     expect(f.save).toHaveBeenCalled();
@@ -196,7 +219,7 @@ describe("ready lessons (D-265)", () => {
     f.busy.mockReturnValue(2);
     expect(await repairStep("f", "d", { ...deck, slides: deck.slides.map(s => ({ ...s, narration: `${s.narration} Нове.` })) })).toBe("nothing");
     expect(await repairStep("f", "d", deck)).toBe("started");
-    expect(deck).toMatchObject({ state: "processing", gate: { repair: true, todo: [2] } });
+    expect(deck).toMatchObject({ state: "processing", gate: { repair: true, fixing: [{ slide: 2 }] } });
     expect(f.schedule).toHaveBeenCalledWith("f", "d");
     expect(await repairStep("f", "d", deck)).toBe("nothing");
     ready();
@@ -225,5 +248,27 @@ describe("ready lessons (D-265)", () => {
     expect(await drainAudits(Date.now() + 100_000)).toBe(0);
     expect(await drainAudits(Date.now() + 285_000)).toBe(12);
     expect(new Set(f.run.mock.calls.map(c => c[0].target.dedupeKey)).size).toBe(6);
+  });
+});
+
+describe("exact visuals (D-265)", () => {
+  it("does not let the image model draw charts, tables and maps", () => {
+    expect(asksForChart("A colourful bar chart with twelve columns")).toBe(true);
+    expect(asksForChart("Map of the ancient world on parchment")).toBe(true);
+    expect(asksForChart("A rain gauge on green grass, no charts, no numbers")).toBe(false);
+    const plan = { slides: [cover, slide("Слово.", { imagePrompt: "a bar graph of rain" }), slide("Слово.", { imagePrompt: "a bar graph of rain", visual: { kind: "ai", path: "p" } }), outro] };
+    expect(codeIssues(plan, {})).toMatchObject([{ slide: 2, where: "picture", severity: "critical" }]);
+  });
+  it("looks for the real photo again while an AI picture stands in for it, and keeps a found one", () => {
+    const photo = { visualType: "photo" as const, photoQuery: "Ishtar Gate", imagePrompt: "gate" };
+    const plan = (kind: "ai" | "photo") => ({ slides: [cover, slide("Старе.", { ...photo, visual: { kind, path: "p" } }), outro] });
+    const next = edited("Нове.", photo);
+    expect(applyEdits(plan("ai"), [{ number: 2, slide: next }], {}, "Замки").slides[1]!.visual).toBeUndefined();
+    expect(applyEdits(plan("photo"), [{ number: 2, slide: next }], {}, "Замки").slides[1]!.visual).toMatchObject({ kind: "photo" });
+  });
+  it("keeps an exact drawing with labels in a lesson of any subject", () => {
+    const sketch = { svg: '<circle cx="400" cy="300" r="200"/>', labels: [{ text: "Ядро", x: 400, y: 300 }] };
+    const after = applyEdits({ slides: [cover, slide("Старе."), outro] }, [{ number: 2, slide: edited("Нове.", { sketch }) }], {}, "Замки").slides[1]!;
+    expect(after).toMatchObject({ sketch, visualType: "none", imagePrompt: "" });
   });
 });

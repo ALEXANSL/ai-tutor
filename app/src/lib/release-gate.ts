@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FactState } from "./fact-check";
 import type { LessonSlidePlan } from "./lesson-slide-plan";
 
 /**
@@ -63,6 +64,8 @@ export interface ReleaseGate {
   tries?: Record<string, number>;
   /** Slides taken out of the lesson because a mistake on them outlived its fixes. */
   cut?: { heading: string; problem: string }[];
+  /** Every statement of fact with its source, checked before the first reading. */
+  facts?: FactState;
   /** How many times the pictures were sent back; after GATE_PICTURE_ROUNDS a wrong picture is removed. */
   pictureRounds?: number;
   /** Roles whose main model failed: the reserve model works. */
@@ -196,7 +199,7 @@ export function startFix(gate: ReleaseGate, issues: GateIssue[]): ReleaseGate {
 
 /** «Доопрацювати ще раз» on a held lesson: it is read anew and every remark gets its fixes again. */
 export function resumeGate(gate: ReleaseGate): ReleaseGate {
-  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined };
+  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined, facts: undefined };
 }
 
 /** The checkbox value of a remark: the same remark keeps it across page loads. */

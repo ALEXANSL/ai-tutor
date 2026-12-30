@@ -71,19 +71,21 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   await saveDeckBackup(family, id, deck);
   const cleaned = cleanReadingSlides(spoken.slides);
   // A picture whose content is unknown is looked at again; the rest keep what is known about them.
-  const slides = cleaned.map(slide => hasCheckedPicture(slide) && !slide.seen ? { ...slide, looked: undefined } : slide);
+  // D-265: photos could not be downloaded for a while, and AI pictures stood in for real objects: they are looked for again.
+  const slides = cleaned.map(slide => slide.visualType === "photo" && slide.visual?.kind === "ai" && slide.photoQuery?.trim() ? { ...slide, visual: undefined, looked: undefined, seen: undefined, doubt: undefined, pictureOk: undefined }
+    : hasCheckedPicture(slide) && !slide.seen ? { ...slide, looked: undefined } : slide);
   const plan = { slides };
   // Slide numbers move when a repeated passage disappears: then the reviewer reads the lesson first.
   const same = cleaned.length === spoken.slides.length && audited(deck);
   // An older check read a long lesson in one go and missed things: then it is read once more, in parts,
   // together with the chosen remarks. Otherwise the editor starts at once.
-  const known = deck.gate?.status !== "audit" || deck.gate.rounds.at(-1)?.deep;
+  const known = !!deck.gate?.facts?.done && (deck.gate.status !== "audit" || deck.gate.rounds.at(-1)?.deep);
   const base: ReleaseGate = { ...newGate("check", deck.gate), repair: true, untouched: planKey(spoken) };
   const todo = [...new Set(chosen.map(issue => issue.slide))].filter(n => n >= 1 && n <= slides.length).sort((a, b) => a - b);
   return updateDeck(family, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, autoRecovery: undefined,
     generated: { ...deck.generated, plan, pptxReady: false, layoutOnly: undefined, layoutChecked: undefined, slideCheck: undefined, checkRound: undefined },
-    gate: same && todo.length ? known && deck.gate?.status !== "held" ? { ...base, status: "fix", fixing: chosen, todo } : { ...base, fixing: chosen } : base,
+    gate: same && todo.length ? known && deck.gate?.status !== "held" ? { ...base, facts: deck.gate!.facts, status: "fix", fixing: chosen, todo } : { ...base, fixing: chosen } : base,
   });
 }
 

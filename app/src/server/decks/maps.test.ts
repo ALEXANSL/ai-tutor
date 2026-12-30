@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import sharp from "sharp";
-import { labelsOnMap, renderPlaceMap, validPlaces } from "./maps";
+import { hasMap, labelsOnMap, renderPlaceMap, validPlaces } from "./maps";
 
 it("draws a text-free map and returns where each named place lands", async () => {
   const { bytes, labels } = await renderPlaceMap([{ name: "Афіни", lat: 37.98, lon: 23.73 }, { name: "Крит", lat: 35.24, lon: 24.9 }]);
@@ -29,4 +29,29 @@ it("finds stored maps whose places lie outside the picture", () => {
   expect(labelsOnMap([{ name: "Тихий океан", x: -4.43, y: 0.39 }])).toBe(false);
   expect(labelsOnMap([{ name: "Афіни", x: 0.5, y: 0.4 }])).toBe(true);
   expect(labelsOnMap(undefined)).toBe(true);
+});
+
+it("draws the way in order and coloured lands, wide for a long journey (D-265)", async () => {
+  const journey = [{ name: "Пелла", lat: 40.76, lon: 22.52 }, { name: "Вавилон", lat: 32.54, lon: 44.42 }, { name: "Гідасп", lat: 32.8, lon: 73.6 }];
+  const outline = [[42, 20], [41, 41], [41, 70], [26, 69], [31, 37], [24, 31]].map(([lat, lon]) => ({ lat: lat!, lon: lon! }));
+  const plain = await renderPlaceMap(journey), drawn = await renderPlaceMap(journey, { route: true, areas: [{ name: "Імперія Александра", countries: [], outline }] });
+  expect(drawn.labels.map(l => l.name)).toEqual(["1. Пелла", "2. Вавилон", "3. Гідасп", "Імперія Александра"]);
+  expect(drawn.labels.at(-1)).toMatchObject({ area: true });
+  expect(plain.labels.map(l => l.name)).toEqual(["Пелла", "Вавилон", "Гідасп"]);
+  const { width, height } = await sharp(drawn.bytes).metadata();
+  expect(width! / height!).toBeGreaterThan(2);
+  expect(labelsOnMap(drawn.labels)).toBe(true);
+});
+
+it("colours today's countries by name and leaves out a land it does not know", async () => {
+  const details = { route: false, areas: [{ name: "Україна", countries: ["Ukraine"], outline: [] }, { name: "Атлантида", countries: ["Atlantis"], outline: [] }] };
+  expect(hasMap([], details)).toBe(true);
+  expect(hasMap([], { route: false, areas: details.areas.slice(1) })).toBe(false);
+  const { bytes, labels } = await renderPlaceMap([{ name: "Сімферополь", lat: 44.95, lon: 34.1 }, { name: "Київ", lat: 50.45, lon: 30.52 }, { name: "Донецьк", lat: 48, lon: 37.8 }], details);
+  expect(labels.map(l => l.name)).toEqual(["Сімферополь", "Київ", "Донецьк", "Україна"]);
+  // Crimea has the colour of Ukraine, as in international law (the atlas gives it to Russia).
+  const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+  const colour = (l: { x: number; y: number }) => { const at = (Math.round(l.y * info.height) * info.width + Math.round(l.x * info.width) + 30) * info.channels; return [...data.subarray(at, at + 3)]; };
+  const [crimea, donetsk] = [colour(labels[0]!), colour({ ...labels[2]!, x: labels[2]!.x - 60 / info.width })];
+  crimea.forEach((value, i) => expect(Math.abs(value - donetsk[i]!)).toBeLessThan(12));
 });

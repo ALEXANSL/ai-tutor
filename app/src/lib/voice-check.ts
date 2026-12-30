@@ -17,7 +17,8 @@ const norm = (text: string) => text.toLowerCase().replace(/[’ʼ`']/g, "").repl
 const same = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
 
 export function checkVoice(text: string, transcript: string, seconds: number): VoiceCheck {
-  const written = norm(text).filter(w => w.length >= 3);
+  // A number may be heard as words: it proves nothing either way.
+  const written = norm(text).filter(w => w.length >= 3 && !/\d/u.test(w));
   const heard = norm(transcript);
   const found = written.filter(w => heard.some(h => same(w, h))).length;
   const words = written.length ? found / written.length : 1;

@@ -10,7 +10,7 @@ import { listLines } from "@/lib/list-lines";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
-import { commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
+import { articlePicture, commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
 /** D-153: the bright deck style of the brand book v1 (docs/brand, 2026-12-03): Unbounded titles,
  * Nunito text from 24 pt, the subject's colour as a top band and accents, pictures over 50–100 % of
@@ -287,13 +287,31 @@ export function cleanCredit(text: string) {
     .replace(/\s+assumed\b\.?/giu, "").replace(/\s+/gu, " ").replace(/^[\s.·]+|[\s·]+$/gu, "").trim();
 }
 
-export async function slidePicture(query: string): Promise<Picture | undefined> {
+const FREE_LICENCE = /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i;
+/** Photos looked at before one is chosen. */
+const PHOTO_CHOICES = 4;
+/**
+ * A real photo of the named object. D-265: the first file with a similar name was often another thing
+ * (a part of it, a model, a map). The picture of the object's own Wikipedia article comes first, then the
+ * Commons search, and `choose` looks at up to four of them and takes the one that fits the slide, or none.
+ */
+export async function slidePicture(query: string, choose?: (pictures: { title: string; bytes: Buffer }[]) => Promise<number>): Promise<Picture | undefined> {
   if (!query.trim()) return;
   try {
-    const matches = await commonsPictures(query);
-    const image = matches.find(p => /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i.test(p.license) && relevantCommonsFile(query, p.title));
-    if (!image) return;
-    const bytes = await normaliseIllustration(await downloadCommonsPicture(image.url));
+    const lead = choose ? await articlePicture(query).catch(() => undefined) : undefined;
+    const matches = await commonsPictures(query).catch(error => { if (lead) return []; throw error; });
+    const found = [...(lead ? [lead] : []), ...matches.filter(p => relevantCommonsFile(query, p.title))].filter(p => FREE_LICENCE.test(p.license));
+    const images = found.filter((p, i) => found.findIndex(other => other.pageId === p.pageId) === i);
+    const ready: { image: (typeof images)[number]; bytes: Buffer }[] = [];
+    // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
+    for (const image of images) {
+      try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
+      if (ready.length >= (choose ? PHOTO_CHOICES : 1)) break;
+    }
+    const index = choose && ready.length ? await choose(ready.map(r => ({ title: r.image.title, bytes: r.bytes }))) : 0;
+    const chosen = ready[index];
+    if (!chosen) return;
+    const { image, bytes } = chosen;
     return { bytes, credit: [cleanCredit(image.title.replace(/\.(?:jpe?g|png|webp|tiff?|gif)$/iu, "")), cleanCredit(image.credit), image.license, image.sourceUrl].filter(Boolean).join(" · ") };
   } catch { return; } // The slide then keeps a text-only layout.
 }
@@ -350,6 +368,34 @@ function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: { name:
     placed.push({ x: lx, y: ly, w: lw, h: lh });
     page.addShape(deck.ShapeType.roundRect, { x: lx, y: ly, w: lw, h: lh, rectRadius: 0.1, fill: { color: T.white, transparency: 15 }, line: { transparency: 100 } });
     fit(label.name, lx, ly, lw, lh, size, { bold: true, align: "center" });
+  }
+}
+
+/** ADR-051: map labels are slide text next to each marker, never letters inside the picture. Each takes the
+ * free side of its marker: names used to cover the way and one another on a crowded map (D-265). */
+function mapLabels(deck: pptxgen, page: Page, fit: SlideText, slide: LessonSlidePlan["slides"][number], ix: number, iy: number, w: number, h: number, accent: string, pass: Pass) {
+  // A place outside the drawn map has no marker on it: its label is left out, not drawn off the slide.
+  const labels = (slide.visual?.labels ?? []).filter(l => l.x >= -0.02 && l.x <= 1.02 && l.y >= -0.02 && l.y <= 1.02);
+  const at = (l: { x: number; y: number }) => ({ x: ix + l.x * w, y: iy + l.y * h });
+  const markers = labels.filter(l => !l.area).map(at);
+  const way = slide.map?.route ? markers.slice(1).flatMap((to, i) => Array.from({ length: 21 }, (_, n) => ({ x: markers[i]!.x + (to.x - markers[i]!.x) * n / 20, y: markers[i]!.y + (to.y - markers[i]!.y) * n / 20 }))) : [];
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  const inside = (b: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }, gap: number) => p.x > b.x - gap && p.x < b.x + b.w + gap && p.y > b.y - gap && p.y < b.y + b.h + gap;
+  for (const label of labels) {
+    // The chip is as wide as its words at the deck's label size, so every label has one size.
+    const lw = Math.min(w - 0.2, 0.3 + measuredWidth(label.name, pass.sizes.label) / 72 / 0.93), lh = 0.38, { x, y } = at(label);
+    const near = [0.16, 0.45, 0.8].flatMap(d => [[d, -lh / 2], [-d - lw, -lh / 2], [-lw / 2, -d - lh], [-lw / 2, d], [d * 0.7, -d * 0.7 - lh], [d * 0.7, d * 0.7], [-d * 0.7 - lw, -d * 0.7 - lh], [-d * 0.7 - lw, d * 0.7]].map(([dx, dy]) => ({ dx: dx!, dy: dy!, far: d })));
+    const over = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35].flatMap(dy => [0, 0.7, -0.7, 1.4, -1.4].map(dx => ({ dx: dx - lw / 2, dy: dy - lh / 2, far: Math.hypot(dx, dy) })));
+    let best = { x: 0, y: 0, w: lw, h: lh }, least = Infinity;
+    for (const spot of label.area ? over : near) {
+      const box = { x: Math.min(Math.max(x + spot.dx, ix), ix + w - lw), y: Math.min(Math.max(y + spot.dy, iy), iy + h - lh), w: lw, h: lh };
+      const cost = placed.filter(b => box.x < b.x + b.w && b.x < box.x + lw && box.y < b.y + b.h && b.y < box.y + lh).length * 100
+        + markers.filter(m => inside(box, m, 0.06)).length * 40 + way.filter(p => inside(box, p, 0.03)).length * 3 + spot.far * 4;
+      if (cost < least) { least = cost; best = box; }
+    }
+    placed.push(best);
+    page.addShape(deck.ShapeType.roundRect, { ...best, rectRadius: 0.19, fill: { color: label.area ? T.night : T.white, transparency: label.area ? 15 : 5 }, line: { color: label.area ? T.night : accent, width: 1.5 } });
+    fit(label.name, best.x, best.y, lw, lh, "label", { bold: true, align: "center", ...(label.area ? { color: T.white } : {}) });
   }
 }
 
@@ -610,28 +656,27 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       // Map: the whole map (labels sit on known points), text on a coloured side panel.
       page.background = { color: panel };
       band(deck, page, accent);
+      const wide = visual?.kind === "map" ? await contain(bytes, W - 0.9, 5.1, !!pass.need) : undefined;
+      if (wide && wide.w > 10) {
+        // A wide map (a journey, the world) takes the whole width; the words stand above and below it.
+        const ix = (W - wide.w) / 2, iy = 1.35;
+        fit(s.heading, 0.45, 0.4, W - 0.9, 0.8, "heading", { display: true, color: ink });
+        page.addShape(deck.ShapeType.roundRect, { x: ix - 0.08, y: iy - 0.08, w: wide.w + 0.16, h: wide.h + 0.16, rectRadius: 0.15, fill: { color: T.white }, line: { transparency: 100 } });
+        page.addImage({ data: pass.need ? BLANK : data(wide.bytes), x: ix, y: iy, w: wide.w, h: wide.h, altText: s.caption });
+        mapLabels(deck, page, fit, s, ix, iy, wide.w, wide.h, accent, pass);
+        fit(s.takeaway, 0.45, iy + wide.h + 0.12, W - 1.6, 0.62, "body", { bold: true, color: ink });
+        creditLine(ink === T.white, 0.45, 7.7);
+        counter(deck, page, fit, i + 1, total, ink === T.white);
+        notes();
+        continue;
+      }
       const box = await contain(bytes, 7.7, 6.6, !!pass.need);
       const ix = 0.45 + (7.7 - box.w) / 2, iy = 0.45 + (6.6 - box.h) / 2, w = box.w, h = box.h;
       page.addShape(deck.ShapeType.roundRect, { x: ix - 0.1, y: iy - 0.1, w: w + 0.2, h: h + 0.2, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 },
         shadow: { type: "outer", blur: 10, offset: 4, angle: 90, color: "000000", opacity: 0.3 } });
       page.addImage({ data: pass.need ? BLANK : data(box.bytes), x: ix, y: iy, w, h, altText: s.caption });
       if (sketchOnly) sketchLabels(deck, page, fit, sketch!.labels, ix, iy, w, h, pass);
-      // ADR-051: map labels are slide text next to each marker, never letters inside the picture.
-      const placed: { x: number; y: number; w: number; h: number }[] = [];
-      for (const label of visual?.kind === "map" ? visual.labels ?? [] : []) {
-        // The chip is as wide as its words at the deck's label size, so every label has one size.
-        const lw = Math.min(w - 0.2, 0.3 + measuredWidth(label.name, pass.sizes.label) / 72 / 0.93), lh = 0.38;
-        // A place outside the drawn map has no marker on it: its label is left out, not drawn off the slide.
-        if (!(label.x >= -0.02 && label.x <= 1.02 && label.y >= -0.02 && label.y <= 1.02)) continue;
-        const dx = ix + label.x * w, dy = iy + label.y * h;
-        const lx = Math.min(Math.max(dx + 0.16 + lw <= ix + w ? dx + 0.16 : dx - 0.16 - lw, ix), ix + w - lw);
-        let ly = Math.min(Math.max(dy - lh / 2, iy), iy + h - lh);
-        const hits = (y: number) => placed.some(b => lx < b.x + b.w && b.x < lx + lw && y < b.y + b.h && b.y < y + lh);
-        for (const step of [0.4, -0.4, 0.8, -0.8]) { if (!hits(ly)) break; const next = ly + step; if (next >= iy && next + lh <= iy + h && !hits(next)) ly = next; }
-        placed.push({ x: lx, y: ly, w: lw, h: lh });
-        page.addShape(deck.ShapeType.roundRect, { x: lx, y: ly, w: lw, h: lh, rectRadius: 0.19, fill: { color: T.white, transparency: 5 }, line: { color: accent, width: 1.5 } });
-        fit(label.name, lx, ly, lw, lh, "label", { bold: true, align: "center" });
-      }
+      if (visual?.kind === "map") mapLabels(deck, page, fit, s, ix, iy, w, h, accent, pass);
       const tx = 8.5, tw = W - tx - 0.4;
       pill(deck, page, tx, 0.95, 1.0, ink === T.white ? T.sun : T.night);
       fit(s.heading, tx, 1.2, tw, 2.3, "heading", { display: true, color: ink, valign: "bottom" });

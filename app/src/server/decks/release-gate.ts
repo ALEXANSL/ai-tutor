@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { coverNarration } from "@/lib/deck-opening";
 import type { DeckCourse, NarratedDeck } from "@/lib/narrated-deck";
-import { NO_EXAMPLE, outlineSchema, type LessonSlide, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { NO_EXAMPLE, NO_MAP, NO_SKETCH, outlineSchema, type LessonSlide, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
@@ -19,8 +19,9 @@ import { REVIEW_SEARCHES } from "@/server/quality/review";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
 import { loadDeckBackup, removeDeckBackup } from "./backup";
 import { IMAGE_RULES } from "./image-rules";
-import { lessonSlideSource } from "./lesson-content";
+import { lessonMaterial } from "./textbook";
 import { checkAnswers } from "./math/check-answers";
+import { factStep } from "./facts";
 import { solutionFixes } from "./math/solution-check";
 import { updateDeck } from "./store";
 import { DECK_PART_SLIDES, callDeckTeam, courseTeamAddendum, deckPromptSection, finalPlan, mathTeamAddendum, subjectTeamAddendum, ukrainianTextFixes } from "./team";
@@ -56,6 +57,10 @@ async function gateSystem(family: string, deck: NarratedDeck, role: "review" | "
     + (role === "review" ? "\n\nФормат відповіді — лише той, що описано вище в розділі перевірки: правила вище кажуть, що перевіряти, а не як відповідати." : "");
 }
 
+const CHART_PICTURE = /\b(?:(?:bar|column|line|pie|climate|flow) ?(?:chart|graph|diagram)s?|histogram|charts?|infographic|[xy]-ax(?:is|es)|(?:vertical|horizontal) ax(?:is|es)|coordinate (?:grid|plane|system)|number line|time ?line|calendar|spreadsheet|data table|labell?ed diagram|map (?:of|showing))\b/iu;
+/** A picture asked of the image model that it cannot draw right: charts, scales, tables and maps have an exact number of parts. */
+export const asksForChart = (imagePrompt: string | undefined) => CHART_PICTURE.test((imagePrompt ?? "").replace(/\b(?:no|not|without|never)\b[^.;]*/giu, ""));
+
 /** What code can check exactly: numbers, missing solutions, a foreign language, technical labels in the voice. */
 export function codeIssues(plan: Pick<Plan, "slides">, generated: Pick<Generated, "math" | "course">, shortened = false): GateIssue[] {
   const slides = plan.slides;
@@ -66,6 +71,8 @@ export function codeIssues(plan: Pick<Plan, "slides">, generated: Pick<Generated
     // A slide taken out on purpose is not a missing solution.
     ...(generated.math ? [...checkAnswers(slides), ...(shortened ? [] : solutionFixes(slides, generated.math))].map(f => issue(f.slide, "screen", f.problem, f.fix)) : []),
     ...(generated.course?.language === "en" ? ukrainianTextFixes(slides).map(f => issue(f.slide, "narration", f.problem, f.fix)) : []),
+    ...slides.flatMap((slide, i) => !slide.visual && slide.visualType !== "map" && asksForChart(slide.imagePrompt) ? [issue(i + 1, "picture", "Діаграму, шкалу, таблицю чи карту замовлено малюнком ШІ: кількість стовпчиків, поділок і країн на ньому буде неправильною.",
+      "Дай точний візуал, який малює код: diagram bars чи scale, таблицю в example, map або sketch. Якщо він на слайді вже є, прибери діаграму з imagePrompt і опиши предмет чи сцену.")] : []),
     ...slides.flatMap((slide, i) => hasServiceText(slide.narration) ? [issue(i + 1, "narration", "Голос зачитує службовий напис («Текст на екрані», «Текст озвучення» або номер сторінки).", "Прибери службові написи й повтор того самого уривка.")] : []),
   ];
 }
@@ -84,9 +91,9 @@ export function reviewParts(total: number): number[][] {
 const shownSlide = (slide: LessonSlide, i: number) => ({ slide: i + 1, ...slideOnScreen(slide), ...(slide.pictureOff ? { pictureRemoved: true } : {}), narration: slide.narration });
 
 async function sources(family: string, generated: Generated) {
-  const material = generated.source ?? (generated.href ? await lessonSlideSource(family, generated.href).catch(() => "") : "");
+  const material = await lessonMaterial(family, generated).catch(() => generated.source ?? "");
   const research = generated.team?.research;
-  return { lesson: material.slice(0, 60_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null };
+  return { lesson: material.slice(0, 120_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null };
 }
 
 /** One paid check of the slides exactly as the viewer sees them: the whole lesson, or its finished pictures. */
@@ -160,12 +167,11 @@ async function recheckSlides(family: string, id: string, deck: NarratedDeck, pla
   return { round, unsolved, together: removeTogether.map(Math.round).filter(n => plan.slides[n - 1]) };
 }
 
-const EMPTY_SKETCH = { svg: "", labels: [] };
 /** The slide in the shape the editor reads and returns. */
 function draftOf(slide: LessonSlide, math: boolean) {
-  const base = { heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, visualType: slide.visualType ?? "none", places: slide.places ?? [],
-    photoQuery: slide.photoQuery ?? "", imagePrompt: slide.imagePrompt ?? "", diagram: slide.diagram ?? { layout: "cards" as const, items: [] }, narration: slide.narration };
-  return math ? { ...base, board: slide.board ?? [], figure: slide.figure ?? "", sketch: slide.sketch ?? EMPTY_SKETCH } : { ...base, example: slide.example ?? NO_EXAMPLE };
+  const base = { heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, visualType: slide.visualType ?? "none", places: slide.places ?? [], map: slide.map ?? NO_MAP,
+    photoQuery: slide.photoQuery ?? "", imagePrompt: slide.imagePrompt ?? "", diagram: slide.diagram ?? { layout: "cards" as const, items: [] }, sketch: slide.sketch ?? NO_SKETCH, narration: slide.narration };
+  return math ? { ...base, board: slide.board ?? [], figure: slide.figure ?? "" } : { ...base, example: slide.example ?? NO_EXAMPLE };
 }
 
 /** The slide without its picture; a scheme, an example or a board drawn by code stays. */
@@ -173,10 +179,10 @@ export function withoutPicture(slide: LessonSlide): LessonSlide {
   const { looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...rest } = slide;
   const drawn = rest.diagram?.items.length ? { visualType: "diagram" as const, visual: { kind: "diagram" as const } }
     : { visualType: "none" as const, visual: { kind: rest.example && rest.example.kind !== "none" ? "example" as const : "none" as const } };
-  return { ...rest, figure: undefined, places: [], photoQuery: "", imagePrompt: "", ...drawn, pictureOff: true };
+  return { ...rest, figure: undefined, places: [], map: undefined, photoQuery: "", imagePrompt: "", ...drawn, pictureOff: true };
 }
 
-const visualKey = (slide: LessonSlide) => JSON.stringify([slide.visualType, slide.places ?? [], slide.photoQuery ?? "", slide.imagePrompt ?? "", slide.diagram ?? null, slide.figure ?? "", slide.example?.kind ?? "none"]);
+const visualKey = (slide: LessonSlide) => JSON.stringify([slide.visualType, slide.places ?? [], slide.map ?? null, slide.sketch ?? null, slide.photoQuery ?? "", slide.imagePrompt ?? "", slide.diagram ?? null, slide.figure ?? "", slide.example?.kind ?? "none"]);
 
 /**
  * Puts the editor's slides into the plan. A picture nobody complained about stays (and is not paid for
@@ -197,7 +203,10 @@ export function applyEdits(plan: Plan, edits: { number: number; slide: unknown }
     if (old.pictureOff) { slides[number - 1] = withoutPicture(clean); continue; }
     const sameRequest = visualKey(next) === visualKey(old);
     const sameWords = next.narration === old.narration && next.caption === old.caption && next.heading === old.heading && next.takeaway === old.takeaway;
-    if (sameRequest && old.visual) {
+    // A real object is still shown by an AI picture: its photo is looked for again (an old lesson got none
+    // because downloads failed). Nothing found means the same picture from the store, at no cost.
+    const photoMissing = next.visualType === "photo" && old.visual?.kind === "ai" && !!next.photoQuery?.trim();
+    if (sameRequest && old.visual && !(photoMissing && !old.pictureOk)) {
       // The editor kept the picture and changed the words (or the board): the picture is judged again with them.
       slides[number - 1] = { ...clean, visual: next.visual ?? old.visual, ...(old.looked ? { looked: old.looked } : {}), ...(old.seen ? { seen: old.seen } : {}), ...(sameWords && old.pictureOk ? { pictureOk: true } : {}) };
       continue;
@@ -265,6 +274,7 @@ const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fr
 
 export async function runGateStep(family: string, id: string, deck: NarratedDeck) {
   const generated = deck.generated!, plan = generated.plan!, gate = deck.gate!;
+  const facts = gate.facts;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
   const reserve = !!gate.fallback?.includes(role);
   const save = (next: ReleaseGate, nextPlan?: Plan) => updateDeck(family, id, deck, { retry: null, gate: next, ...(nextPlan ? { generated: { ...generated, plan: nextPlan } } : {}) });
@@ -286,6 +296,12 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     }
     // D-237: a news issue is checked by its own fact check against the news material; here only its pictures are.
     if (gate.status === "check" && generated.course?.news) { await save({ ...gate, status: "pictures" }); return { requeue: true as const }; }
+    // The facts come first: every statement gets its source, and the reviewer then knows what is wrong with them.
+    if (gate.status === "check" && !gate.scope?.length && !facts?.done) {
+      const material = (await sources(family, generated)).lesson;
+      await save({ ...gate, facts: await factStep(family, id, deck, plan, material, reviewParts(plan.slides.length), reserve) });
+      return { requeue: true as const };
+    }
     const pictures = gate.status === "pictures";
     const flex = !deck.retry?.failures;
     if (pictures) {
@@ -301,7 +317,7 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     }
     const checked = gate.scope?.length ? await recheckSlides(family, id, deck, plan, gate, reserve)
       // A repair starts from the remarks the parent saw or ticked; the thorough reading adds what they missed.
-      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 && gate.repair ? gate.fixing : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
+      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 ? [...(gate.repair ? gate.fixing ?? [] : []), ...(facts?.issues ?? [])] : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
     const counted = { ...gate, round: gate.round + 1, fixing: undefined, todo: undefined, scope: undefined };
     const decision = afterCheck(counted, checked.round, plan, checked.unsolved, checked.together);
     if (decision.action === "hold") { await hold(family, id, deck, withRound(counted, checked.round)); return; }

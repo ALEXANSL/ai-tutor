@@ -8,7 +8,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { normaliseIllustration } from "@/server/studio/illustrations";
 import { generateLessonImage, IMAGE_MODELS, IMAGE_RESERVE_USD, ImageProviderError, imageProviders, type ImageProvider } from "@/server/studio/image-provider";
 import { slidePicture } from "./design";
-import { renderPlaceMap, validPlaces } from "./maps";
+import { hasMap, renderPlaceMap } from "./maps";
 
 /** ADR-050: every slide of a generated deck gets a real picture of its topic. */
 export const DECK_IMAGE_BUCKET = "course_assets";
@@ -105,8 +105,9 @@ export async function generatedIllustration(family: string, deckId: string, less
   return;
 }
 
-async function commonsPhoto(family: string, query: string): Promise<SlideVisual | undefined> {
-  const photo = await slidePicture(query);
+/** With `deckId` the found photos are looked at and the one that fits the slide is taken (a paid, but tiny, look). */
+async function commonsPhoto(family: string, slide: LessonSlide, deckId?: string): Promise<SlideVisual | undefined> {
+  const photo = await slidePicture(slide.photoQuery, deckId ? async pictures => (await import("./look")).choosePhoto(family, deckId, slide, pictures) : undefined);
   if (!photo) return;
   const path = `deck-images/${family}/${createHash("sha256").update(photo.bytes).digest("hex")}.jpg`;
   await save(path, photo.bytes);
@@ -115,13 +116,14 @@ async function commonsPhoto(family: string, query: string): Promise<SlideVisual 
 }
 
 async function placeMap(family: string, slide: LessonSlide, course?: DeckCourse): Promise<SlideVisual | undefined> {
-  const places = validPlaces(slide.places);
-  if (!places.length) return;
+  const places = slide.places ?? [];
+  if (!hasMap(places, slide.map)) return;
   try {
-    const { bytes, labels } = await renderPlaceMap(places);
-    const path = `deck-images/${family}/${createHash("sha256").update(`deck-map-v2\n${JSON.stringify(places)}`).digest("hex")}.jpg`;
+    const { bytes, labels } = await renderPlaceMap(places, slide.map);
+    const path = `deck-images/${family}/${createHash("sha256").update(`deck-map-v3\n${JSON.stringify([places, slide.map ?? null])}`).digest("hex")}.jpg`;
     await save(path, bytes);
-    return { kind: "map", path, labels, credit: course?.language === "en" ? "Map: Natural Earth (public domain)" : "Карта: Natural Earth (суспільне надбання)" };
+    return { kind: "map", path, labels, credit: (course?.language === "en" ? "Map: Natural Earth (public domain)" : "Карта: Natural Earth (суспільне надбання)")
+      + (slide.map?.areas.some(area => area.outline.length) ? course?.language === "en" ? "; approximate borders" : "; межі приблизні" : "") };
   } catch { return; }
 }
 
@@ -136,7 +138,7 @@ export async function redrawBrokenMap(family: string, slide: LessonSlide, course
 export async function freeSlidePhoto(family: string, slide: LessonSlide): Promise<SlideVisual> {
   // Only a slide about a real, named object gets a found photo; a scene or an idea never gets a random one.
   if (slide.visualType !== "photo" || !slide.photoQuery?.trim()) return slide.visualType === "diagram" ? { kind: "diagram" } : { kind: "none" };
-  return await commonsPhoto(family, slide.photoQuery) ?? { kind: "none" };
+  return await commonsPhoto(family, slide) ?? { kind: "none" };
 }
 
 /** Picks the slide's picture by what it must explain (ADR-051): a map for places, a real
@@ -149,7 +151,7 @@ export async function prepareSlideVisual(family: string, deckId: string, lessonT
   const scene = slide.imagePrompt?.trim();
   const ai = () => scene ? generatedIllustration(family, deckId, lessonTitle, scene, course) : Promise.resolve(undefined);
   // An unknown own:… key (a made-up screenshot) never becomes a Commons search.
-  const photo = () => OWN_MEDIA_QUERY.test(slide.photoQuery?.trim() ?? "") ? Promise.resolve(undefined) : commonsPhoto(family, slide.photoQuery);
+  const photo = () => OWN_MEDIA_QUERY.test(slide.photoQuery?.trim() ?? "") ? Promise.resolve(undefined) : commonsPhoto(family, slide, deckId);
   // D-153 (Alex 2026-12-03): a diagram slide also gets a picture of its topic beside the cards.
   // D-172: a Commons search is a backup only for a real, named object (photo, map). For a scene, an
   // idea or a diagram its free-text search found unrelated files (snow, a scanned report, red cloth

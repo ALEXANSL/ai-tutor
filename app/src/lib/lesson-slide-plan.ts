@@ -10,6 +10,20 @@ const mark = z.object({
 /** ADR-051: what kind of picture explains this slide. */
 export const slideVisualTypeSchema = z.enum(["map", "photo", "illustration", "diagram", "none"]);
 const place = z.object({ name: z.string(), lat: z.number(), lon: z.number() });
+/** D-265 (Alex 2026-12-30): a map also shows the way (`route`: arrows from place to place, in their order) and
+ * coloured lands. An area is made of today's countries (English names) and/or an outline of points around it. */
+export const mapDetailsSchema = z.object({
+  route: z.boolean(),
+  areas: z.array(z.object({ name: z.string(), countries: z.array(z.string()), outline: z.array(z.object({ lat: z.number(), lon: z.number() })) })),
+});
+export type MapDetails = z.infer<typeof mapDetailsSchema>;
+export const NO_MAP: MapDetails = { route: false, areas: [] };
+/** D-165 (Alex 2026-12-07: "we explain quantities and measures but never show them"): a drawing made
+ * by code — shapes only as SVG in an 800×600 box (circle, radius, sides, shaded area, layers of the Earth,
+ * a cell…), the Ukrainian labels as slide text at points of that box. "" svg = none. D-265: every subject. */
+export const sketchSchema = z.object({ svg: z.string(), labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })) });
+export type Sketch = z.infer<typeof sketchSchema>;
+export const NO_SKETCH: Sketch = { svg: "", labels: [] };
 /** D-147: a graphic explanation drawn by code with real Ukrainian text (no AI picture, no cost):
  * steps (a sequence with arrows), compare (two columns side by side) or cards (2–5 parts of a whole).
  * D-265: bars (a bar chart) and scale (points on a line) are drawn to scale: `note` is the number with its unit. */
@@ -49,11 +63,14 @@ const outlineSlide = z.object({
   visualType: slideVisualTypeSchema,
   /** Ukrainian place names with coordinates, for visualType "map"; empty otherwise. */
   places: z.array(place),
+  map: mapDetailsSchema,
   photoQuery: z.string(),
   /** English scene description for the image model; empty when a picture would mislead (exact maths, formulas). */
   imagePrompt: z.string(),
   /** visualType "diagram": the code-drawn graphic; empty items otherwise. */
   diagram: slideDiagramSchema,
+  /** D-265: an exact labelled drawing (visualType "none"); empty svg otherwise. */
+  sketch: sketchSchema,
   /** D-195: the code or text example shown on the slide (kind "none" when there is none). */
   example: slideExampleSchema,
   narration: z.string(),
@@ -63,20 +80,15 @@ export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
  * a short Ukrainian note before it ("Розв'язання", "Відповідь:"). Text in Cyrillic never goes into tex. */
 export const boardLineSchema = z.object({ note: z.string(), tex: z.string() });
 export type BoardLine = z.infer<typeof boardLineSchema>;
-/** D-165 (Alex 2026-12-07: "we explain quantities and measures but never show them"): a maths
- * drawing made by code — shapes only as SVG in an 800×600 box (circle, radius, diameter, sides,
- * shaded area, number line…), the Ukrainian labels as slide text at points of that box. "" svg = none. */
-export const sketchSchema = z.object({ svg: z.string(), labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })) });
-export type Sketch = z.infer<typeof sketchSchema>;
 /** Chooses the visuals for plans saved before ADR-051 (they have no visualType). */
-export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, photoQuery: true, imagePrompt: true, diagram: true, caption: true })) });
+export const slideVisualsSchema = z.object({ visuals: z.array(outlineSlide.pick({ visualType: true, places: true, map: true, photoQuery: true, imagePrompt: true, diagram: true, sketch: true, caption: true })) });
 /** ADR-050: the picture actually placed on the slide, stored privately in `course_assets`. */
 export const slideVisualSchema = z.object({
   /** D-203: "screen" — the course author's own screenshot, shown whole (never cropped or re-generated). */
   kind: z.enum(["ai", "photo", "map", "diagram", "example", "screen", "none"]),
   path: z.string().optional(),
   /** kind "map": Ukrainian names placed by the slide layout, at 0–1 of the picture. */
-  labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number() })).optional(),
+  labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number(), area: z.boolean().optional() })).optional(),
   credit: z.string().optional(),
   sourceUrl: z.string().optional(),
 });
@@ -89,6 +101,7 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   outro: z.literal(true).optional(),
   visualType: slideVisualTypeSchema.optional(),
   places: z.array(place).optional(),
+  map: mapDetailsSchema.optional(),
   imagePrompt: z.string().optional(),
   diagram: slideDiagramSchema.optional(),
   example: slideExampleSchema.optional(),
