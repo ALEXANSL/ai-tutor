@@ -12,6 +12,8 @@ export const factCheckSchema = z.object({
     /** The second look: the number of the statement it was given; 0 in the first look. */
     n: z.number(),
     slide: z.number(),
+    /** Other slides that say the same: a wrong statement is corrected on every one of them. */
+    also: z.array(z.number()),
     /** The statement, short, in the lesson's words. */
     claim: z.string(),
     verdict: z.enum(["true", "false", "unknown"]),
@@ -54,6 +56,8 @@ export function quoted(material: string, quote: string) {
 
 export const sameUrl = (url: string) => url.trim().replace(/[?&]utm_source=openai$/u, "").replace(/#.*$/u, "").replace(/\/$/u, "").replace(/^https?:\/\/(?:www\.)?/iu, "").toLowerCase();
 
+const slidesOf = (claim: FactClaim) => [...new Set([claim.slide, ...claim.also ?? []].map(Math.round))];
+
 /** Sorts the checker's answers. A confirmed statement without a real source is not confirmed. */
 export function settleFacts(claims: readonly FactClaim[], material: string, urls: readonly string[], last: boolean): FactState {
   const known = new Set(urls.map(sameUrl));
@@ -63,10 +67,10 @@ export function settleFacts(claims: readonly FactClaim[], material: string, urls
     if (!text) continue;
     const real = claim.source === "lesson" ? quoted(material, claim.evidence) : claim.source === "web" && known.has(sameUrl(claim.evidence));
     if (claim.verdict === "true" && real) state.confirmed.push({ slide: Math.round(claim.slide), claim: text.slice(0, 200), source: claim.source as "lesson" | "web", evidence: claim.evidence.trim().slice(0, 300) });
-    else if (claim.verdict === "false" && (real || last)) state.issues.push({ slide: Math.round(claim.slide), severity: "critical", where: "narration",
+    else if (claim.verdict === "false" && (real || last)) for (const slide of slidesOf(claim)) state.issues.push({ slide, severity: "critical", where: "narration",
       problem: `Неправильний факт: «${text}». ${claim.correct.trim()}`.trim(), fix: `Напиши правильно всюди на слайді: ${claim.correct.trim() || "прибери це твердження."}${real ? ` Джерело: ${claim.evidence.trim().slice(0, 200)}` : ""}` });
     else if (!last) open.push(claim);
-    else state.issues.push({ slide: Math.round(claim.slide), severity: "critical", where: "narration",
+    else for (const slide of slidesOf(claim)) state.issues.push({ slide, severity: "critical", where: "narration",
       problem: `Факт без джерела: «${text}». Його немає ні в матеріалі уроку, ні в перевірених джерелах.`, fix: "Прибери це твердження або заміни його тим, що є в матеріалі уроку чи дослідженні. Не вигадуй іншого числа, дати чи назви." });
   }
   return last || !open.length ? { ...state, done: true } : { ...state, open };

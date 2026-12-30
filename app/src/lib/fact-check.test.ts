@@ -3,7 +3,7 @@ import { quoted, settleFacts, type FactClaim } from "./fact-check";
 import { textbookPages, topicOf } from "./textbook-pages";
 
 const material = "У 336 р. до н. е. царем Македонії став двадцятирічний Александр. Його вихователем був видатний філософ Арістотель.";
-const claim = (patch: Partial<FactClaim>): FactClaim => ({ n: 0, slide: 4, claim: "Александр став царем 336 р. до н. е.", verdict: "true", source: "lesson", evidence: "336 р. до н. е. царем Македонії став двадцятирічний Александр", correct: "", ...patch });
+const claim = (patch: Partial<FactClaim>): FactClaim => ({ n: 0, slide: 4, also: [], claim: "Александр став царем 336 р. до н. е.", verdict: "true", source: "lesson", evidence: "336 р. до н. е. царем Македонії став двадцятирічний Александр", correct: "", ...patch });
 
 describe("fact check (D-265)", () => {
   it("accepts a quotation only when it stands in the material", () => {
@@ -25,6 +25,7 @@ describe("fact check (D-265)", () => {
   it("sends a wrong fact to the editor with the right one", () => {
     const state = settleFacts([claim({ verdict: "false", correct: "Царем він став 336 р. до н. е." })], material, [], false);
     expect(state.done).toBe(true);
+    expect(settleFacts([claim({ verdict: "false", also: [9] })], material, [], false).issues.map(issue => issue.slide)).toEqual([4, 9]);
     expect(state.issues[0]!.fix).toContain("336");
   });
 });
