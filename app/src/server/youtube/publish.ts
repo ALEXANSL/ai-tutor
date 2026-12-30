@@ -1,8 +1,9 @@
 import "server-only";
 import { isAdultDeck } from "@/lib/narrated-deck";
 import type { NarratedDeck, DeckQuality, DeckYouTube } from "@/lib/narrated-deck";
-import { missingPictures, qualityDecision } from "@/lib/youtube-quality";
-import { checkLessonQuality } from "./quality";
+import { missingPictures } from "@/lib/youtube-quality";
+import { auditStep } from "@/server/decks/audit";
+import { criticalOf, gateVerdict, gateView, lastRound } from "@/lib/release-gate";
 import { solutionFixes } from "@/server/decks/math/solution-check";
 import { checkAnswers } from "@/server/decks/math/check-answers";
 import { writeVideoDescription } from "./describe";
@@ -30,9 +31,8 @@ import { publishCourseModule } from "./course-publish";
  * uploads twice), then the playlist. A re-rendered video (re-voiced lesson)
  * replaces the old one: the new file is uploaded and the old video is made
  * private (never deleted) and taken out of the playlist.
- * D-150: before the upload an independent reviewer checks the lesson. Wrong narration on a
- * few slides is fixed by itself (those slides are re-voiced, the video re-rendered and checked
- * again, once); anything else holds the lesson off the channel with the reasons shown.
+ * D-265: only a lesson that passed the reviewer's gate goes up; critical remarks keep it off the
+ * channel until they are fixed (release-gate.ts).
  */
 
 /** True when this deck should (re)appear on YouTube now. */
@@ -47,25 +47,11 @@ export function youtubeUploadWanted(deck: NarratedDeck, settings: Pick<YouTubeSe
 
 /** Patch that queues the upload; the caller saves it and schedules the deck job. A manual
  * repeat of an already uploaded video uploads it again and retires the old copy. `override`:
- * the parent uploads a lesson the quality check held back. */
+ * the parent said the reviewer's remarks are wrong. */
 export function youtubePending(deck: NarratedDeck, override = false): Pick<NarratedDeck, "youtube"> {
   const y = deck.youtube;
   const again = y?.state === "ready" && y.videoAt === deck.video?.at;
   return { youtube: { ...(y ?? {}), state: "pending", error: undefined, failures: 0, override: override || undefined, ...(again ? { videoAt: undefined } : {}) } };
-}
-
-/** D-150: re-voice only the slides whose narration the reviewer corrected; the deck job then
- * records them, renders the video again and comes back here for a second check. */
-async function fixNarration(family: string, id: string, fixes: { index: number; narration: string }[], youtube: DeckYouTube) {
-  const fresh = await getDeck(family, id);
-  if (!fresh) return;
-  const byIndex = new Map(fixes.map(f => [f.index, f.narration]));
-  const slides = fresh.slides.map((s, i) => byIndex.has(i) ? { ...s, narration: byIndex.get(i)!, ready: false } : s);
-  const plan = fresh.generated?.plan;
-  const generated = fresh.generated && plan
-    ? { generated: { ...fresh.generated, plan: { ...plan, slides: plan.slides.map((s, i) => byIndex.has(i) ? { ...s, narration: byIndex.get(i)! } : s) } } }
-    : {};
-  await updateDeck(family, id, fresh, { state: "processing", error: "", retry: null, video: null, slides, ...generated, youtube });
 }
 
 async function subjectInfo(family: string, subjectId: string) {
@@ -142,30 +128,34 @@ export async function publishDeckToYouTube(family: string, id: string, deck: Nar
           quality: { videoAt: deck.video.at, verdict: "hold", summary: reason, scores: {}, issues: unsolved.map(w => ({ slide: w.slide, severity: "critical" as const, problem: w.problem.slice(0, 300) })).slice(0, 20), reasons: [reason], model: "code", at: new Date().toISOString() } });
         return;
       }
-      if (y.quality?.videoAt !== deck.video.at) {
-        const { quality, model } = await checkLessonQuality(family, id, deck, { subject, grade });
-        const decision = qualityDecision(quality, deck.slides.length, y.autoFixes ?? 0);
-        const record: DeckQuality = {
-          videoAt: deck.video.at, verdict: decision.action, summary: quality.summary.slice(0, 600), scores: quality.scores,
-          issues: quality.issues.map(i => ({ slide: i.slide, severity: i.severity, problem: i.problem.slice(0, 300) })).slice(0, 20),
-          ...(decision.action === "hold" ? { reasons: decision.reasons } : {}), model, at: new Date().toISOString(),
-        };
-        // Alex 2026-12-05: a lesson published to the child is ready. The reviewer's remarks are
-        // shown to the parent (lesson page and Settings), but they never keep it off the channel.
-        if (decision.action === "publish" || (decision.action === "hold" && deck.published)) {
-          await save(family, id, { ...y, quality: record, failures: 0, error: undefined });
-          return { requeue: true as const };
+      // D-265 (Alex 2026-12-30: «урок має готуватись тільки після повного вирішення критичних
+      // зауважень»): the gate's verdict decides. A lesson it has not judged yet (made before the gate,
+      // or its words changed since) is checked now; critical remarks keep it off the channel, also when
+      // the child already sees it (this replaces the 2026-12-05 rule).
+      const verdict = gateVerdict(deck.gate, deck.slides);
+      if (!verdict) {
+        const { done } = await auditStep(family, id, { ...deck, youtube: y }, { subject, grade });
+        if (done) {
+          const checked = await getDeck(family, id);
+          if (checked && !gateVerdict(checked.gate, checked.slides)) throw new Error("Перевірка уроку не дала результату.");
         }
-        if (decision.action === "fix") {
-          await fixNarration(family, id, decision.fixes, { ...y, state: "held", quality: record, autoFixes: (y.autoFixes ?? 0) + 1, failures: 0, error: undefined });
-          return { requeue: true as const };
-        }
+        return { requeue: true as const };
+      }
+      const round = lastRound(deck.gate);
+      const view = gateView(deck.gate);
+      const record: DeckQuality = {
+        videoAt: deck.video.at, verdict, screen: true, summary: round?.summary ?? "", scores: round?.scores ?? {},
+        issues: (round?.issues ?? []).slice(0, 20).map(i => ({ slide: i.slide, severity: i.severity, where: i.where, problem: i.problem.slice(0, 300) })),
+        ...(verdict === "hold" ? { reasons: [...criticalOf(round?.issues ?? []).map(i => `Слайд ${i.slide}: ${i.problem}`), ...(view?.low ?? [])].slice(0, 20) } : {}),
+        model: round?.model ?? "parent", at: new Date().toISOString(),
+      };
+      if (verdict === "hold") {
         await save(family, id, { ...y, state: "held", quality: record, failures: 0, error: undefined });
         return;
       }
-      if (y.quality.verdict !== "publish" && !deck.published) {
-        await save(family, id, { ...y, state: "held", failures: 0, error: undefined });
-        return;
+      if (y.quality?.videoAt !== deck.video.at || y.quality.verdict !== "publish") {
+        await save(family, id, { ...y, quality: record, failures: 0, error: undefined });
+        return { requeue: true as const };
       }
     }
     if (y.videoAt !== deck.video.at) {

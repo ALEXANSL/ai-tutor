@@ -7,6 +7,7 @@ import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
+import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
@@ -66,7 +67,7 @@ async function prepareVideo(family: string, id: string, deck: NarratedDeck) {
       // D-162: a «Від автора» video goes to the channel as soon as its MP4 is ready.
       // D-228: an adult course module first in its course's line for the adult channel goes up now.
       // D-245: a re-check that cut real pauses replaces the channel copy even when uploads are manual.
-      const youtube = keepAt ? {} : youtubeUploadWanted(next, settings, !!fresh.video.recheckOf) || (next.digest && settings) || await courseUploadDue(family, next, id).catch(() => false) ? youtubePending(next) : {};
+      const youtube = keepAt ? {} : youtubeUploadWanted(next, settings, !!fresh.video.recheckOf || (!!fresh.gate?.repair && !!fresh.youtube?.videoId)) || (next.digest && settings) || await courseUploadDue(family, next, id).catch(() => false) ? youtubePending(next) : {};
       await updateDeck(family, id, fresh, { video: ready, ...youtube });
       await cleanDeckVideoParts(result.paths).catch(() => console.warn("Could not clear deck video parts"));
       if (youtube.youtube) return { requeue: true as const, resetAttempts: true };
@@ -107,6 +108,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);
   const generated = deck.generated;
+  // D-265: nothing is drawn, voiced or released while the reviewer still has critical remarks.
+  if (generated?.plan && !deck.slides.length && !generated.layoutOnly && gateDue(deck)) return runGateStep(family, id, deck);
   if (!deck.slides.length || generated?.layoutOnly) {
     // ADR-052: a team of roles writes the plan, one saved step per model call.
     if (generated && !generated.plan) return runDeckTeamStep(family, id, deck, generated);
@@ -154,8 +157,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }
-      // D-147: before the voice is recorded, check every picture against what the narration says about it.
-      const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
+      // D-147: before the voice is recorded, look at every picture (D-265: the words are not changed here).
+      const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (deck.gate ? hasCheckedPicture(slide) : slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
       if (!generated.layoutOnly && unlooked.length) {
         const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!)));
         const slides = [...plan.slides];
@@ -163,6 +166,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }
+      // D-265: the reviewer judges what is really on the pictures; a wrong one goes back to the editor.
+      if (!generated.layoutOnly && deck.gate?.status === "pictures") return picturesDue(deck) ? runGateStep(family, id, deck) : finishGate(family, id, deck);
       const destination = await powerpointDestination();
       const pictures = await Promise.all(generated.plan.slides.map(slide => slide.visual?.path ? loadDeckImage(slide.visual.path) : undefined));
       // D-153: the subject's brand colour (band, chips, accents); a missing name only falls back to coral.

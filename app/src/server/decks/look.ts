@@ -10,22 +10,22 @@ import { deckPromptSection } from "./team";
 import { loadDeckImage } from "./visuals";
 
 /**
- * D-147: the narration is checked against the picture actually placed on the slide before the
- * voice is recorded. A picture model may draw a boy where the script said "this girl", two cards
- * instead of three, or no label at all; a cheap vision model looks at the final picture and
- * corrects only the words that contradict it. Never a hard stop: on any failure the slide keeps
- * its text (set-and-forget, studio-autonomy).
+ * D-147: a cheap vision model looks at the picture actually placed on the slide before the voice is
+ * recorded. D-265 (Alex 2026-12-30): it only reports. It used to correct the words to fit the picture,
+ * and a wrong photo then spoiled the lesson («прірва, не як на цьому фото», «На зображенні показано
+ * обкладинку книги Autumn Leaves»). Now the reviewer judges what was seen, and a wrong picture is
+ * replaced or the slide rewritten by the editor (release-gate.ts). On any failure the slide goes on.
  */
 export const DECK_LOOK_ROLE = "deck.look";
 export const DECK_LOOKS_PER_STEP = 4;
 const MODEL = LIGHT_MODEL;
 
 export const lookSchema = z.object({
-  /** What is really in the picture, in one or two Ukrainian sentences (kept for the review log). */
+  /** What is really in the picture, in two to four Ukrainian sentences: the reviewer reads this. */
   seen: z.string(),
   matches: z.boolean(),
-  narration: z.string(),
-  caption: z.string(),
+  /** What does not agree with the slide's words; empty when everything does. */
+  problem: z.string(),
 });
 
 async function lookRoute(familyId: string): Promise<ModelRoute> {
@@ -42,21 +42,10 @@ async function lookRoute(familyId: string): Promise<ModelRoute> {
   return upgradeRoute({ ...data, params: data.params ?? {} });
 }
 
-/** Accepts a corrected narration only when it is a light edit, not a rewrite or a cut. */
-export function acceptLook(slide: Pick<LessonSlide, "narration" | "caption">, answer: z.infer<typeof lookSchema>) {
-  if (answer.matches) return { narration: slide.narration, caption: slide.caption };
-  const narration = answer.narration.trim(), caption = answer.caption.trim();
-  const ratio = narration.length / Math.max(1, slide.narration.length);
-  return {
-    narration: narration && ratio >= 0.75 && ratio <= 1.3 ? narration : slide.narration,
-    caption: caption && caption.length <= 300 ? caption : slide.caption,
-  };
-}
-
-/** Returns the slide with narration and caption that agree with its picture, marked as looked. */
+/** Returns the slide with what its picture really shows, marked as looked. Its words are never changed here. */
 export async function lookAtSlide(familyId: string, deckId: string, title: string, slide: LessonSlide): Promise<LessonSlide> {
   const path = slide.visual?.path;
-  if (!path || (slide.visual?.kind !== "ai" && slide.visual?.kind !== "photo")) return { ...slide, looked: true };
+  if (!path || !["ai", "photo", "diagram"].includes(slide.visual?.kind ?? "")) return { ...slide, looked: true };
   try {
     const route = await lookRoute(familyId);
     const image = await loadDeckImage(path);
@@ -66,10 +55,8 @@ export async function lookAtSlide(familyId: string, deckId: string, title: strin
       schema: lookSchema,
       documents: [{ mediaType: "image/jpeg", data: image.toString("base64") }],
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
-    const fixed = acceptLook(slide, lookSchema.parse(answer.result));
-    // D-158: the author's text is read as written; only the caption may follow the picture.
-    if (slide.reading) return { ...slide, caption: fixed.caption, looked: true };
-    return { ...slide, ...fixed, looked: true };
+    const { seen, matches, problem } = lookSchema.parse(answer.result);
+    return { ...slide, looked: true, seen: seen.trim().slice(0, 900) || undefined, doubt: matches ? undefined : problem.trim().slice(0, 400) || undefined };
   } catch (error) {
     console.error(`deck look skipped: ${(error as Error).message}`);
     return { ...slide, looked: true };

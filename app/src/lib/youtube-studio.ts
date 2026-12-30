@@ -22,7 +22,7 @@ export function youtubeStudioLists(videos: StudioVideo[]): YouTubeStudioLists {
   for (const v of videos) {
     if (v.digestTitle) { if (v.youtube === "ready" && v.youtubeVideo) out.author.push(v); continue; }
     if (v.state !== "ready") continue;
-    if (v.youtube === "held") out.attention.push({ ...v, why: "Рецензент затримав урок — причини на сторінці уроку.", canRetry: v.video === "ready" });
+    if (v.youtube === "held") out.attention.push({ ...v, why: "Рецензент має критичні зауваження. Відкрий урок, щоб їх виправити.", canRetry: false });
     else if (v.youtube === "error") out.attention.push({ ...v, why: v.youtubeError || "Не вдалося викласти на YouTube.", canRetry: v.video === "ready" });
     else if (staleOnChannel(v)) out.attention.push({ ...v, why: "На каналі стара версія, нова ще не викладена.", canRetry: v.video === "ready" });
     if (v.youtube === "ready" && v.youtubeVideo) out.onChannel.push(v);

@@ -7,6 +7,7 @@ import { captionsSrt, moduleDescription, withModuleChapters, moduleTags } from "
 import { withChapters } from "@/lib/youtube-metadata";
 import { createServiceClient } from "@/server/supabase/clients";
 import { getDeck, updateDeck } from "@/server/decks/store";
+import { gateVerdict } from "@/lib/release-gate";
 import { scheduleDeck, studioDeckId } from "@/server/decks/lesson-deck";
 import { VIDEO_BUCKET, videoPath } from "@/server/decks/video";
 import { SLIDE_PAUSE_SECONDS } from "@/server/decks/video-args";
@@ -166,6 +167,11 @@ export async function publishCourseModule(family: string, id: string, deck: Narr
   if (isNewsDeck(deck) && (!issue || issue.final?.verdict !== "pass")) throw new Error("Випуск новин не пройшов фінальну перевірку фактів — не викладається.");
 
   if (y.videoAt !== deck.video.at) {
+    // D-265: critical remarks of the reviewer keep a module off the channel too.
+    if (!isNewsDeck(deck) && gateVerdict(deck.gate, deck.slides) === "hold") {
+      await save(family, id, { ...y, state: "held", failures: 0, error: "Рецензент має критичні зауваження до цього модуля: спершу їх треба виправити." });
+      return;
+    }
     const file = await createServiceClient().storage.from(VIDEO_BUCKET).download(videoPath(family, id));
     if (file.error || !file.data) throw new Error("Не вдалося прочитати відео модуля.");
     const seconds = await slideSeconds(family, id, deck).catch(() => null);

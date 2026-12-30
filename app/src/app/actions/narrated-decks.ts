@@ -1,4 +1,8 @@
 "use server";
+import { gateVerdict, gateView, newGate, remarkKey, resumeGate } from "@/lib/release-gate";
+import { AUDIT_TYPE, startRepair } from "@/server/decks/audit";
+import { enqueueJob } from "@/server/jobs/runner";
+import { kickJobs } from "@/server/jobs/kick";
 import { deckOutline, remarkedDeckPatch } from "@/server/decks/remark";
 import { isAdultDeck } from "@/lib/narrated-deck";
 import { z } from "zod";
@@ -72,7 +76,7 @@ export async function retryDeck(id: string) {
   const { familyId } = await requireParentAccess();
   const deck = await getDeck(familyId, id);
   if (!deck || deck.state === "ready") return;
-  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined });
+  if (deck.state === "error") await updateDeck(familyId, id, deck, { state: "processing", error: "", parentStopped: undefined, autoRecovery: undefined, ...(deck.gate?.status === "held" ? { gate: resumeGate(deck.gate) } : {}) });
   // D-181: after a top-up the parent need not wait up to an hour for the next automatic attempt.
   if (deck.state === "processing" && deck.retry) {
     await updateDeck(familyId, id, deck, { retry: null });
@@ -222,9 +226,11 @@ export async function redrawDeckIllustrations(id: string) {
   const deck = await getDeck(familyId, id);
   const plan = deck?.generated?.plan;
   if (!deck || !deck.generated || !plan || deck.state === "processing") throw new Error("Перемалювати можна лише готову презентацію, створену з уроку.");
+  // D-265: the new pictures are judged by the reviewer; the ready lesson is kept in case they do not pass.
+  if (deck.state === "ready") await saveDeckBackup(familyId, id, deck).catch(error => console.warn(`deck ${id} backup skipped: ${(error as Error).message}`));
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
-    generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, looked: _looked, ...slide }) => slide) } },
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined, gate: { ...newGate("pictures", deck.gate), ...(deck.state === "ready" ? { repair: true as const } : {}) },
+    generated: { ...deck.generated, pptxReady: false, plan: { slides: plan.slides.map(({ visual: _visual, drawing: _drawing, looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...slide }) => slide) } },
   });
   await schedule(familyId, id);
   revalidatePath(`/parent/studio/presentations/${id}`);
@@ -244,7 +250,7 @@ export async function remakeDeckWithTeam(id: string, form?: FormData) {
   if (deck.state === "ready") await saveDeckBackup(familyId, id, deck).catch(error => console.warn(`deck ${id} backup skipped: ${(error as Error).message}`));
   const previousOutline = revisionNotes ? deckOutline(deck.generated.plan) : undefined;
   await updateDeck(familyId, id, deck, {
-    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined,
+    state: "processing", error: "", retry: null, slides: [], video: null, voice: undefined, gate: null,
     generated: { href: deck.generated.href, wishes: deck.generated.wishes, source: deck.generated.source, standaloneCourse: deck.generated.standaloneCourse, ...(deck.generated.course ? { course: deck.generated.course } : {}), ...(revisionNotes ? { revisionNotes, previousOutline } : {}),
       // D-165: a remade maths lesson keeps its module (and an older maths deck becomes a theory module).
       ...(math ? { math } : {}) },
@@ -306,9 +312,58 @@ export async function uploadDeckToYouTube(id: string) {
   if (!deck) throw new Error("Презентацію не знайдено.");
   if (isAdultDeck(deck)) throw new Error("Модуль курсу для дорослих піде на канал дорослих курсів, а не на дитячий канал.");
   if (!youtubeUploadWanted(deck, await getYouTubeSettings(familyId), true)) throw new Error("Викласти на YouTube можна, коли канал підключено й відео уроку готове.");
-  // D-150: on a lesson the quality check held back, this button is the parent's "upload anyway".
-  await updateDeck(familyId, id, deck, youtubePending(deck, deck.youtube?.state === "held"));
+  // D-265: a lesson with critical remarks is not uploaded; they are fixed first (or marked as wrong).
+  if (gateVerdict(deck.gate, deck.slides) === "hold") throw new Error("Рецензент має критичні зауваження до цього уроку. Спершу їх треба виправити.");
+  await updateDeck(familyId, id, deck, youtubePending(deck, deck.gate?.status === "waived"));
   await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/**
+ * D-265 (Alex 2026-12-30): «на кожен коментар додати чекбокс … або прийняти, або вибрати певні та
+ * все одно виправити. Критичні обробляються автоматом». On a ready lesson the critical remarks are
+ * always part of the fix; the ticked small ones go with them. Only changed slides are paid for.
+ */
+export async function fixDeckRemarks(id: string, form: FormData) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  const view = gateView(deck?.gate);
+  if (!deck || deck.state !== "ready" || !view) throw new Error("Онови сторінку: урок уже змінився.");
+  const picked = new Set(form.getAll("remark").map(String));
+  const chosen = [...view.critical, ...view.minor.filter(issue => picked.has(remarkKey(issue)))];
+  if (!chosen.length && !view.low.length) return;
+  await startRepair(familyId, id, deck, chosen);
+  await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-265: the small remarks are fine as they are. */
+export async function acceptDeckRemarks(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  if (!deck?.gate || deck.state !== "ready") return;
+  await updateDeck(familyId, id, deck, { gate: { ...deck.gate, accepted: new Date().toISOString() } });
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-265: the parent says the reviewer is wrong: the lesson goes on as it is. */
+export async function waiveDeckRemarks(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  if (!deck?.gate || deck.state === "processing") return;
+  await updateDeck(familyId, id, deck, { gate: { ...deck.gate, status: "waived" }, ...(deck.state === "error" ? { state: "processing", error: "", retry: null } : {}) });
+  if (deck.state === "error") await schedule(familyId, id);
+  revalidatePath(`/parent/studio/presentations/${id}`);
+}
+
+/** D-265: check a ready lesson once more (no change to it, about $0.2). */
+export async function auditDeck(id: string) {
+  const { familyId } = await requireParentAccess();
+  const deck = await getDeck(familyId, z.uuid().parse(id));
+  if (!deck || deck.state !== "ready") return;
+  if (deck.gate) await updateDeck(familyId, id, deck, { gate: { ...deck.gate, status: "audit", hash: undefined, accepted: undefined } });
+  await enqueueJob(familyId, AUDIT_TYPE, { deckId: id }, { dedupeKey: `${AUDIT_TYPE}:${id}`, maxAttempts: 3 });
+  kickJobs();
   revalidatePath(`/parent/studio/presentations/${id}`);
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { gateVerdict } from "@/lib/release-gate";
 import { isAdultDeck } from "@/lib/narrated-deck";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, getDeck, updateDeck, type DeckCard } from "@/server/decks/store";
@@ -26,9 +27,6 @@ export interface ChannelUpkeep { at: string; report?: TidyReport; error?: string
  * for publishing can be published"); the audit itself now runs on every keeper run. */
 export const LESSON_AUDIT_VERSION = 1;
 
-/** Lessons whose video was made in this window were reviewed by the parent himself (Kyiv day 2026-12-04). */
-export const PARENT_APPROVED = { from: "2026-12-03T22:00:00Z", to: "2026-12-05T12:00:00Z" };
-
 /** Tidying stops starting new rewrites after this long, so uploads and the job queue get their turn. */
 const TIDY_BUDGET_MS = 120_000;
 
@@ -55,10 +53,10 @@ export async function auditLessonsForYouTube(familyId: string, access: string) {
     if (!deck || deck.state !== "ready" || !at || !deck.slides.length || isAdultDeck(deck)) continue;
     const y = deck.youtube;
     if (y?.state === "pending" || y?.videoAt === at) continue;
-    // Alex 2026-12-05 watched the lessons he made on 2026-12-04 himself ("вони нормальної
-    // якості"): the ones the check held back go up as his "upload anyway".
-    if (y?.state === "held" && !y.override && (deck.published || (at >= PARENT_APPROVED.from && at < PARENT_APPROVED.to))) {
-      await updateDeck(familyId, row.id, deck, youtubePending(deck, true));
+    // D-265: a held lesson goes up only once the reviewer's gate is clean (a later check found the old
+    // remarks wrong, or they were fixed); it is never pushed past critical remarks any more.
+    if (y?.state === "held" && gateVerdict(deck.gate, deck.slides) === "publish") {
+      await updateDeck(familyId, row.id, deck, youtubePending(deck));
       await scheduleDeck(familyId, row.id);
       result.approved++;
       continue;

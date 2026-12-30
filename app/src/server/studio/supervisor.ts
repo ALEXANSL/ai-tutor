@@ -1,4 +1,5 @@
 import "server-only";
+import { isHeldDeck } from "@/lib/release-gate";
 import { backfillShorts } from "@/server/youtube/short-backfill";
 import { recheckOldVideoPauses } from "@/server/decks/pause-recheck";
 import { createServiceClient } from "@/server/supabase/clients";
@@ -46,6 +47,8 @@ export function lessonDecision(lesson: SupervisedLesson, now: number): Superviso
 export function deckDecision(deck: { error?: string | null; updatedAt: string; recovery?: { count: number; at: string }; parentStopped?: boolean }, now: number): SupervisorAction {
   // D-217: the parent stopped it on purpose (e.g. to add screenshots); only their «Продовжити» continues it.
   if (deck.parentStopped || /^Підготовку зупинено/u.test(deck.error ?? "")) return { act: "skip" };
+  // D-265: the agents already used every attempt on the reviewer's remarks; more of the same only costs money.
+  if (isHeldDeck(deck.error)) return { act: "skip" };
   const money = /кошт|баланс|поповн|quota|ліміт/iu.test(deck.error ?? "");
   const count = deck.recovery?.count ?? 0;
   const last = Date.parse(deck.recovery?.at ?? deck.updatedAt);
