@@ -242,3 +242,11 @@ it("shows the author of a photo without Commons service notes", () => {
   expect(cleanCredit("No machine-readable author provided. Matijap assumed (based on copyright claims).")).toBe("Matijap");
   expect(cleanCredit("Magrippa at English Wikipedia")).toBe("Magrippa at English Wikipedia");
 });
+
+it("D-265: the source of a photo is one readable line, keeps the licence and says a doubled name once", async () => {
+  const jpeg = await sharp({ create: { width: 160, height: 90, channels: 3, background: "#5588AA" } }).jpeg().toBuffer();
+  const credit = "The Death of Alexander the Great after a very long painting title that never ends and goes on and on and on for ever · Unknown authorUnknown author · CC BY-SA 4.0";
+  const s: LessonSlidePlan["slides"][number] = { heading: "Вавилон", takeaway: "Коротка думка слайда.", caption: "", photoQuery: "", narration: "Голос.", visual: { kind: "photo", path: "a.jpg", credit, sourceUrl: "https://example.org/a" } };
+  const parts = unzipSync(await buildLessonPptx("Історія", { slides: [s, s, s] }, [jpeg, jpeg, jpeg]));
+  for (const n of [1, 2, 3]) expect(strFromU8(parts[`ppt/slides/slide${n}.xml`]!)).toMatch(/sz="1000"[^]*?<a:t>Фото · The Death[^<]*… · Unknown author · CC BY-SA 4\.0</);
+});
