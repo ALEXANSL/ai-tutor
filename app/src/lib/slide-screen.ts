@@ -23,6 +23,8 @@ export function slideOnScreen(slide: LessonSlide) {
     ...(slide.diagram?.items.length ? { diagram: { layout: slide.diagram.layout, items: slide.diagram.items } } : {}),
     ...(example ? { example } : {}),
     ...(labels?.length || (slide.visualType === "map" && slide.places?.length) ? { mapPlaces: labels?.length ? labels : slide.places!.map(place => place.name) } : {}),
+    ...(slide.visualType === "map" && slide.map?.route ? { mapRoute: "стрілки від місця до місця за порядком номерів" } : {}),
+    ...(slide.visualType === "map" && slide.map?.areas.length && !visual?.path ? { mapAreas: slide.map.areas } : labels && slide.map?.areas.length ? { mapAreas: slide.map.areas.map(({ name, countries, outline }) => ({ name, countries, outline })).filter(area => labels.includes(area.name.trim().slice(0, 40))) } : {}),
     picture: slidePicture(slide),
     ...(slide.cover || slide.outro ? { madeByApp: true } : {}),
     ...(slide.reading ? { reading: true } : {}),

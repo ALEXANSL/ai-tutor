@@ -162,7 +162,7 @@ it("chooses map, photo or scene once for a plan saved before ADR-051, keeping th
   const old = { heading: "Де шукати Грецію", takeaway: "Балканський півострів і Крит", caption: "Схема", photoQuery: "", imagePrompt: "Greek landscape", narration: "Подивімося на карту.", drawing: [{ shape: "triangle" as const, x: 1, y: 1, width: 5, height: 5, color: "clay" as const }] };
   deck.generated = { href: "/l", wishes: "", plan: { slides: [old] } };
   const places = [{ name: "Афіни", lat: 37.98, lon: 23.73 }, { name: "Крит", lat: 35.24, lon: 24.9 }];
-  f.author.mockResolvedValueOnce({ result: { visuals: [{ visualType: "map", places, photoQuery: "", imagePrompt: "", diagram: { layout: "cards", items: [] }, caption: "Знайди Афіни і Крит." }] } });
+  f.author.mockResolvedValueOnce({ result: { visuals: [{ visualType: "map", places, map: { route: false, areas: [] }, sketch: { svg: "", labels: [] }, photoQuery: "", imagePrompt: "", diagram: { layout: "cards", items: [] }, caption: "Знайди Афіни і Крит." }] } });
   f.visual.mockResolvedValueOnce({ kind: "map", path: "m.jpg", labels: [] });
   await run();
   expect(f.author.mock.calls[0]![0].prompt).toContain("Балканський півострів і Крит");

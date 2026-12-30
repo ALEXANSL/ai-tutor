@@ -15,7 +15,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
-import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
+import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
@@ -225,5 +225,27 @@ describe("ready lessons (D-265)", () => {
     expect(await drainAudits(Date.now() + 100_000)).toBe(0);
     expect(await drainAudits(Date.now() + 285_000)).toBe(12);
     expect(new Set(f.run.mock.calls.map(c => c[0].target.dedupeKey)).size).toBe(6);
+  });
+});
+
+describe("exact visuals (D-265)", () => {
+  it("does not let the image model draw charts, tables and maps", () => {
+    expect(asksForChart("A colourful bar chart with twelve columns")).toBe(true);
+    expect(asksForChart("Map of the ancient world on parchment")).toBe(true);
+    expect(asksForChart("A rain gauge on green grass, no charts, no numbers")).toBe(false);
+    const plan = { slides: [cover, slide("Слово.", { imagePrompt: "a bar graph of rain" }), slide("Слово.", { imagePrompt: "a bar graph of rain", visual: { kind: "ai", path: "p" } }), outro] };
+    expect(codeIssues(plan, {})).toMatchObject([{ slide: 2, where: "picture", severity: "critical" }]);
+  });
+  it("looks for the real photo again while an AI picture stands in for it, and keeps a found one", () => {
+    const photo = { visualType: "photo" as const, photoQuery: "Ishtar Gate", imagePrompt: "gate" };
+    const plan = (kind: "ai" | "photo") => ({ slides: [cover, slide("Старе.", { ...photo, visual: { kind, path: "p" } }), outro] });
+    const next = edited("Нове.", photo);
+    expect(applyEdits(plan("ai"), [{ number: 2, slide: next }], {}, "Замки").slides[1]!.visual).toBeUndefined();
+    expect(applyEdits(plan("photo"), [{ number: 2, slide: next }], {}, "Замки").slides[1]!.visual).toMatchObject({ kind: "photo" });
+  });
+  it("keeps an exact drawing with labels in a lesson of any subject", () => {
+    const sketch = { svg: '<circle cx="400" cy="300" r="200"/>', labels: [{ text: "Ядро", x: 400, y: 300 }] };
+    const after = applyEdits({ slides: [cover, slide("Старе."), outro] }, [{ number: 2, slide: edited("Нове.", { sketch }) }], {}, "Замки").slides[1]!;
+    expect(after).toMatchObject({ sketch, visualType: "none", imagePrompt: "" });
   });
 });

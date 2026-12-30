@@ -29,9 +29,18 @@ async function wikimedia(url: string | URL, init: RequestInit & { timeout: numbe
   await new Promise(resolve => setTimeout(resolve, Math.min(8, Math.max(1, Number(first.headers.get("retry-after")) || 2)) * 1000));
   return get();
 }
-export async function commonsPictures(query: string, pageId?: number): Promise<CommonsPicture[]> {
+/** The main picture of the object's article in the English Wikipedia, if it is a free file on Commons. */
+export async function articlePicture(query: string): Promise<CommonsPicture | undefined> {
+  const url = new URL("https://en.wikipedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", format: "json", prop: "pageimages", piprop: "name", pilicense: "free", redirects: "1", titles: query }).toString();
+  const response = await wikimedia(url, { timeout: 8000, cache: "no-store" });
+  if (!response.ok) return undefined;
+  const page = Object.values((await response.json()).query?.pages ?? {})[0] as { pageimage?: string } | undefined;
+  return page?.pageimage ? (await commonsPictures(query, undefined, page.pageimage))[0] : undefined;
+}
+export async function commonsPictures(query: string, pageId?: number, file?: string): Promise<CommonsPicture[]> {
   const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8" }) }).toString();
+  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(file ? { titles: `File:${file}` } : pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8" }) }).toString();
   const response = await wikimedia(url, { timeout: 12000, cache: "no-store" });
   if (!response.ok) throw new Error("Пошук зображень тимчасово недоступний. Можна завантажити власне фото.");
   const data = await response.json();

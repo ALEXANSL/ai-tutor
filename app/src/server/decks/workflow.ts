@@ -121,7 +121,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       if (!generated.layoutOnly && plan.slides.some(slide => slide.visualType === undefined)) {
         const answer = await callHomeworkModel({
           schema: slideVisualsSchema,
-          system: "Для кожного наданого слайда шкільної презентації заповни visuals[i] у тому самому порядку: visualType, places, photoQuery, imagePrompt, caption. " + IMAGE_RULES,
+          system: "Для кожного наданого слайда шкільної презентації заповни visuals[i] у тому самому порядку: visualType, places, map, photoQuery, imagePrompt, caption; sketch.svg — порожній. " + IMAGE_RULES,
           prompt: JSON.stringify({ title: deck.title, slides: plan.slides.map(({ heading, takeaway, narration }) => ({ heading, takeaway, narration })) }),
         }, { familyId: family, ref: { table: "jobs", id } });
         const { visuals } = slideVisualsSchema.parse(answer.result);
@@ -130,7 +130,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
           const v = visuals[i]!;
           const diagram = v.visualType === "diagram" ? cleanDiagram(v.diagram) : undefined;
           const visualType = v.visualType === "diagram" && !diagram?.items.length ? "illustration" as const : v.visualType;
-          return { ...slide, visualType, places: visualType === "map" ? v.places : [], photoQuery: v.photoQuery, imagePrompt: v.imagePrompt.trim(), ...(diagram?.items.length ? { diagram } : {}), caption: v.caption.trim() || slide.caption, visual: undefined };
+          return { ...slide, visualType, places: visualType === "map" ? v.places : [], map: visualType === "map" ? v.map : undefined, photoQuery: v.photoQuery, imagePrompt: v.imagePrompt.trim(), ...(diagram?.items.length ? { diagram } : {}), caption: v.caption.trim() || slide.caption, visual: undefined };
         });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };

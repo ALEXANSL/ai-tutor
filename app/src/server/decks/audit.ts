@@ -71,7 +71,9 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   await saveDeckBackup(family, id, deck);
   const cleaned = cleanReadingSlides(spoken.slides);
   // A picture whose content is unknown is looked at again; the rest keep what is known about them.
-  const slides = cleaned.map(slide => hasCheckedPicture(slide) && !slide.seen ? { ...slide, looked: undefined } : slide);
+  // D-265: photos could not be downloaded for a while, and AI pictures stood in for real objects: they are looked for again.
+  const slides = cleaned.map(slide => slide.visualType === "photo" && slide.visual?.kind === "ai" && slide.photoQuery?.trim() ? { ...slide, visual: undefined, looked: undefined, seen: undefined, doubt: undefined, pictureOk: undefined }
+    : hasCheckedPicture(slide) && !slide.seen ? { ...slide, looked: undefined } : slide);
   const plan = { slides };
   // Slide numbers move when a repeated passage disappears: then the reviewer reads the lesson first.
   const same = cleaned.length === spoken.slides.length && audited(deck);

@@ -1,4 +1,5 @@
 import "server-only";
+import sharp from "sharp";
 import { z } from "zod";
 import { LIGHT_MODEL, upgradeRoute } from "@/server/ai/model-upgrades";
 import { callVisionStructured, defaultRouterDeps } from "@/server/ai/router";
@@ -40,6 +41,28 @@ async function lookRoute(familyId: string): Promise<ModelRoute> {
   const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", DECK_LOOK_ROLE).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("deck_look_route_read");
   return upgradeRoute({ ...data, params: data.params ?? {} });
+}
+
+export const photoChoiceSchema = z.object({ photos: z.array(z.object({ n: z.number(), shows: z.string(), fits: z.boolean() })), best: z.number() });
+/**
+ * D-265: which of the found photos shows the very object the slide is about. The index of the best one,
+ * -1 when none fits; a failed look keeps the first one (the pictures are judged again before the voice).
+ */
+export async function choosePhoto(familyId: string, deckId: string, slide: LessonSlide, pictures: { title: string; bytes: Buffer }[]): Promise<number> {
+  try {
+    const route = await lookRoute(familyId);
+    const documents = await Promise.all(pictures.map(async p => ({ mediaType: "image/jpeg" as const, data: (await sharp(p.bytes).resize({ width: 640, height: 640, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()).toString("base64") })));
+    const answer = await callVisionStructured(DECK_LOOK_ROLE, {
+      system: deckPromptSection("photo_choice"),
+      prompt: JSON.stringify({ object: slide.photoQuery, wanted: slide.imagePrompt ?? "", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration, photos: pictures.map((p, i) => ({ n: i + 1, file: p.title })) }),
+      schema: photoChoiceSchema, documents,
+    }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
+    const { best } = photoChoiceSchema.parse(answer.result);
+    return pictures[Math.round(best) - 1] ? Math.round(best) - 1 : -1;
+  } catch (error) {
+    console.error(`deck photo choice skipped: ${(error as Error).message}`);
+    return 0;
+  }
 }
 
 /** Returns the slide with what its picture really shows, marked as looked. Its words are never changed here. */

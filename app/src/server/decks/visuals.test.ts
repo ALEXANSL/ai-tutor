@@ -1,12 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const f = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn(), generate: vi.fn(), budget: vi.fn(), record: vi.fn(), photo: vi.fn(), normalise: vi.fn(), map: vi.fn() }));
+const f = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn(), generate: vi.fn(), budget: vi.fn(), record: vi.fn(), photo: vi.fn(), normalise: vi.fn(), map: vi.fn(), choose: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ storage: { from: () => ({ list: f.list, upload: f.upload }) } }) }));
 vi.mock("@/server/ai/store", () => ({ getBudgetState: f.budget, recordCall: f.record }));
 vi.mock("@/server/studio/illustrations", () => ({ normaliseIllustration: f.normalise }));
 vi.mock("./design", () => ({ slidePicture: f.photo }));
-vi.mock("./maps", () => ({ renderPlaceMap: f.map, validPlaces: (p: unknown[] | undefined) => p ?? [] }));
+vi.mock("./look", () => ({ choosePhoto: f.choose }));
+vi.mock("./maps", () => ({ renderPlaceMap: f.map, hasMap: (p?: unknown[]) => !!p?.length }));
 vi.mock("@/server/studio/image-provider", async () => {
   class ImageProviderError extends Error { constructor(message: string, readonly uncertain: boolean, readonly costUsd = 0, readonly status?: number) { super(message); } }
   return { ImageProviderError, IMAGE_MODELS: { gemini: "g-img", openai: "o-img" }, IMAGE_RESERVE_USD: 0.15, generateLessonImage: f.generate,

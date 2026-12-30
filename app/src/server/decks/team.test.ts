@@ -28,7 +28,7 @@ const route = (role: string) => {
 const noExample = { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" };
 const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", example: noExample, narration: "Уяви гору до неба…" };
 const noDiagram = { layout: "cards", items: [] };
-const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
+const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], map: { route: false, areas: [] }, sketch: { svg: "", labels: [] }, photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
 const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
@@ -104,7 +104,7 @@ describe("lesson team (ADR-052)", () => {
     expect(deck.generated?.plan?.slides).toEqual([
       // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
       expect.objectContaining({ cover: true, heading: deck.title, visual: { kind: "none" }, promise: ["хто жив на Олімпі"], narration: expect.stringContaining("ти дізнаєшся: хто жив на Олімпі") }),
-      { ...written, ...visual, imagePrompt: "" },
+      { ...written, ...visual, imagePrompt: "", map: undefined, sketch: undefined },
       expect.objectContaining({ outro: true, heading: "Що далі?" }),
     ]);
     // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).

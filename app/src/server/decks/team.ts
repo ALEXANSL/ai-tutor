@@ -9,7 +9,7 @@ import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/serv
 import { AiNotConfiguredError, ProviderError, type ModelRoute, type PromptContent } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
-import { EXACT_LAYOUTS, NO_EXAMPLE, diagramNumber, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
+import { EXACT_LAYOUTS, NO_EXAMPLE, NO_MAP, NO_SKETCH, diagramNumber, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { cleanBoard, solutionFixes } from "./math/solution-check";
@@ -266,7 +266,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides, ...(ownMedia.length ? { ownMedia } : {}) }, slideVisualsSchema);
       const { visuals } = answer.result;
       if (visuals.length !== slides.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
-      const draft = slides.map((s, i) => ({ ...s, ...visuals[i]! }));
+      // The teacher's own drawing (maths) is never replaced by an empty one.
+      const draft = slides.map((s, i) => ({ ...s, ...visuals[i]!, ...((s as { sketch?: Sketch }).sketch?.svg.trim() ? { sketch: (s as { sketch?: Sketch }).sketch! } : {}) }));
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
       const round = recheck ? (team.round ?? 1) + 1 : 1;
@@ -398,8 +399,8 @@ export { cleanBoard } from "./math/solution-check";
 export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo, course?: DeckCourse): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const withDefaults = slides.map(s => {
-    const slide = { diagram: NO_DIAGRAM, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
-    return math ? { ...slide, sketch: slide.sketch ?? { svg: "", labels: [] } } : slide;
+    const slide = { diagram: NO_DIAGRAM, map: NO_MAP, sketch: NO_SKETCH, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
+    return { ...slide, map: slide.map ?? NO_MAP, sketch: slide.sketch ?? NO_SKETCH };
   });
   const parsed: { slides: (z.infer<typeof outlineSchema>["slides"][number] | z.infer<typeof mathOutlineSchema>["slides"][number] & { reading?: boolean })[] } =
     math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
@@ -423,9 +424,16 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
       const board = cleanBoard(m.board), figure = math.figures?.[m.figure], sketch = cleanSketch(m.sketch);
       if (board.length || figure || sketch) {
         return { ...s, board, sketch, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), caption: figure ? (figure.alt || s.caption).trim() : s.caption.trim(),
-          diagram: NO_DIAGRAM, places: [], photoQuery: "", imagePrompt: "",
+          diagram: NO_DIAGRAM, places: [], map: undefined, photoQuery: "", imagePrompt: "",
           ...(figure ? { figure: m.figure, visualType: "photo" as const, visual: { kind: "photo" as const, path: figure.path, credit: "Рисунок з підручника" } } : { figure: undefined, visualType: "none" as const, visual: { kind: "none" as const } }) };
       }
+    }
+    const words = { heading: universalText(s.heading), takeaway: universalText(s.takeaway), caption: universalText(s.caption) };
+    // D-265: an exact labelled drawing (layers, a cell, a cycle) is the slide's picture in any subject.
+    const sketch = s.visualType === "map" || s.visualType === "photo" ? undefined : cleanSketch(s.sketch);
+    if (sketch && !("example" in s && cleanExample(s.example as SlideExample))) {
+      return { ...s, ...words, ...("example" in s ? { example: undefined } : {}), sketch: { ...sketch, labels: sketch.labels.map(l => ({ ...l, text: universalText(l.text) })) }, diagram: NO_DIAGRAM, places: [], map: undefined, photoQuery: "", imagePrompt: "",
+        narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), visualType: "none" as const, visual: { kind: "none" as const } };
     }
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
     // A diagram without parts would be an empty slide: fall back to a picture of the scene.
@@ -435,8 +443,8 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const example = "example" in s ? cleanExample(s.example as SlideExample) : undefined;
     // D-233: the author's screenshot (photoQuery «own:…») is kept beside the request, not dropped for it.
     const ownShot = /^own:/u.test((s as { photoQuery?: string }).photoQuery ?? "");
-    if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
-    return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: EXACT_LAYOUTS.has(diagram.layout) ? "" : s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
+    if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], map: undefined, sketch: undefined, ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
+    return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: EXACT_LAYOUTS.has(diagram.layout) ? "" : s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [], map: visualType === "map" && (s.map.route || s.map.areas.length) ? s.map : undefined, sketch: undefined };
   }), outroSlide(course)] };
 }
 
