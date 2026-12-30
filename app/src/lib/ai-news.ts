@@ -116,7 +116,10 @@ export function normalizeUrl(raw: string): string | null {
     const url = new URL(raw.trim());
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     url.hash = "";
-    for (const key of [...url.searchParams.keys()]) if (/^utm_/i.test(key)) url.searchParams.delete(key);
+    // Ignore only known tracking keys; article IDs and every other query argument stay significant.
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^utm_/i.test(key) || /^(trk|gclid|fbclid|ref_src)$/i.test(key)) url.searchParams.delete(key);
+    }
     return `${url.protocol}//${url.hostname.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
   } catch { return null; }
 }

@@ -65,10 +65,13 @@ describe("AI news sources and checks (D-237)", () => {
 
   const confirmed = { verdict: "confirmed" as const, headline: "Claude запам’ятовує проєкти", publishedDate: "2026-12-09", quotes: ["Claude can now remember your projects and preferences across conversations."], facts: "Пам’ять доступна в усіх платних планах Claude.", problems: "" };
   const article = candidate({ sourceUrl: "https://www.anthropic.com/news/memory?id=42" });
-  it("accepts web evidence for the cited article, ignoring only existing URL normalization differences", () => {
+  it("accepts web evidence for the cited article, ignoring only URL normalization and known tracking keys", () => {
     expect(acceptWebVerdict(article, confirmed, week, [
-      { url: "https://anthropic.com/news/memory/?id=42&utm_source=search#details" },
+      { url: "https://anthropic.com/news/memory/?id=42&utm_source=search&trk=public_post_comment-text&gclid=fake&fbclid=fake&ref_src=fake#details" },
     ])).toMatchObject({ ok: { method: "web", sourceUrl: article.sourceUrl } });
+    const tracked = candidate({ sourceUrl: article.sourceUrl + "&trk=public_post_comment-text" });
+    expect(acceptWebVerdict(tracked, confirmed, week, [{ url: article.sourceUrl }])).toHaveProperty("ok");
+    expect(keepFoundCandidates([tracked, article], [{ url: article.sourceUrl }])).toHaveLength(1);
   });
 
   it.each([
@@ -77,6 +80,8 @@ describe("AI news sources and checks (D-237)", () => {
     "https://other.anthropic.com/news/memory?id=42",
     "https://anthropic.com/news/other?id=42",
     "https://anthropic.com/news/memory?id=43",
+    "https://anthropic.com/news/memory?id=43&trk=public_post_comment-text",
+    "https://anthropic.com/news/memory?id=42&edition=other",
     "https://anthropic.com/news/memory",
     "http://anthropic.com/news/memory?id=42",
     "https://user:password@anthropic.com/news/memory?id=42",
