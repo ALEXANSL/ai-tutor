@@ -4,7 +4,7 @@ import { studioProjectFixture, studioLessonFixture } from "./__fixtures__/projec
 const f = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), upload: vi.fn(), fetch: vi.fn() }));
 vi.mock("./store", () => ({ readStudioProject: f.read, saveStudioProject: f.save }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ client: { storage: { from: () => ({ upload: f.upload }) } } }) }));
-import { commonsImageUrl, commonsPictures, downloadCommonsPicture, normaliseIllustration, saveIllustration, editableIllustrationProject } from "./illustrations";
+import { commonsImageUrl, commonsPictures, objectPictures, downloadCommonsPicture, normaliseIllustration, saveIllustration, editableIllustrationProject } from "./illustrations";
 const target = { id: "11111111-1111-4111-8111-111111111111", revision: 0, lessonIndex: 0, blockIndex: 1 };
 const metadata = { title: "Кварц", caption: "Кристал кварцу", sourceUrl: "https://commons.wikimedia.org/wiki/File:Quartz.jpg", credit: "Фотограф", license: "CC BY 4.0" };
 beforeEach(() => { vi.clearAllMocks(); f.read.mockResolvedValue(studioProjectFixture({ state: "published", publication: { subjectId: "subject", packageId: "package", lessons: [] }, units: [{ content: studioLessonFixture, visuals: [], review: { verdict: "pass", summary: "Добре", issues: [] } }] })); f.upload.mockResolvedValue({ error: null }); vi.stubGlobal("fetch", f.fetch); });
@@ -52,5 +52,18 @@ it("asks Wikimedia one request at a time and waits after «too many requests»",
     await vi.runAllTimersAsync();
     await expect(all).resolves.toEqual([[], [], []]);
     expect(most).toBe(1); expect(calls).toBe(5);
+  } finally { vi.useRealTimers(); }
+});
+it("asks again when the search is «too busy» (an error with status 200), and finds files without the search", async () => {
+  vi.useFakeTimers();
+  try {
+    f.fetch.mockImplementation(async (url: URL) => String(url).includes("gsrsearch") ? Response.json({ error: { code: "cirrussearch-too-busy-error", info: "busy" } })
+      : Response.json({ query: { pages: { 4: { pageid: 4, title: "File:Lion of Chaeronea.jpg", imageinfo: [{ thumburl: "https://upload.wikimedia.org/wikipedia/commons/a/lion.jpg", descriptionurl: metadata.sourceUrl, extmetadata: { LicenseShortName: { value: "CC BY 4.0" } } }] } } } }));
+    const busy = expect(commonsPictures("Lion of Chaeronea")).rejects.toThrow();
+    await vi.runAllTimersAsync(); await busy;
+    expect(f.fetch).toHaveBeenCalledTimes(4);
+    const found = objectPictures("Lion of Chaeronea");
+    await vi.runAllTimersAsync();
+    expect((await found).map(p => p.title)).toEqual(["Lion of Chaeronea.jpg", "Lion of Chaeronea.jpg"]);
   } finally { vi.useRealTimers(); }
 });

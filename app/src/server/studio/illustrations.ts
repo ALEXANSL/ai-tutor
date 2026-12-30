@@ -20,6 +20,7 @@ const USER_AGENT = { "User-Agent": "AITutor/1.0 (educational illustration search
 /** Wikimedia serves only its standard widths (500, 960, 1280, 1920…): 1000 answered «400» to every download,
  * so real photos never reached the slides and an AI picture stood in for them (found 2026-12-30). */
 const THUMB_WIDTH = "1280";
+const BUSY = /"error":\s*\{\s*"code":\s*"(?:cirrussearch-[\w-]*|ratelimited|maxlag|readonly|internal_api_error[\w-]*)"/;
 /** Waits (seconds) before the next tries after «too many requests» or a server failure. */
 const WAITS = [2, 5, 10];
 /** Wikimedia refuses bursts, and three slides looked for photos at the same moment: famous objects
@@ -30,15 +31,18 @@ let refusedUntil = 0;
 function wikimedia(url: string | URL, init: RequestInit & { timeout: number }): Promise<Response> {
   const { timeout, ...rest } = init;
   const get = () => fetch(url, { ...rest, signal: AbortSignal.timeout(timeout), headers: USER_AGENT });
-  const failed = (response: Response) => response.status === 429 || response.status >= 500;
+  const refused = (response: Response) => response.status === 429 || response.status >= 500;
+  // «Search is currently too busy» comes with status 200: read as «nothing found», it left famous objects without a photo.
+  const failed = async (response: Response) => refused(response) || (/json/i.test(response.headers.get("content-type") ?? "") && BUSY.test(await response.clone().text()));
   const run = async () => {
     let response = await get();
     for (const wait of Date.now() < refusedUntil ? [] : WAITS) {
-      if (!failed(response)) return response;
+      if (!await failed(response)) return response;
       await new Promise(resolve => setTimeout(resolve, Math.min(15, Math.max(wait, Number(response.headers.get("retry-after")) || 0)) * 1000));
       response = await get();
     }
-    if (failed(response)) refusedUntil = Date.now() + 30_000;
+    if (refused(response)) refusedUntil = Date.now() + 30_000;
+    else if (await failed(response)) throw new Error("Пошук зображень зараз перевантажений.");
     return response;
   };
   const answer = line.then(run, run);
@@ -54,9 +58,20 @@ export async function articlePicture(query: string): Promise<CommonsPicture | un
   const page = Object.values((await response.json()).query?.pages ?? {})[0] as { pageimage?: string } | undefined;
   return page?.pageimage ? (await commonsPictures(query, undefined, page.pageimage))[0] : undefined;
 }
+/** Files that need no search: the Commons category of the object and the pictures of its Wikipedia article. */
+export async function objectPictures(query: string): Promise<CommonsPicture[]> {
+  const lists = await Promise.allSettled([
+    pictureList("commons", { generator: "categorymembers", gcmtitle: `Category:${query}`, gcmtype: "file", gcmlimit: "30" }),
+    pictureList("en", { generator: "images", titles: query, redirects: "1", gimlimit: "30" }),
+  ]);
+  return lists.flatMap(list => list.status === "fulfilled" ? list.value : []);
+}
 export async function commonsPictures(query: string, pageId?: number, file?: string): Promise<CommonsPicture[]> {
-  const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(file ? { titles: `File:${file}` } : pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: `filetype:bitmap ${query}`, gsrnamespace: "6", gsrlimit: "20" }) }).toString();
+  return pictureList("commons", file ? { titles: `File:${file}` } : pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: `filetype:bitmap ${query}`, gsrnamespace: "6", gsrlimit: "20" });
+}
+async function pictureList(site: "commons" | "en", which: Record<string, string>): Promise<CommonsPicture[]> {
+  const url = new URL(site === "commons" ? "https://commons.wikimedia.org/w/api.php" : "https://en.wikipedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...which }).toString();
   const response = await wikimedia(url, { timeout: 12000, cache: "no-store" });
   if (!response.ok) throw new Error("Пошук зображень тимчасово недоступний. Можна завантажити власне фото.");
   const data = await response.json();
@@ -67,7 +82,7 @@ export async function commonsPictures(query: string, pageId?: number, file?: str
     const info = page.imageinfo?.[0]; if (!info) return [];
     const license = plain(info.extmetadata?.LicenseShortName?.value);
     if (!license || !info.descriptionurl?.startsWith("https://commons.wikimedia.org/wiki/")) return [];
-    try { return [{ pageId: page.pageid, title: plain(page.title.replace(/^File:/, "")), url: commonsImageUrl(info.thumburl ?? info.url), sourceUrl: info.descriptionurl, credit: plain(info.extmetadata?.Artist?.value), license }]; } catch { return []; }
+    try { return [{ pageId: page.pageid ?? 0, title: plain(page.title.replace(/^File:/, "")), url: commonsImageUrl(info.thumburl ?? info.url), sourceUrl: info.descriptionurl, credit: plain(info.extmetadata?.Artist?.value), license }]; } catch { return []; }
   });
 }
 export async function editableIllustrationProject(familyId: string, target: IllustrationTarget): Promise<StudioProject> {

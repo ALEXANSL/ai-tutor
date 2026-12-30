@@ -10,7 +10,7 @@ import { listLines } from "@/lib/list-lines";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
 import { mascotPng, type MascotMood } from "./mascot";
-import { articlePicture, commonsPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
+import { articlePicture, commonsPictures, objectPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
 /** D-153: the bright deck style of the brand book v1 (docs/brand, 2026-12-03): Unbounded titles,
  * Nunito text from 24 pt, the subject's colour as a top band and accents, pictures over 50–100 % of
@@ -292,7 +292,7 @@ const FREE_LICENCE = /^(public domain|no restrictions|cc0(?: [\d.]+)?|cc by(?:-s
  * four fits (a plan, a copy, a detail), the next four are looked at. */
 const PHOTO_CHOICES = 4, PHOTO_GROUPS = 2;
 /** No new file is opened after this time: three slides share one background step of 300 s, and an AI picture may still follow. */
-const PHOTO_SEARCH_MS = 60_000;
+const PHOTO_SEARCH_MS = 45_000;
 /**
  * A real photo of the named object. D-265: the first file with a similar name was often another thing
  * (a part of it, a model, a map). The picture of the object's own Wikipedia article comes first, then the
@@ -302,24 +302,35 @@ export async function slidePicture(query: string, choose?: (pictures: { title: s
   if (!query.trim()) return;
   try {
     const lead = choose ? await articlePicture(query).catch(() => undefined) : undefined;
-    const matches = await commonsPictures(query).catch(error => { if (lead) return []; throw error; });
-    const found = [...(lead ? [lead] : []), ...matches.filter(p => relevantCommonsFile(query, p.title))].filter(p => FREE_LICENCE.test(p.license));
-    const images = found.filter((p, i) => found.findIndex(other => other.pageId === p.pageId) === i);
-    type Ready = { image: (typeof images)[number]; bytes: Buffer };
-    const until = Date.now() + PHOTO_SEARCH_MS;
-    let chosen: Ready | undefined, opened = 0;
-    const rest = [...images];
-    for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen && Date.now() < until; group++) {
-      const ready: Ready[] = [];
-      // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
-      while (rest.length && ready.length < (choose ? PHOTO_CHOICES : 1) && Date.now() < until) {
-        const image = rest.shift()!;
-        try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
+    type Found = Awaited<ReturnType<typeof commonsPictures>>[number];
+    const seen = new Set<string>();
+    let chosen: { image: Found; bytes: Buffer } | undefined, opened = 0;
+    const look = async (files: Found[]) => {
+      // Counted from here: a slow list of files must not leave a found photo unopened.
+      const until = Date.now() + PHOTO_SEARCH_MS;
+      const rest = files.filter(p => FREE_LICENCE.test(p.license) && !seen.has(p.title));
+      for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen && Date.now() < until; group++) {
+        const ready: { image: Found; bytes: Buffer }[] = [];
+        // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
+        while (rest.length && ready.length < (choose ? PHOTO_CHOICES : 1) && Date.now() < until) {
+          const image = rest.shift()!;
+          if (seen.has(image.title)) continue;
+          seen.add(image.title);
+          try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
+        }
+        opened += ready.length;
+        if (ready.length) chosen = ready[choose ? await choose(ready.map(r => ({ title: r.image.title, bytes: r.bytes }))) : 0];
       }
-      opened += ready.length;
-      if (ready.length) chosen = ready[choose ? await choose(ready.map(r => ({ title: r.image.title, bytes: r.bytes }))) : 0];
+    };
+    // The object's own article and category first: they need no search, which is often «too busy».
+    if (choose) await look([...(lead ? [lead] : []), ...(await objectPictures(query)).filter(p => relevantCommonsFile(query, p.title))]);
+    let searched = -1;
+    if (!chosen) {
+      const matches = await commonsPictures(query).catch(error => { console.warn(`deck photo search: ${(error as Error).message}`); return []; });
+      searched = matches.length;
+      await look(matches.filter(p => relevantCommonsFile(query, p.title)));
     }
-    if (!chosen) { console.warn(`deck photo not found: ${query.slice(0, 80)} (files ${matches.length}, suitable ${images.length}, opened ${opened})`); return; }
+    if (!chosen) { console.warn(`deck photo not found: ${query.slice(0, 80)} (article ${lead ? "yes" : "no"}, search ${searched}, opened ${opened})`); return; }
     const { image, bytes } = chosen;
     return { bytes, credit: [cleanCredit(image.title.replace(/\.(?:jpe?g|png|webp|tiff?|gif)$/iu, "")), cleanCredit(image.credit), image.license, image.sourceUrl].filter(Boolean).join(" · ") };
   } catch (error) { console.warn(`deck photo search failed: ${query.slice(0, 80)}: ${(error as Error).message}`); return; } // The slide then keeps a text-only layout.
