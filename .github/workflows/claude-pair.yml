@@ -1,48 +1,62 @@
-# Pair work Claude ↔ Codex on GitHub. Tells the Claude thread that Codex/ChatGPT wrote something new (Alex, 2026-12-27).
-# Codex posts from the owner's account, and such comments may not wake Claude, so the link is repeated as a bot in the
-# standing pull request of the branch claude/jarvis-queue. Only the link is repeated, never the text.
+# Pair work Claude ↔ Codex on GitHub: one message a day with everything Codex asks Claude to look at (Alex, 2026-12-30:
+# fewer pull requests and tokens; before that every Codex comment woke Claude, about once an hour).
+# Codex posts from the owner's account, and such comments may not wake Claude, so the links are repeated as a bot in the
+# standing pull request of the branch claude/jarvis-queue. Only links are repeated, never the text. No requests, no message.
+# A broken production site does not wait: a comment that starts with "@claude ТЕРМІНОВО" is passed on at once.
 # No secrets, no AI and no cost here. Rules: docs/pair-work.md.
 name: Claude pair work
 on:
-  issues:
-    types: [opened]
-  pull_request:
-    types: [opened, ready_for_review]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
   issue_comment:
     types: [created]
-  pull_request_review_comment:
-    types: [created]
-  pull_request_review:
-    types: [submitted]
+concurrency:
+  group: claude-pair-${{ github.event.comment.id || 'digest' }}
 jobs:
   relay:
-    # Claude's own texts carry the "[Claude Code]" footer; "@codex …" is a request to Codex; Jarvis has its own workflow.
     if: >-
-      !startsWith(github.event.issue.title || github.event.pull_request.title, '[jarvis queue]') &&
-      !contains(github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body, '[Claude Code]') &&
-      !contains(github.event.comment.body, 'Автоматичний запис Джарвіса') &&
-      !startsWith(github.event.comment.body, '@codex') &&
-      (github.event_name != 'pull_request' ||
-        (startsWith(github.event.pull_request.head.ref, 'codex/') && github.event.pull_request.head.repo.full_name == github.repository)) &&
-      (github.event.sender.login == 'ALEXANSL' ||
-        (github.event.sender.login == 'chatgpt-codex-connector[bot]' &&
-          (github.event_name == 'pull_request' || contains(github.event.comment.body || github.event.review.body, '@claude'))))
-    # Several remarks of one review become one message; a skipped event cancels nothing.
-    concurrency:
-      group: claude-pair-${{ github.event.issue.number || github.event.pull_request.number }}
-      cancel-in-progress: true
+      github.event_name != 'issue_comment' ||
+      (startsWith(github.event.comment.body, '@claude ТЕРМІНОВО') &&
+        !contains(github.event.comment.body, '[Claude Code]') &&
+        (github.event.sender.login == 'ALEXANSL' || github.event.sender.login == 'chatgpt-codex-connector[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
+      actions: read
+      issues: read
       pull-requests: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          LINK: ${{ github.event.comment.html_url || github.event.review.html_url || github.event.issue.html_url || github.event.pull_request.html_url }}
+          URGENT: ${{ github.event.comment.html_url }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
         run: |
-          sleep 30
+          set -euo pipefail
           queue=$(gh api "repos/$REPO/pulls?head=$OWNER:claude/jarvis-queue&state=open" --jq '.[0].number // empty')
           [ -n "$queue" ] || { echo "::error::No open queue pull request"; exit 1; }
-          gh api "repos/$REPO/issues/$queue/comments" -f body="Нове повідомлення від Codex або власника: $LINK" --silent
+          if [ -n "$URGENT" ]; then
+            gh api "repos/$REPO/issues/$queue/comments" -f body="Термінове повідомлення від Codex або власника: $URGENT" --silent
+            exit 0
+          fi
+          # Everything since the previous digest, so a late or failed run loses nothing.
+          since=$(gh api "repos/$REPO/actions/workflows/claude-pair.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          [ -n "$since" ] || since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          # The newest request of each open issue or pull request that Claude has not answered yet.
+          gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" | jq -s --arg since "$since" '
+            [add // [] | .[]
+              | select(.created_at >= $since)
+              | select(.user.login == "ALEXANSL" or .user.login == "chatgpt-codex-connector[bot]")
+              | select(.body | contains("@claude"))
+              | select(.body | contains("[Claude Code]") or contains("Автоматичний запис Джарвіса") or startswith("@codex") or startswith("@claude ТЕРМІНОВО") | not)]
+            | group_by(.issue_url) | map(max_by(.created_at))' > requests.json
+          links=""
+          while read -r number at url; do
+            [ "$(gh api "repos/$REPO/issues/$number" --jq .state)" = open ] || continue
+            answers=$(gh api "repos/$REPO/issues/$number/comments?since=$at&per_page=100" --jq "[.[] | select(.created_at > \"$at\" and (.body | contains(\"[Claude Code]\")))] | length")
+            [ "$answers" = 0 ] || continue
+            links="$links"$'\n'"- $url"
+          done < <(jq -r '.[] | "\(.issue_url | split("/") | last) \(.created_at) \(.html_url)"' requests.json)
+          [ -n "$links" ] || { echo "Nothing new"; exit 0; }
+          gh api "repos/$REPO/issues/$queue/comments" -f body="Запити до Claude за добу:$links" --silent
