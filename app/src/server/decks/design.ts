@@ -291,6 +291,8 @@ const FREE_LICENCE = /^(public domain|no restrictions|cc0(?: [\d.]+)?|cc by(?:-s
 /** Photos looked at together before one is chosen, and how many such groups: when none of the first
  * four fits (a plan, a copy, a detail), the next four are looked at. */
 const PHOTO_CHOICES = 4, PHOTO_GROUPS = 2;
+/** No new file is opened after this time: three slides share one background step of 300 s, and an AI picture may still follow. */
+const PHOTO_SEARCH_MS = 60_000;
 /**
  * A real photo of the named object. D-265: the first file with a similar name was often another thing
  * (a part of it, a model, a map). The picture of the object's own Wikipedia article comes first, then the
@@ -304,12 +306,13 @@ export async function slidePicture(query: string, choose?: (pictures: { title: s
     const found = [...(lead ? [lead] : []), ...matches.filter(p => relevantCommonsFile(query, p.title))].filter(p => FREE_LICENCE.test(p.license));
     const images = found.filter((p, i) => found.findIndex(other => other.pageId === p.pageId) === i);
     type Ready = { image: (typeof images)[number]; bytes: Buffer };
+    const until = Date.now() + PHOTO_SEARCH_MS;
     let chosen: Ready | undefined, opened = 0;
     const rest = [...images];
-    for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen; group++) {
+    for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen && Date.now() < until; group++) {
       const ready: Ready[] = [];
       // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
-      while (rest.length && ready.length < (choose ? PHOTO_CHOICES : 1)) {
+      while (rest.length && ready.length < (choose ? PHOTO_CHOICES : 1) && Date.now() < until) {
         const image = rest.shift()!;
         try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
       }
