@@ -43,20 +43,26 @@ jobs:
           # Everything since the previous digest, so a late or failed run loses nothing.
           since=$(gh api "repos/$REPO/actions/workflows/claude-pair.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
           [ -n "$since" ] || since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          # The newest request of each open issue or pull request that Claude has not answered yet.
-          gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" | jq -s --arg since "$since" '
-            [add // [] | .[]
-              | select(.created_at >= $since)
-              | select(.user.login == "ALEXANSL" or .user.login == "chatgpt-codex-connector[bot]")
-              | select(.body | contains("@claude"))
-              | select(.body | contains("[Claude Code]") or contains("Автоматичний запис Джарвіса") or startswith("@codex") or startswith("@claude ТЕРМІНОВО") | not)]
-            | group_by(.issue_url) | map(max_by(.created_at))' > requests.json
-          links=""
-          while read -r number at url; do
-            [ "$(gh api "repos/$REPO/issues/$number" --jq .state)" = open ] || continue
-            answers=$(gh api "repos/$REPO/issues/$number/comments?since=$at&per_page=100" --jq "[.[] | select(.created_at > \"$at\" and (.body | contains(\"[Claude Code]\")))] | length")
-            [ "$answers" = 0 ] || continue
-            links="$links"$'\n'"- $url"
-          done < <(jq -r '.[] | "\(.issue_url | split("/") | last) \(.created_at) \(.html_url)"' requests.json)
+          # Comments, line comments and reviews of the open issues and pull requests, in one shape.
+          gh api --paginate "repos/$REPO/issues?state=open&per_page=100" --jq '.[] | "\(.number) \(has("pull_request"))"' > open.txt
+          {
+            gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" --jq '.[] | {n: (.issue_url | split("/") | last), at: .created_at, by: .user.login, url: .html_url, body}'
+            gh api --paginate "repos/$REPO/pulls/comments?since=$since&per_page=100" --jq '.[] | {n: (.pull_request_url | split("/") | last), at: .created_at, by: .user.login, url: .html_url, body}'
+            while read -r number pull; do
+              [ "$pull" = true ] || continue
+              gh api --paginate "repos/$REPO/pulls/$number/reviews?per_page=100" --jq ".[] | select(.submitted_at) | {n: \"$number\", at: .submitted_at, by: .user.login, url: .html_url, body}"
+            done < open.txt
+          } > all.jsonl
+          # The newest request of each one that Claude has not answered. Only the owner's account can post an answer.
+          links=$(jq -rs --arg since "$since" --rawfile open open.txt '
+            ($open | split("\n") | map(split(" ")[0])) as $numbers
+            | map(select(.at >= $since and (.n as $n | $numbers | index($n))) | .body //= "")
+            | group_by(.n)[]
+            | (map(select(.by == "ALEXANSL" and (.body | contains("[Claude Code]"))) | .at) | max // "") as $answered
+            | map(select(.at > $answered)
+                | select(.by == "ALEXANSL" or .by == "chatgpt-codex-connector[bot]")
+                | select(.body | contains("@claude"))
+                | select(.body | contains("[Claude Code]") or contains("Автоматичний запис Джарвіса") or startswith("@codex") or startswith("@claude ТЕРМІНОВО") | not))
+            | select(length > 0) | max_by(.at) | "- \(.url)"' all.jsonl)
           [ -n "$links" ] || { echo "Nothing new"; exit 0; }
-          gh api "repos/$REPO/issues/$queue/comments" -f body="Запити до Claude за добу:$links" --silent
+          gh api "repos/$REPO/issues/$queue/comments" -f body="Запити до Claude за добу:"$'\n'"$links" --silent
