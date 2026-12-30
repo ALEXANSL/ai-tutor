@@ -3,6 +3,7 @@ import type { DeckTeamState } from "./deck-team";
 import type { MathDeckFormat } from "./math-deck";
 import type { CourseMedia } from "./course-media";
 import type { DeckShort } from "./youtube-short";
+import type { ReleaseGate } from "./release-gate";
 /** D-203: a module of a course from «Майстерня курсів»: stricter review and less filler; for adults
  * and/or in English when set; with the author's own screenshots. Absent for an ordinary lesson. */
 export interface DeckCourse { audience?: "adult"; language?: "en"; media?: CourseMedia[]; /** D-226: 1-based module number of an adult course. */ module?: number; /** D-237: a weekly AI news issue (adult channel), its issue id. */ news?: { issueId: string } }
@@ -49,6 +50,8 @@ export interface NarratedDeck {
     slideCheck?: SlideCheckState;
     /** D-246: 1 once the on-screen text was shortened after a check; the next check only records. */
     checkRound?: 1 };
+  /** D-265: the reviewer's gate between the written plan and pictures, voice and YouTube. */
+  gate?: ReleaseGate | null;
   slides: DeckSlide[];
   state: "processing" | "ready" | "error";
   published: boolean;
@@ -109,7 +112,9 @@ export interface DeckQuality {
   verdict: "publish" | "fix" | "hold";
   summary: string;
   scores: Record<string, number>;
-  issues: { slide: number; severity: "critical" | "minor"; problem: string }[];
+  issues: { slide: number; severity: "critical" | "minor"; where?: "narration" | "screen" | "picture"; problem: string }[];
+  /** D-265: this check saw the whole slide (boards, drawings, cards). Older ones did not, so some of their remarks are wrong. */
+  screen?: true;
   reasons?: string[];
   model: string;
   at: string;

@@ -123,9 +123,22 @@ export async function seed({ secrets }) {
         must(await db.storage.from("audiobooks").upload(`${family}/${id}/${key}.mp3`, sound, { contentType: "audio/mpeg" }), "sound");
       }
       must(await db.from("jobs").insert({ id, family_id: family, type: "presentation.deck", status: "done", payload: {
-        title: lesson.title, subjectId: subjects[lesson.subject], topicId: null, driveId: "", slides, state: "ready", published: true, revision: 1, error: "" } }), "lesson");
+        title: lesson.title, subjectId: subjects[lesson.subject], topicId: null, driveId: "", slides, state: "ready", published: true, revision: 1, error: "", ...reviewed(lesson, slides) } }), "lesson");
     }
   } finally { await browser.close(); }
+}
+
+/** D-265: what the reviewer said: critical remarks on the first maths lesson, small ones on the others. */
+function reviewed(lesson, slides) {
+  const critical = lesson === LESSONS.find((l) => l.subject === "math");
+  const issues = [
+    ...(critical ? [{ slide: 2, severity: "critical", where: "narration", problem: "Голос каже «одна третя», а на екрані показано одну четверту.", fix: "Узгодь дріб." }] : []),
+    { slide: 1, severity: "minor", where: "screen", problem: "Заголовок довгий, на телефоні переноситься на три рядки.", fix: "Скороти." },
+    { slide: slides.length, severity: "minor", where: "picture", problem: "Підпис до малюнка дрібний.", fix: "Збільш." },
+  ];
+  const slide = (text) => ({ heading: text, takeaway: text, caption: "", photoQuery: "", narration: `${lesson.title}. ${text}.`, visualType: "none", visual: { kind: "none" } });
+  const round = { round: 1, stage: "text", issues, summary: critical ? "Урок зрозумілий, але на другому слайді голос і екран розходяться." : "Урок точний і зрозумілий, лишилися дрібниці.", scores: { facts: critical ? 3 : 5, age: 5, safety: 5, clarity: 4, visuals: 4 }, model: "demo", at: new Date().toISOString() };
+  return { generated: { href: "", wishes: "", source: "", plan: { slides: lesson.slides.map(slide) } }, gate: { status: "audit", round: 1, rounds: [round] } };
 }
 
 /** Signs both demo users in and keeps the cookies as Playwright `storageState` files. */

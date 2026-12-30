@@ -1,3 +1,4 @@
+import { isHeldDeck } from "./release-gate";
 import { studioStateLabels, type StudioState } from "./studio";
 import type { DeckProgressView } from "./deck-progress";
 
@@ -84,6 +85,7 @@ export const deckOnYouTube = (row: Pick<DashboardDeckRow, "youtube" | "youtubeVi
 const modulesWord = (count: number) => count % 10 === 1 && count % 100 !== 11 ? "модуль" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "модулі" : "модулів";
 function deckNote(error: string | null | undefined): string {
   if (/^Підготовку зупинено/u.test(error ?? "")) return "Зупинено тобою. Відкрий і натисни «Продовжити», коли будеш готовий.";
+  if (isHeldDeck(error)) return `${error} Відкрий урок: там видно зауваження й кнопки.`;
   return MONEY.test(error ?? "") ? short(error!) : "Наглядач перезапустить презентацію автоматично (до 3 разів).";
 }
 export function studioDashboard(projects: readonly DashboardProjectRow[], decks: readonly DashboardDeckRow[], subjects: ReadonlyMap<string, string>,
@@ -123,7 +125,7 @@ export function studioDashboard(projects: readonly DashboardProjectRow[], decks:
       paused.set(course.projectId, group);
     }
     else if (row.state === "processing") working.push({ ...base, status: "Готуємо презентацію", progress });
-    else if (row.state === "error" && !parentStoppedDeck(row) && !MONEY.test(row.error ?? "") && repairing(row.updated_at, now)) working.push({ ...base, status: "Агенти самі усувають збій", note: deckNote(row.error) });
+    else if (row.state === "error" && !parentStoppedDeck(row) && !isHeldDeck(row.error) && !MONEY.test(row.error ?? "") && repairing(row.updated_at, now)) working.push({ ...base, status: "Агенти самі усувають збій", note: deckNote(row.error) });
     else if (row.state === "error") attention.push({ ...base, status: "Підготовка презентації зупинилась", note: deckNote(row.error) });
     // Alex 2026-12-19: «якщо курс уже на ютюб, то чому відео там?» — a video on the channel is done.
     else if (row.state === "ready" && deckOnYouTube(row)) { onYouTube += 1; if (yes(row.published)) published += 1; liveTitles.push(base); }

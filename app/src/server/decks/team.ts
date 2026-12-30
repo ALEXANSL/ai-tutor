@@ -26,6 +26,8 @@ import { IMAGE_RULES } from "./image-rules";
 import { subjectStyle } from "@/lib/subject-style";
 import { lessonSlideSource } from "./lesson-content";
 import { updateDeck } from "./store";
+import { newGate } from "@/lib/release-gate";
+import { readableMaterial } from "@/lib/service-text";
 import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker, readingsForDeck } from "./readings";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS, type QualitySettings } from "@/lib/quality";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
@@ -210,11 +212,13 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     }, webSearches, !deck.retry?.failures);
   };
   const save = (patch: DeckTeamState, plan?: Generated["plan"]) =>
-    updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) } });
+    updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) },
+      // D-265: the final reviewer reads the finished plan before any picture or voice is paid for.
+      ...(plan ? { gate: newGate() } : {}) });
   try {
     if (role === "analyst") {
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
-      const readings = readingsForDeck(extractReadings(material, answer.result.readings ?? []), course);
+      const readings = readingsForDeck(extractReadings(readableMaterial(material), answer.result.readings ?? []), course);
       // D-175: with research switched off the council follows at once (no extra step).
       await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(course?.audience === "adult" && !course.news ? { maxRounds: ADULT_MODULE_ROUNDS } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {

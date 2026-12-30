@@ -39,13 +39,17 @@ export function deckProgressView(deck: NarratedDeck): DeckProgressView {
     return stage(active, DECK_TEAM_STAGE[role], progress);
   }
 
+  const gate = deck.gate;
+  if (generated?.plan && !slides.length && gate?.status === "check") return stage(2, gate.round ? `Рецензент перевіряє, чи виправлено зауваження (перевірка ${gate.round + 1}).` : "Рецензент перевіряє весь урок: текст, дошку, схеми й малюнки.");
+  if (generated?.plan && !slides.length && gate?.status === "fix") return stage(2, `Редактор виправляє зауваження рецензента: лишилося слайдів ${gate.todo?.length ?? 0}.`);
   if (generated?.plan && !generated.pptxReady && !slides.length) {
     const planned = generated.plan.slides;
     const prepared = planned.filter(slide => slide.visual).length;
-    const look = planned.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo");
+    const look = planned.filter(slide => slide.visual?.kind === "ai" || slide.visual?.kind === "photo" || (!!gate && slide.visual?.kind === "diagram" && !!slide.visual.path));
     if (prepared < planned.length) return stage(3, "Готуємо оформлення й ілюстрації для слайдів.", count(prepared, planned.length, "Слайдів із підготовленим оформленням"));
     const checked = look.filter(slide => slide.looked).length;
     if (checked < look.length) return stage(3, "Звіряємо зображення з текстом диктора.", count(checked, look.length, "Зображень перевірено"));
+    if (gate?.status === "pictures") return stage(3, "Рецензент перевіряє готові картинки.");
     return stage(3, "Збираємо оформлені слайди в PowerPoint.");
   }
 

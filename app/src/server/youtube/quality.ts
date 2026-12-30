@@ -3,6 +3,7 @@ import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { deckPromptSection, seededRoute } from "@/server/decks/team";
 import { lessonSlideSource } from "@/server/decks/lesson-content";
 import { lessonQualitySchema, type LessonQuality } from "@/lib/youtube-quality";
+import { slideOnScreen } from "@/lib/slide-screen";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { briefForAuthor } from "@/lib/quality";
 import { ownerRules } from "@/server/quality/rules";
@@ -23,14 +24,7 @@ export async function checkLessonQuality(family: string, id: string, deck: Narra
   const plan = deck.generated?.plan?.slides ?? [];
   const slides = deck.slides.map((s, i) => {
     const p = plan[i];
-    return {
-      slide: i + 1,
-      narration: s.narration,
-      ...(p ? {
-        heading: p.heading, takeaway: p.takeaway, caption: p.caption, visualType: p.visualType ?? "", imagePrompt: p.imagePrompt ?? "",
-        photoQuery: p.photoQuery, picture: p.visual?.kind ?? "none", credit: p.visual?.credit ?? "", ...(p.reading ? { reading: true } : {}),
-      } : {}),
-    };
+    return { slide: i + 1, narration: s.narration, ...(p ? slideOnScreen(p) : { screen: "unknown" }) };
   });
   const generated = deck.generated;
   const research = generated?.team?.research;

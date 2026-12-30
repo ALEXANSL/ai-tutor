@@ -1,5 +1,6 @@
 import "server-only";
 import { registerDeckJobs } from "../decks/workflow";
+import { registerAuditJobs } from "../decks/audit";
 import { after } from "next/server";
 import { registerAll } from "@/modules";
 import { registerManualBatchJobs } from "../ingest/manual-batch-pipeline";
@@ -18,6 +19,7 @@ import { registerScenarioJobs } from "../scenarios/service";
 export function ensureJobHandlers(): void {
   registerAll();
   registerDeckJobs();
+  registerAuditJobs(); // D-265: the check of a ready lesson, nothing on it changes.
   registerIngestJobs();
   registerManualBatchJobs(); // ADR-031 §3: `ingest.manual_batch_preview`/`ingest.manual_batch_commit`.
   registerNotifyJobs();

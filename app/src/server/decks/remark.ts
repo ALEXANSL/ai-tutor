@@ -14,7 +14,7 @@ export function remarkedDeckPatch(generated: NonNullable<NarratedDeck["generated
   const notes = [generated.revisionNotes, remark].filter(Boolean).join("\n\n");
   const outline = deckOutline(generated.plan) ?? generated.previousOutline;
   return {
-    error: "", retry: null, slides: [], video: null, voice: undefined,
+    error: "", retry: null, gate: null, slides: [], video: null, voice: undefined,
     generated: {
       href: generated.href, wishes: generated.wishes, source: generated.source, standaloneCourse: generated.standaloneCourse,
       ...(generated.course ? { course: generated.course } : {}), ...(generated.math ? { math: generated.math } : {}),

@@ -1,4 +1,5 @@
 import "server-only";
+import { resumeGate } from "@/lib/release-gate";
 import { forFamily } from "@/server/db/family-scope";
 import { createServiceClient } from "@/server/supabase/clients";
 import { DECK_TYPE, WORK_TYPE, getDeck, pdfPath, pptxPath, updateDeck } from "@/server/decks/store";
@@ -26,7 +27,7 @@ export async function restartAttentionItem(familyId: string, kind: AttentionKind
     const deck = await getDeck(familyId, id);
     if (!deck) return fail("Презентацію вже видалено. Онови сторінку.");
     if (deck.state !== "error") return ok("Презентація вже готується або готова.");
-    await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null });
+    await updateDeck(familyId, id, deck, { state: "processing", error: "", retry: null, ...(deck.gate?.status === "held" ? { gate: resumeGate(deck.gate) } : {}) });
     await scheduleDeck(familyId, id);
     return ok("Підготовку презентації запущено знову.");
   }
