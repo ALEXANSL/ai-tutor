@@ -1,4 +1,5 @@
 import { responsesBody } from "@/lib/mia-stream";
+import { stripOpenAiTracking } from "@/lib/public-web";
 import "server-only";
 import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { z } from "zod";
@@ -129,6 +130,7 @@ export interface OpenAiStructuredResult<T> {
   usage: Usage;
   /** D-175: pages the web search returned or the answer cited (only when `params.web_search`). */
   sources?: WebSource[];
+  openedPages?: string[];
 }
 
 /**
@@ -362,6 +364,10 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
       ...(body.service_tier === "flex" ? { halfPrice: true } : {}),
     },
     ...(req.params.web_search ? { sources: openAiWebSources(body) } : {}),
+    ...(req.params.web_search && body.output?.some(item => item.action?.type === "open_page") ? {
+      openedPages: body.output.flatMap(item => item.type === "web_search_call" && item.status === "completed" &&
+        item.action?.type === "open_page" && item.action.url ? [item.action.url] : []),
+    } : {}),
   };
 }
 
@@ -370,7 +376,7 @@ export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
   const found = new Map<string, WebSource>();
   const add = (url?: string, title?: string) => {
     if (!url || !/^https?:\/\//i.test(url)) return;
-    const clean = url.replace(/[?&]utm_source=openai$/, "");
+    const clean = stripOpenAiTracking(url);
     const known = found.get(clean);
     if (!known || (!known.title && title)) found.set(clean, { url: clean, title: (title ?? "").trim().slice(0, 200) });
   };
@@ -429,3 +435,4 @@ export async function openaiTranscribe(req: { model: string; audio: File; params
   // Never put provider output or audio into logs. The router records the real billed duration.
   return { data: parsed.text.trim(), usage: { inputTokens: Math.ceil(parsed.usage.seconds), outputTokens: 0 } };
 }
+

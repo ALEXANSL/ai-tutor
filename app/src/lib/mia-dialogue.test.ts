@@ -121,3 +121,10 @@ it("tells where a section is, what it is for, and opens it, instead of reading i
   ask("Статистика дитячого каналу за тиждень"); ask("Де знайти аналітику каналів?");
   expect(ask("які відео найкращі").read).toEqual({ scope: "kids", span: "7", focus: "top" });
 });
+
+it("distinguishes the adult course screen, channel summary, upload queue and publication records", () => {
+  expect(chat()("Де знайти дорослі курси?").command).toMatchObject({ href: "/parent/course-studio" });
+  expect(chat()("Статистика каналу дорослих курсів").read?.focus).toBe("summary");
+  expect(chat()("Які завантаження на каналі дорослих курсів").read?.focus).toBe("uploads");
+  expect(chat()("Який курс уже опубліковано на YouTube?").read).toBeUndefined();
+});

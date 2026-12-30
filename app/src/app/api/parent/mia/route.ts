@@ -1,3 +1,5 @@
+import { publicRequest, unsafeQuery } from "@/lib/public-web";
+import { searchPublicWeb } from "@/server/jarvis/public-web";
 import { voiceLimitReached } from "@/server/jarvis/voice-limit";
 import { VOICE_LIMIT_STATUS, openingPhrase } from "@/lib/mia-stream";
 import { z } from "zod";
@@ -27,6 +29,8 @@ const voiceDeps: RouterDeps = {
 
 const input = z.strictObject({
   consent: z.literal(true),
+  web: z.literal(true).optional(),
+  webConsent: z.literal(true).optional(),
   question: z.string().trim().min(1).max(1500),
   memory: z.array(z.strictObject({ question: z.string().max(320), answer: z.string().max(320) })).max(5),
 });
@@ -42,11 +46,20 @@ export async function POST(req: Request) {
   const parsed = input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return new Response(null, { status: 400 });
   const { question, memory } = parsed.data;
+  if (parsed.data.web && !parsed.data.webConsent) return new Response(null, { status: 403 });
+  if (parsed.data.web && memory.length) return new Response(null, { status: 400 });
+  if (parsed.data.web && process.env.MIA_PUBLIC_WEB !== "enabled") return new Response(null, { status: 404 });
   try {
     const [names, limited] = await Promise.all([privateWords(user.familyId), voiceLimitReached(user.familyId)]);
     if (limited) return new Response(null, { status: VOICE_LIMIT_STATUS });
     const clean = (text: string) => redactPublic(text, names).text;
     if (req.signal.aborted) return new Response(null, { status: 408 });
+    if (parsed.data.web) {
+      const request = clean(question) === question ? publicRequest(question) : undefined;
+      const answer = request ? await searchPublicWeb(request, user.familyId, req.signal, voiceDeps)
+        : { reply: unsafeQuery, sources: [] };
+      return Response.json(answer, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const streaming = req.headers.get("accept") === "application/x-ndjson";
     const generate = async (deps: RouterDeps) => {
       const { result } = await callStructured("mia_voice", {
