@@ -33,6 +33,14 @@ describe("slidePicture (D-265)", () => {
     const choose = vi.fn().mockResolvedValueOnce(-1).mockResolvedValueOnce(1);
     expect(await slidePicture("Ishtar Gate", choose)).toMatchObject({ credit: expect.stringContaining("Ishtar Gate 6") });
   });
+  it("still opens the article's photo when the list of files took long", async () => {
+    vi.useFakeTimers();
+    try {
+      f.article.mockResolvedValue(file(1, "Ishtar Gate Pergamon.jpg"));
+      f.object.mockImplementation(async () => { vi.advanceTimersByTime(61_000); return []; });
+      expect(await slidePicture("Ishtar Gate", vi.fn().mockResolvedValue(0))).toMatchObject({ credit: expect.stringContaining("Pergamon") });
+    } finally { vi.useRealTimers(); }
+  });
   it("stops opening files when the time of the search is over", async () => {
     vi.useFakeTimers();
     try {
@@ -40,7 +48,7 @@ describe("slidePicture (D-265)", () => {
       f.search.mockResolvedValue(Array.from({ length: 20 }, (_, n) => file(n + 1, `Ishtar Gate ${n}.jpg`)));
       f.download.mockImplementation(async () => { vi.advanceTimersByTime(15_000); throw new Error("timeout"); });
       expect(await slidePicture("Ishtar Gate", vi.fn())).toBeUndefined();
-      expect(f.download).toHaveBeenCalledTimes(4);
+      expect(f.download).toHaveBeenCalledTimes(3);
     } finally { vi.useRealTimers(); }
   });
   it("gives no photo when none shows the object, and passes over a file that does not open", async () => {

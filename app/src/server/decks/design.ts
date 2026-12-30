@@ -292,7 +292,7 @@ const FREE_LICENCE = /^(public domain|no restrictions|cc0(?: [\d.]+)?|cc by(?:-s
  * four fits (a plan, a copy, a detail), the next four are looked at. */
 const PHOTO_CHOICES = 4, PHOTO_GROUPS = 2;
 /** No new file is opened after this time: three slides share one background step of 300 s, and an AI picture may still follow. */
-const PHOTO_SEARCH_MS = 60_000;
+const PHOTO_SEARCH_MS = 45_000;
 /**
  * A real photo of the named object. D-265: the first file with a similar name was often another thing
  * (a part of it, a model, a map). The picture of the object's own Wikipedia article comes first, then the
@@ -303,9 +303,11 @@ export async function slidePicture(query: string, choose?: (pictures: { title: s
   try {
     const lead = choose ? await articlePicture(query).catch(() => undefined) : undefined;
     type Found = Awaited<ReturnType<typeof commonsPictures>>[number];
-    const until = Date.now() + PHOTO_SEARCH_MS, seen = new Set<string>();
+    const seen = new Set<string>();
     let chosen: { image: Found; bytes: Buffer } | undefined, opened = 0;
     const look = async (files: Found[]) => {
+      // Counted from here: a slow list of files must not leave a found photo unopened.
+      const until = Date.now() + PHOTO_SEARCH_MS;
       const rest = files.filter(p => FREE_LICENCE.test(p.license) && !seen.has(p.title));
       for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen && Date.now() < until; group++) {
         const ready: { image: Found; bytes: Buffer }[] = [];
