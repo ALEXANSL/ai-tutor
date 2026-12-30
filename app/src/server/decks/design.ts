@@ -266,6 +266,8 @@ function drawScale(deck: pptxgen, page: Page, items: DiagramItems, top: number, 
 }
 
 type Picture = { bytes: Buffer; credit: string };
+/** The source under a picture: small, but readable. */
+const CREDIT_PT = 10;
 const QUERY_FILLER = new Set(["the", "and", "with", "from", "for", "of", "in", "on", "at", "by", "a", "an", "to", "photo", "image", "picture", "view", "close", "up"]);
 const DOCUMENT_FILE = /\.(pdf|djvu|tiff?|svg)$|\b(report|page|scan|scanned|document|letter|logo|poster|leaflet|brochure|newspaper|magazine|book|cover|stamp|map)\b/i;
 /** D-172: a Commons file is kept only if its name carries the search's own words and it is not a
@@ -447,14 +449,24 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
     // D-176: the closing «Що далі?» slide is not the lesson's last slide (the conclusion is).
     const last = i === total - (plan.slides[total - 1]?.outro ? 2 : 1) && total > 2;
     const credit = visual?.kind === "photo" ? (english ? "Photo · " : "Фото · ") + (visual.credit ?? "") : visual?.credit ?? "";
-    const creditLine = (dark: boolean, x = 0.45, w = 9.5) => {
-      let line = credit.replace(/\s·\shttps?:\/\/\S+$/u, "").trim();
-      // A long licence credit is shortened rather than ever failing the slide; the full one stays in the notes.
-      while (line.length > 12 && !fits(line, w, 0.26, 9)) line = line.slice(0, Math.floor(line.length * 0.8)).trimEnd() + "…";
-      if (bytes && line && fits(line, w, 0.26, 9)) fit(line, x, H - 0.4, w, 0.26, 9, {
-        color: dark ? "E9EEF0" : "6B6862",
-        ...(visual?.kind === "photo" && visual.sourceUrl ? { hyperlink: { url: visual.sourceUrl } } : {}),
-      });
+    const creditLine = (dark: boolean, x = 0.45, w = 9.5, strip = dark) => {
+      // «Unknown authorUnknown author» comes from Wikimedia's own hidden copy of the name.
+      let line = credit.replace(/\s·\shttps?:\/\/\S+$/u, "").replace(/(^|· )([^·]{4,}?)\2(?= ·|$)/gu, "$1$2").trim();
+      const wide = () => measuredWidth(line, CREDIT_PT) / 72 / 0.93 + 0.12;
+      // One line at one size, clear of the slide number. What is too long loses words from its longest part, so the
+      // author and the licence stay; the full credit is in the notes.
+      const room = Math.min(w, W - 1.6 - x) - 0.16;
+      if (wide() > room) line = line.replace(/\s*\([^()]*\)$/u, "");
+      while (line.length > 12 && wide() > room) {
+        const parts = line.split(" · "), longest = parts.reduce((best, part, i) => part.length > parts[best]!.length ? i : best, 0);
+        parts[longest] = parts[longest]!.replace(/…$/u, "").slice(0, -2).trimEnd() + "…";
+        line = parts.join(" · ");
+      }
+      if (!bytes || !line || wide() > room) return;
+      // On a photo the source stands on its own dark strip: plain small letters melted into the picture. No link
+      // on the words (it turned them blue); the address is in the notes.
+      if (strip) page.addShape(deck.ShapeType.roundRect, { x, y: H - 0.42, w: wide() + 0.16, h: 0.3, rectRadius: 0.08, fill: { color: T.night, transparency: 25 }, line: { transparency: 100 } });
+      fit(line, x + (strip ? 0.08 : 0), H - 0.4, wide(), 0.26, CREDIT_PT, { color: dark ? T.white : "4A4742" });
     };
     const notes = () => page.addNotes([s.narration, ...(visual?.kind === "photo" && bytes ? [[visual.credit, visual.sourceUrl].filter(Boolean).join(" · ")] : [])].join("\n\n"));
 
@@ -642,7 +654,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       fit(s.heading, tx, 1.25, tw, 2.4, "heading", { display: true, color: ink, valign: "bottom" });
       fit(s.takeaway, tx, 3.85, tw, 3.2, "body", { bold: true, color: ink, valign: "top" });
       if (last) await mascot(page, "joy", pictureLeft ? W - 2.3 : pw - 2.3, H - 2.3, 1.9);
-      creditLine(false, px + 0.3, pw - 0.6);
+      creditLine(true, px + 0.3, pw - 0.6);
       counter(deck, page, fit, i + 1, total, ink === T.white);
     } else if (layout === "poster") {
       // Cream page, a big rounded picture and the title on a coloured sticker beside it.
@@ -686,7 +698,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         page.addImage({ data: pass.need ? BLANK : data(wide.bytes), x: ix, y: iy, w: wide.w, h: wide.h, altText: s.caption });
         mapLabels(deck, page, fit, s, ix, iy, wide.w, wide.h, accent, pass);
         fit(s.takeaway, 0.45, iy + wide.h + 0.12, W - 1.6, 0.62, "body", { bold: true, color: ink });
-        creditLine(ink === T.white, 0.45, 7.7);
+        creditLine(ink === T.white, 0.45, 7.7, false);
         counter(deck, page, fit, i + 1, total, ink === T.white);
         notes();
         continue;
@@ -702,7 +714,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       pill(deck, page, tx, 0.95, 1.0, ink === T.white ? T.sun : T.night);
       fit(s.heading, tx, 1.2, tw, 2.3, "heading", { display: true, color: ink, valign: "bottom" });
       fit(s.takeaway, tx, 3.75, tw, 3.2, "body", { bold: true, color: ink, valign: "top" });
-      creditLine(ink === T.white, 0.45, 7.7);
+      creditLine(ink === T.white, 0.45, 7.7, false);
       counter(deck, page, fit, i + 1, total, ink === T.white);
     }
     notes();
