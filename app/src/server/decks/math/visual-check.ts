@@ -1,5 +1,5 @@
 import type { MathDeckFormat } from "@/lib/math-deck";
-import type { Sketch } from "@/lib/lesson-slide-plan";
+import { hasDrawing, type Sketch } from "@/lib/lesson-slide-plan";
 
 /** D-165 (Alex 2026-12-07): "we explain quantities and measures, use terms, but never show them".
  * A code check after the reviewer: every textbook problem starts with a drawing, and every slide that
@@ -15,7 +15,7 @@ export const DRAWABLE = new RegExp([
   "масштаб", "\\d\\s*%", "частин", "дріб", "дроб", "відсот", "пропорц", "діаграм", "симетр",
 ].join("|"), "iu");
 
-const drawn = (s: MathDraftSlide) => !!s.figure?.trim() || !!s.sketch?.svg.trim();
+const drawn = (s: MathDraftSlide) => !!s.figure?.trim() || hasDrawing(s.sketch);
 const text = (s: MathDraftSlide) => [s.heading, s.narration, ...(s.board ?? []).map(l => `${l.note} ${l.tex}`)].join(" ");
 
 export function missingSketchFixes(slides: MathDraftSlide[], format: MathDeckFormat) {
@@ -31,7 +31,7 @@ export function missingSketchFixes(slides: MathDraftSlide[], format: MathDeckFor
     fixes.push({
       slide: i + 1,
       problem: startsProblem ? "Задача без рисунка: дитина не бачить, про що задача." : "Слайд пояснює фігуру, величину чи вимір, але нічого не показує.",
-      fix: "Додай sketch: SVG-рисунок кодом у полі 800×600 (фігура, її частини, виміри; кольором виділи те, про що говорить голос) і labels українською з координатами. Голос має казати «подивись на рисунок» лише про те, що на ньому є.",
+      fix: "Додай рисунок у sketch.figures: назви вид (числова пряма, термометр, смужка частин, круг, прямокутник, трикутник…) і точні числа, координати порахує програма; кольором виділи те, про що говорить голос. Голос має казати «подивись на рисунок» лише про те, що на ньому є.",
     });
   });
   return fixes.slice(0, 16);

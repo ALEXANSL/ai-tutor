@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { figureSchema } from "./exact-figures";
 
 /** Legacy (before ADR-050): abstract shapes drawn when no photo was found. Kept
  * only so plans saved by older decks still parse; nothing draws them anymore. */
@@ -21,9 +22,15 @@ export const NO_MAP: MapDetails = { route: false, areas: [] };
 /** D-165 (Alex 2026-12-07: "we explain quantities and measures but never show them"): a drawing made
  * by code — shapes only as SVG in an 800×600 box (circle, radius, sides, shaded area, layers of the Earth,
  * a cell…), the Ukrainian labels as slide text at points of that box. "" svg = none. D-265: every subject. */
-export const sketchSchema = z.object({ svg: z.string(), labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })) });
-export type Sketch = z.infer<typeof sketchSchema>;
-export const NO_SKETCH: Sketch = { svg: "", labels: [] };
+const drawnSketch = z.object({ svg: z.string(), labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })) });
+/** `figures`: exact drawings named by their numbers; code computes every coordinate (lib/exact-figures.ts).
+ * They come first: a svg written by hand is only for what no figure kind can show. */
+export const sketchSchema = drawnSketch.extend({ figures: z.array(figureSchema).default([]) });
+/** Drawings saved before `figures` existed have none. */
+const storedSketchSchema = drawnSketch.extend({ figures: z.array(figureSchema).optional() });
+export type Sketch = z.infer<typeof storedSketchSchema>;
+export const NO_SKETCH = { svg: "", labels: [], figures: [] } satisfies Sketch;
+export const hasDrawing = (sketch: Sketch | undefined) => !!sketch && (!!sketch.svg.trim() || !!sketch.figures?.length);
 /** D-147: a graphic explanation drawn by code with real Ukrainian text (no AI picture, no cost):
  * steps (a sequence with arrows), compare (two columns side by side) or cards (2–5 parts of a whole).
  * D-265: bars (a bar chart) and scale (points on a line) are drawn to scale: `note` is the number with its unit. */
@@ -108,7 +115,7 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */
   board: z.array(boardLineSchema).optional(),
   /** D-165: the code-drawn maths drawing of the slide (shown beside the board, or as its picture). */
-  sketch: sketchSchema.optional(),
+  sketch: storedSketchSchema.optional(),
   /** D-159: the asset key of a textbook figure shown on the slide (its picture is `visual`). */
   figure: z.string().optional(),
   /** D-147: the narration was checked against the picture actually placed on the slide. */

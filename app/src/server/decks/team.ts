@@ -13,9 +13,11 @@ import { EXACT_LAYOUTS, NO_EXAMPLE, NO_MAP, NO_SKETCH, diagramNumber, outlineSch
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { cleanBoard, solutionFixes } from "./math/solution-check";
+import { DIAGRAM_MAX, countedPartsFixes } from "@/lib/counted-parts";
 import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { cleanSketchSvg } from "./math/sketch";
-import type { Sketch } from "@/lib/lesson-slide-plan";
+import { FIGURES_MAX } from "@/lib/exact-figures";
+import { hasDrawing, type Sketch } from "@/lib/lesson-slide-plan";
 import {
   ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckReview, type DeckTeamRole, type DeckTeamState,
@@ -146,6 +148,13 @@ const gemini: ProviderAdapters["structured"][string] = async req => {
 /** D-253: the flex tier is slower; a step still ends inside the worker's 300 s. */
 const FLEX_TIMEOUT_MS = 250_000;
 
+/**
+ * D-266: Claude writes and edits, GPT reviews. When one of them ran out of money, the other silently took
+ * both parts and for three days a model checked its own lessons. A refused or broken call still goes to
+ * the reserve; an empty account does not: the lesson waits, and its card names the account to top up.
+ */
+export const outOfFunds = (error: unknown) => error instanceof ProviderError && error.code === "quota";
+
 /** One role, one model: the route's primary, or its reserve after the primary failed (no
  * in-call fallback, so a step never runs two long calls inside one worker). */
 export async function callDeckTeam<S extends z.ZodType>(
@@ -269,7 +278,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const { visuals } = answer.result;
       if (visuals.length !== slides.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
       // The teacher's own drawing (maths) is never replaced by an empty one.
-      const draft = slides.map((s, i) => ({ ...s, ...visuals[i]!, ...((s as { sketch?: Sketch }).sketch?.svg.trim() ? { sketch: (s as { sketch?: Sketch }).sketch! } : {}) }));
+      const draft = slides.map((s, i) => ({ ...s, ...visuals[i]!, ...(hasDrawing((s as { sketch?: Sketch }).sketch) ? { sketch: (s as { sketch?: Sketch }).sketch! } : {}) }));
       await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
     } else if (role === "review") {
       const round = recheck ? (team.round ?? 1) + 1 : 1;
@@ -280,7 +289,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-159/D-180: every equality and comparison on a maths board and in the slide text is computed by code.
       // D-165: a maths deck that explains a quantity or a problem without a drawing goes back to the editor.
       const wrong = [...(math ? [...checkAnswers(reviewed as MathCheckSlide[]), ...missingSketchFixes(reviewed, math.format), ...solutionFixes(reviewed, math)] : []),
-        ...(course?.language === "en" ? ukrainianTextFixes(reviewed) : [])];
+        ...countedPartsFixes(reviewed), ...(course?.language === "en" ? ukrainianTextFixes(reviewed) : [])];
       const review = wrong.length ? { ...answer.result, verdict: "revise" as const, fixes: [...answer.result.fixes, ...wrong] } : answer.result;
       const done = !needsEditing(review, team.strict);
       const rounds = [...(team.rounds ?? []), { round, verdict: review.verdict, scores: review.scores, summary: review.summary, fixes: review.fixes.length }];
@@ -333,7 +342,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     // temporary failure gets one ordinary retry first (ADR-052).
     const switchable = error instanceof AiNotConfiguredError || error instanceof ProviderError;
     const transient = error instanceof ProviderError && error.retryable && !(deck.retry?.failures);
-    if (!switchable || transient || reserve) throw error;
+    if (!switchable || transient || reserve || (role !== "analyst" && outOfFunds(error))) throw error;
     await updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, fallback: [...(team.fallback ?? []), role] } } });
   }
   return { requeue: true as const };
@@ -391,8 +400,10 @@ function verbatimNote(team: DeckTeamState, only?: number[]) {
 
 /** D-165: a drawing with shapes, or undefined. */
 function cleanSketch(sketch: Sketch | undefined) {
+  // Drawn from numbers: whatever pixels came along are not needed. A figure with a wrong number stays, so the check can name it.
+  if (sketch?.figures?.length) return { svg: "", labels: [], figures: sketch.figures.slice(0, FIGURES_MAX) };
   if (!sketch?.svg.trim() || !cleanSketchSvg(sketch.svg)) return undefined;
-  return { svg: sketch.svg.slice(0, 20000), labels: sketch.labels.filter(l => l.text.trim()).slice(0, 10) };
+  return { figures: [], svg: sketch.svg.slice(0, 20000), labels: sketch.labels.filter(l => l.text.trim()).slice(0, 10) };
 }
 
 /** D-159: board lines without empty rows, at most 6 on a slide (the newest ones). */
@@ -402,7 +413,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
   // Drafts saved before D-147 have no diagram field.
   const withDefaults = slides.map(s => {
     const slide = { diagram: NO_DIAGRAM, map: NO_MAP, sketch: NO_SKETCH, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
-    return { ...slide, map: slide.map ?? NO_MAP, sketch: slide.sketch ?? NO_SKETCH };
+    return { ...slide, map: slide.map ?? NO_MAP, sketch: { ...NO_SKETCH, ...(slide.sketch as Sketch | undefined ?? {}) } };
   });
   const parsed: { slides: (z.infer<typeof outlineSchema>["slides"][number] | z.infer<typeof mathOutlineSchema>["slides"][number] & { reading?: boolean })[] } =
     math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
@@ -434,7 +445,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     // D-265: an exact labelled drawing (layers, a cell, a cycle) is the slide's picture in any subject.
     const sketch = s.visualType === "map" || s.visualType === "photo" ? undefined : cleanSketch(s.sketch);
     if (sketch && !("example" in s && cleanExample(s.example as SlideExample))) {
-      return { ...s, ...words, ...("example" in s ? { example: undefined } : {}), sketch: { ...sketch, labels: sketch.labels.map(l => ({ ...l, text: universalText(l.text) })) }, diagram: NO_DIAGRAM, places: [], map: undefined, photoQuery: "", imagePrompt: "",
+      return { ...s, ...words, ...("example" in s ? { example: undefined } : {}), sketch: { ...sketch, labels: sketch.labels.map(l => ({ ...l, text: universalText(l.text) })), figures: sketch.figures.map(f => ({ ...f, title: universalText(f.title) })) }, diagram: NO_DIAGRAM, places: [], map: undefined, photoQuery: "", imagePrompt: "",
         narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), visualType: "none" as const, visual: { kind: "none" as const } };
     }
     const diagram = s.visualType === "diagram" ? cleanDiagram(s.diagram) : NO_DIAGRAM;
@@ -461,13 +472,13 @@ export function cleanNarration(narration: string) {
   return kept.length && kept.length < sentences.length ? kept.join("").trim() : text;
 }
 
-/** Code-drawn graphics hold 2–5 short parts; longer text would not fit a tablet. D-265: a third side of a
+/** Code-drawn graphics hold 2–6 short parts; longer text would not fit a tablet. D-265: a third side of a
  * comparison was cut off silently, and the voice went on about it: more than two sides become cards. A
  * chart or a scale without numbers becomes cards too. */
 export function cleanDiagram(diagram: SlideDiagram): SlideDiagram {
   const filled = diagram.items.filter(i => i.title.trim());
   const layout = (diagram.layout === "compare" && filled.length > 2) || (EXACT_LAYOUTS.has(diagram.layout) && filled.some(i => diagramNumber(i.note) === undefined)) ? "cards" : diagram.layout;
-  const max = { compare: 2, steps: 5, cards: 5, bars: 12, scale: 8 }[layout];
+  const max = DIAGRAM_MAX[layout];
   const items = diagram.items.map(i => ({ title: i.title.trim().slice(0, 48), note: i.note.trim().slice(0, 110) })).filter(i => i.title).slice(0, max);
   return { layout, items: items.length >= 2 ? items : [] };
 }

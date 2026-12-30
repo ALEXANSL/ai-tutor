@@ -1,15 +1,18 @@
-import type { LessonSlide } from "./lesson-slide-plan";
+import { hasDrawing, type LessonSlide } from "./lesson-slide-plan";
 
 /**
  * D-265 (Alex 2026-12-30): the reviewer judged maths lessons without seeing their boards, drawings and
  * cards, so eight of nine «critical» remarks on one lesson were about things that were on the slide.
  * This is the slide as the viewer sees it, in words: everything the app draws goes to the reviewer.
+ * The labels of a drawing go with their coordinates: without them (until 2026-12-31) nobody could see
+ * that a number stood in a wrong place on its line. A drawing made from figures is exact by construction,
+ * so its data go instead of pixels.
  */
-const SVG_MAX = 3000;
+const SVG_MAX = 12000;
 
 export function slideOnScreen(slide: LessonSlide) {
   const board = slide.board?.filter(line => line.note.trim() || line.tex.trim());
-  const sketch = slide.sketch?.svg.trim() ? slide.sketch : undefined;
+  const sketch = hasDrawing(slide.sketch) ? slide.sketch! : undefined;
   const example = slide.example && slide.example.kind !== "none" ? slide.example : undefined;
   const visual = slide.visual;
   const labels = visual?.kind === "map" ? visual.labels?.map(label => label.name) : undefined;
@@ -19,7 +22,7 @@ export function slideOnScreen(slide: LessonSlide) {
     ...(slide.caption ? { caption: slide.caption } : {}),
     ...(slide.promise?.length ? { list: slide.promise } : {}),
     ...(board?.length ? { board } : {}),
-    ...(sketch ? { drawing: { svg: sketch.svg.slice(0, SVG_MAX), labels: sketch.labels.map(label => label.text) } } : {}),
+    ...(sketch ? { drawing: sketch.figures?.length ? { figures: sketch.figures } : { svg: sketch.svg.slice(0, SVG_MAX), labels: sketch.labels } } : {}),
     ...(slide.diagram?.items.length ? { diagram: { layout: slide.diagram.layout, items: slide.diagram.items } } : {}),
     ...(example ? { example } : {}),
     ...(labels?.length || (slide.visualType === "map" && slide.places?.length) ? { mapPlaces: labels?.length ? labels : slide.places!.map(place => place.name) } : {}),

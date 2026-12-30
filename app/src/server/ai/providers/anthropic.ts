@@ -154,7 +154,8 @@ async function runStructured<S extends z.ZodType>(
       // bare status code to go on — include a short slice of the real
       // detail too (still short enough for the 500-char DB columns above).
       // 2026-12-11: "Your credit balance is too low" = no money on the Anthropic account.
-      const quota = /credit balance is too low/i.test(detail);
+      // 2026-12-31: "You have reached your specified API usage limits" = the monthly limit set in the console.
+      const quota = /credit balance is too low|reached your specified (?:API|workspace) usage limits?/i.test(detail);
       throw new ProviderError(`anthropic request error ${e.status}: ${detail.slice(0, 300)}`, "anthropic", e.status ?? null, false, quota ? "quota" : undefined);
     }
     if (e instanceof Anthropic.APIError) {

@@ -146,6 +146,8 @@ function toStrictJsonSchema(node: unknown): unknown {
   if (!node || typeof node !== "object") return node;
   const obj = { ...(node as Record<string, unknown>) };
   for (const [k, v] of Object.entries(obj)) obj[k] = toStrictJsonSchema(v);
+  // Strict mode refuses `default`; every field is required anyway.
+  if (typeof obj.type === "string") delete obj.default;
   if (obj.type === "object" || obj.properties) {
     obj.additionalProperties = false;
     const props = (obj.properties ?? {}) as Record<string, unknown>;

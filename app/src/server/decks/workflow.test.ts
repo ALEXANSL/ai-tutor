@@ -1,3 +1,4 @@
+import { newGate } from "@/lib/release-gate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -239,6 +240,23 @@ it("restarts a legacy pending MP4 in bounded steps and uses the saved checkpoint
   expect(deck.video).toMatchObject({ state: "ready", bytes: 120 });
   expect(f.cleanup).toHaveBeenCalledWith(["part"]);
   expect(f.voice).not.toHaveBeenCalled();
+});
+
+it("D-266: sends a slide whose drawing contradicts the voice back to the gate once, before the voice", async () => {
+  const planned = { heading: "Порівняння", takeaway: "", caption: "", photoQuery: "", narration: "Мінус два правіше.", visualType: "none" as const, visual: { kind: "none" as const }, looked: true };
+  const gate = { ...newGate("passed"), hash: "x", round: 2 };
+  deck = { ...deck, slides: [], gate, generated: { href: "/lesson", wishes: "", pptxReady: true, slideCheck: { next: 0, pages: 2, issues: [] }, plan: { slides: [planned, planned] } } };
+  const wrong = { slide: 2, kind: "content" as const, problem: "«−3» не на місці", fix: "number_line" };
+  f.check.mockResolvedValue({ issues: [wrong], pages: 2 });
+  await run();
+  expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ slide: 2, severity: "critical", where: "screen" }] });
+  expect(deck.generated).toMatchObject({ pptxReady: false, eyeRounds: 1 });
+  // The second look only leaves a small remark for the parent: the lesson never circles.
+  deck = { ...deck, gate, generated: { ...deck.generated!, pptxReady: true, slideCheck: { next: 0, pages: 2, issues: [] } } };
+  await run();
+  expect(deck.gate).toMatchObject({ status: "passed", hash: "x" });
+  expect(deck.gate!.rounds.at(-1)!.issues).toMatchObject([{ slide: 2, severity: "minor" }]);
+  expect(deck.generated?.slideCheck).toMatchObject({ done: true });
 });
 
 it("D-246: shortens the on-screen text once when it does not fit, lays the slides out again and checks once more", async () => {

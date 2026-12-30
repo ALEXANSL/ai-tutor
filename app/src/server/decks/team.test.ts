@@ -302,7 +302,7 @@ describe("maths modules (D-159)", () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     const [, first, second] = deck.generated!.plan!.slides;
-    expect(first).toEqual(expect.objectContaining({ board, sketch, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
+    expect(first).toEqual(expect.objectContaining({ board, sketch: { ...sketch, figures: [] }, visualType: "none", visual: { kind: "none" }, imagePrompt: "" }));
     expect(second).toEqual(expect.objectContaining({ figure: "figure_03", visualType: "photo", visual: { kind: "photo", path: "fam/f.webp", credit: "Рисунок з підручника" }, caption: "Малюнок 3" }));
   });
 });

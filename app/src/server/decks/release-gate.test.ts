@@ -3,7 +3,7 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
 import { newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), spent: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get, DECK_TYPE: "presentation.deck" }));
 vi.mock("./lesson-deck", () => ({ scheduleDeck: f.schedule }));
@@ -14,8 +14,9 @@ vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; Object.defineProperty(q, "count", { get: () => f.busy() }); q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
-import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }), gte: () => ({ in: () => ({ limit: async () => ({ data: f.spent() }) }) }) }) }) }) }));
+import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture, withoutWrongDecoration } from "./release-gate";
+import { ProviderError } from "@/server/ai/types";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
@@ -181,7 +182,42 @@ describe("release gate steps (D-265)", () => {
     deck.generated!.plan!.slides[1] = slide("Діаметр.", { board: [{ note: "Відповідь:", tex: "d = 10" }], sketch: { svg: "<circle r=\"5\"/>", labels: [{ text: "O", x: 1, y: 1 }] } });
     f.call.mockResolvedValueOnce(review());
     await step();
-    expect(JSON.parse(f.call.mock.calls[0]![4].prompt).slides[1]).toMatchObject({ board: [{ tex: "d = 10" }], drawing: { labels: ["O"] } });
+    expect(JSON.parse(f.call.mock.calls[0]![4].prompt).slides[1]).toMatchObject({ board: [{ tex: "d = 10" }], drawing: { svg: "<circle r=\"5\"/>", labels: [{ text: "O", x: 1, y: 1 }] } });
+  });
+
+  it("D-266: does not hand the reviewer's or editor's part to the other company when an account is empty", async () => {
+    f.call.mockRejectedValueOnce(new ProviderError("no money", "anthropic", 400, false, "quota"));
+    await expect(step()).rejects.toThrow("no money");
+    expect(deck.gate!.fallback).toBeUndefined();
+    f.call.mockRejectedValueOnce(new ProviderError("bad request", "anthropic", 400, false));
+    await step();
+    expect(deck.gate!.fallback).toEqual(["review"]);
+  });
+
+  it("D-266: a lesson that has cost too much is not rewritten again: the wrong slide leaves it", async () => {
+    const slides = Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`));
+    deck.generated!.plan = { slides: [cover, ...slides, outro] };
+    deck.gate = { ...startFix({ ...newGate(), facts: checkedFacts, since: "2026-12-30T00:00:00Z", round: 1 }, [issue(3)]), status: "check", scope: [3], fixing: [issue(3)], tries: { 3: 1 } };
+    f.spent.mockReturnValue([{ cost_usd: "2.5" }, { cost_usd: 0.6 }]);
+    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
+    await step();
+    expect(deck.gate).toMatchObject({ status: "pictures" });
+    expect(deck.gate!.cut).toHaveLength(1);
+    expect(deck.generated!.plan!.slides).toHaveLength(11);
+  });
+
+  it("D-266: a wrong decoration beside a scheme leaves at once", () => {
+    const scheme = slide("Три кроки.", { visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Крок", note: "" }, { title: "Два", note: "" }] }, visual: { kind: "diagram", path: "p", credit: "ШІ" }, looked: true, seen: "Вовк", doubt: "не про це" });
+    expect(withoutWrongDecoration(scheme)).toMatchObject({ visual: { kind: "diagram" }, looked: true, imagePrompt: "", diagram: scheme.diagram });
+    expect(withoutWrongDecoration(scheme).visual).not.toHaveProperty("path");
+    expect(withoutWrongDecoration({ ...scheme, doubt: undefined }).visual?.path).toBe("p");
+    const photo = slide("Дуб.", { visual: { kind: "photo", path: "p" }, doubt: "не дуб" });
+    expect(withoutWrongDecoration(photo)).toBe(photo);
+  });
+
+  it("D-266: names a drawing that disagrees with its numbers", () => {
+    const wrong = slide("Пряма.", { visualType: "none", sketch: { svg: '<line x1="50" y1="300" x2="750" y2="300" stroke="#222"/>', labels: [{ text: "−2", x: 100, y: 340 }, { text: "−1", x: 250, y: 340 }, { text: "0", x: 400, y: 340 }, { text: "3", x: 550, y: 340 }] } });
+    expect(codeIssues({ slides: [slide("Перший."), wrong] }, {})).toMatchObject([{ slide: 2, severity: "critical", where: "screen" }]);
   });
 
   it("a news issue skips the lesson check, its own fact check decides", async () => {
