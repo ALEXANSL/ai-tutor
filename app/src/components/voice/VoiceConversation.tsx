@@ -8,6 +8,7 @@ import type { VoiceTarget, VoiceTurn } from "@/lib/voice";
 import type { DeckVoiceTarget } from "@/lib/lesson-hub/dialogue";
 import { documentAllowsMicrophone } from "./microphonePolicy";
 import { playbackTiming } from "./playbackTiming";
+import { resumeVoiceOutput, watchVoiceOutput } from "./outputRecovery";
 import { playWaitingFeedback } from "./waitingFeedback";
 
 type Phase = "idle" | "connecting" | "listening" | "recording" | "thinking" | "speaking" | "muted";
@@ -74,6 +75,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
   const context = useRef<AudioContext | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const source = useRef<AudioBufferSourceNode | null>(null);
+  const outputAbort = useRef<AbortController | null>(null);
+  const outputWatch = useRef<(() => void) | null>(null);
   const requests = useRef(new Set<{ controller: AbortController; timeout: ReturnType<typeof setTimeout> }>());
   const heartbeat = useRef<ReturnType<typeof setInterval> | null>(null);
   const detector = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -104,6 +107,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
     needsResume.current = false;
     requests.current.forEach(({ controller, timeout }) => { clearTimeout(timeout); controller.abort(); });
     requests.current.clear();
+    outputAbort.current?.abort();
+    outputAbort.current = null;
     if (detector.current !== null) clearInterval(detector.current);
     if (heartbeat.current !== null) clearInterval(heartbeat.current);
     detector.current = null;
@@ -116,6 +121,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
       recording.onerror = null;
       try { if (recording.state !== "inactive") recording.stop(); } catch { /* Already stopped by the browser. */ }
     }
+    outputWatch.current?.();
+    outputWatch.current = null;
     const playback = source.current;
     source.current = null;
     if (playback) {
@@ -210,8 +217,11 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
       // Unlock output in the tap handler before asynchronous network work (mobile autoplay).
       const audioContext = new AudioContext();
       context.current = audioContext;
-      await audioContext.resume();
+      const output = new AbortController();
+      outputAbort.current = output;
+      const running = await resumeVoiceOutput(audioContext, output.signal);
       if (!valid()) return;
+      if (!running) { stop(t.unavailable); return; }
       const lease = await leaseRequest({ target });
       if (!valid()) {
         // Fetch can finish after stop even if its AbortSignal was ignored.
@@ -331,10 +341,20 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           safetyEnding.current = turn.endReason === "safety" || (!turn.endReason && !!turn.endConversation);
           setEnding(safetyEnding.current);
           callbacks.current.onTurn(turn);
+          if (!valid()) return;
           if (!turn.audio) { stop(safetyEnding.current ? t.safetyStop : turn.endConversation ? t.sessionEnded : t.audioUnavailable); return; }
           const audioBytes = Uint8Array.from(atob(turn.audio.audioBase64), (char) => char.charCodeAt(0));
           const buffer = await audioContext.decodeAudioData(audioBytes.buffer);
           if (!valid()) return;
+          // On a phone the OS may suspend Web Audio during a long answer. A
+          // scheduled buffer would then never end, leaving the mic off forever.
+          // The reply already exists in text; never resend the phrase to fix sound.
+          const lostOutput = () => stop(safetyEnding.current ? t.safetyStop : t.audioUnavailable);
+          if (audioContext.state !== "running") {
+            const recovered = await resumeVoiceOutput(audioContext, output.signal);
+            if (!valid()) return;
+            if (!recovered) { lostOutput(); return; }
+          }
           const playback = audioContext.createBufferSource();
           playback.buffer = buffer;
           playback.connect(audioContext.destination);
@@ -342,12 +362,17 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           setNotice("");
           setPhase("speaking");
           playback.onended = () => {
-            if (!valid()) return;
+            if (!valid() || source.current !== playback) return;
+            outputWatch.current?.();
+            outputWatch.current = null;
             source.current = null;
             if (turn.endConversation) stop(safetyEnding.current ? t.safetyStop : t.sessionEnded);
             else { idleSince = Date.now(); listen(); }
           };
           playback.start();
+          outputWatch.current = watchVoiceOutput(audioContext, () => {
+            if (valid() && source.current === playback) lostOutput();
+          });
           if (audioContext.state === "running") timing?.started();
         } catch (error) {
           const unanswered = waiting.current === pending;
@@ -367,9 +392,13 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
     if (!active.current) return;
     // A safety override must never become a route back into another microphone turn.
     if (safetyEnding.current) { stop(t.safetyStop); return; }
+    outputWatch.current?.();
+    outputWatch.current = null;
     const playback = source.current;
     source.current = null;
     if (playback) { playback.onended = null; try { playback.stop(); } catch { /* Already ended. */ } }
+    // The same context powers the silence detector; never resume recording into a suspended analyser.
+    if (context.current?.state !== "running") { stop(t.audioUnavailable); return; }
     if (muted.current) { needsResume.current = true; setPhase("muted"); return; }
     listening.current?.();
   }

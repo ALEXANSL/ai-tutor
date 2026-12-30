@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceTurn } from "@/lib/voice";
 import { VoiceConversation } from "./VoiceConversation";
+import { OUTPUT_RECOVERY_MS } from "./outputRecovery";
 
 const waitFeedback = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn() }));
 vi.mock("./waitingFeedback", () => ({ playWaitingFeedback: waitFeedback.play }));
@@ -18,6 +19,8 @@ const mic = { getTracks: () => [track] };
 let volume = 0;
 let detectorThrows = false;
 let recorderThrows = false;
+let initialAudioState: AudioContextState = "running";
+let initialAudioResume: (() => Promise<void>) | undefined;
 const sources: MockSource[] = [];
 const contexts: MockAudioContext[] = [];
 const recordings: MockRecorder[] = [];
@@ -29,10 +32,11 @@ class MockSource {
   start = vi.fn();
   stop = vi.fn();
 }
-class MockAudioContext {
-  state = "running";
+class MockAudioContext extends EventTarget {
+  state: AudioContextState = initialAudioState;
+  changeState(state: AudioContextState) { this.state = state; this.dispatchEvent(new Event("statechange")); }
   destination = {};
-  resume = vi.fn().mockResolvedValue(undefined);
+  resume = vi.fn(async () => { await initialAudioResume?.(); this.changeState("running"); });
   close = vi.fn().mockResolvedValue(undefined);
   decodeAudioData = vi.fn().mockResolvedValue({ duration: 1 });
   createMediaStreamSource = vi.fn(() => ({ connect: vi.fn() }));
@@ -48,7 +52,7 @@ class MockAudioContext {
     sources.push(source);
     return source;
   });
-  constructor() { contexts.push(this); }
+  constructor() { super(); contexts.push(this); }
 }
 class MockRecorder {
   static isTypeSupported = vi.fn(() => true);
@@ -100,6 +104,8 @@ beforeEach(() => {
   volume = 0;
   detectorThrows = false;
   recorderThrows = false;
+  initialAudioState = "running";
+  initialAudioResume = undefined;
   sources.length = 0;
   contexts.length = 0;
   recordings.length = 0;
@@ -407,6 +413,109 @@ describe("VoiceConversation microphone and session lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("bounds a stuck audio unlock before starting a lease or microphone", async () => {
+    initialAudioState = "suspended";
+    initialAudioResume = () => new Promise<void>(() => {});
+    await start();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(microphone).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    expect(contexts[0]!.close).toHaveBeenCalledOnce();
+    expect(button("🎙 Поговорити голосом")).toBeDefined();
+    expect(onActiveChange).toHaveBeenLastCalledWith(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("recovers suspended sound before playing the already-saved reply", async () => {
+    const pending = deferred<Response>();
+    fetchMock.mockImplementation((url: string) => url === "/api/voice/turn" ? pending.promise : Promise.resolve(response(lease)));
+    await start();
+    await utterance();
+    contexts[0]!.changeState("suspended");
+    await act(async () => { pending.resolve(response(answer)); });
+    expect(contexts[0]!.resume).toHaveBeenCalledOnce();
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(sources[0]!.start).toHaveBeenCalledOnce();
+    act(() => { sources[0]!.onended?.(); });
+    expect(recordings).toHaveLength(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+  });
+
+  it.each(["timeout", "stop"])("retains text and ignores late sound recovery after %s", async (mode) => {
+    const pending = deferred<Response>();
+    const resume = deferred<void>();
+    fetchMock.mockImplementation((url: string) => url === "/api/voice/turn" ? pending.promise : Promise.resolve(response(lease)));
+    await start();
+    await utterance();
+    contexts[0]!.changeState("suspended");
+    contexts[0]!.resume.mockImplementationOnce(() => resume.promise);
+    await act(async () => { pending.resolve(response(answer)); });
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(sources).toHaveLength(0);
+    if (mode === "timeout") await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    else await click("Завершити голос");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(sessionBodies()).toContainEqual({ id: lease.id, action: "stop" });
+    expect(button("🎙 Поговорити голосом")).toBeDefined();
+    await act(async () => { contexts[0]!.changeState("running"); resume.resolve(); });
+    expect(sources).toHaveLength(0);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("tolerates a short OS interruption but ends a sustained stalled playback", async () => {
+    await start();
+    await utterance();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS - 1); });
+    act(() => { contexts[0]!.changeState("running"); });
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(sources[0]!.stop).not.toHaveBeenCalled();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(sources[0]!.stop).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cleans pending output recovery when the child ends playback", async () => {
+    await start();
+    await utterance();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await click("Завершити голос");
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(sources[0]!.stop).toHaveBeenCalledOnce();
+  });
+
+  it("does not reopen capture on interruption into a suspended analyser", async () => {
+    await start();
+    await utterance();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await click("Перебити і говорити");
+    expect(recordings).toHaveLength(1);
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("preserves the urgent safety notice if playback stalls", async () => {
+    const urgent = { ...answer, endConversation: true };
+    fetchMock.mockImplementation(async (url: string) => response(url === "/api/voice/turn" ? urgent : lease));
+    await start();
+    await utterance();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(urgent);
+    expect(container.textContent).toContain("зараз піди й поговори з татом");
+    expect(recordings).toHaveLength(1);
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("plays the saved answer and supports a button interruption before listening again", async () => {
     await start();
     await utterance();
@@ -555,3 +664,4 @@ describe("Child Hub T14 · narrated lesson", () => {
     expect(unfinished).toHaveBeenLastCalledWith("voice_content_changed"); expect(unfinished).toHaveBeenCalledTimes(2);
   });
 });
+
