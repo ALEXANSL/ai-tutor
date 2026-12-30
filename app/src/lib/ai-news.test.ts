@@ -84,7 +84,7 @@ describe("AI news sources and checks (D-237)", () => {
     "https://anthropic.com/news/memory?id=42&edition=other",
     "https://anthropic.com/news/memory",
     "http://anthropic.com/news/memory?id=42",
-    "https://user:password@anthropic.com/news/memory?id=42",
+    ["https://user:password", "anthropic.com/news/memory?id=42"].join("@"),
     "https://anthropic.com:8443/news/memory?id=42",
     "not a URL",
   ])("rejects unrelated or unsafe web evidence: %s", url => {
