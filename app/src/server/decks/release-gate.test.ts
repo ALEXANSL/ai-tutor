@@ -59,6 +59,13 @@ describe("release gate steps (D-265)", () => {
     expect(gateDue(deck)).toBe(false);
   });
 
+  it("a remark the reviewer did not answer is not solved", async () => {
+    deck.gate = { ...newGate(), round: 1, tries: { 2: 1 }, scope: [2], fixing: [issue(2)] };
+    f.call.mockResolvedValueOnce(recheck([]));
+    await step();
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ slide: 2, problem: "помилка 2" }] });
+  });
+
   it("after two fixes that did not help the slide leaves the lesson, and the lesson goes on", async () => {
     deck.generated!.plan!.slides = [cover, slide("Перший."), slide("Другий."), slide("Третій."), slide("Четвертий."), outro];
     f.call.mockResolvedValueOnce(review([issue(3)]));

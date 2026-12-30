@@ -143,15 +143,18 @@ async function recheckSlides(family: string, id: string, deck: NarratedDeck, pla
     schema: recheckSchema,
   }, 0, !deck.retry?.failures);
   const { remarks, newIssues, removeTogether, summary } = answer.result;
-  const left = remarks.flatMap(({ n, solved, left, fix }) => {
-    const issue = asked[Math.round(n) - 1];
-    return issue && !solved ? [{ ...issue, problem: left.trim() || issue.problem, fix: fix.trim() || issue.fix }] : [];
+  const left: GateIssue[] = [], silent: GateIssue[] = [];
+  asked.forEach((issue, i) => {
+    const answers = remarks.filter(answer => Math.round(answer.n) === i + 1), no = answers.find(answer => !answer.solved);
+    // A remark the reviewer passed over in silence is not solved: it goes back to the editor as it was.
+    if (!answers.length) silent.push(issue);
+    else if (no) left.push({ ...issue, problem: no.left.trim() || issue.problem, fix: no.fix.trim() || issue.fix });
   });
   const byCode = codeIssues(plan, generated, !!gate.cut?.length).filter(issue => scope.includes(issue.slide));
   const last = lastRound(gate), carried = (gateView({ ...gate, accepted: undefined })?.minor ?? []).filter(issue => !scope.includes(issue.slide));
   const round: GateRound = {
     round: gate.round + 1, stage: "text", scope, summary: summary.trim().slice(0, 700), scores: last?.scores ?? {}, model: answer.model, at: new Date().toISOString(),
-    issues: gateIssues({ issues: [...left, ...newIssues.filter(issue => scope.includes(Math.round(issue.slide))), ...carried] }, plan, byCode),
+    issues: gateIssues({ issues: [...left, ...silent, ...newIssues.filter(issue => scope.includes(Math.round(issue.slide))), ...carried] }, plan, byCode),
   };
   const unsolved = [...new Set([...left, ...byCode].filter(issue => issue.severity === "critical").map(issue => issue.slide))];
   return { round, unsolved, together: removeTogether.map(Math.round).filter(n => plan.slides[n - 1]) };
