@@ -117,6 +117,15 @@ export function courseTeamAddendum(role: DeckTeamRole, course: DeckCourse | unde
   return "\n\nПравила модуля курсу (мають перевагу над загальними правилами вище):\n" + parts.join("\n\n");
 }
 
+/** The longest course material the writers get whole; a longer one (a book) reaches them through the fact sheet. */
+const AUTHOR_MATERIAL_MAX = 40_000;
+/** D-264: the plan names the author's prompts and templates («Запит 2»), so the writer and the editor of an
+ * adult module must see their exact text; the fact sheet alone would make them retell a prompt from memory. */
+export function authorMaterialNote(material: string, course: DeckCourse | undefined) {
+  const text = material.trim();
+  return course?.audience === "adult" && !course.news && text && text.length <= AUTHOR_MATERIAL_MAX ? { authorMaterial: text } : {};
+}
+
 /** D-203: the author's screenshots as the team sees them (key + what they show). */
 export const ownMediaList = (course: DeckCourse | undefined) => (course?.media ?? []).map((item, index) => ({ key: ownMediaKey(index), caption: item.caption }));
 
@@ -236,7 +245,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
       const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
       const readings = readingsForDeck(team.readings ?? [], course).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
-      const stable = { ...base, ...(math?.format === "problems" ? { workedExamples: material.split("## Теорія уроку")[0] } : {}), brief: team.brief, factSheet: team.factSheet, ...researchNote, ...(readings.length ? { readings } : {}) };
+      const stable = { ...base, ...(math?.format === "problems" ? { workedExamples: material.split("## Теорія уроку")[0] } : {}), brief: team.brief, factSheet: team.factSheet, ...authorMaterialNote(material, course), ...researchNote, ...(readings.length ? { readings } : {}) };
       const prompt = { part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema, 0, stable)) : (await call(prompt, scriptSchema, 0, stable));
       const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
@@ -290,7 +299,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       if (numbers.length) {
         const review = { ...team.review, fixes: team.review!.fixes.filter(fix => numbers.includes(fix.slide)) };
         const prompt = { review, part: { slideNumbers: numbers, total: all.length }, slides: numbers.map(n => all[n - 1]), neighbours: neighbourSlides(all, numbers), ...verbatimNote(team, numbers) };
-        const stable = { title: deck.title, brief: team.brief, factSheet: team.factSheet };
+        const stable = { title: deck.title, brief: team.brief, factSheet: team.factSheet, ...authorMaterialNote(material, course) };
         const answer = math ? await call(prompt, mathOutlineSchema, 0, stable) : await call(prompt, outlineSchema, 0, stable);
         const slides = answer.result.slides;
         if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");

@@ -21,3 +21,14 @@ it("cuts at whole sentences and drops a stored broken tail", () => {
   expect(withoutBrokenTail(`${source} Далі — розкл`)).toBe(source);
   expect(withoutBrokenTail("Готове речення.")).toBe("Готове речення.");
 });
+
+it("keeps every line of the author's template (D-264)", () => {
+  expect(wholeSentences("Назва:\r\n  Для кого:\n\nГодини   роботи:", 420)).toBe("Назва:\nДля кого:\nГодини роботи:");
+  const checklist = "[ ] У папці лише index.html і фото\n[ ] Копія лежить окремо";
+  expect(withoutBrokenTail(wholeSentences(checklist, 420))).toBe(checklist);
+});
+
+it("cuts at a line or a sentence, never inside a file name (D-264)", () => {
+  expect(wholeSentences("Перше речення тут. Дай повний файл index.html негайно", 46)).toBe("Перше речення тут. Дай повний файл index.html…");
+  expect(wholeSentences("- перше правило\n- друге правило\n- третє", 36)).toBe("- перше правило\n- друге правило");
+});
