@@ -8,7 +8,7 @@ import { commonsPictures, downloadCommonsPicture, editableIllustrationProject, i
 function failure(error: unknown) { unstable_rethrow(error); return { status: "error" as const, message: error instanceof Error && !/fetch|sharp|supabase|STUDIO-|JSON|Input buffer|Zod/i.test(error.message) && error.message.length < 300 ? error.message : "Не вдалося обробити ілюстрацію. Спробуй інше зображення або онови урок." }; }
 export async function searchStudioPicturesAction(query: string) {
   await requireParentAccess();
-  try { return { status: "ok" as const, pictures: await commonsPictures(z.string().trim().min(2).max(200).parse(query)) }; } catch (error) { return failure(error); }
+  try { return { status: "ok" as const, pictures: (await commonsPictures(z.string().trim().min(2).max(200).parse(query))).slice(0, 8) }; } catch (error) { return failure(error); }
 }
 export async function addCommonsStudioPictureAction(raw: unknown) {
   const { familyId } = await requireParentAccess();

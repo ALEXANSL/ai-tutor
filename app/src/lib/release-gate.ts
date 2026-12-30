@@ -83,8 +83,8 @@ export interface ReleaseGate {
 /** A remark is fixed at most twice; a slide with a second, different mistake is rewritten at most three times. */
 export const GATE_FIXES = 2;
 export const GATE_SLIDE_FIXES = 3;
-/** A wrong picture is replaced once, then it leaves the slide. */
-export const GATE_PICTURE_ROUNDS = 1;
+/** A wrong or missing picture is replaced at most twice, then it leaves the slide (the last resort). */
+export const GATE_PICTURE_ROUNDS = 2;
 /** The last guard: from this check on nothing more is rewritten, only taken out. */
 export const GATE_MAX_ROUNDS = 10;
 /** A lesson that would lose more than this share of its slides is not the same lesson any more. */

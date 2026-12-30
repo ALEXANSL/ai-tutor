@@ -20,14 +20,30 @@ const USER_AGENT = { "User-Agent": "AITutor/1.0 (educational illustration search
 /** Wikimedia serves only its standard widths (500, 960, 1280, 1920…): 1000 answered «400» to every download,
  * so real photos never reached the slides and an AI picture stood in for them (found 2026-12-30). */
 const THUMB_WIDTH = "1280";
-/** One more try after «too many requests» or a server failure. */
-async function wikimedia(url: string | URL, init: RequestInit & { timeout: number }) {
+/** Waits (seconds) before the next tries after «too many requests» or a server failure. */
+const WAITS = [2, 5, 10];
+/** Wikimedia refuses bursts, and three slides looked for photos at the same moment: famous objects
+ * (Ishtar Gate) then «had no photo» and an AI picture came instead. Requests now go one after another. */
+let line: Promise<unknown> = Promise.resolve();
+/** After a refusal that outlived every wait the next requests give up at once, so a step ends in time. */
+let refusedUntil = 0;
+function wikimedia(url: string | URL, init: RequestInit & { timeout: number }): Promise<Response> {
   const { timeout, ...rest } = init;
   const get = () => fetch(url, { ...rest, signal: AbortSignal.timeout(timeout), headers: USER_AGENT });
-  const first = await get();
-  if (first.status !== 429 && first.status < 500) return first;
-  await new Promise(resolve => setTimeout(resolve, Math.min(8, Math.max(1, Number(first.headers.get("retry-after")) || 2)) * 1000));
-  return get();
+  const failed = (response: Response) => response.status === 429 || response.status >= 500;
+  const run = async () => {
+    let response = await get();
+    for (const wait of Date.now() < refusedUntil ? [] : WAITS) {
+      if (!failed(response)) return response;
+      await new Promise(resolve => setTimeout(resolve, Math.min(15, Math.max(wait, Number(response.headers.get("retry-after")) || 0)) * 1000));
+      response = await get();
+    }
+    if (failed(response)) refusedUntil = Date.now() + 30_000;
+    return response;
+  };
+  const answer = line.then(run, run);
+  line = answer.catch(() => undefined);
+  return answer;
 }
 /** The main picture of the object's article in the English Wikipedia, if it is a free file on Commons. */
 export async function articlePicture(query: string): Promise<CommonsPicture | undefined> {
@@ -40,11 +56,13 @@ export async function articlePicture(query: string): Promise<CommonsPicture | un
 }
 export async function commonsPictures(query: string, pageId?: number, file?: string): Promise<CommonsPicture[]> {
   const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(file ? { titles: `File:${file}` } : pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8" }) }).toString();
+  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(file ? { titles: `File:${file}` } : pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: `filetype:bitmap ${query}`, gsrnamespace: "6", gsrlimit: "20" }) }).toString();
   const response = await wikimedia(url, { timeout: 12000, cache: "no-store" });
   if (!response.ok) throw new Error("Пошук зображень тимчасово недоступний. Можна завантажити власне фото.");
   const data = await response.json();
-  return Object.values(data.query?.pages ?? {}).flatMap((raw) => {
+  // The answer is keyed by page number; `index` is the place in the search results.
+  const pages = Object.values(data.query?.pages ?? {}) as { index?: number }[];
+  return pages.sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).flatMap((raw) => {
     const page = raw as { pageid: number; title: string; imageinfo?: { thumburl?: string; url: string; descriptionurl: string; extmetadata?: Record<string, { value?: string }> }[] };
     const info = page.imageinfo?.[0]; if (!info) return [];
     const license = plain(info.extmetadata?.LicenseShortName?.value);

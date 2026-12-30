@@ -12,8 +12,9 @@ it("draws a text-free map and returns where each named place lands", async () =>
   expect(labels[0]!.y).toBeLessThan(labels[1]!.y);
 });
 
-it("drops places without a name or with impossible coordinates", () => {
-  expect(validPlaces([{ name: " ", lat: 1, lon: 1 }, { name: "X", lat: 95, lon: 0 }, { name: "Гіза", lat: 29.98, lon: 31.13 }])).toEqual([{ name: "Гіза", lat: 29.98, lon: 31.13 }]);
+it("shows a place without a name as a question and drops empty ones and impossible coordinates", () => {
+  expect(validPlaces([{ name: "", lat: 33.27, lon: 35.2 }])).toEqual([{ name: "?", lat: 33.27, lon: 35.2 }]);
+  expect(validPlaces([{ name: " ", lat: 0, lon: 0 }, { name: "X", lat: 95, lon: 0 }, { name: "Гіза", lat: 29.98, lon: 31.13 }])).toEqual([{ name: "Гіза", lat: 29.98, lon: 31.13 }]);
 });
 
 it("keeps places spread over the whole world on the picture (2026-12-14: «Тихий океан» landed at x = -4.4)", async () => {

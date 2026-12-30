@@ -43,3 +43,14 @@ it("rejects oversized or non-image remote responses before persisting anything",
   await expect(downloadCommonsPicture("https://upload.wikimedia.org/wikipedia/commons/a/photo.jpg")).rejects.toThrow();
   expect(f.fetch.mock.calls[0]![1].redirect).toBe("error"); expect(f.upload).not.toHaveBeenCalled();
 });
+it("asks Wikimedia one request at a time and waits after «too many requests»", async () => {
+  vi.useFakeTimers();
+  try {
+    let open = 0, most = 0, calls = 0;
+    f.fetch.mockImplementation(async () => { most = Math.max(most, ++open); await Promise.resolve(); open--; return ++calls <= 2 ? new Response("", { status: 429 }) : Response.json({ query: { pages: { 9: { pageid: 9, index: 2 }, 5: { pageid: 5, index: 1 } } } }); });
+    const all = Promise.all([commonsPictures("a"), commonsPictures("b"), commonsPictures("c")]);
+    await vi.runAllTimersAsync();
+    await expect(all).resolves.toEqual([[], [], []]);
+    expect(most).toBe(1); expect(calls).toBe(5);
+  } finally { vi.useRealTimers(); }
+});

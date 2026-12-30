@@ -40,6 +40,12 @@ export const LOOKED_KINDS: ReadonlySet<string> = new Set(["ai", "photo", "diagra
 /** Pictures the vision check looks at: generated or found ones (maps and the author's own screenshots are exact). */
 export const hasCheckedPicture = (slide: LessonSlide) => !!slide.visual?.path && LOOKED_KINDS.has(slide.visual.kind) && !slide.figure;
 
+/** A picture or a map was ordered, but nothing was found or drawn: the voice then talks about an empty place. */
+export const lostPicture = (slide: LessonSlide) => slide.visual?.kind === "none" && ["photo", "illustration", "map"].includes(slide.visualType ?? "") && !slide.pictureOff && !slide.cover && !slide.outro;
+const lostPictureIssue = (slide: LessonSlide, number: number): GateIssue => ({ slide: number, severity: "critical", where: "picture",
+  problem: slide.visualType === "map" ? "Карту не намальовано: місця без назв чи координат." : `Зображення не знайдено${slide.photoQuery?.trim() ? ` за запитом «${slide.photoQuery.trim().slice(0, 80)}»` : ""}, слайд порожній.`,
+  fix: slide.visualType === "map" ? "Дай у places назву й точні координати кожного місця." : "Дай інший точний запит: photoQuery — назва статті англійської Вікіпедії про цей предмет, imagePrompt — той самий предмет чи сцена." });
+
 async function subjectName(family: string, subjectId: string) {
   if (!subjectId) return null;
   try { return (await forFamily(family).select("subjects", "name_uk").eq("id", subjectId).maybeSingle<{ name_uk: string }>()).data?.name_uk?.trim() || null; }
@@ -105,6 +111,9 @@ export async function reviewSlides({ family, id, deck, plan, stage, known, round
   const settings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
   const system = await gateSystem(family, deck, "review", "final_gate");
   const base = { stage, title: deck.title, total: plan.slides.length, slides, ...(pictures ? {} : await sources(family, generated)), ...(known?.length ? { knownIssues: known } : {}) };
+  const lost = pictures ? plan.slides.flatMap((slide, i) => lostPicture(slide) ? [lostPictureIssue(slide, i + 1)] : []) : [];
+  // Nothing to look at: a missing picture is seen by code, without a paid call.
+  if (pictures && !slides.length) return { round, stage, issues: gateIssues({ issues: lost }, plan), summary: "Картинку для слайда не знайдено.", scores: {}, model: "code", at: new Date().toISOString() };
   const parts = pictures ? [slides.map(s => s.slide)] : reviewParts(plan.slides.length);
   const answers = await Promise.all(parts.map(part => callDeckTeam(family, id, "review", reserve, {
     system,
@@ -114,7 +123,7 @@ export async function reviewSlides({ family, id, deck, plan, stage, known, round
   }, search && settings.research ? REVIEW_SEARCHES : 0, flex)));
   const own = answers.flatMap((answer, i) => answer.result.issues.filter(issue => parts[i]!.includes(Math.round(issue.slide)) || (!pictures && issue.slide > plan.slides.length)));
   return {
-    round, stage, issues: gateIssues({ issues: [...(known ?? []), ...own] }, plan, pictures ? [] : codeIssues(plan, generated, !!deck.gate?.cut?.length)),
+    round, stage, issues: gateIssues({ issues: [...(known ?? []), ...own] }, plan, pictures ? lost : codeIssues(plan, generated, !!deck.gate?.cut?.length)),
     summary: answers.map(answer => answer.result.summary.trim()).join(" ").slice(0, 700),
     scores: Object.fromEntries(GATE_CRITERIA.map(key => [key, Math.min(...answers.map(answer => answer.result.scores[key]))])),
     model: answers[0]!.model, at: new Date().toISOString(), ...(pictures ? {} : { deep: true as const }),
@@ -267,7 +276,7 @@ export const gateDue = (deck: NarratedDeck) => !!deck.generated?.plan && (deck.g
 
 /** Pictures are ready and looked at, but the reviewer has not judged some of them yet. */
 export const picturesDue = (deck: NarratedDeck) => deck.gate?.status === "pictures" && !!deck.generated?.plan
-  && deck.generated.plan.slides.some(slide => hasCheckedPicture(slide) && !!slide.seen && !slide.pictureOk);
+  && deck.generated.plan.slides.some(slide => lostPicture(slide) || (hasCheckedPicture(slide) && !!slide.seen && !slide.pictureOk));
 
 /** A new cause (another picture, words freed from a picture) gets a fix of its own. */
 const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, slides.has(Number(n)) ? Math.min(count, 1) : count]));

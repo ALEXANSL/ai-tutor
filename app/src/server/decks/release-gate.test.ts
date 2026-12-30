@@ -131,7 +131,7 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate).toMatchObject({ status: "fix", todo: [4, 5, 16], rounds: [{ deep: true, scores: { age: 4 } }] });
   });
 
-  it("replaces a wrong picture once, then takes it off and never asks for another", async () => {
+  it("replaces a wrong picture twice at most, then takes it off and never asks for another", async () => {
     const picture = { visual: { kind: "ai" as const, path: "a.jpg" }, looked: true, seen: "Млин" };
     deck.generated!.plan!.slides = [cover, slide("Замок.", picture), slide("Друге.", { ...picture, seen: "Замок" }), outro];
     deck.gate = newGate("pictures");
@@ -142,7 +142,7 @@ describe("release gate steps (D-265)", () => {
     expect(deck.generated!.plan!.slides[2]!.pictureOk).toBe(true);
     const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], deck.generated!, "Замки");
     expect(plan.slides[1]!.visual).toBeUndefined();
-    deck.gate = { ...deck.gate!, status: "pictures" };
+    deck.gate = { ...deck.gate!, status: "pictures", pictureRounds: 2 };
     f.call.mockResolvedValueOnce(review([issue(2, "picture")]));
     await step();
     expect(deck.generated!.plan!.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
@@ -152,6 +152,15 @@ describe("release gate steps (D-265)", () => {
     expect(deck.generated!.plan!.slides[1]).toMatchObject({ narration: "Замок без картинки.", imagePrompt: "", visual: { kind: "none" }, pictureOff: true });
     expect(slidePlanSchema.safeParse(deck.generated!.plan).success).toBe(true);
     expect(withoutPicture(slide("x", { visualType: "diagram", visual: { kind: "diagram", path: "p.jpg" }, diagram: { layout: "cards", items: [{ title: "а", note: "" }, { title: "б", note: "" }] } }))).toMatchObject({ visualType: "diagram", visual: { kind: "diagram" } });
+  });
+
+  it("sends back a slide whose photo or map was not found, without a paid call", async () => {
+    deck.generated!.plan!.slides = [cover, slide("Ворота Іштар.", { visualType: "photo", photoQuery: "Ishtar Gate", visual: { kind: "none" } }), slide("Лише слова.", { visualType: "none", visual: { kind: "none" } }), outro];
+    deck.gate = newGate("pictures");
+    expect(picturesDue(deck)).toBe(true);
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ where: "picture", problem: expect.stringContaining("Ishtar Gate") }] });
   });
 
   it("keeps a picture nobody complained about when only the words change", () => {
