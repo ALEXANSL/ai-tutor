@@ -4,8 +4,10 @@ import type { LessonSlidePlan } from "./lesson-slide-plan";
 /**
  * D-265 (Alex 2026-12-30): «урок має готуватись тільки після повного вирішення критичних зауважень».
  * Between the written plan and anything paid or public (pictures, voice, video, YouTube) stands the
- * release gate: the independent reviewer checks the slides exactly as the viewer will see them, the
- * editor fixes every critical remark, the reviewer checks again, until no critical remark is left.
+ * release gate: the independent reviewer reads the whole lesson once, thoroughly; the editor fixes every
+ * critical remark; the reviewer then looks only at the slides just changed. A remark gets at most two
+ * fixes (Alex 2026-12-30: «помилка має бути виправлена з один, максимум два цикли»): what is still wrong
+ * after them leaves the lesson, so the preparation never circles and never waits for the parent.
  * Remarks about content and pictures are critical, about style and font size are not: those wait for
  * the parent, who accepts them or picks the ones to fix. Pure rules (no I/O), unit-tested.
  */
@@ -35,6 +37,10 @@ export interface GateRound {
   scores: Record<string, number>;
   model: string;
   at: string;
+  /** Only these slides (from 1) were read; the other remarks are carried over. Missing: the whole lesson. */
+  scope?: number[];
+  /** The whole lesson was read in parts: nothing in it needs another reading before a repair. */
+  deep?: true;
 }
 
 export interface ReleaseGate {
@@ -51,6 +57,12 @@ export interface ReleaseGate {
   todo?: number[];
   /** status "fix": the remarks being fixed. */
   fixing?: GateIssue[];
+  /** status "check": only these slides changed since the last check. Missing: the whole lesson is read. */
+  scope?: number[];
+  /** Slide number -> how many times the editor has rewritten it because of a remark. */
+  tries?: Record<string, number>;
+  /** Slides taken out of the lesson because a mistake on them outlived its fixes. */
+  cut?: { heading: string; problem: string }[];
   /** How many times the pictures were sent back; after GATE_PICTURE_ROUNDS a wrong picture is removed. */
   pictureRounds?: number;
   /** Roles whose main model failed: the reserve model works. */
@@ -65,8 +77,15 @@ export interface ReleaseGate {
   accepted?: string;
 }
 
-export const GATE_MAX_ROUNDS = 8;
-export const GATE_PICTURE_ROUNDS = 2;
+/** A remark is fixed at most twice; a slide with a second, different mistake is rewritten at most three times. */
+export const GATE_FIXES = 2;
+export const GATE_SLIDE_FIXES = 3;
+/** A wrong picture is replaced once, then it leaves the slide. */
+export const GATE_PICTURE_ROUNDS = 1;
+/** The last guard: from this check on nothing more is rewritten, only taken out. */
+export const GATE_MAX_ROUNDS = 10;
+/** A lesson that would lose more than this share of its slides is not the same lesson any more. */
+export const GATE_CUT_SHARE = 0.25;
 export const GATE_KEEP_ROUNDS = 14;
 export const HELD_PREFIX = "Урок не пройшов перевірку рецензента";
 
@@ -92,7 +111,8 @@ export function gateIssues(review: Pick<GateReview, "issues">, plan: Pick<Lesson
     const key = `${slide}|${issue.where}|${issue.problem.trim()}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ slide, severity: target ? issue.severity : "minor" as const, where: issue.where, problem: issue.problem.trim().slice(0, 500), fix: issue.fix.trim().slice(0, 700) }];
+    // A picture taken off on purpose is not missing.
+    return [{ slide, severity: target && !(target.pictureOff && issue.where === "picture") ? issue.severity : "minor" as const, where: issue.where, problem: issue.problem.trim().slice(0, 500), fix: issue.fix.trim().slice(0, 700) }];
   }).slice(0, 60);
 }
 
@@ -100,31 +120,83 @@ export const criticalOf = (issues: readonly GateIssue[]) => issues.filter(issue 
 export const lowScores = (scores: Record<string, number>) => GATE_CRITERIA.filter(key => (scores[key] ?? 5) < (key === "facts" || key === "safety" ? 4 : 3));
 
 /** Does this round stop the lesson? A low score stops it too, whatever the named remarks are. */
-export const roundBlocks = (round: Pick<GateRound, "issues" | "scores" | "stage">) => criticalOf(round.issues).length > 0 || (round.stage === "text" && lowScores(round.scores).length > 0);
+export const roundBlocks = (round: Pick<GateRound, "issues" | "scores" | "stage" | "scope">) => criticalOf(round.issues).length > 0 || (round.stage === "text" && !round.scope && lowScores(round.scores).length > 0);
 
 export const lastRound = (gate: Pick<ReleaseGate, "rounds"> | null | undefined) => gate?.rounds.at(-1);
 
-/** What follows a check. A low score without a critical remark sends every named remark to the editor. */
-export function afterCheck(gate: ReleaseGate, round: GateRound): "pass" | "fix" | "again" | "hold" {
-  if (!roundBlocks(round)) return "pass";
-  if (gate.round >= GATE_MAX_ROUNDS) return "hold";
-  return round.issues.some(issue => issue.slide >= 1) ? "fix" : "again";
+export interface GateDecision {
+  action: "pass" | "fix" | "again" | "hold";
+  /** Remarks for the editor. */
+  fix: GateIssue[];
+  /** Slides whose picture is taken off by code: it could not be made right. */
+  dropPictures: number[];
+  /** Slides that leave the lesson. */
+  cut: number[];
+  /** The remarks as they stand after the decision. */
+  issues: GateIssue[];
+}
+
+const slidesOf = (issues: readonly GateIssue[]) => [...new Set(issues.map(issue => issue.slide))].sort((a, b) => a - b);
+
+/**
+ * What follows a text check. `unsolved`: slides whose earlier remark is still there. `together`: slides
+ * that make no sense without the one being taken out (the answer to a removed question). The author's text
+ * and the title slide are never taken out: a remark that outlives its fixes there waits as a small one.
+ */
+export function afterCheck(gate: ReleaseGate, round: GateRound, plan: Pick<LessonSlidePlan, "slides">, unsolved: readonly number[] = [], together: readonly number[] = []): GateDecision {
+  const none = { fix: [], dropPictures: [], cut: [], issues: round.issues };
+  const tries = (n: number) => gate.tries?.[n] ?? 0;
+  const spent = (n: number) => gate.round >= GATE_MAX_ROUNDS || (tries(n) >= GATE_FIXES && unsolved.includes(n)) || tries(n) >= GATE_SLIDE_FIXES;
+  const critical = criticalOf(round.issues);
+  if (!critical.length) {
+    if (!roundBlocks(round)) return { action: "pass", ...none };
+    // A low score with named small remarks: they are fixed once. Without any it is asked for once more.
+    if (round.issues.length) return { action: "fix", ...none, fix: round.issues };
+    return { action: gate.round >= 2 ? "pass" : "again", ...none };
+  }
+  const fixed = (n: number) => { const slide = plan.slides[n - 1]; return !slide || !!slide.cover || !!slide.outro || !!slide.reading; };
+  const over = slidesOf(critical).filter(spent);
+  // Only the picture is wrong: the slide stays without it, and the words are read once more.
+  const dropPictures = over.filter(n => !fixed(n) && !plan.slides[n - 1]!.pictureOff && critical.every(issue => issue.slide !== n || issue.where === "picture"));
+  const removed = over.filter(n => !fixed(n) && !dropPictures.includes(n));
+  const cut = removed.length ? [...new Set([...removed, ...together.filter(n => !fixed(n))])].sort((a, b) => a - b) : [];
+  const content = plan.slides.filter(slide => !slide.cover && !slide.outro).length;
+  if (cut.length + (gate.cut?.length ?? 0) > Math.max(2, Math.floor(content * GATE_CUT_SHARE)) || cut.length >= content) return { action: "hold", ...none };
+  const issues = round.issues.map(issue => issue.severity === "critical" && over.includes(issue.slide) && fixed(issue.slide) ? { ...issue, severity: "minor" as const } : issue);
+  const left = criticalOf(issues).filter(issue => !cut.includes(issue.slide));
+  // The editor is on these slides anyway: their small remarks go along. Slides with small ones only wait for the parent.
+  const touched = new Set(left.map(issue => issue.slide));
+  return { action: left.length ? "fix" : "pass", fix: left.length ? issues.filter(issue => touched.has(issue.slide)) : [], dropPictures, cut, issues };
+}
+
+/** Takes slides out of the plan; every slide number the gate still needs moves with them. */
+export function cutSlides<P extends Pick<LessonSlidePlan, "slides">>(plan: P, gate: ReleaseGate, issues: GateIssue[], numbers: readonly number[]) {
+  if (!numbers.length) return { plan, gate, issues };
+  const move = (n: number) => n - numbers.filter(m => m < n).length;
+  const kept = <T extends { slide: number }>(list: T[]) => list.filter(item => !numbers.includes(item.slide)).map(item => ({ ...item, slide: move(item.slide) }));
+  return {
+    plan: { ...plan, slides: plan.slides.filter((_, i) => !numbers.includes(i + 1)) },
+    gate: {
+      ...gate,
+      tries: Object.fromEntries(Object.entries(gate.tries ?? {}).filter(([n]) => !numbers.includes(Number(n))).map(([n, count]) => [move(Number(n)), count])),
+      cut: [...(gate.cut ?? []), ...numbers.map(n => ({ heading: plan.slides[n - 1]!.heading.slice(0, 160), problem: criticalOf(issues).find(issue => issue.slide === n)?.problem ?? "Слайд пояснював те, що прибрано." }))],
+    },
+    issues: kept(issues),
+  };
 }
 
 export function withRound(gate: ReleaseGate, round: GateRound): ReleaseGate {
   return { ...gate, rounds: [...gate.rounds, round].slice(-GATE_KEEP_ROUNDS) };
 }
 
-/** Starts fixing: critical remarks, and the small ones along the way (the editor is there anyway). */
+/** Hands the remarks to the editor. */
 export function startFix(gate: ReleaseGate, issues: GateIssue[]): ReleaseGate {
-  return { ...gate, status: "fix", fixing: issues, todo: [...new Set(issues.map(issue => issue.slide))].filter(n => n >= 1).sort((a, b) => a - b) };
+  return { ...gate, status: "fix", fixing: issues, scope: undefined, todo: slidesOf(issues).filter(n => n >= 1) };
 }
 
-/** «Доопрацювати ще раз» on a held lesson: a fresh set of attempts from its last remarks. */
+/** «Доопрацювати ще раз» on a held lesson: it is read anew and every remark gets its fixes again. */
 export function resumeGate(gate: ReleaseGate): ReleaseGate {
-  const last = lastRound(gate);
-  const next: ReleaseGate = { ...gate, round: 0, pictureRounds: 0, fallback: undefined };
-  return last && roundBlocks(last) && last.issues.length ? startFix(next, last.issues) : { ...next, status: "check" };
+  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined };
 }
 
 /** The checkbox value of a remark: the same remark keeps it across page loads. */
@@ -170,16 +242,18 @@ export function gateVerdict(gate: ReleaseGate | null | undefined, slides: readon
   return gate.status === "passed" || gate.status === "audit" ? (roundBlocks(lastRound(gate)!) ? "hold" : "publish") : null;
 }
 
-/** The words on the screen changed after the check: the reviewer reads them again. Where the lesson is
- * only laid out anew, its verdict is dropped and the check comes before YouTube. */
-export function afterScreenChange(gate: ReleaseGate, layoutOnly = false): ReleaseGate {
+/** The words on some slides changed after the check: only those are read again. Where the lesson is only
+ * laid out anew, its verdict is dropped and the check comes before YouTube. */
+export function afterScreenChange(gate: ReleaseGate, changed: number[], layoutOnly = false): ReleaseGate {
   if (gate.status !== "passed" && gate.status !== "audit") return gate;
-  return layoutOnly || gate.status === "audit" ? { ...gate, hash: undefined }
-    : { ...gate, status: "check", hash: undefined, fixing: undefined, todo: undefined, round: Math.min(gate.round, GATE_MAX_ROUNDS - 2) };
+  if (layoutOnly || gate.status === "audit") return { ...gate, hash: undefined };
+  // The shortening is a new change: these slides get one more fix, whatever was spent on them before.
+  const tries = Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, changed.includes(Number(n)) ? Math.min(count, 1) : count]));
+  return { ...gate, status: "check", hash: undefined, fixing: undefined, todo: undefined, scope: changed, tries, round: Math.min(gate.round, GATE_MAX_ROUNDS - 3) };
 }
 
 export function heldText(gate: ReleaseGate) {
   const left = criticalOf(lastRound(gate)?.issues ?? []).length;
-  return `${HELD_PREFIX}: після ${gate.round} перевірок ${left ? `лишилося критичних зауважень: ${left}` : "оцінка все ще низька"}. Урок не озвучено й нікуди не викладено.`;
+  return `${HELD_PREFIX}: помилок так багато, що довелося б прибрати понад чверть уроку${left ? ` (критичних зауважень: ${left})` : ""}. Такий урок краще створити заново. Його не озвучено й нікуди не викладено.`;
 }
 export const isHeldDeck = (error: string | null | undefined) => (error ?? "").startsWith(HELD_PREFIX);

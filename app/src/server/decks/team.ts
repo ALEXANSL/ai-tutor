@@ -9,7 +9,7 @@ import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/serv
 import { AiNotConfiguredError, ProviderError, type ModelRoute, type PromptContent } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
-import { NO_EXAMPLE, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideExample } from "@/lib/lesson-slide-plan";
+import { EXACT_LAYOUTS, NO_EXAMPLE, diagramNumber, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { cleanBoard, solutionFixes } from "./math/solution-check";
@@ -436,7 +436,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     // D-233: the author's screenshot (photoQuery «own:…») is kept beside the request, not dropped for it.
     const ownShot = /^own:/u.test((s as { photoQuery?: string }).photoQuery ?? "");
     if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
-    return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
+    return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: EXACT_LAYOUTS.has(diagram.layout) ? "" : s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [] };
   }), outroSlide(course)] };
 }
 
@@ -451,11 +451,15 @@ export function cleanNarration(narration: string) {
   return kept.length && kept.length < sentences.length ? kept.join("").trim() : text;
 }
 
-/** Code-drawn graphics hold 2–4 short parts (steps up to 5); longer text would not fit a tablet. */
-export function cleanDiagram(diagram: { layout: "steps" | "compare" | "cards"; items: { title: string; note: string }[] }) {
-  const max = diagram.layout === "compare" ? 2 : diagram.layout === "steps" ? 5 : 4;
+/** Code-drawn graphics hold 2–5 short parts; longer text would not fit a tablet. D-265: a third side of a
+ * comparison was cut off silently, and the voice went on about it: more than two sides become cards. A
+ * chart or a scale without numbers becomes cards too. */
+export function cleanDiagram(diagram: SlideDiagram): SlideDiagram {
+  const filled = diagram.items.filter(i => i.title.trim());
+  const layout = (diagram.layout === "compare" && filled.length > 2) || (EXACT_LAYOUTS.has(diagram.layout) && filled.some(i => diagramNumber(i.note) === undefined)) ? "cards" : diagram.layout;
+  const max = { compare: 2, steps: 5, cards: 5, bars: 12, scale: 8 }[layout];
   const items = diagram.items.map(i => ({ title: i.title.trim().slice(0, 48), note: i.note.trim().slice(0, 110) })).filter(i => i.title).slice(0, max);
-  return { layout: diagram.layout, items: items.length >= 2 ? items : [] };
+  return { layout, items: items.length >= 2 ? items : [] };
 }
 
 /** D-195: code lines a tablet can read (up to 18 lines of up to 80 characters), a text example up
@@ -472,5 +476,5 @@ export function cleanExample(example: SlideExample | undefined): SlideExample | 
   const language = example.language.trim().toLowerCase().slice(0, 20) || (code ? "text" : "");
   return { kind: example.kind, language, source, highlight, showResult: code && example.showResult,
     // D-265: the answer under a text example was cut mid-word («Games|Frisbe»); a table keeps whole rows.
-    result: code ? example.result.trim().slice(0, 600) : wholeSentences(example.result, example.result.trim().includes("\n") ? 320 : 220) };
+    result: code ? example.result.trim().slice(0, 600) : wholeSentences(example.result, example.result.trim().includes("\n") ? 480 : 220) };
 }

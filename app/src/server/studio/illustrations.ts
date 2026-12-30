@@ -16,10 +16,23 @@ export function commonsImageUrl(raw: string) {
   if (url.protocol !== "https:" || !["upload.wikimedia.org", "thumb.wikimedia.org"].includes(url.hostname) || url.port || url.username || url.password || !url.pathname.startsWith("/wikipedia/commons/")) throw new Error("Недозволене джерело зображення.");
   return url.href;
 }
+const USER_AGENT = { "User-Agent": "AITutor/1.0 (educational illustration search)" };
+/** Wikimedia serves only its standard widths (500, 960, 1280, 1920…): 1000 answered «400» to every download,
+ * so real photos never reached the slides and an AI picture stood in for them (found 2026-12-30). */
+const THUMB_WIDTH = "1280";
+/** One more try after «too many requests» or a server failure. */
+async function wikimedia(url: string | URL, init: RequestInit & { timeout: number }) {
+  const { timeout, ...rest } = init;
+  const get = () => fetch(url, { ...rest, signal: AbortSignal.timeout(timeout), headers: USER_AGENT });
+  const first = await get();
+  if (first.status !== 429 && first.status < 500) return first;
+  await new Promise(resolve => setTimeout(resolve, Math.min(8, Math.max(1, Number(first.headers.get("retry-after")) || 2)) * 1000));
+  return get();
+}
 export async function commonsPictures(query: string, pageId?: number): Promise<CommonsPicture[]> {
   const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "1000", ...(pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8" }) }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": "AITutor/1.0 (educational illustration search)" }, cache: "no-store" });
+  url.search = new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: THUMB_WIDTH, ...(pageId ? { pageids: String(pageId) } : { generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "8" }) }).toString();
+  const response = await wikimedia(url, { timeout: 12000, cache: "no-store" });
   if (!response.ok) throw new Error("Пошук зображень тимчасово недоступний. Можна завантажити власне фото.");
   const data = await response.json();
   return Object.values(data.query?.pages ?? {}).flatMap((raw) => {
@@ -60,7 +73,7 @@ export async function saveIllustrationChanges(familyId: string, id: string, proj
   await saveStudioProject(familyId, id, project, { units, ...(project.state === "published" || project.state === "withdrawn" ? { state: "ready" as const } : {}), publicationRevision: !!project.publication, childAccess: studioPublicationVisible(project) ? "enabled" : "disabled" });
 }
 export async function downloadCommonsPicture(url: string): Promise<Uint8Array> {
-  const response = await fetch(commonsImageUrl(url), { redirect: "error", signal: AbortSignal.timeout(15000) });
+  const response = await wikimedia(commonsImageUrl(url), { timeout: 15000, redirect: "error" });
   if (!response.ok || !/^image\/(jpeg|png|webp)(;|$)/i.test(response.headers.get("content-type") ?? "") || Number(response.headers.get("content-length")) > 8 * 1024 * 1024) throw new Error("Не вдалося отримати зображення. Обери інше.");
   const reader = response.body?.getReader(); if (!reader) throw new Error("Зображення порожнє.");
   const chunks: Uint8Array[] = []; let total = 0;

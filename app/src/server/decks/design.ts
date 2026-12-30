@@ -2,7 +2,7 @@ import "server-only";
 import pptxgen from "pptxgenjs";
 import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
-import { type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
+import { EXACT_LAYOUTS, diagramNumber, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
 import { splitChoices, type Choices } from "@/lib/choice-options";
 import { splitTable, type TextTable } from "@/lib/text-table";
 import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialogue-turns";
@@ -170,7 +170,7 @@ export const isQuestion = (s: Pick<Slide, "heading" | "takeaway">) =>
  * the cards never shrink their own text (checked at the scale, so both passes decide alike). */
 function diagramColumnsFit(diagram: SlideDiagram, top: number, width: number) {
   const n = diagram.items.length, height = H - 0.75 - top;
-  if (diagram.layout === "compare") return true;
+  if (diagram.layout === "compare" || EXACT_LAYOUTS.has(diagram.layout)) return true;
   const w = (width - (diagram.layout === "steps" ? 0.55 : 0.35) * (n - 1)) / n, d = Math.min(1.1, w * 0.5);
   return diagram.items.every(item => fitsAt(item.title, w - 0.4, 0.85, TYPE_SCALE.cardTitle, true) && fitsAt(item.note, w - 0.4, height - d - 1.25, TYPE_SCALE.cardNote));
 }
@@ -183,6 +183,12 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
     page.addShape(deck.ShapeType.ellipse, { x, y, w: size, h: size, fill: { color }, line: { transparency: 100 } });
     fit(label, x, y, size, size, Math.round(size * 34), { display: true, color: textOn(color), align: "center" });
   };
+  if (EXACT_LAYOUTS.has(diagram.layout)) {
+    card(left, top, width, height);
+    if (diagram.layout === "bars") drawBars(deck, page, items, top, height, fit, left, width);
+    else drawScale(deck, page, items, top, height, fit, left, width);
+    return;
+  }
   if (diagram.layout === "compare") {
     const gap = 1.1, w = (width - gap) / 2;
     items.slice(0, 2).forEach((item, i) => {
@@ -222,6 +228,43 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
   });
 }
 
+type DiagramItems = SlideDiagram["items"];
+const LINE = "6B6862";
+/** D-265: a bar chart with exact heights; the values stand on the bars, so nothing is read off by eye. */
+function drawBars(deck: pptxgen, page: Page, items: DiagramItems, top: number, height: number, fit: SlideText, left: number, width: number) {
+  const values = items.map(item => diagramNumber(item.note) ?? 0);
+  const low = Math.min(0, ...values), high = Math.max(0, ...values), span = high - low || 1;
+  const x0 = left + 0.3, w = width - 0.6, step = w / items.length, barW = Math.min(1.3, step * 0.62);
+  const from = top + 0.65, plot = height - 1.4 - (low < 0 ? 0.4 : 0), y = (value: number) => from + ((high - value) / span) * plot;
+  items.forEach((item, i) => {
+    const value = values[i]!, cx = x0 + step * (i + 0.5), a = Math.min(y(value), y(0)), h = Math.max(0.02, Math.abs(y(value) - y(0)));
+    page.addShape(deck.ShapeType.rect, { x: cx - barW / 2, y: a, w: barW, h, fill: { color: value < 0 ? "3BA9FF" : "2EC4B6" }, line: { transparency: 100 } });
+    fit(item.note, cx - step / 2 + 0.03, value < 0 ? a + h + 0.02 : a - 0.42, step - 0.06, 0.4, "label", { bold: true, align: "center" });
+    fit(item.title, cx - step / 2 + 0.03, top + height - 0.7, step - 0.06, 0.6, "label", { bold: true, color: LINE, align: "center", valign: "top" });
+  });
+  page.addShape(deck.ShapeType.line, { x: x0, y: y(0), w, h: 0, line: { color: LINE, width: 2 } });
+}
+/** D-265: points at their true places on a line (years, temperatures, numbers). Crowded labels take another row. */
+function drawScale(deck: pptxgen, page: Page, items: DiagramItems, top: number, height: number, fit: SlideText, left: number, width: number) {
+  const points = items.map(item => ({ ...item, value: diagramNumber(item.note) ?? 0 })).sort((a, b) => a.value - b.value);
+  const low = points[0]!.value, span = points.at(-1)!.value - low || 1;
+  const boxW = Math.min(2.4, (width - 0.6) / 3), x0 = left + 0.3 + boxW / 2, w = width - 0.6 - boxW, mid = top + height / 2, rowH = (height / 2 - 0.3) / 2;
+  page.addShape(deck.ShapeType.line, { x: left + 0.3, y: mid, w: width - 0.6, h: 0, line: { color: LINE, width: 3, endArrowType: "triangle" } });
+  const ends = [-9, -9, -9, -9];
+  points.forEach((point, i) => {
+    const x = x0 + ((point.value - low) / span) * w;
+    // Rows 0 and 1 stand next to the line above and below it, 2 and 3 farther away.
+    const free = ends.findIndex(end => x - boxW / 2 >= end - 0.001), row = free < 0 ? ends.indexOf(Math.min(...ends)) : free;
+    ends[row] = x + boxW / 2;
+    const above = row % 2 === 0, far = row >= 2, y = above ? mid - 0.2 - rowH * (far ? 2 : 1) : mid + 0.2 + rowH * (far ? 1 : 0);
+    if (far) page.addShape(deck.ShapeType.line, { x, y: above ? y + rowH : mid, w: 0, h: above ? mid - y - rowH : y - mid, line: { color: "D9D2C7", width: 1.5 } });
+    const color = T.accents[i % T.accents.length]!;
+    page.addShape(deck.ShapeType.ellipse, { x: x - 0.14, y: mid - 0.14, w: 0.28, h: 0.28, fill: { color }, line: { color: T.white, width: 2 } });
+    fit(point.note, x - boxW / 2 + 0.05, above ? y + rowH - 0.42 : y, boxW - 0.1, 0.4, "label", { bold: true, align: "center" });
+    fit(point.title, x - boxW / 2 + 0.05, above ? y : y + 0.4, boxW - 0.1, rowH - 0.44, "label", { color: LINE, align: "center", valign: above ? "bottom" : "top" });
+  });
+}
+
 type Picture = { bytes: Buffer; credit: string };
 const QUERY_FILLER = new Set(["the", "and", "with", "from", "for", "of", "in", "on", "at", "by", "a", "an", "to", "photo", "image", "picture", "view", "close", "up"]);
 const DOCUMENT_FILE = /\.(pdf|djvu|tiff?|svg)$|\b(report|page|scan|scanned|document|letter|logo|poster|leaflet|brochure|newspaper|magazine|book|cover|stamp|map)\b/i;
@@ -238,6 +281,12 @@ export function relevantCommonsFile(query: string, title: string) {
   return found >= (words.length >= 4 ? 2 : 1);
 }
 
+/** Commons writes service notes into the author field («No machine-readable author provided. X assumed…»): the viewer sees only the name. */
+export function cleanCredit(text: string) {
+  return text.replace(/No machine[- ]readable (?:author|source) provided\.?\s*/giu, "").replace(/\s*\(?\bbased on copyright claims\b\)?\.?/giu, "")
+    .replace(/\s+assumed\b\.?/giu, "").replace(/\s+/gu, " ").replace(/^[\s.·]+|[\s·]+$/gu, "").trim();
+}
+
 export async function slidePicture(query: string): Promise<Picture | undefined> {
   if (!query.trim()) return;
   try {
@@ -245,7 +294,7 @@ export async function slidePicture(query: string): Promise<Picture | undefined> 
     const image = matches.find(p => /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i.test(p.license) && relevantCommonsFile(query, p.title));
     if (!image) return;
     const bytes = await normaliseIllustration(await downloadCommonsPicture(image.url));
-    return { bytes, credit: [image.title, image.credit, image.license, image.sourceUrl].filter(Boolean).join(" · ") };
+    return { bytes, credit: [cleanCredit(image.title.replace(/\.(?:jpe?g|png|webp|tiff?|gif)$/iu, "")), cleanCredit(image.credit), image.license, image.sourceUrl].filter(Boolean).join(" · ") };
   } catch { return; } // The slide then keeps a text-only layout.
 }
 

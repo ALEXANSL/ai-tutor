@@ -197,7 +197,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         if (plan !== generated.plan) {
           // One automatic fix: the PPTX is laid out again with the shorter text and checked once more.
           console.warn(`deck slide check: ${found.length} issue(s), on-screen text shortened`);
-          await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, ...(deck.gate ? { gate: afterScreenChange(deck.gate, !!generated.layoutOnly) } : {}), retry: null });
+          await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, ...(deck.gate ? { gate: afterScreenChange(deck.gate, plan.slides.flatMap((slide, i) => JSON.stringify(slide) === JSON.stringify(generated.plan!.slides[i]) ? [] : [i + 1]), !!generated.layoutOnly) } : {}), retry: null });
           return { requeue: true as const };
         }
       }

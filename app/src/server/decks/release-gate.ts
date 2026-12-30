@@ -1,12 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { coverNarration } from "@/lib/deck-opening";
 import type { DeckCourse, NarratedDeck } from "@/lib/narrated-deck";
 import { NO_EXAMPLE, outlineSchema, type LessonSlide, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { mathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
-  GATE_PICTURE_ROUNDS, afterCheck, criticalOf, gateIssues, gateReviewSchema, heldText, lastRound, narrationHash, startFix, withRound,
+  GATE_CRITERIA, GATE_FIXES, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, lowScores, narrationHash, startFix, withRound,
   type GateIssue, type GateRound, type ReleaseGate,
 } from "@/lib/release-gate";
 import { hasServiceText, onlyCuts } from "@/lib/service-text";
@@ -26,9 +27,10 @@ import { DECK_PART_SLIDES, callDeckTeam, courseTeamAddendum, deckPromptSection, 
 
 /**
  * D-265: the release gate at work (rules in lib/release-gate.ts). One model call per background step:
- * the reviewer reads the final slides, the editor rewrites the slides it named, the reviewer reads them
- * again, until no critical remark is left. The same reviewer then judges the finished pictures. Only
- * after that does the lesson get its files and its voice.
+ * the reviewer reads the final slides, the editor rewrites the slides it named, the reviewer reads only
+ * those again. After two fixes a remark is settled by code: the picture or the slide leaves the lesson.
+ * The same reviewer then judges the finished pictures. Only after that does the lesson get its files and
+ * its voice.
  */
 type Generated = NonNullable<NarratedDeck["generated"]>;
 type Plan = LessonSlidePlan;
@@ -51,48 +53,111 @@ async function gateSystem(family: string, deck: NarratedDeck, role: "review" | "
     + (math ? mathTeamAddendum(role, math.format) : "")
     + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, await subjectName(family, deck.subjectId)))
     + courseTeamAddendum(role, course)
-    + (role === "review" ? "\n\nФормат відповіді — лише той, що описано в розділі «Фінальна перевірка перед випуском»: правила вище кажуть, що перевіряти, а не як відповідати." : "");
+    + (role === "review" ? "\n\nФормат відповіді — лише той, що описано вище в розділі перевірки: правила вище кажуть, що перевіряти, а не як відповідати." : "");
 }
 
 /** What code can check exactly: numbers, missing solutions, a foreign language, technical labels in the voice. */
-export function codeIssues(plan: Pick<Plan, "slides">, generated: Pick<Generated, "math" | "course">): GateIssue[] {
+export function codeIssues(plan: Pick<Plan, "slides">, generated: Pick<Generated, "math" | "course">, shortened = false): GateIssue[] {
   const slides = plan.slides;
   const last = slides.at(-1)?.outro ? slides.length - 1 : slides.length;
   const inside = (slide: number) => Math.max(slides[0]?.cover ? 2 : 1, Math.min(slide, last));
   const issue = (slide: number, where: GateIssue["where"], problem: string, fix: string): GateIssue => ({ slide: inside(slide), severity: "critical", where, problem, fix });
   return [
-    ...(generated.math ? [...checkAnswers(slides), ...solutionFixes(slides, generated.math)].map(f => issue(f.slide, "screen", f.problem, f.fix)) : []),
+    // A slide taken out on purpose is not a missing solution.
+    ...(generated.math ? [...checkAnswers(slides), ...(shortened ? [] : solutionFixes(slides, generated.math))].map(f => issue(f.slide, "screen", f.problem, f.fix)) : []),
     ...(generated.course?.language === "en" ? ukrainianTextFixes(slides).map(f => issue(f.slide, "narration", f.problem, f.fix)) : []),
     ...slides.flatMap((slide, i) => hasServiceText(slide.narration) ? [issue(i + 1, "narration", "Голос зачитує службовий напис («Текст на екрані», «Текст озвучення» або номер сторінки).", "Прибери службові написи й повтор того самого уривка.")] : []),
   ];
 }
 
-export interface GateCheckContext { family: string; id: string; deck: NarratedDeck; plan: Plan; stage: GateRound["stage"]; previous?: GateIssue[]; round: number; reserve?: boolean; flex?: boolean; search?: boolean }
+export interface GateCheckContext { family: string; id: string; deck: NarratedDeck; plan: Plan; stage: GateRound["stage"]; known?: GateIssue[]; round: number; reserve?: boolean; flex?: boolean; search?: boolean }
 
-/** One paid check of the slides exactly as the viewer sees them. */
-export async function reviewSlides({ family, id, deck, plan, stage, previous, round, reserve = false, flex = true, search = false }: GateCheckContext): Promise<GateRound> {
+/** A long lesson is read in parts by separate calls (each sees all the slides, but answers for its own):
+ * one reading of 45 slides missed mistakes and named them only a few checks later. */
+export const GATE_PART_SLIDES = 15;
+const PARTS_MAX = 3;
+export function reviewParts(total: number): number[][] {
+  const parts = Math.min(PARTS_MAX, Math.max(1, Math.ceil(total / GATE_PART_SLIDES))), size = Math.ceil(total / parts);
+  return Array.from({ length: parts }, (_, i) => Array.from({ length: Math.min(size, total - i * size) }, (_, n) => i * size + n + 1)).filter(part => part.length);
+}
+
+const shownSlide = (slide: LessonSlide, i: number) => ({ slide: i + 1, ...slideOnScreen(slide), ...(slide.pictureOff ? { pictureRemoved: true } : {}), narration: slide.narration });
+
+async function sources(family: string, generated: Generated) {
+  const material = generated.source ?? (generated.href ? await lessonSlideSource(family, generated.href).catch(() => "") : "");
+  const research = generated.team?.research;
+  return { lesson: material.slice(0, 60_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null };
+}
+
+/** One paid check of the slides exactly as the viewer sees them: the whole lesson, or its finished pictures. */
+export async function reviewSlides({ family, id, deck, plan, stage, known, round, reserve = false, flex = true, search = false }: GateCheckContext): Promise<GateRound> {
   const generated = deck.generated!;
   const pictures = stage === "pictures";
   const slides = plan.slides.flatMap((slide, i) => pictures && !(hasCheckedPicture(slide) && slide.seen && !slide.pictureOk) ? []
-    : [{ slide: i + 1, ...slideOnScreen(slide), narration: slide.narration, ...(pictures && slide.doubt ? { doubt: slide.doubt } : {}) }]);
-  const material = pictures ? "" : generated.source ?? (generated.href ? await lessonSlideSource(family, generated.href).catch(() => "") : "");
-  const research = generated.team?.research;
+    : [{ ...shownSlide(slide, i), ...(pictures && slide.doubt ? { doubt: slide.doubt } : {}) }]);
   const settings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
-  const answer = await callDeckTeam(family, id, "review", reserve, {
-    system: await gateSystem(family, deck, "review", "final_gate"),
-    prompt: JSON.stringify({
-      stage, round, title: deck.title, total: plan.slides.length, slides,
-      ...(previous?.length ? { previousIssues: previous } : {}),
-      ...(pictures ? {} : { lesson: material.slice(0, 60_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null }),
-    }),
+  const system = await gateSystem(family, deck, "review", "final_gate");
+  const base = { stage, title: deck.title, total: plan.slides.length, slides, ...(pictures ? {} : await sources(family, generated)), ...(known?.length ? { knownIssues: known } : {}) };
+  const parts = pictures ? [slides.map(s => s.slide)] : reviewParts(plan.slides.length);
+  const answers = await Promise.all(parts.map(part => callDeckTeam(family, id, "review", reserve, {
+    system,
+    // The part comes last: the calls share everything before it.
+    prompt: JSON.stringify({ ...base, ...(parts.length > 1 ? { onlySlides: [part[0], part.at(-1)] } : {}) }),
     schema: gateReviewSchema,
-  }, search && settings.research ? REVIEW_SEARCHES : 0, flex);
-  const shown = new Set(slides.map(s => s.slide));
-  const own = pictures ? answer.result.issues.filter(issue => shown.has(Math.round(issue.slide))) : answer.result.issues;
+  }, search && settings.research ? REVIEW_SEARCHES : 0, flex)));
+  const own = answers.flatMap((answer, i) => answer.result.issues.filter(issue => parts[i]!.includes(Math.round(issue.slide)) || (!pictures && issue.slide > plan.slides.length)));
   return {
-    round, stage, issues: gateIssues({ issues: own }, plan, pictures ? [] : codeIssues(plan, generated)),
-    summary: answer.result.summary.trim().slice(0, 700), scores: answer.result.scores, model: answer.model, at: new Date().toISOString(),
+    round, stage, issues: gateIssues({ issues: [...(known ?? []), ...own] }, plan, pictures ? [] : codeIssues(plan, generated, !!deck.gate?.cut?.length)),
+    summary: answers.map(answer => answer.result.summary.trim()).join(" ").slice(0, 700),
+    scores: Object.fromEntries(GATE_CRITERIA.map(key => [key, Math.min(...answers.map(answer => answer.result.scores[key]))])),
+    model: answers[0]!.model, at: new Date().toISOString(), ...(pictures ? {} : { deep: true as const }),
   };
+}
+
+export const recheckSchema = z.object({
+  /** One answer to each remark, by its number `n`. */
+  remarks: z.array(z.object({ n: z.number(), solved: z.boolean(), left: z.string(), fix: z.string() })),
+  /** Only what the change itself broke, or a plain error of fact in the changed words. */
+  newIssues: gateReviewSchema.shape.issues,
+  /** Slides that make no sense without a slide from `lastChance` whose remark is still not solved. */
+  removeTogether: z.array(z.number()),
+  summary: z.string(),
+});
+
+/**
+ * The check after a fix: only the changed slides, and first of all whether what was asked for is done.
+ * Remarks about any other slide are not taken: a lesson read whole every time never came to an end.
+ */
+async function recheckSlides(family: string, id: string, deck: NarratedDeck, plan: Plan, gate: ReleaseGate, reserve: boolean) {
+  const generated = deck.generated!, scope = gate.scope!, asked = (gate.fixing ?? []).filter(issue => scope.includes(issue.slide));
+  const near = [...new Set(scope.flatMap(n => [n - 2, n - 1, n + 1, n + 2]))].filter(n => plan.slides[n - 1] && !scope.includes(n)).sort((a, b) => a - b);
+  const lastChance = scope.filter(n => (gate.tries?.[n] ?? 0) >= GATE_FIXES);
+  const answer = await callDeckTeam(family, id, "review", reserve, {
+    system: await gateSystem(family, deck, "review", "gate_recheck"),
+    prompt: JSON.stringify({
+      title: deck.title, total: plan.slides.length, ...await sources(family, generated),
+      slides: scope.map(n => shownSlide(plan.slides[n - 1]!, n - 1)),
+      neighbours: near.map(n => ({ slide: n, heading: plan.slides[n - 1]!.heading, narration: plan.slides[n - 1]!.narration })),
+      remarks: asked.map((issue, n) => ({ n: n + 1, ...issue })), ...(lastChance.length ? { lastChance } : {}),
+    }),
+    schema: recheckSchema,
+  }, 0, !deck.retry?.failures);
+  const { remarks, newIssues, removeTogether, summary } = answer.result;
+  const left: GateIssue[] = [], silent: GateIssue[] = [];
+  asked.forEach((issue, i) => {
+    const answers = remarks.filter(answer => Math.round(answer.n) === i + 1), no = answers.find(answer => !answer.solved);
+    // A remark the reviewer passed over in silence is not solved: it goes back to the editor as it was.
+    if (!answers.length) silent.push(issue);
+    else if (no) left.push({ ...issue, problem: no.left.trim() || issue.problem, fix: no.fix.trim() || issue.fix });
+  });
+  const byCode = codeIssues(plan, generated, !!gate.cut?.length).filter(issue => scope.includes(issue.slide));
+  const last = lastRound(gate), carried = (gateView({ ...gate, accepted: undefined })?.minor ?? []).filter(issue => !scope.includes(issue.slide));
+  const round: GateRound = {
+    round: gate.round + 1, stage: "text", scope, summary: summary.trim().slice(0, 700), scores: last?.scores ?? {}, model: answer.model, at: new Date().toISOString(),
+    issues: gateIssues({ issues: [...left, ...silent, ...newIssues.filter(issue => scope.includes(Math.round(issue.slide))), ...carried] }, plan, byCode),
+  };
+  const unsolved = [...new Set([...left, ...byCode].filter(issue => issue.severity === "critical").map(issue => issue.slide))];
+  return { round, unsolved, together: removeTogether.map(Math.round).filter(n => plan.slides[n - 1]) };
 }
 
 const EMPTY_SKETCH = { svg: "", labels: [] };
@@ -103,14 +168,22 @@ function draftOf(slide: LessonSlide, math: boolean) {
   return math ? { ...base, board: slide.board ?? [], figure: slide.figure ?? "", sketch: slide.sketch ?? EMPTY_SKETCH } : { ...base, example: slide.example ?? NO_EXAMPLE };
 }
 
+/** The slide without its picture; a scheme, an example or a board drawn by code stays. */
+export function withoutPicture(slide: LessonSlide): LessonSlide {
+  const { looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...rest } = slide;
+  const drawn = rest.diagram?.items.length ? { visualType: "diagram" as const, visual: { kind: "diagram" as const } }
+    : { visualType: "none" as const, visual: { kind: rest.example && rest.example.kind !== "none" ? "example" as const : "none" as const } };
+  return { ...rest, figure: undefined, places: [], photoQuery: "", imagePrompt: "", ...drawn, pictureOff: true };
+}
+
 const visualKey = (slide: LessonSlide) => JSON.stringify([slide.visualType, slide.places ?? [], slide.photoQuery ?? "", slide.imagePrompt ?? "", slide.diagram ?? null, slide.figure ?? "", slide.example?.kind ?? "none"]);
 
 /**
  * Puts the editor's slides into the plan. A picture nobody complained about stays (and is not paid for
- * again); a rejected picture must get another request, otherwise it is taken off the slide. The author's
- * text of a literary work may only be cut, never rewritten.
+ * again). A slide whose picture was taken off never gets another one. The author's text of a literary
+ * work may only be cut, never rewritten.
  */
-export function applyEdits(plan: Plan, edits: { number: number; slide: unknown }[], issues: GateIssue[], generated: Pick<Generated, "math" | "course">, title: string, removePictures = false): Plan {
+export function applyEdits(plan: Plan, edits: { number: number; slide: unknown }[], generated: Pick<Generated, "math" | "course">, title: string): Plan {
   const slides = [...plan.slides];
   for (const { number, slide } of edits) {
     const old = slides[number - 1];
@@ -120,17 +193,13 @@ export function applyEdits(plan: Plan, edits: { number: number; slide: unknown }
       next.reading = true;
       next.narration = onlyCuts(old.narration, next.narration) ? next.narration : old.narration;
     }
-    const wrongPicture = issues.some(issue => issue.slide === number && issue.where === "picture");
     const { looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...clean } = next;
-    if (removePictures && wrongPicture && old.visual?.path) {
-      slides[number - 1] = { ...clean, visualType: "none", places: [], photoQuery: "", imagePrompt: "", visual: { kind: "none" }, pictureOff: true, ...(clean.diagram?.items.length ? { visualType: "diagram", visual: { kind: "diagram" } } : {}) };
-      continue;
-    }
+    if (old.pictureOff) { slides[number - 1] = withoutPicture(clean); continue; }
     const sameRequest = visualKey(next) === visualKey(old);
     const sameWords = next.narration === old.narration && next.caption === old.caption && next.heading === old.heading && next.takeaway === old.takeaway;
     if (sameRequest && old.visual) {
       // The editor kept the picture and changed the words (or the board): the picture is judged again with them.
-      slides[number - 1] = { ...clean, visual: next.visual ?? old.visual, ...(old.pictureOff ? { pictureOff: true } : {}), ...(old.looked ? { looked: old.looked } : {}), ...(old.seen ? { seen: old.seen } : {}), ...(sameWords && old.pictureOk ? { pictureOk: true } : {}) };
+      slides[number - 1] = { ...clean, visual: next.visual ?? old.visual, ...(old.looked ? { looked: old.looked } : {}), ...(old.seen ? { seen: old.seen } : {}), ...(sameWords && old.pictureOk ? { pictureOk: true } : {}) };
       continue;
     }
     slides[number - 1] = clean;
@@ -150,13 +219,13 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
   const generated = deck.generated!, math = !!generated.math;
   const issues = (gate.fixing ?? []).filter(issue => numbers.includes(issue.slide));
   const near = [...new Set(numbers.flatMap(n => [n - 1, n + 1]))].filter(n => plan.slides[n - 1] && !numbers.includes(n)).sort((a, b) => a - b);
-  const removing = (gate.pictureRounds ?? 0) > GATE_PICTURE_ROUNDS;
+  const removed = numbers.filter(n => plan.slides[n - 1]!.pictureOff), again = numbers.filter(n => (gate.tries?.[n] ?? 0) > 0);
   const request = {
     system: await gateSystem(family, deck, "editor", "gate_editor"),
     prompt: JSON.stringify({
-      title: deck.title, attempt: gate.round, slideNumbers: numbers, issues,
-      ...(removing ? { picturesRemoved: "Картинку на слайдах із зауваженням where=picture прибрано: перепиши голос і підписи так, щоб вони на неї не посилалися." } : {}),
-      slides: numbers.map(n => { const slide = plan.slides[n - 1]!; return { ...draftOf(slide, math), ...(slide.reading ? { reading: true } : {}), ...(slide.seen ? { pictureShows: slide.seen } : {}) }; }),
+      title: deck.title, slideNumbers: numbers, issues, ...(again.length ? { secondAttempt: again } : {}),
+      ...(removed.length ? { picturesRemoved: removed } : {}),
+      slides: numbers.map(n => { const slide = plan.slides[n - 1]!; return { ...draftOf(slide, math), ...(slide.reading ? { reading: true } : {}), ...(slide.seen ? { pictureShows: slide.seen, pictureKind: slide.visual?.kind === "photo" ? "справжнє фото" : "малюнок ШІ" } : {}) }; }),
       neighbours: near.map(n => ({ slide: n, heading: plan.slides[n - 1]!.heading, narration: plan.slides[n - 1]!.narration })),
       ...(generated.course?.media?.length ? { ownMedia: generated.course.media.map((item, i) => ({ key: `own-${i + 1}`, caption: item.caption })) } : {}),
       factSheet: generated.team?.factSheet ?? null,
@@ -166,7 +235,7 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
   const answer = math ? await callDeckTeam(family, id, "editor", reserve, { ...request, schema: mathOutlineSchema }, 0, flex) : await callDeckTeam(family, id, "editor", reserve, { ...request, schema: outlineSchema }, 0, flex);
   const slides = answer.result.slides;
   if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
-  return applyEdits(plan, numbers.map((number, i) => ({ number, slide: slides[i] })), issues, generated, deck.title, removing);
+  return applyEdits(plan, numbers.map((number, i) => ({ number, slide: slides[i] })), generated, deck.title);
 }
 
 /** Nothing is released: a repaired lesson gets its old version back, a new one waits with its remarks. */
@@ -175,7 +244,9 @@ async function hold(family: string, id: string, deck: NarratedDeck, gate: Releas
   const backup = gate.repair ? await loadDeckBackup(family, id) : undefined;
   if (backup) {
     const { revision: _revision, ...saved } = backup;
-    await updateDeck(family, id, deck, { ...saved, retry: null, gate: { ...held, hash: narrationHash(backup.slides) } });
+    // The remarks shown must belong to the text that came back, not to the one that was given up.
+    const old = lastRound(backup.gate);
+    await updateDeck(family, id, deck, { ...saved, retry: null, gate: { ...(old ? withRound(held, old) : held), hash: narrationHash(backup.slides) } });
     await removeDeckBackup(family, id);
     return;
   }
@@ -189,6 +260,9 @@ export const gateDue = (deck: NarratedDeck) => !!deck.generated?.plan && (deck.g
 export const picturesDue = (deck: NarratedDeck) => deck.gate?.status === "pictures" && !!deck.generated?.plan
   && deck.generated.plan.slides.some(slide => hasCheckedPicture(slide) && !!slide.seen && !slide.pictureOk);
 
+/** A new cause (another picture, words freed from a picture) gets a fix of its own. */
+const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, slides.has(Number(n)) ? Math.min(count, 1) : count]));
+
 export async function runGateStep(family: string, id: string, deck: NarratedDeck) {
   const generated = deck.generated!, plan = generated.plan!, gate = deck.gate!;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
@@ -200,30 +274,45 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
       // The title slide is fixed by code, everything else by the editor.
       const editable = todo.filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.cover && !slide.outro; });
       const base = todo.includes(1) && plan.slides[0]?.cover ? fixCover(plan, deck.title, generated.course) : plan;
-      if (!editable.length && base === plan && criticalOf(gate.fixing ?? []).length) { await hold(family, id, deck, gate); return; }
-      const numbers = editable.slice(0, DECK_PART_SLIDES), rest = editable.slice(DECK_PART_SLIDES);
-      // From the third attempt the other company's model tries: the first one is stuck on this remark.
-      const other = gate.round >= 3 && gate.round % 2 === 1;
-      const edited = numbers.length ? await editSlides(family, id, deck, base, gate, numbers, reserve || other) : base;
-      await save(rest.length ? { ...gate, todo: rest } : { ...gate, status: "check", todo: undefined }, edited);
+      // The slides fixed once already come first: the other company's model tries them, the first one is stuck.
+      const tried = (n: number) => gate.tries?.[n] ?? 0;
+      const order = [...editable].sort((a, b) => Number(tried(b) > 0) - Number(tried(a) > 0) || a - b);
+      const numbers = order.slice(0, DECK_PART_SLIDES).filter(n => (tried(n) > 0) === (tried(order[0]!) > 0)), rest = editable.filter(n => !numbers.includes(n));
+      const edited = numbers.length ? await editSlides(family, id, deck, base, gate, numbers, reserve || tried(numbers[0]!) > 0) : base;
+      const tries = { ...gate.tries, ...Object.fromEntries((numbers.length ? [...numbers, ...todo.filter(n => !editable.includes(n))] : todo).map(n => [n, tried(n) + 1])) };
+      const scope = [...new Set((gate.fixing ?? []).map(issue => issue.slide))].filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.outro; }).sort((a, b) => a - b);
+      await save(rest.length ? { ...gate, tries, todo: rest } : { ...gate, status: "check", tries, todo: undefined, scope }, edited);
       return { requeue: true as const };
     }
     // D-237: a news issue is checked by its own fact check against the news material; here only its pictures are.
     if (gate.status === "check" && generated.course?.news) { await save({ ...gate, status: "pictures" }); return { requeue: true as const }; }
     const pictures = gate.status === "pictures";
-    const previous = pictures ? undefined : gate.fixing ?? lastRound(gate)?.issues;
-    const round = await reviewSlides({ family, id, deck, plan, stage: pictures ? "pictures" : "text", previous, round: gate.round + 1, reserve, flex: !deck.retry?.failures, search: !pictures && gate.round === 0 && !!gate.repair });
-    const next = withRound({ ...gate, round: gate.round + (pictures ? 0 : 1), fixing: undefined, todo: undefined }, round);
+    const flex = !deck.retry?.failures;
     if (pictures) {
+      const round = await reviewSlides({ family, id, deck, plan, stage: "pictures", round: gate.round + 1, reserve, flex });
+      const next = withRound({ ...gate, fixing: undefined, todo: undefined, scope: undefined }, round);
       const wrong = criticalOf(round.issues).map(issue => ({ ...issue, where: "picture" as const }));
-      const bad = new Set(wrong.map(issue => issue.slide));
-      const judged: Plan = { slides: plan.slides.map((slide, i) => hasCheckedPicture(slide) && slide.seen && !bad.has(i + 1) ? { ...slide, pictureOk: true } : slide) };
-      await save(wrong.length ? startFix({ ...next, pictureRounds: (gate.pictureRounds ?? 0) + 1 }, wrong) : next, judged);
+      const bad = new Set(wrong.map(issue => issue.slide)), pictureRounds = (gate.pictureRounds ?? 0) + 1;
+      // Replaced once already: the picture leaves the slide, and the editor only frees the words from it.
+      const drop = pictureRounds > GATE_PICTURE_ROUNDS;
+      const judged: Plan = { slides: plan.slides.map((slide, i) => bad.has(i + 1) ? (drop ? withoutPicture(slide) : slide) : hasCheckedPicture(slide) && slide.seen ? { ...slide, pictureOk: true } : slide) };
+      await save(wrong.length ? startFix({ ...next, pictureRounds, tries: freshTries(gate, bad) }, wrong) : next, judged);
       return { requeue: true as const };
     }
-    const action = afterCheck(next, round);
-    if (action === "hold") { await hold(family, id, deck, next); return; }
-    await save(action === "pass" ? { ...next, status: "pictures" } : action === "fix" ? startFix(next, round.issues) : { ...next, status: "check" });
+    const checked = gate.scope?.length ? await recheckSlides(family, id, deck, plan, gate, reserve)
+      // A repair starts from the remarks the parent saw or ticked; the thorough reading adds what they missed.
+      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 && gate.repair ? gate.fixing : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
+    const counted = { ...gate, round: gate.round + 1, fixing: undefined, todo: undefined, scope: undefined };
+    const decision = afterCheck(counted, checked.round, plan, checked.unsolved, checked.together);
+    if (decision.action === "hold") { await hold(family, id, deck, withRound(counted, checked.round)); return; }
+    if (decision.action === "again") { await save({ ...withRound(counted, checked.round), status: "check" }); return { requeue: true as const }; }
+    const dropped: Plan = decision.dropPictures.length ? { slides: plan.slides.map((slide, i) => decision.dropPictures.includes(i + 1) ? withoutPicture(slide) : slide) } : plan;
+    const after = cutSlides(dropped, { ...counted, tries: freshTries(gate, new Set(decision.dropPictures)) }, decision.issues, decision.cut);
+    // A low score nobody could explain, twice, does not stop the lesson.
+    const unexplained = decision.action === "pass" && lowScores(checked.round.scores).length > 0 ? { scope: [] } : {};
+    const next = withRound(after.gate, { ...checked.round, issues: after.issues, ...unexplained });
+    const fix = cutSlides(dropped, counted, decision.fix, decision.cut).issues;
+    await save(decision.action === "fix" ? startFix(next, fix) : { ...next, status: "pictures" }, after.plan === plan ? undefined : after.plan);
   } catch (error) {
     const switchable = error instanceof AiNotConfiguredError || error instanceof ProviderError;
     const transient = error instanceof ProviderError && error.retryable && !deck.retry?.failures;

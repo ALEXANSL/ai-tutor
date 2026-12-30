@@ -38,6 +38,9 @@ export function DeckRemarks({ id, deck }: { id: string; deck: NarratedDeck }) {
   return <section aria-label="Зауваження рецензента" className={`space-y-3 rounded-xl border p-4 ${view.blocked && !working ? "border-p-danger" : "border-p-line"}`}>
     <h2 className="text-lg font-bold">{title}</h2>
     {last.summary && <p>{last.summary}</p>}
+    {!!gate.cut?.length && <div><h3 className="font-bold">Прибрано з уроку</h3>
+      <p className="text-sm">Помилку на цих слайдах не вдалося виправити за дві спроби, тому слайди прибрано, а решта уроку готова.</p>
+      <ul className="list-disc space-y-1 pl-5">{gate.cut.map((slide, i) => <li key={i}><b>{slide.heading}.</b> {slide.problem}</li>)}</ul></div>}
     {view.outdated && ready && <div className="space-y-2"><p className="text-sm">Після цієї перевірки текст уроку змінився.</p>
       <form action={auditDeck.bind(null, id)}><SubmitButton hint={null} className={parentButton} pending="Запускаємо…">Перевірити ще раз</SubmitButton></form></div>}
     <form action={fixDeckRemarks.bind(null, id)} className="space-y-3">
