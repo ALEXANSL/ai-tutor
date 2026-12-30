@@ -114,6 +114,27 @@ describe("Курс: the team works until the plan is clean (D-264)", () => {
     expect(saved()).toEqual({ planNotes: ["Більше прикладів"] });
     expect(await runStudioQualityStep("fam", "id", course({ plan: null, planReviewDue: false, research: { skipped: "error" } }), on)).toBeNull();
   });
+  it("revisits earlier batches when a remark arrives before a multi-batch plan is complete (even with review off)", async () => {
+    const note = { id: "n1", text: "Додай приклади також до першого модуля" };
+    f.notes.mockResolvedValueOnce([note]);
+    const partial = course({ planReviewDue: false, research: { skipped: "error" }, state: "planning" });
+    expect(await runStudioQualityStep("fam", "id", partial, { ...on, research: false })).toEqual({ requeue: true });
+    expect(saved()).toMatchObject({ plan: null, planPrevious: plan, planNotes: [note.text], state: "planning", phase: "plan", cursor: 0 });
+    expect(f.review).not.toHaveBeenCalled();
+    expect(f.research).not.toHaveBeenCalled();
+    expect(f.save.mock.invocationCallOrder[0]!).toBeLessThan(f.drop.mock.invocationCallOrder[0]!);
+  });
+  it("retains unrevised modules and existing reviewer fixes when a new remark arrives mid-revision", async () => {
+    const previous = { ...plan, lessons: [...plan.lessons, { title: "Юра", goal: "Порівняти", topics: [] }] };
+    const updatedFirst = { ...plan, lessons: [{ ...plan.lessons[0]!, title: "Оновлений тріас" }] };
+    const pending = course({ plan: updatedFirst as never, planPrevious: previous as never, planFixes: "Існуючі виправлення",
+      planReviewDue: false, research: { skipped: "error" }, state: "planning", planNotes: ["Перше зауваження"] });
+    f.notes.mockResolvedValueOnce([{ id: "n2", text: "Друге зауваження" }]);
+    await runStudioQualityStep("fam", "id", pending, on);
+    expect(await f.save.mock.results[0]!.value).toMatchObject({ plan: null, planPrevious: { ...updatedFirst, lessons: [...updatedFirst.lessons, previous.lessons[1]] },
+      planFixes: "Існуючі виправлення", planNotes: ["Перше зауваження", "Друге зауваження"], state: "planning" });
+    expect(f.review).not.toHaveBeenCalled();
+  });
   it("sends a clean plan back when a remark came during the review", async () => {
     f.review.mockResolvedValue({ review: review(), model: "m", costUsd: 0.1 });
     f.notes.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "n1", text: "Почни з результату" }]);
