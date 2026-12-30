@@ -13,7 +13,7 @@ vi.mock("@/server/quality/rules", () => ({ qualitySettings: f.settings, ownerRul
 vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes, editorPart } from "./team";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes, editorPart, authorMaterialNote } from "./team";
 import { ProviderError, type PromptContent } from "@/server/ai/types";
 import { seededRoute } from "@/server/ai/seeded-route";
 
@@ -385,6 +385,23 @@ describe("D-222: adult course charter", () => {
       expect(system).toContain("андрагогіка");
     }
     expect(deckTeamSystem("teacher")).toContain("11–12 років");
+  });
+  it("gives the writer and the editor of an adult module the author's exact prompts (D-264)", async () => {
+    const source = "Запит 1\nПостав мені до 5 запитань.";
+    deck = { ...deck, generated: { ...deck.generated!, source, course: { audience: "adult" } } };
+    answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 1, problem: "Запит змінено", fix: "Поверни текст автора" }] });
+    answers["deck.editor"] = { slides: [{ ...slide, ...visual }] };
+    for (let i = 0; i < 8 && !f.call.mock.calls.some(c => c[0] === "deck.editor"); i++) await step();
+    for (const role of ["deck.teacher", "deck.editor"]) {
+      const request = f.call.mock.calls.find(c => c[0] === role)![1];
+      expect(asked(request.prompt).authorMaterial).toBe(source);
+      expect(request.system).toContain("точний текст");
+    }
+  });
+  it("keeps a child's lesson, a news issue and a whole book out of the writer's prompt", () => {
+    expect(authorMaterialNote("Текст", undefined)).toEqual({});
+    expect(authorMaterialNote("Текст", { audience: "adult", news: true } as never)).toEqual({});
+    expect(authorMaterialNote("я".repeat(40_001), { audience: "adult" })).toEqual({});
   });
 });
 
