@@ -470,5 +470,7 @@ export function cleanExample(example: SlideExample | undefined): SlideExample | 
   if (!source.trim()) return undefined;
   const highlight = [...new Set(example.highlight.map(h => code ? h.trim() : h.trim().replace(/\s+/gu, " ")).filter(h => h && source.includes(h)))].slice(0, 4);
   const language = example.language.trim().toLowerCase().slice(0, 20) || (code ? "text" : "");
-  return { kind: example.kind, language, source, highlight, showResult: code && example.showResult, result: example.result.trim().slice(0, code ? 600 : 220) };
+  return { kind: example.kind, language, source, highlight, showResult: code && example.showResult,
+    // D-265: the answer under a text example was cut mid-word («Games|Frisbe»); a table keeps whole rows.
+    result: code ? example.result.trim().slice(0, 600) : wholeSentences(example.result, example.result.trim().includes("\n") ? 320 : 220) };
 }

@@ -353,6 +353,11 @@ describe("D-195 examples", () => {
     const { cleanExample } = await import("./team");
     expect(cleanExample({ kind: "none", language: "", source: "x", highlight: [], showResult: false, result: "" })).toBeUndefined();
     expect(cleanExample({ kind: "code", language: "html", source: "  \n", highlight: [], showResult: true, result: "" })).toBeUndefined();
+    // D-265: a table under a text example keeps whole rows («Games|Frisbe» was cut mid-word).
+    const rows = ["Section|What's included", ...["Menu", "Supplies", "Timeline", "Games", "Extra"].map(name => `${name}|${"item, ".repeat(11)}end`)];
+    const cut = cleanExample({ kind: "text", language: "", source: "Plan.", highlight: [], showResult: false, result: rows.join("\n") })!.result.split("\n");
+    expect(cut.length).toBeGreaterThan(3);
+    expect(rows.slice(0, cut.length)).toEqual(cut);
     const code = cleanExample({ kind: "code", language: "HTML", source: "\n<p>\n\tПривіт</p>   \n" + "<br>\n".repeat(30), highlight: ["<p>", "немає"], showResult: true, result: "" })!;
     expect(code.language).toBe("html");
     expect(code.source.split("\n")).toHaveLength(18);

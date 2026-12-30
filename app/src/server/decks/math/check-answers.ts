@@ -18,7 +18,9 @@ const CHAIN = new RegExp(String.raw`(?<![\d.,/\p{L}+\-−·×:*(=<>≤≥≠])(?
 /** The equalities and comparisons written as plain text on a slide ("3/8 < 3/4", "2 · 6 = 12"). */
 export function textRelations(text: string): string[] {
   // "2, 3 і 4" is a list, not a decimal: a comma followed by a space ends the chunk.
-  return text.split(/[,;]\s|\n/u).flatMap(part => part.match(CHAIN) ?? []).map(s => s.trim().replace(/[.,]$/u, ""));
+  // "21 980" is one number: without joining its groups 219,8 · 100 = 21 980 read as "= 21".
+  const joined = text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/gu, number => number.replace(/\D/gu, ""));
+  return joined.split(/[,;]\s|\n/u).flatMap(part => part.match(CHAIN) ?? []).map(s => s.trim().replace(/[.,]$/u, ""));
 }
 
 function textFixes(slides: MathCheckSlide[]): Fix[] {
