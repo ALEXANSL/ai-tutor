@@ -75,6 +75,27 @@ describe("watchVoiceOutput", () => {
     expect(lost).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
+  it("marks each interruption synchronously, including one shorter than the detector tick", () => {
+    const output = new FakeOutput();
+    output.state = "running";
+    const lost = vi.fn();
+    const interrupted = vi.fn();
+    const cleanup = watchVoiceOutput(output, lost, { onInterrupted: interrupted });
+    output.changeState("suspended");
+    output.changeState("suspended");
+    expect(interrupted).toHaveBeenCalledOnce();
+    output.changeState("running");
+    output.changeState("suspended");
+    expect(interrupted).toHaveBeenCalledTimes(2);
+    cleanup();
+    output.changeState("running");
+    output.changeState("suspended");
+    vi.runAllTimers();
+    expect(interrupted).toHaveBeenCalledTimes(2);
+    expect(lost).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("cancels the timer and listener on cleanup", () => {
     const output = new FakeOutput();
     const lost = vi.fn();

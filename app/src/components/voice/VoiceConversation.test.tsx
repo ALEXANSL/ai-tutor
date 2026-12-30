@@ -492,14 +492,146 @@ describe("VoiceConversation microphone and session lifecycle", () => {
     expect(sources[0]!.stop).toHaveBeenCalledOnce();
   });
 
-  it("does not reopen capture on interruption into a suspended analyser", async () => {
+  it.each(["listening", "recording"])("bounds a frozen analyser while %s without submitting audio", async (when) => {
+    await start();
+    if (when === "recording") {
+      volume = 0.1;
+      await act(async () => { vi.advanceTimersByTime(160); });
+    }
+    // Even if the analyser would return a loud, stale sample, don't read it.
+    act(() => { contexts[0]!.changeState("suspended"); });
+    detectorThrows = true;
+    volume = 0.1;
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS - 1); });
+    expect(track.stop).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Зараз голос недоступний");
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(0);
+    expect(sessionBodies()).toContainEqual({ id: lease.id, action: "stop" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("drops the interrupted phrase and its tail, then sends exactly one fresh phrase after quiet", async () => {
+    await start();
+    volume = 0.1;
+    await act(async () => { vi.advanceTimersByTime(160); });
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await act(async () => { vi.advanceTimersByTime(800); });
+    act(() => { contexts[0]!.changeState("running"); });
+    await act(async () => { vi.advanceTimersByTime(1200); });
+    expect(recordings).toHaveLength(2);
+    expect(container.textContent).toContain("Не вдалося розчути");
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(0);
+    volume = 0;
+    await act(async () => { vi.advanceTimersByTime(480); });
+    expect(recordings).toHaveLength(3);
+    await utterance();
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+  });
+
+  it("does not open a recorder when unmute must first recover the audio context", async () => {
+    await start();
+    await click("🔇 Мікрофон на паузу");
+    act(() => { contexts[0]!.changeState("suspended"); });
+    // A deliberate mute must stay a mute, not a timeout or an automatic resume.
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS + 100); });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(track.enabled).toBe(false);
+    expect(contexts[0]!.resume).not.toHaveBeenCalled();
+    const resume = deferred<void>();
+    contexts[0]!.resume.mockImplementationOnce(() => resume.promise);
+    await click("🎙 Увімкнути мікрофон");
+    expect(recordings).toHaveLength(1);
+    expect(container.textContent).toContain("Підключаю голос");
+    await act(async () => { contexts[0]!.changeState("running"); resume.resolve(); });
+    expect(recordings).toHaveLength(2);
+    expect(container.textContent).toContain("Слухаю тебе");
+    await utterance();
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+  });
+
+  it.each(["timeout", "stop"])("cleans up unmute recovery after %s and ignores its late result", async mode => {
+    await start();
+    await click("🔇 Мікрофон на паузу");
+    act(() => { contexts[0]!.changeState("suspended"); });
+    const resume = deferred<void>();
+    contexts[0]!.resume.mockImplementationOnce(() => resume.promise);
+    await click("🎙 Увімкнути мікрофон");
+    if (mode === "timeout") await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+    else await click("Завершити голос");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(sessionBodies()).toContainEqual({ id: lease.id, action: "stop" });
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { contexts[0]!.changeState("running"); resume.resolve(); });
+    expect(recordings).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(0);
+  });
+
+  it("cancels the capture watchdog when the child mutes during a suspension", async () => {
+    await start();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await click("🔇 Мікрофон на паузу");
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS * 2); });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(track.enabled).toBe(false);
+    expect(recordings).toHaveLength(1);
+    await click("🎙 Увімкнути мікрофон");
+    expect(recordings).toHaveLength(2);
+    expect(contexts[0]!.resume).toHaveBeenCalledOnce();
+    await click("Завершити голос");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["success", "timeout"])("bounds interruption into a suspended analyser (%s)", async mode => {
     await start();
     await utterance();
     act(() => { contexts[0]!.changeState("suspended"); });
+    const resume = deferred<void>();
+    contexts[0]!.resume.mockImplementationOnce(() => resume.promise);
     await click("Перебити і говорити");
     expect(recordings).toHaveLength(1);
-    expect(track.stop).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(sources[0]!.stop).toHaveBeenCalledOnce();
+    if (mode === "success") {
+      await act(async () => { contexts[0]!.changeState("running"); resume.resolve(); });
+      expect(recordings).toHaveLength(2);
+      expect(track.stop).not.toHaveBeenCalled();
+    } else {
+      await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS); });
+      expect(recordings).toHaveLength(1);
+      expect(track.stop).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    }
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+  });
+
+  it("ignores a delayed stop event from an abandoned recorder after unmute", async () => {
+    await start();
+    const oldStop = recordings[0]!.onstop!;
+    await click("🔇 Мікрофон на паузу");
+    await click("🎙 Увімкнути мікрофон");
+    expect(recordings).toHaveLength(2);
+    act(() => { oldStop(); });
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(0);
+    await utterance();
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
+  });
+
+  it("preserves an in-flight reply during a long OS suspension (no early cancellation)", async () => {
+    const pending = deferred<Response>();
+    fetchMock.mockImplementation((url: string) => url === "/api/voice/turn" ? pending.promise : Promise.resolve(response(lease)));
+    await start();
+    await utterance();
+    act(() => { contexts[0]!.changeState("suspended"); });
+    await act(async () => { vi.advanceTimersByTime(OUTPUT_RECOVERY_MS * 2); });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(onTurn).not.toHaveBeenCalled();
+    await act(async () => { pending.resolve(response(answer)); });
+    expect(onTurn).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(sources[0]!.start).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/voice/turn")).toHaveLength(1);
   });
 
   it("preserves the urgent safety notice if playback stalls", async () => {

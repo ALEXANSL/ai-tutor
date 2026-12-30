@@ -27,8 +27,12 @@ export function resumeVoiceOutput(output: Output, signal: AbortSignal, graceMs =
   });
 }
 
-/** Let short OS interruptions recover naturally; close a stuck playback, not the next turn. */
-export function watchVoiceOutput(output: Output, onLost: () => void, graceMs = OUTPUT_RECOVERY_MS): () => void {
+/** Let short OS interruptions recover naturally; bound loss while capturing or playing. */
+export function watchVoiceOutput(
+  output: Output,
+  onLost: () => void,
+  { graceMs = OUTPUT_RECOVERY_MS, onInterrupted }: { graceMs?: number; onInterrupted?: () => void } = {},
+): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clear = () => {
@@ -44,6 +48,7 @@ export function watchVoiceOutput(output: Output, onLost: () => void, graceMs = O
     if (!live) return;
     if (output.state === "running") { clear(); return; }
     if (timer !== undefined) return;
+    onInterrupted?.();
     timer = setTimeout(() => {
       if (!live) return;
       clear();
