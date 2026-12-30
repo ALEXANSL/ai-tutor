@@ -79,3 +79,8 @@ it("names a land once and inside it, also when its outline crosses itself", asyn
   expect(labels.map(l => l.name)).toEqual(["Пелла", "Держава Александра"]);
   expect(labels[1]!.x).toBeGreaterThan(0.2); expect(labels[1]!.x).toBeLessThan(0.8); expect(labels[1]!.y).toBeLessThan(0.8);
 });
+
+it("keeps a land's marker when a river or a gulf has the same name", async () => {
+  const { labels } = await renderPlaceMap([{ name: "Аляска", lat: 64, lon: -152 }, { name: "Колорадо", lat: 39, lon: -105.5 }, { name: "річка Колорадо", lat: 36, lon: -113 }]);
+  expect(labels.map(l => !!l.water)).toEqual([false, false, true]);
+});

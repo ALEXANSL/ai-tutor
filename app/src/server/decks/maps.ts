@@ -150,10 +150,14 @@ function grid(ring: Point[], width: number, height: number): Point[] {
 }
 
 const plainName = (name: string) => name.trim().toLowerCase().replace(/[’'ʼ`]/gu, "'").replace(/^(?:річка|р\.|ріка)\s+/u, "").replace(/\s+\((?:річка|море)\)$/u, "");
-const riverNamed = (name: string) => water.rivers.filter(r => "n" in r && plainName(r.n!) === plainName(name));
-const seaNamed = (name: string) => water.seas.find(s => plainName(s.n) === plainName(name));
+/** A land, a state or mountains have the same name: it is the river only when the slide says so. */
+const TWO_MEANINGS = new Set(["колорадо", "урал", "міссурі", "міссісіпі", "юкон", "конго", "нігер", "парана", "амазонка"]);
+const riverNamed = (name: string) => TWO_MEANINGS.has(name.trim().toLowerCase()) ? [] : water.rivers.filter(r => "n" in r && plainName(r.n!) === plainName(name));
 /** A sea, a bay or a strait without its shape in the atlas: its name stands in the water, without a town's marker. */
 const isWater = (name: string) => /(?:^|\s)(?:море|океан|затока|протока|озеро)(?:\s|$)|^(?:геллеспонт|дарданелли|босфор|ла-манш)$/iu.test(name.trim());
+
+/** «Аляска» is a gulf in the atlas and a land on the slide: only a name that says it is water is looked up. */
+const seaNamed = (name: string) => isWater(name) ? water.seas.find(s => plainName(s.n) === plainName(name)) : undefined;
 
 /** Arrows from place to place; each stops short of the next marker. */
 function routeLines(points: Point[]) {
