@@ -24,9 +24,17 @@ export async function readPlanNotes(family: string, projectId: string): Promise<
   return (data ?? []).map(row => ({ id: row.id, text: row.payload.text?.trim() ?? "" }));
 }
 
-/** Called only after the remarks are saved in the project, so none is ever lost. */
-export async function removePlanNotes(family: string, notes: PlanNote[]) {
-  if (notes.length) await forFamily(family).delete("jobs").eq("type", PLAN_NOTE).in("id", notes.map(note => note.id));
+/** Called only after the remarks are saved. False means the queue still needs cleanup.
+ * The ready-plan action has already scheduled a worker; the worker must stop on failure
+ * rather than keep checkpointing the same rows. Never inspect or expose database details. */
+export async function removePlanNotes(family: string, notes: PlanNote[]): Promise<boolean> {
+  if (!notes.length) return true;
+  try {
+    const { error } = await forFamily(family).delete("jobs").eq("type", PLAN_NOTE).in("id", notes.map(note => note.id));
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 /** Adds the waiting remarks to the ones the team already works by; a repeated one is kept once. */

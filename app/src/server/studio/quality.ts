@@ -67,7 +67,7 @@ export async function reviseByWaitingNotes(familyId: string, id: string, project
   const waiting = await readPlanNotes(familyId, id).catch(() => []);
   if (!waiting.length || project.state !== "plan_ready") return false;
   await saveStudioProject(familyId, id, project, planRevision({ ...project, planNotes: mergePlanNotes(project.planNotes, waiting) }, "", true));
-  await removePlanNotes(familyId, waiting);
+  if (!await removePlanNotes(familyId, waiting)) throw new Error("STUDIO-PLAN-NOTES-CLEANUP");
   return true;
 }
 
@@ -114,7 +114,7 @@ export async function runStudioQualityStep(familyId: string, id: string, project
           planRoundsFrom: project.planReview?.length ?? 0, planReviewErrors: undefined };
       }
       await saveStudioProject(familyId, id, project, changes);
-      await removePlanNotes(familyId, fresh);
+      if (!await removePlanNotes(familyId, fresh)) throw new Error("STUDIO-PLAN-NOTES-CLEANUP");
       // The caller holds the older revision, so the work goes on in the next step.
       return { requeue: true };
     }
