@@ -88,7 +88,7 @@ export const slideVisualSchema = z.object({
   kind: z.enum(["ai", "photo", "map", "diagram", "example", "screen", "none"]),
   path: z.string().optional(),
   /** kind "map": Ukrainian names placed by the slide layout, at 0–1 of the picture. */
-  labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number(), area: z.boolean().optional() })).optional(),
+  labels: z.array(z.object({ name: z.string(), x: z.number(), y: z.number(), area: z.boolean().optional(), water: z.boolean().optional() })).optional(),
   credit: z.string().optional(),
   sourceUrl: z.string().optional(),
 });

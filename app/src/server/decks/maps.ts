@@ -1,10 +1,11 @@
 import "server-only";
-import { geoMercator, geoPath } from "d3-geo";
+import { geoArea, geoMercator, geoPath } from "d3-geo";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
 import { feature, mergeArcs, mesh } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import sharp from "sharp";
 import countries from "world-atlas/countries-50m.json";
+import water from "./map-water.json";
 import type { MapDetails } from "@/lib/lesson-slide-plan";
 
 /**
@@ -13,7 +14,8 @@ import type { MapDetails } from "@/lib/lesson-slide-plan";
  * layout next to the markers, so they stay correct and editable.
  */
 export interface MapPlace { name: string; lat: number; lon: number }
-export interface MapLabel { name: string; x: number; y: number; area?: boolean }
+/** area: the name of a coloured land; water: of a sea or a river. Neither has a marker. */
+export interface MapLabel { name: string; x: number; y: number; area?: boolean; water?: boolean }
 
 /** A map of a long stretch of land (a journey to India, the whole world) is wide and takes the slide's full width. */
 const WIDE = { width: 1720, height: 700 }, WIDE_FROM = 1.6;
@@ -22,6 +24,10 @@ export const MAP_HEIGHT = 1000;
 const PADDING = 90;
 /** Smallest shown area in degrees, so one city still shows its country and sea. */
 const MIN_SPAN = 9;
+/** Two places close together (both shores of a strait) are shown close: their names covered each other on a 9° map (2026-12-30). */
+const CLOSE_SPAN = 0.9;
+/** Below this width in degrees the coast comes from the detailed atlas. */
+const DETAIL_SPAN = 8;
 
 /** Mercator cannot show the poles; a place near one (the Arctic Ocean at 82°) is drawn at the edge of the
  * shown world instead of being dropped. */
@@ -47,13 +53,17 @@ function frame(places: { lat: number; lon: number }[]) {
     const middle = Math.min(Math.max((low + high) / 2, -limit + span / 2), limit - span / 2);
     return [middle - span / 2, middle + span / 2];
   };
-  [south, north] = grow(south, north, MIN_SPAN * 0.75, MAX_LAT + 4);
-  [west, east] = grow(west, east, MIN_SPAN, 179.9);
+  const spread = Math.max(north - south, east - west), least = places.length > 1 && spread > 0.02 ? Math.min(MIN_SPAN, Math.max(CLOSE_SPAN, spread * 3)) : MIN_SPAN;
+  [south, north] = grow(south, north, least * 0.75, MAX_LAT + 4);
+  [west, east] = grow(west, east, least, 179.9);
   return { type: "Feature" as const, properties: {}, geometry: { type: "MultiPoint" as const, coordinates: [[west, south], [east, south], [west, north], [east, north]] } };
 }
 
 type Point = [number, number];
-const topology = withCrimea(countries as unknown as Topology<{ countries: GeometryCollection<{ name: string }>; land: GeometryCollection }>);
+type Atlas = Topology<{ countries: GeometryCollection<{ name: string }>; land: GeometryCollection }>;
+const topology = withCrimea(countries as unknown as Atlas);
+let detailed: Promise<Atlas> | undefined;
+const detailedAtlas = () => detailed ??= import("world-atlas/countries-10m.json").then(m => withCrimea(m.default as unknown as Atlas));
 /** Natural Earth draws Crimea as a part of Russia (de facto). In our lessons it is Ukraine, as in international law. */
 function withCrimea<T extends Topology<{ countries: GeometryCollection<{ name: string }>; land: GeometryCollection }>>(atlas: T): T {
   const named = (name: string) => atlas.objects.countries.geometries.find(g => (g.properties as { name?: string } | undefined)?.name === name);
@@ -92,11 +102,19 @@ function drawnAreas(details: MapDetails | undefined): Area[] {
   return (details?.areas ?? []).flatMap(area => {
     const shapes = area.countries.flatMap(name => { const shape = countryShape(name); return shape ? [shape] : []; });
     const outline = area.outline.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= MAX_LAT && Math.abs(p.lon) <= 180).slice(0, 60).map((p): Point => [p.lon, p.lat]);
-    const drawn = outline.length >= 3 ? outline : [];
+    const drawn = outline.length >= 3 ? untangled(outline) : [];
     if (!area.name.trim() || (!shapes.length && !drawn.length)) return [];
     const rings = [drawn, ...shapes.map(mainland)].sort((a, b) => ringSize(b) - ringSize(a));
     return [{ name: area.name.trim(), shapes, outline: drawn, ring: rings[0]!, frame: rings.flat() }];
   }).slice(0, AREAS_MAX);
+}
+/** An outline that crosses itself (its points came in a mixed order) left the middle of the land uncoloured: its points are put in order around the middle. */
+function untangled(ring: Point[]): Point[] {
+  const side = (a: Point, b: Point, p: Point) => Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+  const crosses = ring.some((a, i) => { const b = ring[(i + 1) % ring.length]!; return ring.some((c, j) => { const d = ring[(j + 1) % ring.length]!; return j > i + 1 && (j + 1) % ring.length !== i && side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0; }); });
+  if (!crosses) return ring;
+  const x = ring.reduce((sum, p) => sum + p[0], 0) / ring.length, y = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+  return [...ring].sort((a, b) => Math.atan2(a[1] - y, a[0] - x) - Math.atan2(b[1] - y, b[0] - x));
 }
 /** Something can be drawn: named places or at least one land that is known. */
 export const hasMap = (places: MapPlace[] | undefined, details?: MapDetails) => validPlaces(places).length > 0 || drawnAreas(details).length > 0;
@@ -111,6 +129,32 @@ function centre(ring: Point[]): Point {
   ring.forEach(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]!, cross = ax * by - bx * ay; area += cross; x += (ax + bx) * cross; y += (ay + by) * cross; });
   return Math.abs(area) < 1e-6 ? ring[0]! : [x / (3 * area), y / (3 * area)];
 }
+/** Inside the drawn shape, also when the outline crosses itself (its centroid then lay far outside the map). */
+function inside(ring: Point[], [x, y]: Point) {
+  let turns = 0;
+  ring.forEach(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]!, side = (bx - ax) * (y - ay) - (x - ax) * (by - ay); if (ay <= y ? by > y && side > 0 : by <= y && side < 0) turns += ay <= y ? 1 : -1; });
+  return turns !== 0;
+}
+/** The candidate farthest from the names already on the map and from the picture's edges. */
+function roomiest(candidates: Point[], taken: Point[], width: number, height: number): Point | undefined {
+  const free = ([x, y]: Point) => Math.min(x, width - x, (y - 0) * 1.5, (height - y) * 1.5, 260, ...taken.map(p => Math.hypot(p[0] - x, (p[1] - y) * 1.6)));
+  let best: Point | undefined, most = 30;
+  for (const point of candidates) { const room = free(point); if (room > most) { most = room; best = point; } }
+  return best;
+}
+function grid(ring: Point[], width: number, height: number): Point[] {
+  const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]), from: Point = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys))], to: Point = [Math.min(width, Math.max(...xs)), Math.min(height, Math.max(...ys))];
+  const step = (axis: 0 | 1) => (to[axis] - from[axis]) / 30;
+  if (step(0) <= 0 || step(1) <= 0) return [];
+  return Array.from({ length: 31 * 31 }, (_, i): Point => [from[0] + (i % 31) * step(0), from[1] + Math.floor(i / 31) * step(1)]).filter(p => inside(ring, p));
+}
+
+const plainName = (name: string) => name.trim().toLowerCase().replace(/[’'ʼ`]/gu, "'").replace(/^(?:річка|р\.|ріка)\s+/u, "").replace(/\s+\((?:річка|море)\)$/u, "");
+const riverNamed = (name: string) => water.rivers.filter(r => "n" in r && plainName(r.n!) === plainName(name));
+const seaNamed = (name: string) => water.seas.find(s => plainName(s.n) === plainName(name));
+/** A sea, a bay or a strait without its shape in the atlas: its name stands in the water, without a town's marker. */
+const isWater = (name: string) => /(?:^|\s)(?:море|океан|затока|протока|озеро)(?:\s|$)|^(?:геллеспонт|дарданелли|босфор|ла-манш)$/iu.test(name.trim());
+
 /** Arrows from place to place; each stops short of the next marker. */
 function routeLines(points: Point[]) {
   return points.slice(1).map((to, i) => {
@@ -125,30 +169,57 @@ function routeLines(points: Point[]) {
 
 /** Renders the map as a JPEG and returns where each place lands (0–1 of width and height). */
 export async function renderPlaceMap(input: MapPlace[], details?: MapDetails): Promise<{ bytes: Buffer; labels: MapLabel[] }> {
-  const places = validPlaces(input), areas = drawnAreas(details);
+  const areas = drawnAreas(details), valid = validPlaces(input), route = !!details?.route && valid.length > 1;
+  // A land that is coloured and named needs no second marker with the same name.
+  const places = route ? valid : valid.filter(p => !areas.some(a => plainName(a.name) === plainName(p.name)));
   if (!places.length && !areas.length) throw new Error("Немає місць для карти.");
-  const shown = frame([...places, ...areas.flatMap(a => a.frame.map(([lon, lat]) => ({ lat: Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)), lon })))]);
+  const shown = frame([...valid, ...areas.flatMap(a => a.frame.map(([lon, lat]) => ({ lat: Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)), lon })))]);
   const corners = shown.geometry.coordinates.map(p => geoMercator()(p as Point)!), spread = (axis: 0 | 1) => Math.max(...corners.map(c => c[axis])) - Math.min(...corners.map(c => c[axis]));
   const { width, height } = spread(0) / spread(1) >= WIDE_FROM ? WIDE : { width: MAP_WIDTH, height: MAP_HEIGHT };
   const padding = width === WIDE.width ? 30 : PADDING;
   const projection = geoMercator().fitExtent([[padding, padding], [width - padding, height - padding]], shown);
+  // A close map makes the far coasts' coordinates too large for the drawing library: the whole picture became land.
+  projection.clipExtent([[-60, -60], [width + 60, height + 60]]);
   const path = geoPath(projection);
-  const land = path(feature(topology, topology.objects.land)) ?? "";
-  const borders = path(mesh(topology, topology.objects.countries, (a, b) => a !== b)) ?? "";
+  const span = Math.abs(shown.geometry.coordinates[1]![0]! - shown.geometry.coordinates[0]![0]!);
+  const atlas = span < DETAIL_SPAN ? await detailedAtlas() : topology;
+  // The detailed atlas has specks whose points run the wrong way round: each would be "the whole world except this speck".
+  const shapes = feature(atlas, atlas.objects.land).features.flatMap(f => f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : f.geometry.type === "Polygon" ? [f.geometry.coordinates] : []);
+  const land = path({ type: "MultiPolygon", coordinates: shapes.filter(coordinates => geoArea({ type: "Polygon", coordinates }) < 2 * Math.PI) }) ?? "";
+  const borders = path(mesh(atlas, atlas.objects.countries, (a, b) => a !== b)) ?? "";
   const at = (point: Point): Point => projection(point) as Point ?? [width / 2, height / 2];
-  const route = !!details?.route && places.length > 1;
+  const onMap = ([x, y]: Point) => x >= 0 && x <= width && y >= 0 && y <= height;
+  const named = new Set(route ? [] : places.flatMap(p => riverNamed(p.name)));
+  const taken: Point[] = places.filter(p => route || !(riverNamed(p.name).length || isWater(p.name))).map(p => at([p.lon, p.lat]));
   const labels: MapLabel[] = places.map((place, i) => {
+    // A river is a line and a sea a surface: the name stands on it where there is room, not at a guessed point.
+    if (!route) {
+      const river = riverNamed(place.name), sea = seaNamed(place.name);
+      const spots = river.length ? river.flatMap(r => r.l.flatMap(line => line.map(p => at(p as Point)))) : sea ? sea.p.flatMap(ring => grid(ring.map(p => at(p as Point)), width, height)) : [];
+      const spot = roomiest(spots.filter(onMap), taken, width, height) ?? (isWater(place.name) ? at([place.lon, place.lat]) : undefined);
+      if (spot) { taken.push(spot); return { name: place.name.trim().slice(0, 40), x: spot[0] / width, y: spot[1] / height, water: true }; }
+    }
     const [x, y] = projection([place.lon, place.lat]) ?? [width / 2, height / 2];
     // The order of a journey is on the map itself.
     const name = place.name.trim();
     return { name: (route && !/^\d/u.test(name) ? `${i + 1}. ${name}` : name).slice(0, 40), x: x / width, y: y / height };
   });
-  const markers = labels.map(l => `<circle cx="${(l.x * width).toFixed(1)}" cy="${(l.y * height).toFixed(1)}" r="13" fill="#FF7A50" stroke="#FFFFFF" stroke-width="5"/>`).join("");
+  const markers = labels.filter(l => !l.water).map(l => `<circle cx="${(l.x * width).toFixed(1)}" cy="${(l.y * height).toFixed(1)}" r="13" fill="#FF7A50" stroke="#FFFFFF" stroke-width="5"/>`).join("");
   const lands = areas.map((area, i) => {
     const color = AREA_COLORS[i % AREA_COLORS.length]!, d = [...area.shapes.map(shape => path(shape) ?? ""), area.outline.length ? softRing(area.outline.map(at)) : ""].join("");
     return `<path d="${d}" fill="${color}" fill-opacity="0.55" stroke="${color}" stroke-width="4" stroke-linejoin="round"/>`;
   }).join("");
-  const areaLabels: MapLabel[] = areas.map(area => { const [x, y] = centre(area.ring.map(at)); return { name: area.name.slice(0, 40), x: Math.min(1, Math.max(0, x / width)), y: Math.min(1, Math.max(0, y / height)), area: true }; });
+  const areaLabels: MapLabel[] = areas.map(area => {
+    const ring = area.ring.map(at), middle = centre(ring);
+    const [x, y] = inside(ring, middle) && onMap(middle) && taken.every(p => Math.hypot(p[0] - middle[0], p[1] - middle[1]) > 90) ? middle : roomiest(grid(ring, width, height), taken, width, height) ?? middle;
+    taken.push([x, y]);
+    return { name: area.name.slice(0, 40), x: Math.min(1, Math.max(0, x / width)), y: Math.min(1, Math.max(0, y / height)), area: true };
+  });
+  const rank = span > 70 ? 2 : span > 30 ? 4 : 6;
+  const line = (points: number[][]) => { const [first, ...rest] = points.map(p => at(p as Point)); return first && [first, ...rest].some(onMap) && [first, ...rest].every(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) < 30_000) ? "M" + [first, ...rest].map(p => p.map(n => n.toFixed(1)).join(" ")).join("L") : ""; };
+  const stream = (points: number[][]) => path({ type: "LineString", coordinates: points }) ?? "";
+  const rivers = water.rivers.filter(r => !named.has(r) && r.r <= rank).flatMap(r => r.l.map(stream)).join(""), mainRivers = [...named].flatMap(r => r.l.map(stream)).join("");
+  const lakes = water.lakes.map(l => { const d = line(l); return d && `${d}Z`; }).join("");
   // Today's borders would confuse a map of an old state.
   const old = areas.some(area => area.outline.length);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -156,6 +227,9 @@ export async function renderPlaceMap(input: MapPlace[], details?: MapDetails): P
 <path d="${land}" fill="#F1E7CF" stroke="#7E9A9E" stroke-width="1.6" stroke-linejoin="round"/>
 <clipPath id="land"><path d="${land}"/></clipPath>
 <g clip-path="url(#land)">${lands}</g>
+<path d="${rivers}" fill="none" stroke="#7FB4CC" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="${mainRivers}" fill="none" stroke="#2C7FB0" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="${lakes}" fill="#BFDDE6" stroke="#7E9A9E" stroke-width="1.2"/>
 <path d="${borders}" fill="none" stroke="#B8A98A" stroke-width="1.2" stroke-dasharray="5 4"${old ? ' opacity="0.45"' : ""}/>
 ${route ? routeLines(places.map(p => at([p.lon, p.lat]))) : ""}
 ${markers}
