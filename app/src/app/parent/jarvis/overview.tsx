@@ -46,6 +46,12 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
   return <>
     <RoomFocus />
     <AskJarvis subjects={subjects} coders={coders} status={status} />
+    <div id="jarvis" className="grid items-start gap-3 lg:grid-cols-3">
+      <details name="jarvis-management" open={!waiting || !work} className="rounded-3xl border-b-4 border-[var(--primary)] bg-p-surface open:col-span-full">
+        <summary className="cursor-pointer rounded-3xl bg-[color-mix(in_srgb,var(--primary)_13%,transparent)] p-5 font-bold">
+          Управління · Потрібна твоя увага ({waiting && work ? asks : "?"})
+          <span className="mt-1 block text-sm font-normal">У роботі · {going.length} · Чернетки · {drafts.length} · Виконано · {done.length}</span>
+        </summary>
     {/* Quiet when nothing waits; a failed read is never shown as "nothing waits". */}
     {!waiting && <Panel title="Чекає на тебе"><p role="alert">Не вдалося прочитати, що чекає на твою відповідь. Онови сторінку.</p></Panel>}
     {waiting && waiting.length > 0 && <Panel title={`Чекає на тебе: ${waiting.length}`}>
@@ -68,9 +74,14 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
       </Link>)}
       {done.length > SHOWN && <p className="border-t border-p-line pt-3 text-sm text-p-muted">Показано {SHOWN} найновіших за тиждень із {done.length}.</p>}
     </Panel>}
-    <div id="jarvis" className="grid gap-x-5 lg:grid-cols-3">
-      <div className="lg:col-span-2">
+      </details>
+      <details name="jarvis-management" className="rounded-3xl border-b-4 border-[var(--accent-voice)] bg-p-surface open:col-span-full">
+        <summary className="cursor-pointer rounded-3xl bg-[color-mix(in_srgb,var(--accent-voice)_13%,transparent)] p-5 font-bold">
+          Мозковий штурм · Джарвіс
+          <span className="mt-1 block text-sm font-normal">Продовжити обговорення, знайти рішення або почати нове</span>
+        </summary>
         <Panel title="Продовжити обговорення">
+          <Link className={link} href="/parent/brainstorm?new=1#new">Почати обговорення →</Link>
           <form action="/parent/brainstorm" method="get" role="search" className="mb-3 flex flex-wrap gap-2">
             <input type="hidden" name="view" value="all" />
             <input name="q" type="search" required maxLength={200} aria-label="Знайти в пам’яті" placeholder="Знайти в пам’яті" className={`${parentInput} min-w-0 flex-1`} />
@@ -91,7 +102,7 @@ export function JarvisOverview({ rooms, budget, waiting: items, work = [], subje
             <Link href="/parent/jarvis/lessons" className={link}>Уроки агентів →</Link>
           </div>
         </Panel>
-      </div>
+      </details>
       <div>
         <Panel title="Бюджет AI-Tutor">
           {meter && budget ? <>

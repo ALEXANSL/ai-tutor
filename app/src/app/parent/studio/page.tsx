@@ -29,7 +29,7 @@ import { subjectAhead } from "@/server/studio/subject-ahead";
 import { subjectBaseMaterials } from "@/server/studio/prep-queue";
 import { SubjectAhead } from "@/components/parent/studio/SubjectAhead";
 export const maxDuration = 300;
-export default async function StudioPage({ searchParams }: { searchParams: Promise<{ q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ section?: string; q?: string; subject?: string; page?: string; tab?: string; date?: string; week?: string }> }) {
   const { familyId } = await requireParentAccess(); const filters = await searchParams;
   // D-189: «Школа на завтра» duplicated the week plan; its old links open the week of that day.
   if (filters.tab === "school") redirect(weekReturnTo(isCalendarDate(filters.date) ? weekMonday(filters.date) : null, isCalendarDate(filters.date) ? filters.date : null));
@@ -40,7 +40,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   if (activeTab === "overview") {
     const [dashboard, queues, autoPrep] = await Promise.all([readStudioDashboard(familyId), listPrepQueues(familyId, 1).catch(() => []), prepOverview(familyId).catch(() => null)]);
     return <div className="mx-auto max-w-6xl"><StudioNav active="overview" from="/parent/studio" /><StudioWorkQueue />
-      <StudioDashboardView dashboard={dashboard} queue={queues[0] ?? null} budget={autoPrep ? { monthlyUsd: autoPrep.monthlyUsd, spent: autoPrep.spent, reserved: autoPrep.reserved } : null} />
+      <StudioDashboardView section={filters.section} page={Number(filters.page)} dashboard={dashboard} queue={queues[0] ?? null} budget={autoPrep ? { monthlyUsd: autoPrep.monthlyUsd, spent: autoPrep.spent, reserved: autoPrep.reserved } : null} />
     </div>;
   }
   if (activeTab === "ahead") {

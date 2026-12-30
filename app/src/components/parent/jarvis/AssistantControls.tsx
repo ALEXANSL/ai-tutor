@@ -8,7 +8,7 @@ import { AskJarvis } from "./AskJarvis";
 import { JarvisAvatar } from "./JarvisFace";
 import { useJarvisName } from "./Name";
 
-function ConversationDialog({ close, subjects, voiceButton }: { voiceButton: React.RefObject<HTMLButtonElement | null>; close: () => void; subjects: readonly Subject[] }) {
+function ConversationDialog({ close, subjects, voiceButton, recovery }: { recovery: React.MutableRefObject<string>; voiceButton: React.RefObject<HTMLButtonElement | null>; close: () => void; subjects: readonly Subject[] }) {
   const name = useJarvisName();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -25,13 +25,14 @@ function ConversationDialog({ close, subjects, voiceButton }: { voiceButton: Rea
         <button type="button" className="min-h-11 px-3 font-bold" onClick={close}>Закрити</button>
       </div>
 
-      <AskJarvis voiceButton={voiceButton} subjects={subjects} close={close} />
+      <AskJarvis recovery={recovery} voiceButton={voiceButton} subjects={subjects} close={close} />
     </dialog>
   );
 }
 
 export function AssistantControls({ children, subjects = [] }: { children?: React.ReactNode; subjects?: readonly Subject[] }) {
   const voiceButton = useRef<HTMLButtonElement>(null);
+  const recovery = useRef("");
   const [open, setOpen] = useState(false);
   // Mobile Chrome loads its voices only after the first question, so ask before the first tap.
   useEffect(() => { ukrainian(); }, []);
@@ -45,11 +46,11 @@ export function AssistantControls({ children, subjects = [] }: { children?: Reac
           // Custom launchers only open the dialog. Never start from an effect.
           if (children != null) { setOpen(true); return; }
           flushSync(() => setOpen(true));
-          voiceButton.current?.click();
+          if (!recovery.current) voiceButton.current?.click();
         }}>
         {children ?? <><JarvisAvatar mood="idle" className="size-10" /><span>Поговорити<span className="block text-xs">голосом</span></span></>}
       </button>
-      {open && <ConversationDialog voiceButton={voiceButton} subjects={subjects} close={() => setOpen(false)} />}
+      {open && <ConversationDialog recovery={recovery} voiceButton={voiceButton} subjects={subjects} close={() => setOpen(false)} />}
     </>
   );
 }

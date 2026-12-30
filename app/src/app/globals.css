@@ -33,15 +33,15 @@
   --subj-english: #e5487d;
   --subj-german: #1fa89b;
   /* Parent cabinet — light */
-  --p-bg: #f5f6f8;
-  --p-surface: #ffffff;
-  --p-text: #1d1f24;
+  --p-bg: var(--bg);
+  --p-surface: var(--surface);
+  --p-text: var(--text);
   --p-text-muted: #6b7280;
   --p-primary: #2f6fed;
   --p-success: #1fa97e;
   --p-warn: #d98a1e;
   --p-danger: #d6403f;
-  --p-border: #e2e4e9;
+  --p-border: var(--border);
   color-scheme: light;
 }
 
@@ -60,11 +60,11 @@
   --danger: #ff6b6e;
   --border: #37353f;
   --focus-ring: #5b9cff;
-  --p-bg: #111318;
-  --p-surface: #1a1d24;
-  --p-text: #edeef2;
+  --p-bg: var(--bg);
+  --p-surface: var(--surface);
+  --p-text: var(--text);
   --p-text-muted: #9ca3af;
-  --p-border: #2a2e38;
+  --p-border: var(--border);
   color-scheme: dark;
 }
 
@@ -83,11 +83,11 @@
     --danger: #ff6b6e;
     --border: #37353f;
     --focus-ring: #5b9cff;
-    --p-bg: #111318;
-    --p-surface: #1a1d24;
-    --p-text: #edeef2;
+    --p-bg: var(--bg);
+    --p-surface: var(--surface);
+    --p-text: var(--text);
     --p-text-muted: #9ca3af;
-    --p-border: #2a2e38;
+    --p-border: var(--border);
     color-scheme: dark;
   }
 }

@@ -39,8 +39,15 @@ it("shows the current child's lesson, newest draft and previous version under on
 
 it("D-189: opens on the overview with progress, ready lessons and the monthly limit", async () => {
   const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
-  for (const text of ["Огляд", "Готуються зараз", "Дроби", "Крок 2 з 3: Сценарій", "Слайдів зі збереженим сценарієм: 4 з 16", "Греція", "Уже бачить дитина", "Ліміт підготовки цього місяця: $40 (+$8 готується) з $300"]) expect(html).toContain(text);
-  expect(html).toContain(`/parent/studio/r1?from=${encodeURIComponent("/parent/studio")}`);
+  for (const text of ["Огляд", "Готуються зараз", "?section=working", "?section=ready", "Уже бачить дитина", "Ліміт підготовки цього місяця: $40 (+$8 готується) з $300"]) expect(html).toContain(text);
+  expect(html).not.toContain("Дроби");
+  expect(html).not.toContain("Греція");
+  const section = async (section: string) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ section }) }));
+  const working = await section("working");
+  for (const text of ["Дроби", "Крок 2 з 3: Сценарій", "Слайдів зі збереженим сценарієм: 4 з 16"]) expect(working).toContain(text);
+  const ready = await section("ready");
+  expect(ready).toContain("Греція");
+  expect(ready).toContain(`/parent/studio/r1?from=${encodeURIComponent("/parent/studio?section=ready&page=1")}`);
   expect(html).not.toContain("Школа на завтра");
 });
 

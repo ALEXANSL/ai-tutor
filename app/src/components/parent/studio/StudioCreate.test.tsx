@@ -3,6 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StudioDraftValues } from "@/server/studio/drafts";
+import { COURSE_DEFAULT_LESSONS, courseStudioBudget } from "@/lib/course-studio";
 
 const f = vi.hoisted(() => ({ save: vi.fn(), launch: vi.fn(), push: vi.fn(), replace: vi.fn(), topics: vi.fn(), ready: true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: f.push, replace: f.replace }) }));
@@ -198,6 +199,21 @@ describe("StudioCreate durable form drafts", () => {
 });
 
 describe("D-200 adult course form", () => {
+  it("chooses the module count without shortening a custom module (D-263)", async () => {
+    await render({ courseMode: true, adult: true });
+    expect(field("Кількість уроків").value).toBe(String(COURSE_DEFAULT_LESSONS));
+    change("Хвилин на урок", "27");
+    await click("4 модулі");
+    expect(field("Кількість уроків").value).toBe("4");
+    expect(field("Хвилин на урок").value).toBe("27");
+    expect(field("Ліміт підготовки").value).toBe(String(courseStudioBudget(4)));
+    await click("5 модулів");
+    expect(field("Кількість уроків").value).toBe("5");
+    expect(field("Хвилин на урок").value).toBe("27");
+    expect(field("Ліміт підготовки").value).toBe(String(courseStudioBudget(5)));
+    expect(container.textContent).toContain("20–28 хвилин");
+    expect(container.textContent).not.toContain("× 20 хв");
+  });
   it("hides child-only fields and saves an adult course with an English version", async () => {
     await render({ courseMode: true, adult: true });
     expect(field("Предмет або курс")).toBeNull();

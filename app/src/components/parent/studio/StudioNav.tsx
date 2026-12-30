@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageTitle } from "@/app/parent/ui";
+import { PageTitle, parentButton } from "@/app/parent/ui";
 import { withReturnTo } from "@/lib/return-to";
 
 export type StudioTab = "overview" | "week" | "ahead" | "catalog" | "presentations" | "imports";
@@ -22,7 +22,7 @@ const tabClass = (active: boolean) => `inline-flex min-h-11 shrink-0 items-cente
 export function StudioNav({ active, from }: { active: StudioTab; from: string }) {
   return <>
     <PageTitle action={<Link href="/parent/course-studio" className="inline-flex min-h-11 items-center text-sm font-bold text-p-primary">Цілий курс — у Майстерні курсів →</Link>}>Майстерня ШІ</PageTitle>
-    <div className="-mt-2 mb-4"><Link href={withReturnTo("/parent/studio/new", from)} className="inline-flex min-h-12 items-center rounded-xl bg-p-primary px-5 text-[15px] font-bold text-white">✨ Створити новий урок</Link></div>
+    <div className="-mt-2 mb-4"><Link href={withReturnTo("/parent/studio/new", from)} className={parentButton}>✨ Створити новий урок</Link></div>
     <nav aria-label="Розділи Майстерні" className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
       {STUDIO_TABS.map(tab => <Link key={tab.key} href={tab.href} aria-current={tab.key === active ? "page" : undefined} className={tabClass(tab.key === active)}>{tab.label}</Link>)}
     </nav>

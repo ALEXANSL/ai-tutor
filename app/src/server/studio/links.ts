@@ -74,3 +74,20 @@ export async function studioRevisionNavigation(familyId: string, subjectId: stri
     return { id: replacement?.id ?? href.split("/")[2]!, href, orderNo, title: topic.title, status: "active" as const };
   }) };
 }
+
+/** One paged scan, not one request per subject. No project content goes to the child. */
+export async function visibleExtensionSubjects(familyId: string) {
+  const ids = new Set<string>();
+  for (let page=0; page<20; page++) {
+    const {data,error} = await forFamily(familyId).select("jobs", LINK_COLUMNS)
+      .eq("type",STUDIO_PROJECT).eq("payload->request->>mode","extension")
+      .order("id").range(page*500,page*500+499).returns<PublicRow[]>();
+    if(error) throw new Error("Не вдалося прочитати розширення");
+    for(const row of data ?? []) {
+      const link = publicLink(row);
+      if(row.publication && link?.baseTopicId && link.lessons.length) ids.add(row.publication.subjectId);
+    }
+    if((data?.length ?? 0)<500) break;
+  }
+  return ids;
+}

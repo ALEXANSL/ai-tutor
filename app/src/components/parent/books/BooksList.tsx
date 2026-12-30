@@ -132,6 +132,7 @@ export function BooksList({
   const [subject, setSubject] = useState("");
   const [kind, setKind] = useState("");
 
+  const [limit, setLimit] = useState(24);
   const busy = books.some((b) => IN_PROGRESS.has(b.status));
   useEffect(() => {
     if (!busy) return;
@@ -189,6 +190,14 @@ export function BooksList({
           <option value="none">{t.noSubject}</option>
         </select>
       </div>
+      {!subject && !needle && !kind ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {[...subjects,{id:"none",name:t.noSubject}].map(s=>{
+          const count = books.filter(b=>(b.subjectId || "none")===s.id).length;
+          return count>0 && <button key={s.id} type="button" className="min-h-24 rounded-3xl border-b-4 border-[var(--secondary)] bg-p-bg p-3 font-bold"
+            onClick={()=>{setSubject(s.id);setLimit(24);}}>{s.name} · {count}</button>;
+        })}
+      </div> : <>
+      <button type="button" className="min-h-11 font-bold" onClick={()=>{setSubject("");setKind("");setQ("");setLimit(24);}}>← До полиць</button>
       <p className="mb-2 text-xs text-p-muted" aria-live="polite">
         {t.found(shown.length, books.length)}
       </p>
@@ -196,7 +205,7 @@ export function BooksList({
 
       {/* Phone: cards; tablet/laptop: table (mockup 17). */}
       <ul className="flex flex-col gap-2.5 min-[820px]:hidden">
-        {shown.map((b) => (
+        {shown.slice(0,limit).map((b) => (
           <li key={b.id} className="rounded-xl border border-p-line p-3.5">
             <div className="flex items-start gap-2.5">
               <span className="text-xl" aria-hidden="true">
@@ -234,7 +243,7 @@ export function BooksList({
             </tr>
           </thead>
           <tbody>
-            {shown.map((b) => (
+            {shown.slice(0,limit).map((b) => (
               <tr key={b.id} className="align-middle">
                 <td className="border-b border-p-line px-2.5 py-2.5">
                   <div className="flex items-center gap-2.5">
@@ -273,6 +282,8 @@ export function BooksList({
           </tbody>
         </table>
       </div>
+      {shown.length>limit && <button type="button" className="min-h-12 font-bold" onClick={()=>setLimit(n=>n+24)}>Ще книги · {limit} з {shown.length}</button>}
+      </>}
     </>
   );
 }
