@@ -123,7 +123,8 @@ export async function drainAudits(deadline: number): Promise<number> {
     // The handler itself refuses to start a check with too little time left.
     while (queue.length && deadline - Date.now() > 135_000) {
       const row = queue.shift()!;
-      done += (await runJobs({ budgetMs: deadline - Date.now(), target: { familyId: row.family_id, type: AUDIT_TYPE, dedupeKey: row.dedupe_key!, jobId: row.id } })).processed;
+      const { processed } = await runJobs({ budgetMs: deadline - Date.now(), target: { familyId: row.family_id, type: AUDIT_TYPE, dedupeKey: row.dedupe_key!, jobId: row.id } });
+      done += processed;
     }
   }));
   return done;

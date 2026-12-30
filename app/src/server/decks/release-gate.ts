@@ -123,14 +123,14 @@ export function applyEdits(plan: Plan, edits: { number: number; slide: unknown }
     const wrongPicture = issues.some(issue => issue.slide === number && issue.where === "picture");
     const { looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...clean } = next;
     if (removePictures && wrongPicture && old.visual?.path) {
-      slides[number - 1] = { ...clean, visualType: "none", places: [], photoQuery: "", imagePrompt: "", visual: { kind: "none" }, ...(clean.diagram?.items.length ? { visualType: "diagram", visual: { kind: "diagram" } } : {}) };
+      slides[number - 1] = { ...clean, visualType: "none", places: [], photoQuery: "", imagePrompt: "", visual: { kind: "none" }, pictureOff: true, ...(clean.diagram?.items.length ? { visualType: "diagram", visual: { kind: "diagram" } } : {}) };
       continue;
     }
     const sameRequest = visualKey(next) === visualKey(old);
     const sameWords = next.narration === old.narration && next.caption === old.caption && next.heading === old.heading && next.takeaway === old.takeaway;
     if (sameRequest && old.visual) {
       // The editor kept the picture and changed the words (or the board): the picture is judged again with them.
-      slides[number - 1] = { ...clean, visual: next.visual ?? old.visual, ...(old.looked ? { looked: old.looked } : {}), ...(old.seen ? { seen: old.seen } : {}), ...(sameWords && old.pictureOk ? { pictureOk: true } : {}) };
+      slides[number - 1] = { ...clean, visual: next.visual ?? old.visual, ...(old.pictureOff ? { pictureOff: true } : {}), ...(old.looked ? { looked: old.looked } : {}), ...(old.seen ? { seen: old.seen } : {}), ...(sameWords && old.pictureOk ? { pictureOk: true } : {}) };
       continue;
     }
     slides[number - 1] = clean;

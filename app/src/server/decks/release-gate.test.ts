@@ -83,7 +83,7 @@ describe("release gate steps (D-265)", () => {
     const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], [issue(2, "picture")], deck.generated!, "Замки");
     expect(plan.slides[1]!.visual).toBeUndefined();
     const removed = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.") }], [issue(2, "picture")], deck.generated!, "Замки", true);
-    expect(removed.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" } });
+    expect(removed.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
     expect(slidePlanSchema.safeParse(removed).success).toBe(true);
   });
 

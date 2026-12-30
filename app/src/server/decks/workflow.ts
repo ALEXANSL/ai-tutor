@@ -7,6 +7,7 @@ import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
+import { afterScreenChange } from "@/lib/release-gate";
 import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
@@ -196,7 +197,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         if (plan !== generated.plan) {
           // One automatic fix: the PPTX is laid out again with the shorter text and checked once more.
           console.warn(`deck slide check: ${found.length} issue(s), on-screen text shortened`);
-          await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, retry: null });
+          await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, ...(deck.gate ? { gate: afterScreenChange(deck.gate, !!generated.layoutOnly) } : {}), retry: null });
           return { requeue: true as const };
         }
       }

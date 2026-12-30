@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATE_MAX_ROUNDS, afterCheck, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
+import { GATE_MAX_ROUNDS, afterCheck, afterScreenChange, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
 import type { LessonSlide } from "./lesson-slide-plan";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 4, visuals: 4 };
@@ -44,5 +44,11 @@ describe("the release gate (D-265)", () => {
   });
   it("gives the editor every named slide once", () => {
     expect(startFix(newGate(), [issue(7), issue(2, "minor"), issue(7, "critical", "picture")]).todo).toEqual([2, 7]);
+  });
+  it("reads the lesson again when its screen text was shortened after the check", () => {
+    const passed = { ...withRound(newGate("passed"), round()), round: GATE_MAX_ROUNDS, hash: narrationHash([{ narration: "n" }]) };
+    expect(afterScreenChange(passed)).toMatchObject({ status: "check", hash: undefined, round: GATE_MAX_ROUNDS - 2 });
+    expect(gateVerdict(afterScreenChange(passed, true), [{ narration: "n" }])).toBeNull();
+    expect(afterScreenChange({ ...passed, status: "waived" }).status).toBe("waived");
   });
 });

@@ -170,6 +170,14 @@ export function gateVerdict(gate: ReleaseGate | null | undefined, slides: readon
   return gate.status === "passed" || gate.status === "audit" ? (roundBlocks(lastRound(gate)!) ? "hold" : "publish") : null;
 }
 
+/** The words on the screen changed after the check: the reviewer reads them again. Where the lesson is
+ * only laid out anew, its verdict is dropped and the check comes before YouTube. */
+export function afterScreenChange(gate: ReleaseGate, layoutOnly = false): ReleaseGate {
+  if (gate.status !== "passed" && gate.status !== "audit") return gate;
+  return layoutOnly || gate.status === "audit" ? { ...gate, hash: undefined }
+    : { ...gate, status: "check", hash: undefined, fixing: undefined, todo: undefined, round: Math.min(gate.round, GATE_MAX_ROUNDS - 2) };
+}
+
 export function heldText(gate: ReleaseGate) {
   const left = criticalOf(lastRound(gate)?.issues ?? []).length;
   return `${HELD_PREFIX}: після ${gate.round} перевірок ${left ? `лишилося критичних зауважень: ${left}` : "оцінка все ще низька"}. Урок не озвучено й нікуди не викладено.`;

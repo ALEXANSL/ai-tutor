@@ -96,6 +96,8 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   doubt: z.string().optional(),
   /** D-265: the reviewer accepted this picture together with the slide's text. */
   pictureOk: z.boolean().optional(),
+  /** The reviewer rejected every picture, so the slide goes without one on purpose. */
+  pictureOff: z.boolean().optional(),
   /** D-158: the narration is the author's text read verbatim; no model may shorten or rewrite it. */
   reading: z.boolean().optional(),
   drawing: z.array(mark).optional(),
