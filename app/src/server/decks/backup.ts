@@ -1,21 +1,35 @@
 import "server-only";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { createServiceClient } from "@/server/supabase/clients";
-import { DECK_IMAGE_BUCKET } from "./visuals";
+import { storageFailure } from "./pptx-storage";
 
 /** D-195 (Alex 2026-12-15: «натиснув переробити урок без коментарів, тепер не можу зупинити»):
  * the ready lesson is kept aside before a remake, so stopping the remake brings it back. It is a
- * private storage file, not a database column, so the deck row does not double in size. */
-const backupPath = (family: string, id: string) => `deck-backups/${family}/${id}.json`;
+ * private storage file, not a database column, so the deck row does not double in size.
+ * It has a bucket of its own: the picture bucket accepts only pictures and PDF, so until 2026-12-30
+ * every copy was refused there and nothing could be brought back. */
+export const BACKUP_BUCKET = "deck-backups";
+const backupPath = (family: string, id: string) => `${family}/${id}.json`;
+const missing = (error: { message: string }) => /bucket not found|not found|does not exist/i.test(error.message);
 
 export async function saveDeckBackup(family: string, id: string, deck: NarratedDeck) {
-  const { error } = await createServiceClient().storage.from(DECK_IMAGE_BUCKET)
+  const storage = createServiceClient().storage;
+  const upload = () => storage.from(BACKUP_BUCKET)
     .upload(backupPath(family, id), Buffer.from(JSON.stringify(deck)), { contentType: "application/json", upsert: true });
-  if (error) throw new Error("Не вдалося зберегти попередню версію уроку.");
+  let { error } = await upload();
+  if (error && missing(error)) {
+    const created = await storage.createBucket(BACKUP_BUCKET, { public: false, allowedMimeTypes: ["application/json"], fileSizeLimit: 20 * 1024 * 1024 });
+    if (created.error && !/already exists|duplicate/i.test(created.error.message)) error = created.error;
+    else ({ error } = await upload());
+  }
+  if (error) {
+    console.error(`deck ${id} backup failed: ${error.message}`);
+    throw storageFailure("Не вдалося зберегти попередню версію уроку", error);
+  }
 }
 
 export async function loadDeckBackup(family: string, id: string): Promise<NarratedDeck | undefined> {
-  const { data, error } = await createServiceClient().storage.from(DECK_IMAGE_BUCKET).download(backupPath(family, id));
+  const { data, error } = await createServiceClient().storage.from(BACKUP_BUCKET).download(backupPath(family, id));
   if (error || !data) return undefined;
   try {
     const deck = JSON.parse(await data.text()) as NarratedDeck;
@@ -24,7 +38,7 @@ export async function loadDeckBackup(family: string, id: string): Promise<Narrat
 }
 
 export async function removeDeckBackup(family: string, id: string) {
-  await createServiceClient().storage.from(DECK_IMAGE_BUCKET).remove([backupPath(family, id)]).catch(() => undefined);
+  await createServiceClient().storage.from(BACKUP_BUCKET).remove([backupPath(family, id)]).catch(() => undefined);
 }
 
 /** What the deck becomes when its preparation is stopped. A remade lesson gets its saved version
