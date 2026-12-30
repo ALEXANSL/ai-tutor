@@ -19,7 +19,8 @@ const CHAIN = new RegExp(String.raw`(?<![\d.,/\p{L}+\-−·×:*(=<>≤≥≠])(?
 export function textRelations(text: string): string[] {
   // "2, 3 і 4" is a list, not a decimal: a comma followed by a space ends the chunk.
   // "21 980" is one number: without joining its groups 219,8 · 100 = 21 980 read as "= 21".
-  const joined = text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/gu, number => number.replace(/\D/gu, ""));
+  // A slash right after it means a mixed number: "1 125/200" stays as it is.
+  const joined = text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d|\/)/gu, number => number.replace(/\D/gu, ""));
   return joined.split(/[,;]\s|\n/u).flatMap(part => part.match(CHAIN) ?? []).map(s => s.trim().replace(/[.,]$/u, ""));
 }
 
