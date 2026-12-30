@@ -81,7 +81,7 @@ function appEnv(secrets) {
   const server = readFileSync(path.join(APP, "src/server/env.ts"), "utf8").match(/"[A-Z][A-Z0-9]+_[A-Z0-9_]+"/g) ?? [];
   const blank = Object.fromEntries([...known, ...server.map((key) => key.slice(1, -1))].map((key) => [key, ""]));
   return {
-    ...process.env, ...blank,
+    ...process.env, ...blank, AGENT_LAB_DEMO: "1",
     NEXT_PUBLIC_SUPABASE_URL: GATEWAY_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: secrets.anon, SUPABASE_SERVICE_ROLE_KEY: secrets.service,
     ALLOWLIST_PARENT_EMAILS: EMAILS.parent, ALLOWLIST_CHILD_EMAILS: EMAILS.child,
     PIN_PEPPER: secrets.pinPepper, CRON_SECRET: randomBytes(24).toString("hex"), APP_BASE_URL: APP_URL, NEXT_TELEMETRY_DISABLED: "1",
