@@ -1,12 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Мія · Маршрутизатор моделей",
-  "description": "Локальний вибір моделі за чернеткою в ChatGPT. Без API та автоматичного надсилання.",
-  "version": "0.1.0",
-  "content_scripts": [{
-    "matches": ["https://chatgpt.com/*"],
-    "js": ["policy.js", "content.js"],
-    "run_at": "document_idle"
-  }],
-  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"}
+  "description": "Локальні рекомендації моделі за чернеткою в ChatGPT. Без API, перемикання чи автоматичного надсилання.",
+  "version": "0.2.0",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "policy.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  }
 }

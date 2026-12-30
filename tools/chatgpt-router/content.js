@@ -3,7 +3,6 @@
   const editor = '#prompt-textarea[contenteditable="true"], textarea#prompt-textarea, textarea[data-testid="prompt-textarea"]'
   const picker = 'button[data-testid="model-switcher-dropdown-button"], button[aria-haspopup="menu"][aria-label*="model selector" i]'
   const menu = '[role="menu"], [role="listbox"]'
-  const option = '[role="menuitemradio"], [role="menuitem"], [role="option"], button[data-testid^="model-switcher-"]'
   const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
   const list = (root, selector) => [...root.querySelectorAll(selector)].filter(visible)
   const one = selector => {
@@ -12,121 +11,109 @@
   }
   const enabled = el => !el.closest('[disabled],[aria-disabled="true"],[inert],a,[hidden],[aria-hidden="true"]')
   const draft = el => (el.value ?? el.innerText).trim()
-  const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const hasAttachment = field => !!field.closest('form')?.querySelector('[data-testid*="attachment"],input[type=file]:valid:required')
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:9999'
   const root = host.attachShadow({mode:'closed'})
-  root.innerHTML = '<style>button{background:#112c32;color:#eeffff;border:1px solid #42877e;border-radius:16px;padding:6px 10px;font:13px system-ui;cursor:pointer;max-width:min(285px,80vw)}button:focus-visible{outline:3px solid #22cba9}</style><button type="button" aria-live="polite"></button>'
-  const chip = root.querySelector('button')
+  root.innerHTML = '<style>div{display:flex;flex-wrap:wrap;gap:4px;max-width:min(420px,80vw);align-items:center;background:#112c32;color:#eeffff;border:1px solid #42877e;border-radius:16px;padding:6px 10px;font:13px system-ui}button{background:#112c32;color:#eeffff;border:1px solid #42877e;border-radius:12px;padding:4px 8px;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #22cba9}button[hidden]{display:none}</style><div><span aria-live="polite" role="status"></span><button id="choose" type="button" hidden>До кнопки моделей</button><button id="pause" type="button">Пауза</button></div>'
+  const chip = root.querySelector('span')
+  const choose = root.querySelector('#choose')
+  const toggle = root.querySelector('#pause')
   document.body.append(host)
-  let paused = false, revision = 0, timer, composing = false
+  let paused = false, timer, composing = false, advice = null, revision = 0
   function status(text, tip = '') {
     chip.textContent = 'Мія · ' + text
-    chip.title = [tip, paused ? 'Натисни, щоб увімкнути' : 'Натисни для паузи'].filter(Boolean).join(' · ')
+    chip.title = tip
+    choose.hidden = !advice
+    toggle.textContent = paused ? 'Відновити' : 'Пауза'
+    toggle.title = paused ? 'Відновити рекомендації. Після оновлення сторінки вони знову ввімкнені.' : 'Призупинити рекомендації у цій вкладці'
   }
   function cancel() {
     clearTimeout(timer)
     revision++
+    advice = null
+    choose.hidden = true
   }
   function pause() {
     cancel()
     paused = true
-    status('Пауза · увімкнути')
+    status('Пауза')
   }
-  chip.onclick = () => {
+  toggle.onclick = () => {
     if (!paused) return pause()
     paused = false
-    const field = one(editor)
-    field?.focus()
     schedule()
   }
-  // Manual model choices take precedence until the user resumes.
-  document.addEventListener('click', e => {
-    if (e.isTrusted && e.target.closest?.(picker)) pause()
-  }, true)
-  for (const type of ['pointerdown', 'keydown', 'pagehide', 'popstate']) {
-    window.addEventListener(type, () => {
-      if (paused) return
-      cancel()
-      status('Авто')
-    }, true)
+  // A recommendation never opens a menu or changes focus while someone is typing.
+  // The explicit button only focuses a still-current native picker, never sends
+  // synthetic click/keyboard events or selects an option on the person's behalf.
+  choose.onclick = () => {
+    const previous = advice
+    const button = one(picker)
+    const valid = previous && !paused && !composing && !document.hidden && document.hasFocus() && previous.url === location.href &&
+      one(editor) === previous.field && draft(previous.field) === previous.text && !hasAttachment(previous.field) &&
+      button === previous.button && enabled(button) && button.getAttribute('aria-expanded') === 'false' &&
+      !list(document, menu).length && MiaPolicy.identify(button.innerText) === previous.current
+    pause()
+    if (valid) {
+      button.focus({preventScroll:true})
+      status('Обери ' + previous.target + ' у меню, якщо доступна', 'Enter або пробіл відкриває меню. Мія не змінює модель сама.')
+    } else {
+      status('Модель обери вручну', 'Інтерфейс або чернетка змінилися.')
+    }
   }
-  document.addEventListener('compositionstart', () => { composing = true; cancel() }, true)
+  // Manual access always pauses advice, including Radix pointerdown and keyboard
+  // opening. No event is prevented and the native menu owns its own focus.
+  function manual(e) {
+    if (!e.isTrusted || !e.target.closest?.(picker)) return
+    if (e.type !== 'keydown' || ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) pause()
+  }
+  for (const type of ['pointerdown', 'keydown', 'click']) document.addEventListener(type, manual, true)
+  for (const type of ['pagehide', 'popstate']) {
+    window.addEventListener(type, () => { cancel(); status(paused ? 'Пауза' : 'Рекомендації') }, true)
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { cancel(); status(paused ? 'Пауза' : 'Рекомендації') }
+  })
+  document.addEventListener('compositionstart', () => { composing = true; cancel(); status(paused ? 'Пауза' : 'Рекомендації') }, true)
   document.addEventListener('compositionend', () => { composing = false; schedule() }, true)
   document.addEventListener('input', e => {
     if (e.isTrusted && e.target.closest?.(editor)) schedule()
+  }, true)
+  document.addEventListener('focusin', e => {
+    if (!paused && !composing && e.target.closest?.(editor)) schedule()
   }, true)
   function schedule() {
     cancel()
     if (paused || composing) return
     const field = one(editor)
-    if (!field || !draft(field)) return status('Авто')
+    if (!field || !draft(field)) return status('Рекомендації')
     status('Оцінюю…')
-    const token = revision, url = location.href
+    const url = location.href, token = revision
     timer = setTimeout(() => {
-      const valid = () => token === revision && url === location.href && !document.hidden &&
-        document.hasFocus() && one(editor) === field
-      if (!valid() || document.activeElement !== field) return
-      route(field, valid).catch(() => { if (valid()) status('Перевір модель вручну') })
+      if (token !== revision || paused || composing || url !== location.href || document.hidden ||
+          !document.hasFocus() || one(editor) !== field || document.activeElement !== field) {
+        if (token === revision) status('Рекомендації')
+        return
+      }
+      recommend(field)
     }, 750)
   }
-  async function route(field, valid) {
+  function recommend(field) {
     const text = draft(field)
+    if (hasAttachment(field)) return status('Вкладення · модель вручну')
     const plan = MiaPolicy.classify(text)
-    if (!plan) return status('Авто')
-    const fallback = () => status('Вручну → ' + plan.models[0], plan.reason)
+    if (!plan) return status('Рекомендації')
+    const target = plan.models[0]
     const button = one(picker)
-    if (!button || !enabled(button) || list(document, menu).length ||
-        button.getAttribute('aria-expanded') !== 'false' ||
-        field.closest('form')?.querySelector('[data-testid*="attachment"],input[type=file]:valid:required')) return fallback()
-    const current = MiaPolicy.identify(button.innerText)
-    if (!current) return fallback()
-    const show = model => status('✓ ' + model, plan.reason)
-    if (current === plan.models[0] || (plan.level === 'simple' && ['Luna','Instant'].includes(current))) return show(current)
-    const unchanged = () => valid() && draft(field) === text
-    const selection = window.getSelection()
-    const range = selection?.rangeCount && field.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null
-    const controls = () => document.getElementById(button.getAttribute('aria-controls') || '')
-    let popup, target, clicked = false
-    try {
-      button.click()
-      for (let i = 0; i < 6; i++) {
-        await delay(i ? 35 : 0)
-        if (!unchanged()) return
-        popup = controls()
-        if (popup && popup === one(menu) && list(popup, option).length) break
-      }
-      if (!popup || popup !== one(menu) || one(picker) !== button ||
-          button.getAttribute('aria-expanded') !== 'true' || MiaPolicy.identify(button.innerText) !== current) return fallback()
-      const choices = list(popup, option).filter(el => enabled(el) &&
-        !el.matches('[aria-haspopup],[form],button:not([type="button"])') &&
-        !el.querySelector('a,button,input') && !el.closest('form'))
-      const item = MiaPolicy.choose(plan, choices)
-      if (!item) return fallback()
-      target = MiaPolicy.identify(item.innerText)
-      if (target === current) return show(current)
-      if (!unchanged()) return
-      clicked = true
-      item.click()
-      for (let i = 0; i < 10; i++) {
-        await delay(i ? 50 : 0)
-        if (!unchanged()) return
-        const next = one(picker)
-        if (next && next.getAttribute('aria-expanded') === 'false' && MiaPolicy.identify(next.innerText) === target) return show(target)
-      }
-      status('Перевір вибір · ' + target)
-    } finally {
-      if (!clicked && valid() && one(picker) === button && button.getAttribute('aria-expanded') === 'true') button.click()
-      if (unchanged()) {
-        if (document.activeElement === button || document.activeElement === document.body || popup?.contains(document.activeElement)) {
-          field.focus({preventScroll:true})
-          if (range && field.contains(range.startContainer) && field.contains(range.endContainer)) {
-            selection.removeAllRanges()
-            selection.addRange(range)
-          }
-        }
-      }
+    const current = button && MiaPolicy.identify(button.innerText)
+    if (!button || !current || !enabled(button) || list(document, menu).length ||
+        button.getAttribute('aria-expanded') !== 'false') return status('Вручну · ' + target, 'Рекомендація, якщо модель доступна.')
+    if (current === target || (plan.level === 'simple' && ['Luna','Instant'].includes(current))) {
+      return status('✓ ' + current, plan.reason)
     }
+    advice = { field, text, button, current, target, url: location.href }
+    status('Раджу ' + target, plan.reason + ' · якщо доступна. Вибір за тобою.')
   }
-  status('Авто')
+  status('Рекомендації')
 })()

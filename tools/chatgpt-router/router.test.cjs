@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const vm = require('node:vm')
 const fs = require('node:fs')
 const path = require('node:path')
-const { classify, identify, choose } = require('./policy.js')
+const { classify, identify } = require('./policy.js')
 const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8')
 for (const [prompt, expected] of [
   ['  ', undefined], ['Привіт!', 'simple'], ['Переклади лист', 'simple'],
@@ -16,75 +16,192 @@ for (const [prompt, expected] of [
   assert.equal(result?.level, expected)
   assert.ok(!result?.models.includes('Astra'))
 })
-test('exact labels and duplicates', () => {
+test('only exact model labels are recognized', () => {
   assert.equal(identify('GPT-6.2 Sol'), 'Sol')
-  for (const label of ['Upgrade to Sol','Sol $10','Sol Pro','Astra','Terra\nBuy']) {
-    assert.equal(choose(classify('hi'), [{innerText:label}]), null)
-  }
-  assert.equal(choose(classify('hi'), [{innerText:'Luna'},{innerText:'Luna'}]), null)
+  assert.equal(identify('Astra'), 'Astra')
+  for (const label of ['Upgrade to Sol','Sol $10','Sol Pro','Terra\nBuy','Unknown']) assert.equal(identify(label), null)
 })
 
-// Run the actual content script against a local picker with controlled timers.
-async function simulate(config = {}) {
-  const listeners = {}, clicks = [], timers = []
-  const listen = (key, fn) => { listeners[key] = fn }
-  const chip = {}, host = {style:{},attachShadow:()=>({querySelector:()=>chip})}
+// Run the real content script against a focus-taking native picker. Event
+// capture order matches the browser: pointerdown/keydown before the menu opens.
+function simulate(config = {}) {
+  const listeners = {}, timers = new Map(), clicks = [], focus = []
+  const listen = (type, fn) => (listeners[type] ??= []).push(fn)
+  const dispatch = (type, target, extra = {}) =>
+    (listeners[type] ?? []).forEach(fn=>fn({ type, target, isTrusted:true, ...extra }))
+  let id = 0, open = false, attached = !!config.attachment, replaced = false
+  const chip = {}, chooseButton = {}, toggle = {}
+  const host = {style:{},attachShadow:()=>({querySelector:s=>s==='span'?chip:s==='#choose'?chooseButton:toggle})}
   const base = {getClientRects:()=>[{}], closest:()=>null, getAttribute:()=>null}
-  const field = {...base,innerText:'Переклади фразу',closest:s=>s==='form'?null:field}
-  let open = false
+  const form = {querySelector:()=>attached ? {} : null}
+  const field = {...base,innerText:config.text ?? 'Переклади фразу',closest:s=>s==='form'?form:s.startsWith('#')?field:null,
+    focus(){focus.push('editor');document.activeElement=field;dispatch('focusin',field)}}
   const button = {...base,innerText:config.from || 'GPT-6.3 Astra',
-    getAttribute:key=>key==='aria-expanded'?String(open):'models',
-    click(){open=!open; clicks.push('menu')}}
-  const items = (config.labels || ['Upgrade','Terra','Sol']).map(label=>({
-    ...base,innerText:label, matches:()=>false,querySelector:()=>null,
-    closest:()=>label===config.disabled?{}:null,
-    click(){ clicks.push(label);open=false;if(!config.ignore)button.innerText=label }
-  }))
-  const popup = {...base,querySelectorAll:()=>items,contains:()=>false}
+    getAttribute:key=>key==='aria-expanded'?String(open):null,
+    closest:s=>s.startsWith('button')?button:config.disabled?{}:null,
+    click(){clicks.push('synthetic menu click');open=true;document.activeElement=popup},
+    focus(){focus.push('picker');document.activeElement=button;dispatch('focusin',button)}}
+  const popup = {...base,querySelectorAll:()=>[],contains:()=>false}
   const document = {
     addEventListener:listen,createElement:()=>host,body:{append(){}},
-    activeElement:field,hasFocus:()=>true,getElementById:()=>config.unlinked?null:popup,
-    querySelectorAll:s=>s.startsWith('#')?[field]:s.startsWith('button')?[button]:open?[popup]:[]
+    activeElement:field,hasFocus:()=>true,hidden:false,
+    querySelectorAll:s=>s.startsWith('#')?(replaced?[]:[field]):s.startsWith('button')?(config.ambiguous?[button,button]:[button]):open?[popup]:[],
   }
   const context = vm.createContext({
-    window:{getSelection:()=>null,addEventListener:listen},document,location:{href:'local'},
+    window:{addEventListener:listen},document,location:{href:'local'},
     getComputedStyle:()=>({visibility:'visible'}),
-    setTimeout(fn,ms){ if(ms===750) timers.push(fn); else {
-      if(config.edit) field.innerText='Інший текст'
-      if(config.navigate) context.location.href='another'
-      fn()
-    } },clearTimeout(){}
+    setTimeout(fn){timers.set(++id,fn);return id},clearTimeout(n){timers.delete(n)}
   })
   for (const file of ['policy.js','content.js']) vm.runInContext(read(file),context)
-  if(config.manual) listeners.click({isTrusted:true,target:{closest:()=>button}})
-  if(config.ime) listeners.compositionstart()
-  listeners.input({target:field,isTrusted:true})
-  timers.forEach(fn=>fn())
-  await new Promise(resolve=>setImmediate(resolve))
-  return {clicks, status:chip.textContent, open}
+  const tick = () => { for(const [n,fn] of [...timers]) {timers.delete(n);fn()} }
+  const input = text => {field.innerText=text;dispatch('input',field)}
+  const manual = type => {
+    dispatch(type,button,type==='keydown'?{key:'ArrowDown'}:{})
+    open=true;document.activeElement=popup
+  }
+  return {chip,chooseButton,toggle,clicks,focus,document,field,button,dispatch,input,tick,manual,
+    navigate(){context.location.href='another'},
+    replace(){replaced=true},
+    attach(){attached=true},
+    get open(){return open}}
 }
-test('verified model switch',async()=>{
-  const result=await simulate()
-  assert.deepEqual(result.clicks,['menu','Terra'])
-  assert.match(result.status,/✓ Terra/)
+function evaluate(config) {
+  const s = simulate(config)
+  s.input(s.field.innerText)
+  s.tick()
+  return s
+}
+test('advice only: never changes the model or focus during a pause in typing',()=>{
+  const s=evaluate()
+  assert.match(s.chip.textContent,/Раджу Terra/)
+  assert.equal(s.document.activeElement,s.field)
+  assert.equal(s.chooseButton.hidden,false)
+  assert.deepEqual(s.clicks,[])
+  assert.deepEqual(s.focus,[])
+  assert.equal(s.open,false)
+  assert.equal(s.button.innerText,'GPT-6.3 Astra')
+  s.input('Переклади фразу і надішли')
+  assert.equal(s.chooseButton.hidden,true)
+  s.tick()
+  assert.equal(s.field.innerText,'Переклади фразу і надішли')
+  assert.equal(s.document.activeElement,s.field)
+  assert.equal(s.open,false)
 })
-test('disabled option skipped',async()=>assert.deepEqual((await simulate({disabled:'Terra'})).clicks,['menu','Sol']))
-test('manual and IME take priority',async()=>{
-  for(const config of [{manual:true},{ime:true},{from:'Unknown'}]) assert.deepEqual((await simulate(config)).clicks,[])
+test('explicit gesture only focuses picker; no synthetic opening or selection',()=>{
+  const s=evaluate()
+  s.chooseButton.onclick()
+  assert.equal(s.document.activeElement,s.button)
+  assert.deepEqual(s.focus,['picker'])
+  assert.deepEqual(s.clicks,[])
+  assert.equal(s.open,false)
+  assert.match(s.chip.textContent,/Обери Terra/)
+  assert.equal(s.toggle.textContent,'Відновити')
+  assert.equal(s.chooseButton.hidden,true)
 })
-test('no false confirmation',async()=>assert.match((await simulate({ignore:true})).status,/Перевір/))
-test('reject unrelated menu and paid choices',async()=>{
-  for(const config of [{unlinked:true},{labels:['Astra','Buy Terra']}]) {
-    const result=await simulate(config)
-    assert.deepEqual(result.clicks,['menu','menu'])
-    assert.equal(result.open,false)
+test('manual pointerdown, keyboard and accessible click all take precedence',()=>{
+  for (const type of ['pointerdown','keydown','click']) {
+    const s=simulate()
+    s.input('Переклади фразу')
+    s.manual(type)
+    s.tick()
+    assert.match(s.chip.textContent,/Пауза/)
+    assert.equal(s.chooseButton.hidden,true)
+    s.field.focus()
+    s.input('Розкажи більше')
+    s.tick()
+    assert.match(s.chip.textContent,/Пауза/)
+    assert.deepEqual(s.clicks,[])
   }
 })
-test('navigation cancels selection',async()=>assert.deepEqual((await simulate({navigate:true})).clicks,['menu']))
-test('stale draft cancels selection',async()=>assert.deepEqual((await simulate({edit:true})).clicks,['menu','menu']))
-test('restricted scope',()=>{
+test('manual selection while advice visible pauses; native delayed focus is undisturbed',()=>{
+  const s=evaluate()
+  s.manual('pointerdown')
+  s.dispatch('click',s.button)
+  s.button.focus() // as when the native menu closes later
+  s.tick()
+  assert.equal(s.document.activeElement,s.button)
+  assert.equal(s.chooseButton.hidden,true)
+  assert.deepEqual(s.focus,['picker'])
+  assert.deepEqual(s.clicks,[])
+})
+test('resume does not move focus, returning to editor recalculates',()=>{
+  const s=evaluate()
+  s.chooseButton.onclick()
+  s.toggle.onclick()
+  assert.equal(s.document.activeElement,s.button)
+  s.field.focus()
+  s.tick()
+  assert.match(s.chip.textContent,/Раджу Terra/)
+  assert.equal(s.document.activeElement,s.field)
+  assert.deepEqual(s.clicks,[])
+})
+test('unknown, disabled, ambiguous or attachment state never exposes picker action',()=>{
+  for(const config of [{from:'Unknown'},{disabled:true},{ambiguous:true},{attachment:true}]) {
+    const s=evaluate(config)
+    assert.equal(s.chooseButton.hidden,true)
+    assert.deepEqual(s.clicks,[])
+    assert.deepEqual(s.focus,[])
+  }
+})
+test('unknown recommendation availability is not a verified switch',()=>{
+  const s=evaluate()
+  assert.match(s.chip.textContent,/Раджу Terra/)
+  assert.match(s.chip.title,/якщо доступна/)
+  assert.doesNotMatch(s.chip.textContent,/✓/)
+  for(const from of ['Terra','Luna','Instant']) {
+    const ok=evaluate({from})
+    assert.match(ok.chip.textContent,/✓/)
+    assert.equal(ok.chooseButton.hidden,true)
+  }
+})
+test('changed text, location, picker or attachments invalidate explicit action',()=>{
+  for(const change of [s=>{s.field.innerText='Інший текст'},s=>s.navigate(),s=>s.replace(),
+                       s=>{s.button.innerText='Sol'},s=>s.attach(),s=>s.manual('pointerdown')]) {
+    const s=evaluate()
+    change(s)
+    s.chooseButton.onclick()
+    assert.deepEqual(s.clicks,[])
+    assert.deepEqual(s.focus,[])
+    assert.match(s.chip.textContent,/вручну/)
+  }
+})
+test('IME and navigation cancel pending advice',()=>{
+  const s=simulate()
+  s.input('Переклади фразу')
+  s.dispatch('compositionstart',s.field)
+  s.tick()
+  assert.equal(s.chooseButton.hidden,true)
+  s.dispatch('compositionend',s.field)
+  s.tick()
+  assert.match(s.chip.textContent,/Раджу Terra/)
+  s.dispatch('popstate',s.field)
+  assert.equal(s.chooseButton.hidden,true)
+  s.input('Привіт')
+  s.navigate()
+  s.tick()
+  assert.equal(s.chooseButton.hidden,true)
+})
+test('tab hide and stale timer cancel advice',()=>{
+  const s=evaluate()
+  s.document.hidden=true
+  s.dispatch('visibilitychange',s.field)
+  assert.equal(s.chooseButton.hidden,true)
+  s.input('Привіт')
+  s.tick()
+  assert.equal(s.chooseButton.hidden,true)
+})
+test('focus change during debounce does not open or modify native menu',()=>{
+  const s=simulate()
+  s.input('Привіт')
+  s.button.focus()
+  s.tick()
+  assert.equal(s.chooseButton.hidden,true)
+  assert.deepEqual(s.clicks,[])
+  assert.equal(s.document.activeElement,s.button)
+})
+test('restricted scope: no network, storage, synthetic menu events or editor modifications',()=>{
   const manifest=JSON.parse(read('manifest.json'))
   assert.deepEqual(manifest.content_scripts[0].matches,['https://chatgpt.com/*'])
   assert.equal(manifest.permissions,undefined)
-  for(const file of manifest.content_scripts[0].js) assert.doesNotMatch(read(file),/fetch\(|XMLHttpRequest|localStorage|\.submit\(|sendBeacon|WebSocket/)
+  for(const file of manifest.content_scripts[0].js) assert.doesNotMatch(read(file),/fetch\(|XMLHttpRequest|localStorage|\.submit\(|sendBeacon|WebSocket|\.click\(|dispatchEvent\(|preventDefault\(|\.value\s*=/)
 })

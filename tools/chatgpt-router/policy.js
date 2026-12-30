@@ -16,14 +16,7 @@ const MiaPolicy = (() => {
     const match = /^(?:ChatGPT )?(?:GPT[- ]?\d+(?:\.\d+)? )?(Terra|Luna|Sol|Instant|Astra)$/i.exec(name)
     return match && match[1][0].toUpperCase() + match[1].slice(1).toLowerCase()
   }
-  function choose(plan, options) {
-    for (const model of plan.models) {
-      const found = options.filter(item => identify(item.innerText) === model)
-      if (found.length > 1) return null
-      if (found.length === 1) return found[0]
-    }
-    return null
-  }
-  return { classify, identify, choose }
+  return { classify, identify }
 })()
 if (typeof module !== 'undefined') module.exports = MiaPolicy
+
