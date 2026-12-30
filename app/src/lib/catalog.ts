@@ -22,6 +22,7 @@ export const sortLabels: Record<CatalogSort, string> = { new: "Спершу но
 export interface CatalogItem {
   /** `<kind>:<id>`, also the archive key. */
   key: string;
+  lessonLevel?: "base" | "extended";
   kind: CatalogKind;
   title: string;
   subjectId: string | null;
@@ -39,6 +40,7 @@ export interface CatalogItem {
 }
 
 export interface CatalogFilters {
+  level?: "base" | "extended" | "";
   q: string;
   kind: CatalogKind | "";
   subject: string;
@@ -53,6 +55,7 @@ const pick = <T extends string>(value: string | null | undefined, allowed: reado
 
 export function parseCatalogFilters(params: { get(name: string): string | null }): CatalogFilters {
   return {
+    level: pick(params.get("level"), ["base", "extended"] as const),
     q: (params.get("q") ?? "").slice(0, 120),
     kind: pick(params.get("type"), CATALOG_KINDS),
     subject: (params.get("subject") ?? "").slice(0, 64),
@@ -65,9 +68,12 @@ export function parseCatalogFilters(params: { get(name: string): string | null }
 }
 
 /** Only non-default values go to the URL, so a shared link stays short. */
-export function catalogQueryString(filters: CatalogFilters): string {
+export function catalogQueryString(filters: CatalogFilters, preserveSearchWhitespace = false): string {
   const params = new URLSearchParams();
-  if (filters.q.trim()) params.set("q", filters.q.trim());
+  // Preserve typed spaces so a URL-backed controlled input can enter multiple words.
+  const q = preserveSearchWhitespace ? filters.q.slice(0, 120) : filters.q.trim();
+  if (q) params.set("q", q);
+  if (filters.level) params.set("level", filters.level);
   if (filters.kind) params.set("type", filters.kind);
   if (filters.subject) params.set("subject", filters.subject);
   if (filters.status) params.set("status", filters.status);
@@ -100,7 +106,8 @@ export function inPeriod(createdAt: string, period: CatalogPeriod | "", now = Da
 /** Applies everything except the archive switch to one item. */
 export function matchesFilters(item: CatalogItem, filters: CatalogFilters, now = Date.now()) {
   return (!filters.kind || item.kind === filters.kind)
-    && (!filters.subject || item.subjectId === filters.subject)
+    && (!filters.level || (item.kind === "lesson" && (item.lessonLevel ?? "base") === filters.level))
+    && (!filters.subject || (filters.subject === "none" ? !item.subjectId : item.subjectId === filters.subject))
     && (!filters.status || item.status === filters.status)
     && (!filters.grade || String(item.grade ?? "") === filters.grade)
     && inPeriod(item.createdAt, filters.period, now)

@@ -8,6 +8,7 @@ import type { VoiceTarget, VoiceTurn } from "@/lib/voice";
 import type { DeckVoiceTarget } from "@/lib/lesson-hub/dialogue";
 import { documentAllowsMicrophone } from "./microphonePolicy";
 import { playbackTiming } from "./playbackTiming";
+import { resumeVoiceOutput, watchVoiceOutput } from "./outputRecovery";
 import { playWaitingFeedback } from "./waitingFeedback";
 
 type Phase = "idle" | "connecting" | "listening" | "recording" | "thinking" | "speaking" | "muted";
@@ -74,6 +75,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
   const context = useRef<AudioContext | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const source = useRef<AudioBufferSourceNode | null>(null);
+  const outputAbort = useRef<AbortController | null>(null);
+  const outputWatch = useRef<(() => void) | null>(null);
   const requests = useRef(new Set<{ controller: AbortController; timeout: ReturnType<typeof setTimeout> }>());
   const heartbeat = useRef<ReturnType<typeof setInterval> | null>(null);
   const detector = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -104,6 +107,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
     needsResume.current = false;
     requests.current.forEach(({ controller, timeout }) => { clearTimeout(timeout); controller.abort(); });
     requests.current.clear();
+    outputAbort.current?.abort();
+    outputAbort.current = null;
     if (detector.current !== null) clearInterval(detector.current);
     if (heartbeat.current !== null) clearInterval(heartbeat.current);
     detector.current = null;
@@ -116,6 +121,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
       recording.onerror = null;
       try { if (recording.state !== "inactive") recording.stop(); } catch { /* Already stopped by the browser. */ }
     }
+    outputWatch.current?.();
+    outputWatch.current = null;
     const playback = source.current;
     source.current = null;
     if (playback) {
@@ -210,8 +217,11 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
       // Unlock output in the tap handler before asynchronous network work (mobile autoplay).
       const audioContext = new AudioContext();
       context.current = audioContext;
-      await audioContext.resume();
+      const output = new AbortController();
+      outputAbort.current = output;
+      const running = await resumeVoiceOutput(audioContext, output.signal);
       if (!valid()) return;
+      if (!running) { stop(t.unavailable); return; }
       const lease = await leaseRequest({ target });
       if (!valid()) {
         // Fetch can finish after stop even if its AbortSignal was ignored.
@@ -242,15 +252,32 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           .catch((error) => { if (valid()) stop(error instanceof Error ? error.message : t.unavailable); });
       }, 25_000);
       let idleSince = Date.now();
+      let captureRecovery = false;
+      let waitForQuiet = false;
 
       const listen = () => {
-        if (!valid() || safetyEnding.current) return;
+        if (!valid() || safetyEnding.current || captureRecovery) return;
         // A mute toggled during "thinking"/"speaking" must not start a new
         // recording once that turn ends — wait here, `toggleMute` resumes by
         // calling `listening.current?.()` once the child unmutes (same path
         // `interrupt()` already used to resume a listening cycle).
         if (muted.current) { needsResume.current = true; setPhase("muted"); return; }
         needsResume.current = false;
+        // Unmute, interrupt and natural return from the reply all reach this
+        // gate. A user gesture can unlock Web Audio, but never start a recorder
+        // or sample a frozen analyser before that succeeds.
+        if (audioContext.state !== "running") {
+          captureRecovery = true;
+          setPhase("connecting");
+          void resumeVoiceOutput(audioContext, output.signal).then(running => {
+            captureRecovery = false;
+            if (!valid()) return;
+            if (!running || audioContext.state !== "running") { stop(t.unavailable); return; }
+            idleSince = Date.now();
+            listen();
+          });
+          return;
+        }
         try {
           setPhase("listening");
           const recording = new MediaRecorder(mic, { mimeType, audioBitsPerSecond: 64_000 });
@@ -261,30 +288,73 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           let lastSound = began;
           let soundMark = performance.now();
           let discard = false;
+          let captureInterrupted = false;
+          let quietSince: number | null = null;
           let bytes = 0;
           recording.ondataavailable = (event) => {
-            if (!valid()) return;
+            if (!valid() || recorder.current !== recording) return;
             bytes += event.data.size;
             if (bytes > 1_000_000) { stop(t.recordingTooLarge); return; }
             if (event.data.size) chunks.push(event.data);
           };
-          recording.onerror = () => { if (valid()) stop(t.unavailable); };
+          recording.onerror = () => { if (valid() && recorder.current === recording) stop(t.unavailable); };
           recording.onstop = () => {
+            if (!valid() || recorder.current !== recording) return;
+            recorder.current = null;
             if (detector.current !== null) clearInterval(detector.current);
             detector.current = null;
-            if (!valid()) return;
+            outputWatch.current?.();
+            outputWatch.current = null;
+            if (captureInterrupted || audioContext.state !== "running") {
+              // The analyser may have frozen mid-phrase. Do not send partial
+              // or stale audio to the server, even if MediaRecorder kept going.
+              idleSince = Date.now();
+              waitForQuiet = true;
+              setNotice(t.notHeard);
+              listen();
+              return;
+            }
             if (discard) { listen(); return; }
             void sendTurn(new Blob(chunks, { type: mimeType }), soundMark);
           };
           recording.start(1000);
+          outputWatch.current = watchVoiceOutput(audioContext, () => {
+            if (valid() && recorder.current === recording) stop(t.unavailable);
+          }, { onInterrupted: () => { captureInterrupted = true; } });
           detector.current = setInterval(() => {
             if (!valid()) return;
             try {
               const now = Date.now();
+              // Ignore frozen samples during suspension. If the context
+              // recovers, discard this recording and resume with a fresh phrase.
+              if (audioContext.state !== "running") { captureInterrupted = true; return; }
+              if (captureInterrupted) {
+                if (detector.current !== null) clearInterval(detector.current);
+                detector.current = null;
+                if (recording.state !== "inactive") recording.stop();
+                return;
+              }
               analyser.getFloatTimeDomainData(samples);
               const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+              if (waitForQuiet) {
+                // Do not mistake the tail of the interrupted phrase for a
+                // new request. Discard this buffer after a brief quiet gap.
+                if (now - idleSince >= 60_000) { stop(t.silenceStop); return; }
+                if (rms > 0.025) quietSince = null;
+                else {
+                  quietSince ??= now;
+                  if (now - quietSince >= 320) {
+                    waitForQuiet = false;
+                    discard = true;
+                    if (detector.current !== null) clearInterval(detector.current);
+                    detector.current = null;
+                    if (recording.state !== "inactive") recording.stop();
+                  }
+                }
+                return;
+              }
               if (rms > 0.025) {
-                if (!heard) setPhase("recording");
+                if (!heard) { setNotice(""); setPhase("recording"); }
                 heard = true;
                 lastSound = now;
                 soundMark = performance.now();
@@ -331,10 +401,20 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           safetyEnding.current = turn.endReason === "safety" || (!turn.endReason && !!turn.endConversation);
           setEnding(safetyEnding.current);
           callbacks.current.onTurn(turn);
+          if (!valid()) return;
           if (!turn.audio) { stop(safetyEnding.current ? t.safetyStop : turn.endConversation ? t.sessionEnded : t.audioUnavailable); return; }
           const audioBytes = Uint8Array.from(atob(turn.audio.audioBase64), (char) => char.charCodeAt(0));
           const buffer = await audioContext.decodeAudioData(audioBytes.buffer);
           if (!valid()) return;
+          // On a phone the OS may suspend Web Audio during a long answer. A
+          // scheduled buffer would then never end, leaving the mic off forever.
+          // The reply already exists in text; never resend the phrase to fix sound.
+          const lostOutput = () => stop(safetyEnding.current ? t.safetyStop : t.audioUnavailable);
+          if (audioContext.state !== "running") {
+            const recovered = await resumeVoiceOutput(audioContext, output.signal);
+            if (!valid()) return;
+            if (!recovered) { lostOutput(); return; }
+          }
           const playback = audioContext.createBufferSource();
           playback.buffer = buffer;
           playback.connect(audioContext.destination);
@@ -342,12 +422,17 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
           setNotice("");
           setPhase("speaking");
           playback.onended = () => {
-            if (!valid()) return;
+            if (!valid() || source.current !== playback) return;
+            outputWatch.current?.();
+            outputWatch.current = null;
             source.current = null;
             if (turn.endConversation) stop(safetyEnding.current ? t.safetyStop : t.sessionEnded);
             else { idleSince = Date.now(); listen(); }
           };
           playback.start();
+          outputWatch.current = watchVoiceOutput(audioContext, () => {
+            if (valid() && source.current === playback) lostOutput();
+          });
           if (audioContext.state === "running") timing?.started();
         } catch (error) {
           const unanswered = waiting.current === pending;
@@ -367,9 +452,13 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
     if (!active.current) return;
     // A safety override must never become a route back into another microphone turn.
     if (safetyEnding.current) { stop(t.safetyStop); return; }
+    outputWatch.current?.();
+    outputWatch.current = null;
     const playback = source.current;
     source.current = null;
     if (playback) { playback.onended = null; try { playback.stop(); } catch { /* Already ended. */ } }
+    // The common listening gate handles a suspended analyser, using this
+    // click to try a bounded resume without generating another reply.
     if (muted.current) { needsResume.current = true; setPhase("muted"); return; }
     listening.current?.();
   }
@@ -395,6 +484,8 @@ function VoiceSession({ target, onTurn, onActiveChange, onUnfinished, hub = fals
     stream.current?.getTracks().forEach((track) => { track.enabled = !next; });
     if (next) {
       if (phase === "listening" || phase === "recording") {
+        outputWatch.current?.();
+        outputWatch.current = null;
         const recording = recorder.current;
         recorder.current = null;
         if (recording) {

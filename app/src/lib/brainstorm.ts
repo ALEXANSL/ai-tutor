@@ -1,3 +1,4 @@
+import { teamPrompt, type TeamBrief } from "./brainstorm-team";
 import type { DeferredIdea } from "./deferred-ideas";
 import { z } from "zod";
 import { materialsBlock, type Attachment } from "@/lib/brainstorm-materials";
@@ -183,6 +184,8 @@ export interface BrainstormSession {
   pastSummaries?: { round: number; verdict: string }[];
   /** Why it paused (shown to Alex), when not the regular end of a cycle. */
   note?: string;
+  /** The parent explicitly allowed discussing hypotheses when the initial evidence is incomplete. */
+  hypotheses?: true;
   /** A round is in flight until then (two tabs never start the same round). */
   busyUntil?: string;
   /** Allowed to run on the server while the page is closed, up to `pauseAt`. Missing in discussions older than this rule. */
@@ -324,14 +327,14 @@ export function afterRound(s: BrainstormSession, round: number, turns: Brainstor
 }
 
 /** Alex's comment (optional) and the next cycle of rounds. */
-export function continueWith(s: BrainstormSession, comment: string, rounds: number, now: string): BrainstormSession {
+export function continueWith(s: BrainstormSession, comment: string, rounds: number, now: string, hypotheses = false): BrainstormSession {
   const text = comment.trim();
   const n = clampRounds(rounds);
   const messages = text ? [...s.messages, { round: s.round, speaker: "alex" as const, text, at: now }] : s.messages;
   // A cap that was reached grows by one more cap, so continuing never stops at once.
   const costCapUsd = s.costUsd >= s.costCapUsd ? round6(s.costCapUsd + DEFAULT_COST_CAP_USD) : s.costCapUsd;
   const pastSummaries = s.summary ? [...(s.pastSummaries ?? []), { round: s.round, verdict: s.summary.verdict }] : s.pastSummaries;
-  return { ...s, messages, ...(pastSummaries ? { pastSummaries } : {}), state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, goesOn: true, awaits: undefined, tries: undefined, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
+  return { ...s, messages, ...(hypotheses === true ? { hypotheses: true as const } : {}), ...(pastSummaries ? { pastSummaries } : {}), state: "running", pauseAt: s.round + n, roundsPerCycle: n, costCapUsd, goesOn: true, awaits: undefined, tries: undefined, note: undefined, summary: undefined, archived: undefined, updatedAt: now };
 }
 
 export function round6(n: number) {
@@ -502,7 +505,7 @@ export function transcript(s: Pick<BrainstormSession, "messages">) {
 }
 
 /** The user prompt for one AI in one round. */
-export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
+export function roundPrompt(s: BrainstormSession, agent: Agent, round: number, brief?: TeamBrief) {
   const others = AGENTS.filter(a => a !== agent).map(a => AGENT_LABEL[a]).join(" і ");
   const history = transcript(s);
   const lastAlex = [...s.messages].reverse().find(m => m.speaker === "alex");
@@ -522,6 +525,7 @@ export function roundPrompt(s: BrainstormSession, agent: Agent, round: number) {
     `Питання Алекса:\n${s.question}`,
     basedOnContext(s),
     decisionsContext(s),
+    brief ? teamPrompt(brief, agent) : "",
     materialsBlock(s.attachments, s.libraryIndex),
     history ? `Обговорення досі:\n\n${history}` : "",
     stage,
@@ -534,10 +538,10 @@ function basedOnContext(s: Pick<BrainstormSession, "basedOn">) {
   return s.basedOn ? `Це продовження попереднього обговорення «${s.basedOn.title}». Його висновок:\n${s.basedOn.verdict}` : "";
 }
 
-export function summaryPrompt(s: BrainstormSession) {
+export function summaryPrompt(s: BrainstormSession, brief?: TeamBrief) {
   const decided = decisionsContext(s);
   const materials = materialsBlock(s.attachments, s.libraryIndex);
-  return `Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
+  return `${brief ? teamPrompt(brief, "summary") + "\n\n" : ""}Питання Алекса:\n${s.question}\n\n${s.basedOn ? `${basedOnContext(s)}\n\n` : ""}${decided ? `${decided}\n\n` : ""}${materials ? `${materials}\n\n` : ""}Обговорення (${s.round} раундів):\n\n${transcript(s)}\n\nСклади чесний підсумок цього обговорення для Алекса.`;
 }
 
 export function money(n: number) {

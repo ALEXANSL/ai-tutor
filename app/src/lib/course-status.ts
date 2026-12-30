@@ -8,7 +8,7 @@ export type CourseStatusKey = "draft" | "preparing" | "paused" | "attention" | "
 export interface CourseStatus { key: CourseStatusKey; label: string }
 
 /** How the presentation modules of a course stand. */
-export interface ModuleCounts { total: number; ready: number; working: number; stopped: number; failed: number; notStarted: number }
+export interface ModuleCounts { youtubeUploads?: number; total: number; ready: number; working: number; stopped: number; failed: number; notStarted: number }
 
 export type ModuleStateKey = "ready" | "published" | "working" | "stopped" | "failed" | "not_started";
 export const moduleStateLabels: Record<ModuleStateKey, string> = {

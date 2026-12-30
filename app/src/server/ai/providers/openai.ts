@@ -1,4 +1,5 @@
 import { responsesBody } from "@/lib/mia-stream";
+import { stripOpenAiTracking } from "@/lib/public-web";
 import "server-only";
 import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { z } from "zod";
@@ -129,6 +130,7 @@ export interface OpenAiStructuredResult<T> {
   usage: Usage;
   /** D-175: pages the web search returned or the answer cited (only when `params.web_search`). */
   sources?: WebSource[];
+  openedPages?: string[];
 }
 
 /**
@@ -244,8 +246,9 @@ export interface OpenAiResponseBody {
   output_text?: string;
   output?: {
     type?: string;
+    status?: string;
     content?: { type: string; text?: string; annotations?: { type?: string; url?: string; title?: string }[] }[];
-    action?: { sources?: { url?: string; title?: string }[] };
+    action?: { type?: string; url?: string | null; sources?: { url?: string; title?: string }[] };
   }[];
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 }
@@ -361,20 +364,28 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
       ...(body.service_tier === "flex" ? { halfPrice: true } : {}),
     },
     ...(req.params.web_search ? { sources: openAiWebSources(body) } : {}),
+    ...(req.params.web_search && body.output?.some(item => item.action?.type === "open_page") ? {
+      openedPages: body.output.flatMap(item => item.type === "web_search_call" && item.status === "completed" &&
+        item.action?.type === "open_page" && item.action.url ? [item.action.url] : []),
+    } : {}),
   };
 }
 
-/** D-175: every page the web search returned or the answer cited, once each (http/https only). */
+/** D-175: every page the web search returned, opened or the answer cited, once each (http/https only). */
 export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
   const found = new Map<string, WebSource>();
   const add = (url?: string, title?: string) => {
     if (!url || !/^https?:\/\//i.test(url)) return;
-    const clean = url.replace(/[?&]utm_source=openai$/, "");
+    const clean = stripOpenAiTracking(url);
     const known = found.get(clean);
     if (!known || (!known.title && title)) found.set(clean, { url: clean, title: (title ?? "").trim().slice(0, 200) });
   };
   for (const item of body.output ?? []) {
     for (const src of item.action?.sources ?? []) add(src.url, src.title);
+    // A completed open_page identifies its own URL even when search results listed only a landing page.
+    if (item.type === "web_search_call" && item.status === "completed" && item.action?.type === "open_page") {
+      add(item.action.url ?? undefined);
+    }
     for (const part of item.content ?? []) for (const a of part.annotations ?? []) if (a.type === "url_citation") add(a.url, a.title);
   }
   return [...found.values()];
@@ -424,3 +435,4 @@ export async function openaiTranscribe(req: { model: string; audio: File; params
   // Never put provider output or audio into logs. The router records the real billed duration.
   return { data: parsed.text.trim(), usage: { inputTokens: Math.ceil(parsed.usage.seconds), outputTokens: 0 } };
 }
+

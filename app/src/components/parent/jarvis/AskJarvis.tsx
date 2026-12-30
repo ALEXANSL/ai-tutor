@@ -1,4 +1,8 @@
 "use client";
+import { projectTopic, projectBrief, projectVoiceCue } from "@/lib/mia-project";
+import { readMiaCourses } from "@/app/actions/mia-courses";
+import { webTurn, webConsentResponse, publicRequest, unsafeQuery, unavailable, type WebResult, type WebTurn } from "@/lib/public-web";
+import { useMiaWebEnabled } from "./MiaWebAvailability";
 import { voicePlayback } from "@/lib/mia-playback";
 import { receiveVoice, VoiceLimitError, VoiceOffError } from "@/lib/mia-stream";
 import { createPresence, socialIntent, type WaitKind } from "@/lib/mia-presence";
@@ -7,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { contextFor, localReply, type MemoryRow } from "@/lib/mia-context";
 import { readVoice, rememberVoice } from "@/app/actions/mia-archive";
 import { appendNote, noteFrom } from "@/lib/voice-fields";
+import { acceptVoiceDraft, initialGate, voiceGate, type Gate } from "./voiceGate";
 import { VoiceArchive } from "./VoiceArchive";
 import { useCallback, useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { createBrainstormAction, discussFromVoice, type CreateState } from "@/app/actions/brainstorm";
@@ -21,7 +26,7 @@ import type { DevAgent } from "@/lib/jarvis-dev";
 import { forAdults, intentOf, type Intent, type Subject } from "@/lib/jarvis-task";
 import { Composer, joined } from "./Composer";
 import { useJarvisName } from "./Name";
-import { commands, findCommand, screenFor } from "@/lib/jarvis-controls";
+import { commands, destinations, findCommand, screenFor } from "@/lib/jarvis-controls";
 import { VOICE_MONTH_USD } from "@/lib/mia-stream";
 import { applyTheme } from "@/components/ThemeToggle";
 import { converse } from "@/lib/mia-dialogue";
@@ -75,11 +80,14 @@ function CommandPreview({ command, close }: { command: (typeof commands)[number]
 }
 
 
-type Options = { voiceButton?: React.RefObject<HTMLButtonElement | null>; subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string; close?: () => void };
+type Options = { recovery?: React.MutableRefObject<string>; voiceButton?: React.RefObject<HTMLButtonElement | null>; subjects?: readonly Subject[]; coders?: Record<DevAgent, boolean>; status?: string; close?: () => void };
 
-export function AskJarvis({ subjects, coders, status, close, voiceButton }: Options) {
+export function AskJarvis({ recovery, subjects, coders, status, close, voiceButton }: Options) {
   const name = useJarvisName();
-  const [text, setText] = useState("");
+  const webEnabled = useMiaWebEnabled();
+  const [text, setText] = useState(recovery?.current ?? "");
+  const [longReview, reviewLong] = useState(false);
+  const draftBox = useRef<HTMLParagraphElement>(null);
   const [turn, setTurn] = useState<SessionTurn>({ state: {}, reply: "Привіт! Як я можу допомогти?" });
   const [history, setHistory] = useState<string[]>([]);
   const [decisionSources, setDecisionSources] = useState<Remembered[]>([]);
@@ -107,6 +115,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const archiveReady = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const [chatting, setChatting] = useState(false);
+  const [showSections, setShowSections] = useState(false);
+  const [webConsent, setWebConsent] = useState(false);
+  const [webAnswer, setWebAnswer] = useState<WebResult>();
+  const webContext = useRef<WebTurn | undefined>(undefined);
+  const pendingWebConsent = useRef<WebTurn | undefined>(undefined);
   const [quiet, setQuiet] = useStored("mia-live-talk");
   const live = quiet !== "off";
   // The month's money ran out: go on with the free replies until the page is opened again.
@@ -123,11 +136,28 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
   const [storedRounds] = useStored("jarvis-rounds");
   const rounds = storedRounds ? clampRounds(storedRounds) : DEFAULT_ROUNDS;
   const router = useRouter();
+  const submitting = useRef("");
+  const gate = useRef<Gate>(initialGate);
+  const [mode, showMode] = useState(initialGate);
+  useEffect(() => {
+    if (recovery) recovery.current = mode.draft ?? (submitting.current || text);
+    if (draftBox.current) draftBox.current.scrollTop = draftBox.current.scrollHeight;
+  }, [mode.draft, text, recovery]);
+  const expiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restart = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stop = useCallback(() => {
+    clearTimeout(expiry.current);
+    clearTimeout(restart.current);
+    if (gate.current.draft || submitting.current) setText(gate.current.draft || submitting.current);
+    submitting.current = "";
+    gate.current = initialGate;
+    showMode(initialGate);
     cue.current?.cancel();
     setWelcoming(false);
     setCaption("");
     pending.current?.abort();
+    webContext.current = undefined;
+    pendingWebConsent.current = undefined;
     freeTalk.current = false;
     running.current = false;
     request.current++;
@@ -141,6 +171,8 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     const hide = () => { if (document.hidden && running.current) stop(); };
     document.addEventListener("visibilitychange", hide);
     return () => {
+      clearTimeout(expiry.current);
+      clearTimeout(restart.current);
       cue.current?.cancel();
       running.current = false;
       pending.current?.abort();
@@ -182,8 +214,13 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
 
   function listen(previous: SessionTurn, retry = true) {
     if (!running.current || document.hidden) { stop(); return; }
+    const epoch = request.current;
     voice.listen((words, silent) => {
-      if (!running.current) return;
+      if (!running.current || epoch !== request.current) return;
+      if (silent && (gate.current.paused || gate.current.draft !== null)) {
+        restart.current = setTimeout(() => listen(previous), 300);
+        return;
+      }
       if (silent && retry) {
         const id = request.current;
         speak("Я тут, слухаю.", ok => {
@@ -194,12 +231,41 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         });
         return;
       }
-      if (!words || socialIntent(words, name) === "stop") { stop(); return; }
-      void send(words, previous, true);
+      if (!words) { stop(); return; }
+      const action = voiceGate(gate.current, words, name);
+      if (action === "text" || action === "close") {
+        const hasDraft = !!gate.current.draft;
+        stop();
+        setAloud(false);
+        if (action === "close" && !hasDraft) close?.();
+        return;
+      }
+      if ("send" in action) {
+        if (gate.current.draft !== null && action.send.length > 700) {
+          stop();
+          reviewLong(true);
+          return;
+        }
+        if (gate.current.draft === null && socialIntent(words, name) === "stop") { stop(); return; }
+        submitting.current = gate.current.draft ?? "";
+        clearTimeout(expiry.current);
+        gate.current = initialGate;
+        showMode(initialGate);
+        void send(action.send, previous, true);
+        return;
+      }
+      if (action !== gate.current) {
+        clearTimeout(expiry.current);
+        if (action.paused || action.draft !== null) expiry.current = setTimeout(stop, 120000);
+        gate.current = action;
+        showMode(action);
+      }
+      restart.current = setTimeout(() => listen(previous), 80);
     });
   }
 
   async function send(words = text, previous = turn, spoken = false) {
+    if (!spoken && words.length > 700) { reviewLong(true); if (words.length <= 8000) setEditing(true); return; }
     if (!words.trim() || (!spoken && (busy || voice.listening || running.current))) return;
     speech.stop();
     const id = ++request.current;
@@ -231,13 +297,27 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       ? socialTurn(previous, social, kind => presence.line(kind === "hello" && greeted.current && spoken ? "welcomeBack" : kind))
       : recall || memoryQuestion ? { state: previous.state, reply: "" } : decision?.next ?? (note ? { state: {}, reply: appendNote(note) }
       : converse(previous.state, words, name));
-    const talk = spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
+    const project = !social && !context.explicit && !memoryQuestion && !note && !decision && !previous.state.waiting && needsModel(next)
+      ? projectTopic(words) : undefined;
+    const pendingSearch = pendingWebConsent.current;
+    pendingWebConsent.current = undefined;
+    const consentReply = webEnabled && spoken && !project && !social && !context.explicit && !memoryQuestion && !note && !decision && !previous.state.waiting
+      ? webConsentResponse(words, pendingSearch, name) : undefined;
+    const declinedWeb = consentReply === "no";
+    const web = webEnabled && !declinedWeb && !project && !social && !context.explicit && !memoryQuestion && !note && !decision && !previous.state.waiting
+      ? consentReply === "yes" ? pendingSearch : needsModel(next) ? webTurn(words, webContext.current) : undefined
+      : undefined;
+    webContext.current = undefined;
+    setShowSections(false);
+    setWebAnswer(undefined);
+    const talk = !project && !web && !declinedWeb && spoken && freeTalk.current && !limited.current && !social && !recall && !memoryQuestion && !note && !decision && needsModel(next);
     const unanswered = next;
     // A free answer changes the subject, so a later «детальніше» is not about the channels.
     if (talk) next = { state: next.state, reply: "" };
     if (control) applyControl(control, applyTheme);
     if (spoken && !social && !review && next.course) next.reply += " Відкрити заповнене завдання?";
     setHistory(prev => [...prev, previous.reply, words.trim()].slice(-12));
+    reviewLong(false);
     setText("");
     const save = (answer: string) => {
       const exchange = { chat: !!social || talk || recall, session: session.current, question: words, answer };
@@ -255,7 +335,66 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       // A failed hand-over keeps the request: another «так» sends it again.
       next = sent.ok ? { ...next, reply: sent.message } : { ...previous, reply: sent.message + " Передати ще раз?" };
     }
-    if (memoryQuestion) {
+    if (project) {
+      setShowSections(project === "features");
+      const brief = projectBrief(project);
+      next = { state: {}, reply: brief ?? "" };
+      if (!brief) {
+        setBusy(true);
+        const lookup = waitFor("archive");
+        next.reply = await readMiaCourses(project === "published")
+          .catch(() => "Не змогла перевірити Майстерню курсів. Статус не підтверджено.");
+        await lookup?.ready();
+        if (id !== request.current) return;
+        setBusy(false);
+      }
+    } else if (declinedWeb) {
+      next = { state: {}, reply: "Добре, не шукатиму в інтернеті." };
+    } else if (web) {
+      next = { state: {}, reply: unavailable };
+      if (web.clarify) {
+        webContext.current = web;
+        next.reply = web.clarify;
+      } else if (!publicRequest(web.query)) next.reply = unsafeQuery;
+      else if (limited.current) next.reply = "Ліміт живої розмови вичерпано.";
+      else if (!webConsent && consentReply !== "yes") {
+        if (spoken) {
+          pendingWebConsent.current = web;
+          next.reply = "Можу пошукати в інтернеті. Запит піде в OpenAI, можливі витрати. Шукати?";
+        } else next.reply = "Для пошуку дозволь передачу запиту в OpenAI через перемикач «Вебпошук».";
+      }
+      else {
+        setBusy(true);
+        const controller = new AbortController();
+        pending.current = controller;
+        const feedback = waitFor("think");
+        try {
+          const response = await fetch("/api/parent/mia", {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+            body: JSON.stringify({ consent: true, web: true, webConsent: true, question: web.query, memory: [] }),
+          });
+          if (response.status === 404) next.reply = "Вебпошук зараз вимкнений.";
+          else if (response.status === 402) next.reply = "Вичерпано бюджет для пошуку.";
+          else if (response.ok) {
+            const data: WebResult = await response.json();
+            if (id !== request.current) return;
+            if (typeof data.reply === "string" && Array.isArray(data.sources)) {
+              next.reply = data.reply;
+              if (data.sources.length) {
+                webContext.current = web;
+                setWebAnswer(data);
+              }
+            }
+          }
+        } catch { next.reply = unavailable; }
+        finally {
+          await feedback?.ready();
+          if (pending.current === controller) pending.current = null;
+        }
+        if (id !== request.current) return;
+        setBusy(false);
+      }
+    } else if (memoryQuestion) {
       setBusy(true);
       const lookup = waitFor("archive");
       const result = await lookupDecisionMemory(memoryQuestion, readMiaDecisions);
@@ -309,6 +448,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       } catch (error) {
         await feedback?.ready();
         if (id !== request.current) return;
+        if (submitting.current) { stop(); return; }
         if (error instanceof VoiceLimitError) {
           limited.current = true;
           next = offerDiscussion(unanswered, rounds * ROUND_USD);
@@ -350,10 +490,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       setBusy(false);
       if (next.speak && !audible) next.reply += "\nУкраїнський голос на цьому пристрої недоступний.";
     }
-    if (!social && !memoryQuestion) setDiscussion(words);
+    acceptVoiceDraft(submitting, recovery);
+    if (!social && !memoryQuestion) setDiscussion(web || project || declinedWeb ? "" : words);
     if (!memoryQuestion) setDecisionSources([]);
     setTurn(next);
-    const onScreen = told ? "Показую числа на екрані." : excerpt ? "Знайшла. Запис на екрані." : undefined;
+    const onScreen = told ? "Показую числа на екрані." : excerpt ? "Знайшла. Запис на екрані." : projectVoiceCue(project);
     if (!spoken) {
       if (audible && (next.speak ?? aloud)) {
         setAudioError(false);
@@ -364,7 +505,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
 
     // Shared-memory excerpts are read live; never copy them to the voice archive/model context.
     // Google's numbers are not stored either.
-    if (!memoryQuestion) save(next.read && told ? archivedReport(next.read) : next.reply);
+    if (!memoryQuestion && !project && !web && !declinedWeb) save(next.read && told ? archivedReport(next.read) : next.reply);
     const finish = (ok: boolean) => {
       if (id !== request.current || !running.current) return;
       if (!ok) { audioFailed(); return; }
@@ -385,19 +526,25 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     else speak(remainder ?? next.reply, finish, onScreen);
   }
   function reset() {
+    setShowSections(false);
+    setWebAnswer(undefined);
+    webContext.current = undefined;
+    pendingWebConsent.current = undefined;
+    setWebConsent(false);
     session.current = "";
     setArchiveError(false);
-    if (running.current) stop();
+    if (running.current || pending.current) stop();
     request.current++;
     speech.stop();
     setBusy(false);
     setTurn({ state: {}, reply: "Про що поговоримо?" });
     setHistory([]);
     setDecisionSources([]);
+    reviewLong(false);
     setText("");
   }
   const canTalk = voice.available;
-  function startOrStopVoice() {
+  function startOrStopVoice(longTask = false) {
     if (running.current) { stop(); return; }
     if (!canTalk || busy || voice.listening || text.trim() || document.hidden) return;
     setAudioError(false);
@@ -408,6 +555,13 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
     running.current = true;
     setHands(true);
     const previous = { ...turn, leaving: false, farewell: false };
+    if (longTask) {
+      gate.current = {paused:false, draft:""};
+      showMode(gate.current);
+      expiry.current = setTimeout(stop, 120000);
+      listen(previous);
+      return;
+    }
     if (!audioError && !turn.farewell && (greeted.current || history.length || turn.state.waiting || turn.command || turn.draft)) {
       listen(previous);
       return;
@@ -433,11 +587,11 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       setEditing(false);
       if (resumeVoice.current) { resumeVoice.current = false; startOrStopVoice(); }
     }}>← До розмови</button>
-    <Editor subjects={subjects} coders={coders} initial={turn.command ? discussion : turn.draft ?? text} talk={!!turn.command} course={turn.course} />
+    <Editor subjects={subjects} coders={coders} initial={longReview ? text : turn.command ? discussion : turn.draft ?? text} talk={longReview || !!turn.command} course={longReview ? undefined : turn.course} />
   </div>;
   return <section aria-label={name} className="mb-4 rounded-3xl bg-[#111c3a] p-2 text-white">
     <div className="flex items-center gap-3 px-2 py-3">
-      <JarvisAvatar smile={smile} greet={!!close} mood={voice.listening ? "listening" : speech.speaking ? "speaking" : busy ? "thinking" : "idle"}
+      <JarvisAvatar smile={smile} greet={!!close} mood={mode.paused ? "idle" : voice.listening ? "listening" : speech.speaking ? "speaking" : busy ? "thinking" : "idle"}
         motion={speech.motion} className={close ? "size-28" : "size-20"} />
       <div className="min-w-0">
         {!close && <Link href="/parent/settings#assistant-name" className="wrap-anywhere font-bold underline">{name}</Link>}
@@ -445,7 +599,7 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         {canTalk && <button type="button" ref={voiceButton} aria-pressed={hands}
           className="block min-h-11 rounded-full bg-white px-3 text-sm font-bold text-slate-900 disabled:opacity-50"
           disabled={!hands && (busy || voice.listening || !!text.trim())}
-          onClick={startOrStopVoice}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
+          onClick={() => startOrStopVoice()}>{hands ? "Завершити голосову розмову" : "Голосова розмова"}</button>}
         {hands && welcoming && <button type="button" className="min-h-11 font-bold" onClick={() => {
           if (!running.current || voice.listening) return;
           request.current++;
@@ -461,10 +615,16 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
             cue.current?.cancel();
             setCaption("");
             pending.current?.abort();
+            pendingWebConsent.current = undefined;
+            webContext.current = undefined;
             setBusy(false);
             speech.stop();
             listen(turn);
           }}>Перервати й говорити</button>}
+        {webEnabled && !hands && <label className="block py-2 text-sm">
+          <input type="checkbox" aria-label="Вебпошук" checked={webConsent} disabled={busy}
+            onChange={e => setWebConsent(e.target.checked)} /> Вебпошук · дозволити надсилати запити до OpenAI без історії розмови. Можливі витрати за запит.
+        </label>}
         {!hands && canTalk &&
           <label className="block py-2 text-sm"><input type="checkbox" checked={live} onChange={e => setQuiet(e.target.checked ? "" : "off")} /> Жива розмова · до ${VOICE_MONTH_USD} на місяць</label>}
         {!hands && audible && <button type="button" aria-pressed={aloud} className="block min-h-11 text-sm"
@@ -478,6 +638,17 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
         {history.map((line, i) => <p className="mb-2 wrap-anywhere" key={i}>{i % 2 ? "Ти" : name} · {line}</p>)}
       </details>}
       <p role="status" className="mb-3 whitespace-pre-line wrap-anywhere">{caption || (busy ? "Готую відповідь…" : turn.reply)}</p>
+      {showSections && turn.reply === projectBrief("features") && <details className="mb-3 text-sm">
+        <summary className="cursor-pointer py-2">Що можна зробити в кожному розділі</summary>
+        {destinations.map(item => <p className="py-2" key={item.href}>
+          <Link href={item.href} className="font-bold underline" onClick={stop}>{item.label}</Link> · {item.about}
+        </p>)}
+      </details>}
+      {!busy && webAnswer?.checkedAt && turn.reply === webAnswer.reply && <section aria-label="Вебджерела" className="mb-3 text-sm">
+        <p>Перевірено {new Date(webAnswer.checkedAt).toLocaleString("uk-UA", { timeZoneName: "short" })}</p>
+        {webAnswer.sources.map((url, i) => <a key={url} className="block py-2 underline wrap-anywhere"
+          href={url} target="_blank" rel="noopener noreferrer">{i + 1}. {new URL(url).hostname}</a>)}
+      </section>}
       {decisionSources.length > 0 && <section aria-label="Джерела зі спільної пам’яті" className="mb-3 space-y-2">
         {decisionSources.map((source, i) => <div key={source.id + "-" + i} className="rounded-xl border border-p-line p-3 text-sm wrap-anywhere">
           <p className="font-bold">{decisionLabel(source.kind)} · {new Date(source.at).toLocaleDateString("uk-UA")}</p>
@@ -496,16 +667,30 @@ export function AskJarvis({ subjects, coders, status, close, voiceButton }: Opti
       {audioError && <p role="alert" className="mb-2 text-sm font-bold">Не вдалося відтворити голос. Перевір медіагучність і український голос на пристрої. Натисни «Голосова розмова», щоб повторити.</p>}
       {!canTalk && <p role="status" className="mb-2 text-sm">Браузер не підтримує розпізнавання мовлення. Можна написати повідомлення.</p>}
       {canTalk && !audible && <p role="status" className="mb-2 text-sm">{live
-        ? "Онлайн-голос зараз недоступний, тому відповіді з’являються текстом. Сказане надсилається само."
+        ? "Онлайн-голос зараз недоступний, тому відповіді з’являються текстом. У звичайній розмові сказане надсилається автоматично."
         : "На цьому пристрої немає українського голосу, тому відповіді з’являються текстом. Увімкни «Жива розмова», і я говоритиму."}</p>}
       {archiveError && <p role="alert">Ця розмова не зберігається повністю. Архів працює, коли ти входиш своїм Google-акаунтом, а не через PIN.</p>}
-      {hands ? <p role="status">{voice.listening ? voice.heard || "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !audible ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
-      <Composer text={text} onText={setText} onSend={() => void send()} disabled={voice.listening} sending={busy}
-        placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? startOrStopVoice : undefined} />}
+      {hands && mode.draft !== null && <div className="break-words rounded-xl bg-p-bg p-3">
+        <b>Чернетка · {mode.draft.length} знаків</b>
+        <p ref={draftBox} className="max-h-32 overflow-auto">{mode.draft}</p>
+        До 700 знаків — діалог, до 8000 — перегляд завдання перед обговоренням.
+        Скажи окремо «Міа, оброби» або «Міа, скасуй диктування». Після 2 хв тиші чернетка перейде в текст.
+      </div>}
+      {!hands && text.length > 700 && <div role="status">
+        {text.length > 8000 ? "Скороти до 8000 знаків або розділи завдання. Текст збережено в полі." :
+          <button className={button} type="button" onClick={() => { reviewLong(true); setEditing(true); }}>Переглянути довге завдання у Мозковому штурмі · {text.length}/8000</button>}
+      </div>}
+      {hands && !mode.paused && mode.draft === null && <p className="text-sm">Для довгого завдання спочатку скажи «Дослухай до кінця». «Пауза» залишає мікрофон увімкненим до 2 хв. «Стоп» вимикає його.</p>}
+      {hands ? <p role="status">{mode.paused ? "Пауза · мікрофон слухає команди до 2 хв. Скажи «Продовжити» або «Стоп»." : voice.listening ? voice.heard || "Слухаю…" : mode.draft !== null ? "Слухаю…" : speech.speaking ? "Говорю…" : busy ? null : !audible ? "Прочитай відповідь, зараз знову слухатиму…" : "Готую відповідь…"}</p> :
+      <Composer text={text} onText={value => { reviewLong(false); setText(value); }} onSend={() => void send()} disabled={voice.listening} sending={busy}
+        placeholder="Напиши або скажи" voice={voice} onTalk={canTalk ? () => startOrStopVoice() : undefined} />}
       {!hands && canTalk && !busy && !voice.listening && (text.trim()
         ? <p className="text-sm">Щоб почати розмову, надішли або очисть чернетку.</p>
-        : <button type="button" className="min-h-11 text-sm underline" onClick={voice.toggle}>Надиктувати чернетку</button>)}
-      {canTalk && <p className="mt-1 text-xs text-p-muted">У голосовій розмові фрази надсилаються автоматично. Для живої відповіді моделі передаються репліка й до 5 уривків розмов без імен. Якщо на пристрої немає українського голосу, відповідь без імен озвучує ElevenLabs. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для завершення скажи «Стоп».</p>}
+        : <div className="flex flex-wrap gap-2">
+          <button type="button" className="min-h-11 text-sm underline" onClick={voice.toggle}>Надиктувати чернетку</button>
+          <button type="button" className="min-h-11 text-sm font-bold underline" onClick={() => startOrStopVoice(true)}>Довге завдання · чекати команди</button>
+        </div>)}
+      {canTalk && <p className="mt-1 text-xs text-p-muted">У звичайній розмові фрази надсилаються автоматично. У довгому завданні — після «Міа, оброби». Для живої відповіді моделі передаються репліка й до 5 уривків розмов без імен. Якщо на пристрої немає українського голосу, відповідь без імен озвучує ElevenLabs. У батьківському акаунті зберігається текст. Запитай «Про що ми говорили?» або «Що я казав про космос?» для пошуку в недавніх розмовах. «Що ми вирішили про голос?» шукає рішення у спільній пам’яті. Для тексту скажи «Стоп», для закриття вікна — «Закрий Джарвіс».</p>}
       {!hands && !busy && !voice.listening && <VoiceArchive resume={rows => {
         reset();
         const last = rows[rows.length - 1]!;
@@ -604,3 +789,4 @@ function Editor({ subjects = [], coders, initial, course, talk }: Options & { ta
     </section>
   );
 }
+

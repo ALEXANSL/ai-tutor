@@ -1,3 +1,4 @@
+import { SettingsFocus } from "./SettingsFocus";
 import { NameForm } from "@/components/parent/jarvis/NameForm";
 import { SectionTabs } from "@/components/parent/SectionTabs";
 import { listLiteratureCandidateMaterials } from "@/app/actions/literature-extraction";
@@ -62,8 +63,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
+      <SettingsFocus />
       <SectionTabs section="family" />
       <PageTitle>{t.title}</PageTitle>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <details name="settings-group" className="rounded-3xl border-b-4 bg-p-surface open:col-span-full" style={{ borderColor: "var(--primary)" }}>
+          <summary className="cursor-pointer rounded-3xl px-5 py-4 font-bold" style={{ background: "color-mix(in srgb, var(--primary) 13%, var(--p-surface))" }}>
+            Асистент і бюджет<span className="mt-1 block text-sm font-normal text-p-muted">Ім’я, ліміт на ШІ та правила якості</span>
+          </summary>
+          <div className="p-3">
       <Panel title="Мій асистент">
         <NameForm />
       </Panel>
@@ -97,6 +105,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
           <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-p-muted">{baseOwnerRules(["lesson", "course", "scenario", "youtube"])}</pre>
         </details>
       </Panel>
+          </div>
+        </details>
+        <details name="settings-group" className="rounded-3xl border-b-4 bg-p-surface open:col-span-full" style={{ borderColor: "var(--sky)" }}>
+          <summary className="cursor-pointer rounded-3xl px-5 py-4 font-bold" style={{ background: "color-mix(in srgb, var(--sky) 13%, var(--p-surface))" }}>
+            Родина й безпека<span className="mt-1 block text-sm font-normal text-p-muted">PIN, тести та сповіщення</span>
+          </summary>
+          <div className="p-3">
       <Panel title={t.pinTitle}>
         <p className="mb-1 text-sm font-bold">{settings.pin_hash ? t.pinCurrentSet : t.pinCurrentNotSet}</p>
         {lockedUntil && <p className="mb-1 text-sm font-bold text-p-danger">{t.pinLockedUntil(lockedUntil)}</p>}
@@ -127,6 +142,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         <p className="mb-3 text-[13px] text-p-muted">{t.urgentHelp}</p>
         <UrgentChannelsPanel emailConfigured={isEmailConfigured()} telegramLinked={settings.telegram_linked_at != null} />
       </Panel>
+          </div>
+        </details>
+        <details name="settings-group" open={queryStatus !== null} className="rounded-3xl border-b-4 bg-p-surface open:col-span-full" style={{ borderColor: "var(--secondary)" }}>
+          <summary className="cursor-pointer rounded-3xl px-5 py-4 font-bold" style={{ background: "color-mix(in srgb, var(--secondary) 13%, var(--p-surface))" }}>
+            Підключення<span className="mt-1 block text-sm font-normal text-p-muted">Google Drive і YouTube</span>
+          </summary>
+          <div className="p-3">
       <Panel title={t.drive.title}>
         {via === "account" ? (
           <GoogleDriveConnectPanel
@@ -145,6 +167,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         {/* D-169: the channel, its queue, playlists and options live in the «Майстерня YouTube». */}
         <p className="text-sm">Канал, черга викладання, плейлисти й налаштування — у <a href="/parent/youtube" className="font-bold text-p-primary underline">Майстерні YouTube</a>.</p>
       </Panel>
+          </div>
+        </details>
+        <details name="settings-group" className="rounded-3xl border-b-4 bg-p-surface open:col-span-full" style={{ borderColor: "var(--accent-voice)" }}>
+          <summary className="cursor-pointer rounded-3xl px-5 py-4 font-bold" style={{ background: "color-mix(in srgb, var(--accent-voice) 13%, var(--p-surface))" }}>
+            Навчальні матеріали<span className="mt-1 block text-sm font-normal text-p-muted">Перевірка якості та імпорт літератури</span>
+          </summary>
+          <div className="p-3">
       <Panel title={t.maintenance.title}>
         <ContentQaSweepPanel />
       </Panel>
@@ -154,6 +183,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
       <Panel title={t.literatureImport.title}>
         <LiteratureImportPanel materials={literatureMaterials} />
       </Panel>
+          </div>
+        </details>
+      </div>
     </>
   );
 }

@@ -10,6 +10,7 @@ vi.mock("@/server/brainstorm/materials", () => ({ buildAttachments: vi.fn(), lib
 vi.mock("@/server/brainstorm/backlog", () => ({ publishBacklogFiles: vi.fn() }));
 const saved = (id: string) => db.rows.get(id) as BrainstormSession;
 vi.mock("@/server/db/family-scope", () => ({
+  getFamilyTimezone: async () => "UTC",
   forFamily: () => {
     const query = (table: string, write?: { payload: BrainstormSession }) => {
       const where: Record<string, string> = {};
@@ -40,7 +41,7 @@ vi.mock("@/server/supabase/clients", () => ({
   } }),
 }));
 import { superviseDiscussions } from "./away";
-import { markSeen, runRound } from "./service";
+import { continueSession, markSeen, runRound } from "./service";
 
 let said = 0;
 const answer = (agree: boolean) => async (role: string) => ({
@@ -121,4 +122,31 @@ it("stops waiting once the parent opened it, without a new version", async () =>
   await markSeen("f", "a");
   expect(saved("a").awaits).toBeUndefined();
   expect(saved("a").updatedAt).toBe(updatedAt);
+});
+
+it("preflight pauses before any model or lease, then persistent hypotheses allow the chosen cycles", async () => {
+  add("market", 5, { question: "Який курс зробити першим?" });
+  const paused = await runRound("f", "market");
+  expect(paused).toMatchObject({ round: 0, state: "paused", costUsd: 0 });
+  expect(paused.tries).toBeUndefined();
+  expect(paused.busyUntil).toBeUndefined();
+  expect(db.ask).not.toHaveBeenCalled();
+  const allowed = await continueSession("f", "market", "", 3, true);
+  expect(allowed).toMatchObject({ hypotheses: true, pauseAt: 3, state: "running" });
+  await pass();
+  expect(saved("market")).toMatchObject({ round: 3, state: "paused", hypotheses: true });
+  expect(db.ask).toHaveBeenCalledTimes(9);
+  await continueSession("f", "market", "Ще обговоримо", 5);
+  await pass();
+  expect(saved("market")).toMatchObject({ round: 8, state: "paused", hypotheses: true });
+  expect(db.ask).toHaveBeenCalledTimes(24);
+});
+it("does not hold a later discussion round after a new course question", async () => {
+  add("navigation", 3, { question: "Як покращити навігацію?" });
+  await runRound("f", "navigation");
+  const previous = { ...saved("navigation"), state: "paused" as const };
+  db.rows.set("navigation", continueWith(previous, "А ще запропонуй тему наступного курсу", 3, new Date().toISOString()));
+  await runRound("f", "navigation");
+  expect(saved("navigation")).toMatchObject({ round: 2, state: "running" });
+  expect(db.ask).toHaveBeenCalledTimes(6);
 });

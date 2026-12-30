@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { studioProjectFixture, studioLessonFixture, studioVisualFixture } from "@/server/studio/__fixtures__/project";
+import { studioProjectFixture, studioPlanFixture, studioLessonFixture, studioVisualFixture } from "@/server/studio/__fixtures__/project";
 const f = vi.hoisted(() => ({ detail: vi.fn(), parent: vi.fn(), child: vi.fn(), start: vi.fn(), resume: vi.fn(), pause: vi.fn(), read: vi.fn(), save: vi.fn(), kick: vi.fn(), links: vi.fn(), text: vi.fn(), cleanup: vi.fn(), step: vi.fn(), scope: vi.fn(), update: vi.fn(), activate: vi.fn(), schedule: vi.fn(), validate: vi.fn() }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: (family: string) => { f.scope(family); const q = { eq: () => q, order: () => q, limit: () => q, maybeSingle: f.step }; return { select: () => q, update: (table: string, values: unknown) => { f.update(table, values); return q; } }; } }));
 vi.mock("@/server/subjects/queries", () => ({ getSubjectDetail: f.detail }));
@@ -122,9 +122,46 @@ it("accepts a long course, returns one full selected preview, and permits editin
   expect(edited.status).toBe("ok"); expect(f.save.mock.calls.at(-1)![3].units[17].review).toBeNull();
 });
 
-it("routes explicit re-review through parent authorization, family scope and the existing durable command",async()=>{
- const result=await commandStudioAction({id,revision:4,command:"review",budgetUsd:3,lessonIndex:0});
- expect(result.status).toBe("ok");expect(f.resume).toHaveBeenCalledWith("own-family",id,4,"review",undefined,undefined,3,0);expect(f.kick).toHaveBeenCalledWith("own-family",id);
+it("routes explicit re-review through parent authorization, family scope and the existing durable command", async () => {
+  const result = await commandStudioAction({ id, revision: 4, command: "review", budgetUsd: 3, lessonIndex: 0 });
+  expect(result.status).toBe("ok");
+  // D-217: optional revision request, learner and media occupy the final three arguments.
+  expect(f.resume).toHaveBeenCalledExactlyOnceWith("own-family", id, 4, "review", undefined, undefined, 3, 0, undefined, undefined, undefined);
+  expect(f.kick).toHaveBeenCalledExactlyOnceWith("own-family", id);
+});
+
+it("keeps omitted, cleared and accepted course media distinct at plan approval", async () => {
+  const familyId = "22222222-2222-4222-8222-222222222222";
+  const media = [{ path: `course-media/${familyId}/${id}.png`, caption: "Модуль 1. Тестовий екран", reviewed: true }];
+  const command = { id, revision: 4, command: "approve", plan: studioPlanFixture, budgetUsd: 3 };
+  for (const supplied of [undefined, [], media]) {
+    f.parent.mockResolvedValueOnce({ familyId });
+    f.resume.mockClear();
+    f.kick.mockClear();
+    expect(await commandStudioAction({ ...command, ...(supplied === undefined ? {} : { media: supplied }) })).toEqual({ status: "ok" });
+    expect(f.resume).toHaveBeenCalledExactlyOnceWith(familyId, id, 4, "approve", studioPlanFixture, undefined, 3, undefined, undefined, undefined, supplied);
+    expect(f.kick).toHaveBeenCalledExactlyOnceWith(familyId, id);
+  }
+});
+
+it("does not call or wake the durable command for forged selectors or malformed course media", async () => {
+  const command = { id, revision: 4, command: "approve", plan: studioPlanFixture, budgetUsd: 3 };
+  for (const payload of [
+    { ...command, familyId: "other-family" },
+    { ...command, media: [{ path: "other/path.png", caption: "Тестовий екран", reviewed: true }] },
+  ]) {
+    expect((await commandStudioAction(payload)).status).toBe("error");
+  }
+  expect(f.resume).not.toHaveBeenCalled();
+  expect(f.kick).not.toHaveBeenCalled();
+});
+
+it("does not wake a job when the durable re-review command rejects", async () => {
+  f.resume.mockRejectedValueOnce(new Error("Онови чернетку перед дією."));
+  expect(await commandStudioAction({ id, revision: 4, command: "review", budgetUsd: 3, lessonIndex: 0 }))
+    .toEqual({ status: "error", message: "Онови чернетку перед дією." });
+  expect(f.resume).toHaveBeenCalledExactlyOnceWith("own-family", id, 4, "review", undefined, undefined, 3, 0, undefined, undefined, undefined);
+  expect(f.kick).not.toHaveBeenCalled();
 });
 
 it("schedules retrieval of the existing provider response when the previous worker lease expired", async()=>{

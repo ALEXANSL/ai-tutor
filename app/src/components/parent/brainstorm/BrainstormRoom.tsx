@@ -1,5 +1,6 @@
 "use client";
 
+import { teamQuestion, teamFor } from "@/lib/brainstorm-team";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -59,7 +60,9 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   const retryRevision = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
+  const team = teamFor(teamQuestion(s));
   const running = s.state === "running";
+  const preflight = s.state === "paused" && s.round === 0 && s.note?.startsWith("Підготовка до раунду ·") === true;
 
   const apply = (r: BrainstormResult) => {
     if (r.status === "ok") { setS(r.session); setError(null); return r.session; }
@@ -103,15 +106,15 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
   // Opened: what stopped while the parent was away no longer waits for him.
   useEffect(() => { if (s.awaits) void seenBrainstormAction(s.id).catch(() => undefined); }, [s.awaits, s.id, s.updatedAt]);
 
-  const goOn = async (text: string) => {
+  const goOn = async (text: string, hypotheses = false) => {
     speech.stop();
-    return act("continue", () => continueBrainstormAction(s.id, text, rounds));
+    return act("continue", () => continueBrainstormAction(s.id, text, rounds, hypotheses));
   };
   const toDraft = (text: string) => setDraft(d => (d.trim() ? `${text}\n${d}` : text));
   const send = async () => {
     const text = draft;
     setDraft("");
-    if (!running && !thinking) { if (!(await goOn(text))) toDraft(text); return; }
+    if (!running && !thinking) { if (!(await goOn(text, preflight))) toDraft(text); return; }
     // Written during a round: it goes out once the round is saved, so the AIs surely read it.
     setQueued(text);
     if (running && !(await act("pause", () => pauseBrainstormAction(s.id)))) { setQueued(""); toDraft(text); }
@@ -158,6 +161,10 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           <button type="button" aria-label="Меню розмови" aria-haspopup="dialog" className={headButton} onClick={() => setSheet("menu")}><Icon d="M5 12h.01M12 12h.01M19 12h.01" /></button>
         </span>
       </header>
+      <details className="mb-3 rounded-2xl bg-p-surface p-3">
+        <summary className="cursor-pointer font-bold">Команда й навички · {team.team.length}</summary>
+        {team.team.map(t=><p key={t.role}>{AGENT_LABEL[t.owner]} · {t.role} · {t.skill} v{t.version}</p>)}
+      </details>
       <h1 className="mb-4 text-[20px] font-bold wrap-anywhere">{displayTitle(s) || "Розмова"}</h1>
 
       <div className="flex-1 space-y-3" role="log" aria-label="Розмова">
@@ -211,6 +218,23 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           <p role="status" className="mt-1 text-[13px] text-p-muted">Надішлю, щойно завершиться цей раунд.</p>
         </div>}
         {busy === "plan" && <p role="status" className="px-1 text-[14px] text-p-muted">Складаю план. Це 1–3 хвилини, не закривай сторінку.</p>}
+        {s.hypotheses && <p className="rounded-xl bg-p-surface px-4 py-3 text-sm">Режим гіпотез: непідтверджені висновки не є рекомендаціями.</p>}
+        {preflight && <div className="space-y-3 rounded-2xl border border-p-line p-4">
+          <p className="font-bold">Можемо продовжити з тим, що є</p>
+          <p>Без достатніх джерел ШІ позначатимуть припущення як гіпотези. Ця перевірка не викликала моделей.</p>
+          <RoundsPicker name="rounds-preflight" legend="Скільки раундів обговорити" value={rounds} onChange={setRounds} />
+          <button className={parentButton} type="button" disabled={busy !== null} onClick={() => void goOn("", true)}>Обговорити з тим, що є · {roundsLabel(rounds)}</button>
+          <p className="text-sm text-p-muted">Кнопка або надсилання повідомлення запускає обрану кількість платних раундів у межах звичайного бюджету. Режим гіпотез зберігається для наступних раундів.</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={secondary} type="button" disabled={busy !== null} onClick={() => setSheet("files")}>Додати дані</button>
+            <button className={secondary} type="button" disabled={busy !== null} onClick={() => void goOn("")}>Перевірити додані матеріали</button>
+          </div>
+          <details className="text-sm text-p-muted">
+            <summary className="cursor-pointer font-bold">Формат порівняння попиту для TXT або CSV</summary>
+            <p className="break-words">Попит;Тема;РРРР-ММ-ДД;Попередній;Останній;URL</p>
+            <p>Можна використовувати дату ДД.ММ.РРРР і пробіли між тисячами. Новини — з дозволеної бібліотеки за 14 днів.</p>
+          </details>
+        </div>}
         {s.note && <p role="status" className="rounded-xl bg-p-warn/15 px-4 py-3 text-[14px]">{s.note}</p>}
         {error && <div role="alert" className="rounded-xl bg-p-danger/15 px-4 py-3 text-[14px]">{error}{" "}
           <button type="button" className="min-h-11 font-bold underline" onClick={() => setError(null)}>{running ? "Спробувати ще раз" : "Зрозуміло"}</button>
@@ -224,10 +248,11 @@ export function BrainstormRoom({ initial, known, back = "/parent/brainstorm" }: 
           {known ? `Враховано рішень: ${known.decisions.length}${known.open ? ` · відкритих питань: ${known.open}` : ""}` : "Не вдалося прочитати пам’ять"} ›
         </button>}
         {s.private && <p className="flex min-h-11 items-center text-[13px] font-bold text-p-muted">Приватна розмова без пам’яті</p>}
-        <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued !== ""} sending={false} voice={voice}
-          placeholder="Напиши повідомлення"
+        <Composer text={draft} onText={setDraft} onSend={() => void send()} disabled={busy !== null || queued !== "" || (preflight && thinking)} sending={false} voice={voice}
+          placeholder={preflight ? "Напиши або скажи, як продовжити" : "Напиши повідомлення"}
           before={<button type="button" aria-label="Додати файли" aria-haspopup="dialog" onClick={() => setSheet("files")} className="flex size-12 flex-none items-center justify-center rounded-full border border-p-line"><Icon d="M12 5v14M5 12h14" /></button>} />
         <p className="mt-1.5 text-[12px] text-p-muted">
+          {preflight && "Надіслати = дозволити обговорення гіпотез. "}
           {`Відповідь: до ${rounds} раундів, приблизно ${low === high ? `$${low.toFixed(2).replace(".", ",")}` : "$0,10–0,25"} за кожен.`}
         </p>
       </div>

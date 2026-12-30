@@ -39,3 +39,21 @@ describe("material catalog filters (D-142)", () => {
     expect(catalogQueryString(base)).toBe("");
   });
 });
+
+it("separates extensions, base lessons and material without a subject",()=>{
+  const extended=item({key:"lesson:ext",lessonLevel:"extended"});
+  const all=[...items,extended];
+  expect(filterCatalog(all,{...base,level:"base"},now)).toEqual([items[0]]);
+  const f=parseCatalogFilters(new URLSearchParams("subject=s1&level=extended"));
+  expect(filterCatalog(all,f,now)).toEqual([extended]);
+  expect(parseCatalogFilters(new URLSearchParams(catalogQueryString(f)))).toEqual(f);
+  expect(filterCatalog(all,{...base,archived:true,subject:"none"},now)).toEqual([items[3]]);
+});
+
+it("retains spaces while typing a multiword URL-backed search", () => {
+  for (const q of [" ", "давня ", "давня Греція"]) {
+    const f = { ...base, q, subject: "s1" };
+    expect(parseCatalogFilters(new URLSearchParams(catalogQueryString(f, true)))).toEqual(f);
+  }
+  expect(catalogQueryString({ ...base, q: "  давня  " })).toBe("?q=%D0%B4%D0%B0%D0%B2%D0%BD%D1%8F");
+});

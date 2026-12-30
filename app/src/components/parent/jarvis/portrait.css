@@ -124,3 +124,21 @@
 @media (prefers-reduced-motion: reduce) {
   .ava-smile { animation: none; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Skip a fleeting glance for fast replies. Let the existing eyes blink
+     between glances and keep speech mouth shapes unobstructed. */
+  .ava-portrait[data-mood="thinking"] .ava-reaction {
+    animation: ava-consider 6s .38s ease-in-out infinite;
+  }
+  .ava-portrait[data-mood="listening"] .ava-reaction {
+    animation: ava-attentive 7s ease-in-out infinite;
+  }
+  .ava-portrait[data-mouth]:not([data-mouth="rest"]) .ava-smile {
+    mask-image: radial-gradient(ellipse 15% 11% at 54.8% 53.8%, transparent 60%, black);
+  }
+}
+@keyframes ava-attentive {
+  0%, 56%, 100% { opacity: 1; }
+  67%, 88% { opacity: 0; }
+}

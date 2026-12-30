@@ -117,6 +117,7 @@ function safeStageError(error: unknown): string {
   const name = (error as Error)?.name;
   if (name === "BudgetBlockedError") return "STUDIO-BUDGET: загальний ліміт ШІ призупинив підготовку. Перевір «Бюджет і моделі».";
   if (name === "AiNotConfiguredError") return "STUDIO-CONFIG: перевір OpenAI та налаштування моделей майстерні у «Бюджет і моделі».";
+  if (error instanceof Error && error.message === "STUDIO-PLAN-NOTES-CLEANUP") return studioFailureMessage(studioFailureDiagnostic(error, "plan"), false);
   if (error instanceof Error && error.message === "STUDIO-CONTEXT") return "STUDIO-CONTEXT: джерела та результат цього етапу завеликі. Підготуй коротшу частину в новій чернетці або звузь джерела; готові частини тут збережено.";
   if (error instanceof Error && error.message.startsWith("STUDIO-CAP")) return "STUDIO-CAP: наступний виклик перевищив би бюджет проєкту. Збільш ліміт або скороти матеріали; уже готові частини збережено.";
   return "STUDIO-STAGE: етап не завершено. Уже готові матеріали збережено. Перевір бюджет і повтори потрібний етап; невизначений платний виклик залишається в резерві.";

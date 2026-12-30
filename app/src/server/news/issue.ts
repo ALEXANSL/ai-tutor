@@ -15,7 +15,7 @@ import { getDeck, updateDeck } from "@/server/decks/store";
 import { saveDeckBackup } from "@/server/decks/backup";
 import { queueNewsOnYouTube } from "@/server/youtube/course-publish";
 import {
-  acceptVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, newsFinalSchema, newsGatherSchema, newsVerifySchema, pageText, safeSourceUrl, weeklyIssueDue,
+  acceptVerdict, acceptWebVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, newsFinalSchema, newsGatherSchema, newsVerifySchema, pageText, safeSourceUrl, weeklyIssueDue,
   NEWS_MAX_ITEMS, NEWS_MIN_ITEMS, type NewsCandidate, type NewsWeek,
 } from "@/lib/ai-news";
 import { kickReelRender, reelsToRender, reelsToWrite, writeReelRound } from "./reel";
@@ -147,11 +147,8 @@ async function verifyOne(family: string, id: string, issue: NewsIssue, item: New
   // The site does not let a server read it (a bot wall): the checker opens the source itself with web search.
   const route = await webRoute(family, "news.verify_web", GPT, OPUS, 4, 6000);
   const answer = await callStructured("news.verify_web", { system: promptSection("ai_news.md", "verify_web"), prompt, schema: newsVerifySchema }, { familyId: family, ref: { table: "jobs", id } }, withRoute(route));
-  // Without the page text, the checker must have really opened the source's own site.
-  const host = new URL(item.sourceUrl).hostname.replace(/^www\./, "");
-  const opened = (answer.sources ?? []).some(s => { try { return new URL(s.url).hostname.replace(/^www\./, "").endsWith(host); } catch { return false; } });
-  const result = opened ? acceptVerdict(item, answer.result, issue.week, null)
-    : { dropped: { headline: item.headline, sourceUrl: item.sourceUrl, reason: "сторінку джерела не вдалося відкрити для перевірки" } };
+  // Citation evidence must identify the candidate article, not a different page or a lookalike host.
+  const result = acceptWebVerdict(item, answer.result, issue.week, answer.sources);
   return { result, costUsd: answer.costUsd, model: `${answer.model.provider}/${answer.model.model}` };
 }
 
