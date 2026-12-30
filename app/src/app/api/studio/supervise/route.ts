@@ -4,6 +4,7 @@ import { ensureJobHandlers } from "@/server/jobs/kick";
 import { superviseStudio } from "@/server/studio/supervisor";
 import { superviseNews } from "@/server/news/issue";
 import { superviseDiscussions } from "@/server/brainstorm/away";
+import { drainAudits } from "@/server/decks/audit";
 import { superviseDev } from "@/server/jarvis/dev";
 
 /**
@@ -28,5 +29,7 @@ export async function POST(request: Request) {
   // JARVIS: discussions with a closed page go on, up to the rounds the parent allowed.
   after(() => superviseDiscussions(started, started + 285_000).then(n => { if (n) console.warn("discussion rounds", n); }, error => console.error(`discussions deferred: ${(error as Error).message}`)));
   after(() => superviseDev().then(n => { if (n) console.warn("development steps", n); }, error => console.error(`development deferred: ${(error as Error).message}`)));
+  // D-265: queued checks of ready lessons.
+  after(() => drainAudits(started + 285_000).then(n => { if (n) console.warn("lesson check steps", n); }, error => console.error(`lesson checks deferred: ${(error as Error).message}`)));
   return NextResponse.json(report);
 }

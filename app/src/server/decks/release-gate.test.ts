@@ -3,18 +3,19 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
 import { GATE_MAX_ROUNDS, newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get }));
 vi.mock("./backup", () => ({ loadDeckBackup: f.load, removeDeckBackup: f.remove, saveDeckBackup: f.save }));
 vi.mock("./look", () => ({ lookAtSlide: f.look }));
 vi.mock("./team", async original => ({ ...await original<typeof import("./team")>(), callDeckTeam: f.call }));
-vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn() }));
+vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f.run }));
+vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
 import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, runGateStep } from "./release-gate";
-import { auditStep, startRepair } from "./audit";
+import { auditStep, drainAudits, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
 const base = { takeaway: "Думка", caption: "Підпис", visualType: "illustration" as const, places: [], photoQuery: "", imagePrompt: "a castle", diagram: { layout: "cards" as const, items: [] } };
@@ -142,5 +143,12 @@ describe("ready lessons (D-265)", () => {
   });
   it("starts over only the slides with small remarks when no critical one is left", () => {
     expect(startFix(newGate(), [issue(3, "screen", "minor")]).todo).toEqual([3]);
+  });
+  it("queued checks run one job each, and none starts without enough time", async () => {
+    f.rows.mockReturnValue([1, 2, 3, 4, 5, 6].map(n => ({ id: `j${n}`, family_id: "f", dedupe_key: `k${n}` })));
+    f.run.mockResolvedValue({ processed: 2 });
+    expect(await drainAudits(Date.now() + 100_000)).toBe(0);
+    expect(await drainAudits(Date.now() + 285_000)).toBe(12);
+    expect(new Set(f.run.mock.calls.map(c => c[0].target.dedupeKey)).size).toBe(6);
   });
 });

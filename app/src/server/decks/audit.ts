@@ -4,7 +4,8 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { narrationHash, newGate, withRound, type GateIssue, type ReleaseGate } from "@/lib/release-gate";
 import { cleanReadingSlides } from "@/lib/service-text";
-import { registerJobHandler } from "@/server/jobs/runner";
+import { registerJobHandler, runJobs } from "@/server/jobs/runner";
+import { createServiceClient } from "@/server/supabase/clients";
 import { ProviderError } from "@/server/ai/types";
 import { saveDeckBackup } from "./backup";
 import { lookAtSlide } from "./look";
@@ -102,4 +103,28 @@ export function registerAuditJobs() {
       }
     },
   });
+}
+
+const PARALLEL = 4;
+
+/**
+ * Queued checks go on in the supervisor's five-minute pass, a few at a time: nobody keeps a page open
+ * for them, and the daily job sweep alone would need weeks for the whole library.
+ */
+export async function drainAudits(deadline: number): Promise<number> {
+  const now = new Date().toISOString();
+  const { data, error } = await createServiceClient().from("jobs").select("id,family_id,dedupe_key").eq("type", AUDIT_TYPE)
+    .or(`and(status.eq.queued,run_after.lte.${now}),and(status.eq.running,locked_until.lt.${now})`)
+    .order("run_after").limit(PARALLEL * 3).returns<{ id: string; family_id: string; dedupe_key: string | null }[]>();
+  if (error) throw new Error("Unable to read lesson checks.");
+  const queue = (data ?? []).filter(row => row.dedupe_key);
+  let done = 0;
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    // The handler itself refuses to start a check with too little time left.
+    while (queue.length && deadline - Date.now() > 135_000) {
+      const row = queue.shift()!;
+      done += (await runJobs({ budgetMs: deadline - Date.now(), target: { familyId: row.family_id, type: AUDIT_TYPE, dedupeKey: row.dedupe_key!, jobId: row.id } })).processed;
+    }
+  }));
+  return done;
 }
