@@ -1,7 +1,7 @@
 import "server-only";
 import { callStructured, defaultRouterDeps } from "@/server/ai/router";
 import { deckPromptSection, seededRoute } from "@/server/decks/team";
-import { lessonSlideSource } from "@/server/decks/lesson-content";
+import { lessonMaterial } from "@/server/decks/textbook";
 import { lessonQualitySchema, type LessonQuality } from "@/lib/youtube-quality";
 import { slideOnScreen } from "@/lib/slide-screen";
 import type { NarratedDeck } from "@/lib/narrated-deck";
@@ -28,7 +28,7 @@ export async function checkLessonQuality(family: string, id: string, deck: Narra
   });
   const generated = deck.generated;
   const research = generated?.team?.research;
-  const lesson = generated ? (generated.source ?? await lessonSlideSource(family, generated.href).catch(() => "")) : "";
+  const lesson = generated ? await lessonMaterial(family, generated).catch(() => generated.source ?? "") : "";
   const route = await seededRoute(family, QUALITY_ROLE, ROUTE, 120_000);
   const answer = await callStructured(QUALITY_ROLE, {
     system: `${deckPromptSection("charter")}\n\n${deckPromptSection("youtube_quality")}\n\n${deckPromptSection("speech")}\n\n${await ownerRules(family, ["lesson", "youtube"])}`,

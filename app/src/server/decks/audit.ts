@@ -79,13 +79,13 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   const same = cleaned.length === spoken.slides.length && audited(deck);
   // An older check read a long lesson in one go and missed things: then it is read once more, in parts,
   // together with the chosen remarks. Otherwise the editor starts at once.
-  const known = deck.gate?.status !== "audit" || deck.gate.rounds.at(-1)?.deep;
+  const known = !!deck.gate?.facts?.done && (deck.gate.status !== "audit" || deck.gate.rounds.at(-1)?.deep);
   const base: ReleaseGate = { ...newGate("check", deck.gate), repair: true, untouched: planKey(spoken) };
   const todo = [...new Set(chosen.map(issue => issue.slide))].filter(n => n >= 1 && n <= slides.length).sort((a, b) => a - b);
   return updateDeck(family, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, autoRecovery: undefined,
     generated: { ...deck.generated, plan, pptxReady: false, layoutOnly: undefined, layoutChecked: undefined, slideCheck: undefined, checkRound: undefined },
-    gate: same && todo.length ? known && deck.gate?.status !== "held" ? { ...base, status: "fix", fixing: chosen, todo } : { ...base, fixing: chosen } : base,
+    gate: same && todo.length ? known && deck.gate?.status !== "held" ? { ...base, facts: deck.gate!.facts, status: "fix", fixing: chosen, todo } : { ...base, fixing: chosen } : base,
   });
 }
 

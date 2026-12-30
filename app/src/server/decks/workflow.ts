@@ -8,11 +8,12 @@ import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
 import { afterScreenChange } from "@/lib/release-gate";
+import { withTextbook } from "./textbook";
 import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
-import { voiceCheckedNarration } from "./voice-check";
+import { LESSON_VOICE_ATTEMPTS, VOICE_ATTEMPTS, voiceCheckedNarration } from "./voice-check";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
@@ -20,7 +21,6 @@ import { z } from "zod";
 import { callVisionStructured } from "@/server/ai/router";
 import { audioHash } from "@/server/audiobooks/text";
 import { audioExists, saveAudioBytes } from "@/server/audiobooks/storage";
-import { requestNarration } from "@/server/lessons/narration";
 import { isEnglishDeck } from "@/lib/narrated-deck";
 import { elevenLabsCharactersLeft } from "@/server/ai/providers/elevenlabs";
 import { getServerSecret } from "@/server/env";
@@ -110,10 +110,10 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   const path = pdfPath(family, id);
   const generated = deck.generated;
   // D-265: nothing is drawn, voiced or released while the reviewer still has critical remarks.
-  if (generated?.plan && !deck.slides.length && !generated.layoutOnly && gateDue(deck)) return runGateStep(family, id, deck);
+  if (generated?.plan && !deck.slides.length && !generated.layoutOnly && gateDue(deck)) return runGateStep(family, id, await withTextbook(family, id, deck));
   if (!deck.slides.length || generated?.layoutOnly) {
     // ADR-052: a team of roles writes the plan, one saved step per model call.
-    if (generated && !generated.plan) return runDeckTeamStep(family, id, deck, generated);
+    if (generated && !generated.plan) { const ready = await withTextbook(family, id, deck); return runDeckTeamStep(family, id, ready, ready.generated!); }
     if (generated?.plan && !generated.pptxReady) {
       const plan = generated.plan;
       // Plans saved before ADR-051 have no visual type: choose the visuals once for the whole deck
@@ -278,14 +278,13 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
       const options = { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId };
       // «Від автора» goes straight to the public channel: every take is heard back first.
-      const checked = deck.digest ? await voiceCheckedNarration(family, ref, slide.narration, speechText(slide.narration), options) : null;
-      // D-203: the English version of a course is voiced in English.
-      const audio = checked?.audio ?? await requestNarration(family, ref, speechText(slide.narration, isEnglishDeck(deck)), isEnglishDeck(deck) ? "en-GB" : undefined, options);
-      if (!audio) throw new Error("Не вдалося озвучити слайд. Перевір голосовий сервіс і бюджет.");
+      // D-265: so does every lesson. D-203: the English version of a course is voiced in English.
+      const english = isEnglishDeck(deck);
+      const { audio, check } = await voiceCheckedNarration(family, ref, slide.narration, speechText(slide.narration, english), options, deck.digest ? VOICE_ATTEMPTS : LESSON_VOICE_ATTEMPTS, english ? "en-GB" : undefined);
       await saveAudioBytes(family, id, key, audio.audioBase64);
-      if (checked?.check && !checked.check.ok) issues = checked.check.problems;
+      if (check && !check.ok) issues = check.problems;
     }
-    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true, ...(issues ? { voiceIssues: issues } : {}) } : s);
+    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true, voiceIssues: issues } : s);
     const finished = slides.every(s => s.ready);
     await updateDeck(family, id, deck, { retry: null, slides, state: finished ? "ready" : "processing", ...(finished ? { video: { state: "pending" as const } } : {}) });
   }

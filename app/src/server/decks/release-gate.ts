@@ -19,8 +19,9 @@ import { REVIEW_SEARCHES } from "@/server/quality/review";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
 import { loadDeckBackup, removeDeckBackup } from "./backup";
 import { IMAGE_RULES } from "./image-rules";
-import { lessonSlideSource } from "./lesson-content";
+import { lessonMaterial } from "./textbook";
 import { checkAnswers } from "./math/check-answers";
+import { factStep } from "./facts";
 import { solutionFixes } from "./math/solution-check";
 import { updateDeck } from "./store";
 import { DECK_PART_SLIDES, callDeckTeam, courseTeamAddendum, deckPromptSection, finalPlan, mathTeamAddendum, subjectTeamAddendum, ukrainianTextFixes } from "./team";
@@ -90,9 +91,9 @@ export function reviewParts(total: number): number[][] {
 const shownSlide = (slide: LessonSlide, i: number) => ({ slide: i + 1, ...slideOnScreen(slide), ...(slide.pictureOff ? { pictureRemoved: true } : {}), narration: slide.narration });
 
 async function sources(family: string, generated: Generated) {
-  const material = generated.source ?? (generated.href ? await lessonSlideSource(family, generated.href).catch(() => "") : "");
+  const material = await lessonMaterial(family, generated).catch(() => generated.source ?? "");
   const research = generated.team?.research;
-  return { lesson: material.slice(0, 60_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null };
+  return { lesson: material.slice(0, 120_000), factSheet: generated.team?.factSheet ?? null, research: research && !("skipped" in research) ? briefForAuthor(research) : null };
 }
 
 /** One paid check of the slides exactly as the viewer sees them: the whole lesson, or its finished pictures. */
@@ -273,6 +274,7 @@ const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fr
 
 export async function runGateStep(family: string, id: string, deck: NarratedDeck) {
   const generated = deck.generated!, plan = generated.plan!, gate = deck.gate!;
+  const facts = gate.facts;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
   const reserve = !!gate.fallback?.includes(role);
   const save = (next: ReleaseGate, nextPlan?: Plan) => updateDeck(family, id, deck, { retry: null, gate: next, ...(nextPlan ? { generated: { ...generated, plan: nextPlan } } : {}) });
@@ -294,6 +296,12 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     }
     // D-237: a news issue is checked by its own fact check against the news material; here only its pictures are.
     if (gate.status === "check" && generated.course?.news) { await save({ ...gate, status: "pictures" }); return { requeue: true as const }; }
+    // The facts come first: every statement gets its source, and the reviewer then knows what is wrong with them.
+    if (gate.status === "check" && !gate.scope?.length && !facts?.done) {
+      const material = (await sources(family, generated)).lesson;
+      await save({ ...gate, facts: await factStep(family, id, deck, plan, material, reviewParts(plan.slides.length), reserve) });
+      return { requeue: true as const };
+    }
     const pictures = gate.status === "pictures";
     const flex = !deck.retry?.failures;
     if (pictures) {
@@ -309,7 +317,7 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     }
     const checked = gate.scope?.length ? await recheckSlides(family, id, deck, plan, gate, reserve)
       // A repair starts from the remarks the parent saw or ticked; the thorough reading adds what they missed.
-      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 && gate.repair ? gate.fixing : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
+      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 ? [...(gate.repair ? gate.fixing ?? [] : []), ...(facts?.issues ?? [])] : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
     const counted = { ...gate, round: gate.round + 1, fixing: undefined, todo: undefined, scope: undefined };
     const decision = afterCheck(counted, checked.round, plan, checked.unsolved, checked.together);
     if (decision.action === "hold") { await hold(family, id, deck, withRound(counted, checked.round)); return; }

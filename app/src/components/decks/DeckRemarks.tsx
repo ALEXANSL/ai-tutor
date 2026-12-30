@@ -38,6 +38,13 @@ export function DeckRemarks({ id, deck }: { id: string; deck: NarratedDeck }) {
   return <section aria-label="Зауваження рецензента" className={`space-y-3 rounded-xl border p-4 ${view.blocked && !working ? "border-p-danger" : "border-p-line"}`}>
     <h2 className="text-lg font-bold">{title}</h2>
     {last.summary && <p>{last.summary}</p>}
+    {!!gate.facts?.done && <details className="text-sm"><summary className="min-h-11 cursor-pointer py-2">Факти уроку з джерелами ({gate.facts.confirmed.length})</summary>
+      {gate.facts.issues.length > 0 && <p>Без надійного джерела або хибних було {gate.facts.issues.length}: редактор їх виправив або прибрав.</p>}
+      <ul className="list-disc space-y-1 pl-5">{gate.facts.confirmed.map((fact, i) => <li key={i}>{fact.claim} {fact.source === "web"
+        ? <a className="underline" href={/^https?:\/\//u.test(fact.evidence) ? fact.evidence : undefined} target="_blank" rel="noreferrer">Джерело</a>
+        : <span className="text-p-muted">Матеріал уроку: «{fact.evidence}»</span>}</li>)}</ul></details>}
+    {deck.slides.some(slide => slide.voiceIssues?.length) && <div className="text-sm"><h3 className="font-bold">Варто послухати голос</h3>
+      <ul className="list-disc pl-5">{deck.slides.map((slide, i) => slide.voiceIssues?.length ? <li key={i}>Слайд {i + 1}: {slide.voiceIssues.join("; ")}</li> : null)}</ul></div>}
     {!!gate.cut?.length && <div><h3 className="font-bold">Прибрано з уроку</h3>
       <p className="text-sm">Помилку на цих слайдах не вдалося виправити за дві спроби, тому слайди прибрано, а решта уроку готова.</p>
       <ul className="list-disc space-y-1 pl-5">{gate.cut.map((slide, i) => <li key={i}><b>{slide.heading}.</b> {slide.problem}</li>)}</ul></div>}

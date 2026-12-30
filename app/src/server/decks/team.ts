@@ -24,7 +24,7 @@ import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck
 import { ownMediaKey } from "@/lib/course-media";
 import { IMAGE_RULES } from "./image-rules";
 import { subjectStyle } from "@/lib/subject-style";
-import { lessonSlideSource } from "./lesson-content";
+import { lessonMaterial } from "./textbook";
 import { updateDeck } from "./store";
 import { newGate } from "@/lib/release-gate";
 import { readableMaterial } from "@/lib/service-text";
@@ -170,7 +170,7 @@ export async function callDeckTeam<S extends z.ZodType>(
     loadRoute: async () => single,
     providers: { ...defaultRouterDeps.providers, structured: { ...defaultRouterDeps.providers.structured, gemini } },
   });
-  return { result: request.schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}` };
+  return { result: request.schema.parse(answer.result) as z.infer<S>, model: `${answer.model.provider}/${answer.model.model}`, sources: answer.sources ?? [] };
 }
 
 type Generated = NonNullable<NarratedDeck["generated"]>;
@@ -184,7 +184,7 @@ async function deckSubjectName(family: string, subjectId: string) {
 /** Runs the next role of the team (ADR-052) and saves its answer; the last role saves the plan. */
 export async function runDeckTeamStep(family: string, id: string, deck: NarratedDeck, generated: Generated) {
   const team: DeckTeamState = generated.team ?? {};
-  const material = generated.source ?? await lessonSlideSource(family, generated.href);
+  const material = await lessonMaterial(family, generated);
   const math = generated.math;
   const figures = Object.entries(math?.figures ?? {}).map(([key, f]) => ({ key, alt: f.alt }));
   const course = generated.course;
@@ -238,7 +238,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         await save({ research: brief, models: { ...team.models, ...("model" in brief ? { research: brief.model } : {}) } });
       }
     } else if (role === "council") {
-      const answer = await call({ ...base, factSheet: team.factSheet, ...researchNote, lesson: material.slice(0, 24000) }, teachingBriefSchema);
+      const answer = await call({ ...base, factSheet: team.factSheet, ...researchNote, lesson: material.slice(0, 48_000) }, teachingBriefSchema);
       await save({ brief: answer.result, models: { ...team.models, council: answer.model } });
     } else if (role === "teacher") {
       const plan = team.brief?.slidePlan ?? [];

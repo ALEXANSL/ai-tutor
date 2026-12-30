@@ -86,15 +86,16 @@ function mainland(shape: Feature<Polygon | MultiPolygon>): Point[] {
   const rings = g.type === "Polygon" ? [g.coordinates[0]!] : g.coordinates.map(p => p[0]!);
   return (rings as Point[][]).sort((a, b) => ringSize(b) - ringSize(a))[0] ?? [];
 }
-interface Area { name: string; shapes: Feature<Polygon | MultiPolygon>[]; outline: Point[]; ring: Point[] }
+/** frame: every land of the area, so that none is cut off; ring: the largest one, where the name stands. */
+interface Area { name: string; shapes: Feature<Polygon | MultiPolygon>[]; outline: Point[]; ring: Point[]; frame: Point[] }
 function drawnAreas(details: MapDetails | undefined): Area[] {
   return (details?.areas ?? []).flatMap(area => {
     const shapes = area.countries.flatMap(name => { const shape = countryShape(name); return shape ? [shape] : []; });
     const outline = area.outline.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= MAX_LAT && Math.abs(p.lon) <= 180).slice(0, 60).map((p): Point => [p.lon, p.lat]);
     const drawn = outline.length >= 3 ? outline : [];
     if (!area.name.trim() || (!shapes.length && !drawn.length)) return [];
-    const ring = [drawn, ...shapes.map(mainland)].sort((a, b) => ringSize(b) - ringSize(a))[0]!;
-    return [{ name: area.name.trim(), shapes, outline: drawn, ring }];
+    const rings = [drawn, ...shapes.map(mainland)].sort((a, b) => ringSize(b) - ringSize(a));
+    return [{ name: area.name.trim(), shapes, outline: drawn, ring: rings[0]!, frame: rings.flat() }];
   }).slice(0, AREAS_MAX);
 }
 /** Something can be drawn: named places or at least one land that is known. */
@@ -126,7 +127,7 @@ function routeLines(points: Point[]) {
 export async function renderPlaceMap(input: MapPlace[], details?: MapDetails): Promise<{ bytes: Buffer; labels: MapLabel[] }> {
   const places = validPlaces(input), areas = drawnAreas(details);
   if (!places.length && !areas.length) throw new Error("Немає місць для карти.");
-  const shown = frame([...places, ...areas.flatMap(a => a.ring.map(([lon, lat]) => ({ lat: Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)), lon })))]);
+  const shown = frame([...places, ...areas.flatMap(a => a.frame.map(([lon, lat]) => ({ lat: Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)), lon })))]);
   const corners = shown.geometry.coordinates.map(p => geoMercator()(p as Point)!), spread = (axis: 0 | 1) => Math.max(...corners.map(c => c[axis])) - Math.min(...corners.map(c => c[axis]));
   const { width, height } = spread(0) / spread(1) >= WIDE_FROM ? WIDE : { width: MAP_WIDTH, height: MAP_HEIGHT };
   const padding = width === WIDE.width ? 30 : PADDING;
