@@ -373,11 +373,12 @@ function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: { name:
 
 /** ADR-051: map labels are slide text next to each marker, never letters inside the picture. Each takes the
  * free side of its marker: names used to cover the way and one another on a crowded map (D-265). */
+const WATER = "1F6E9C";
 function mapLabels(deck: pptxgen, page: Page, fit: SlideText, slide: LessonSlidePlan["slides"][number], ix: number, iy: number, w: number, h: number, accent: string, pass: Pass) {
   // A place outside the drawn map has no marker on it: its label is left out, not drawn off the slide.
   const labels = (slide.visual?.labels ?? []).filter(l => l.x >= -0.02 && l.x <= 1.02 && l.y >= -0.02 && l.y <= 1.02);
   const at = (l: { x: number; y: number }) => ({ x: ix + l.x * w, y: iy + l.y * h });
-  const markers = labels.filter(l => !l.area).map(at);
+  const markers = labels.filter(l => !l.area && !l.water).map(at);
   const way = slide.map?.route ? markers.slice(1).flatMap((to, i) => Array.from({ length: 21 }, (_, n) => ({ x: markers[i]!.x + (to.x - markers[i]!.x) * n / 20, y: markers[i]!.y + (to.y - markers[i]!.y) * n / 20 }))) : [];
   const placed: { x: number; y: number; w: number; h: number }[] = [];
   const inside = (b: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }, gap: number) => p.x > b.x - gap && p.x < b.x + b.w + gap && p.y > b.y - gap && p.y < b.y + b.h + gap;
@@ -387,15 +388,15 @@ function mapLabels(deck: pptxgen, page: Page, fit: SlideText, slide: LessonSlide
     const near = [0.16, 0.45, 0.8].flatMap(d => [[d, -lh / 2], [-d - lw, -lh / 2], [-lw / 2, -d - lh], [-lw / 2, d], [d * 0.7, -d * 0.7 - lh], [d * 0.7, d * 0.7], [-d * 0.7 - lw, -d * 0.7 - lh], [-d * 0.7 - lw, d * 0.7]].map(([dx, dy]) => ({ dx: dx!, dy: dy!, far: d })));
     const over = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35].flatMap(dy => [0, 0.7, -0.7, 1.4, -1.4].map(dx => ({ dx: dx - lw / 2, dy: dy - lh / 2, far: Math.hypot(dx, dy) })));
     let best = { x: 0, y: 0, w: lw, h: lh }, least = Infinity;
-    for (const spot of label.area ? over : near) {
+    for (const spot of label.area || label.water ? over : near) {
       const box = { x: Math.min(Math.max(x + spot.dx, ix), ix + w - lw), y: Math.min(Math.max(y + spot.dy, iy), iy + h - lh), w: lw, h: lh };
       const cost = placed.filter(b => box.x < b.x + b.w && b.x < box.x + lw && box.y < b.y + b.h && b.y < box.y + lh).length * 100
         + markers.filter(m => inside(box, m, 0.06)).length * 40 + way.filter(p => inside(box, p, 0.03)).length * 3 + spot.far * 4;
       if (cost < least) { least = cost; best = box; }
     }
     placed.push(best);
-    page.addShape(deck.ShapeType.roundRect, { ...best, rectRadius: 0.19, fill: { color: label.area ? T.night : T.white, transparency: label.area ? 15 : 5 }, line: { color: label.area ? T.night : accent, width: 1.5 } });
-    fit(label.name, best.x, best.y, lw, lh, "label", { bold: true, align: "center", ...(label.area ? { color: T.white } : {}) });
+    page.addShape(deck.ShapeType.roundRect, { ...best, rectRadius: 0.19, fill: { color: label.area ? T.night : label.water ? WATER : T.white, transparency: label.area || label.water ? 15 : 5 }, line: { color: label.area ? T.night : label.water ? WATER : accent, width: 1.5 } });
+    fit(label.name, best.x, best.y, lw, lh, "label", { bold: true, align: "center", ...(label.area || label.water ? { color: T.white } : {}) });
   }
 }
 
