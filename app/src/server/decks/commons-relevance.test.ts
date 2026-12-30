@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ article: vi.fn(), search: vi.fn(), download: vi.fn() }));
-vi.mock("@/server/studio/illustrations", () => ({ articlePicture: f.article, commonsPictures: f.search, downloadCommonsPicture: f.download, normaliseIllustration: async (b: Buffer) => b }));
+const f = vi.hoisted(() => ({ article: vi.fn(), search: vi.fn(), download: vi.fn(), object: vi.fn() }));
+vi.mock("@/server/studio/illustrations", () => ({ articlePicture: f.article, commonsPictures: f.search, objectPictures: f.object, downloadCommonsPicture: f.download, normaliseIllustration: async (b: Buffer) => b }));
 vi.mock("server-only", () => ({}));
 import { relevantCommonsFile, slidePicture } from "./design";
-beforeEach(() => { vi.resetAllMocks(); f.download.mockResolvedValue(Buffer.from("x")); });
+beforeEach(() => { vi.resetAllMocks(); f.download.mockResolvedValue(Buffer.from("x")); f.object.mockResolvedValue([]); });
 
 describe("relevantCommonsFile (D-172)", () => {
   it("keeps a file named after the searched object", () => {
@@ -20,11 +20,12 @@ describe("relevantCommonsFile (D-172)", () => {
 describe("slidePicture (D-265)", () => {
   const file = (pageId: number, title: string) => ({ pageId, title, url: `u${pageId}`, sourceUrl: `https://commons.wikimedia.org/wiki/${pageId}`, credit: "Автор", license: "CC BY-SA 4.0" });
   it("looks at the article's own picture and the found files, and takes the one that fits", async () => {
-    f.article.mockResolvedValue(file(1, "Pergamonmuseum Babylon.jpg"));
-    f.search.mockResolvedValue([file(2, "Ishtar Gate model.jpg"), file(3, "Glass on table.jpg"), file(4, "Ishtar Gate Berlin.jpg"), file(1, "Pergamonmuseum Babylon.jpg")]);
+    f.article.mockResolvedValue(file(1, "Ishtar Gate Pergamon.jpg"));
+    f.object.mockResolvedValue([file(2, "Ishtar Gate model.jpg"), file(3, "Glass on table.jpg"), file(4, "Ishtar Gate Berlin.jpg"), file(1, "Ishtar Gate Pergamon.jpg")]);
     const choose = vi.fn().mockResolvedValue(2);
     expect(await slidePicture("Ishtar Gate", choose)).toMatchObject({ credit: expect.stringContaining("Ishtar Gate Berlin") });
-    expect(choose.mock.calls[0]![0].map((p: { title: string }) => p.title)).toEqual(["Pergamonmuseum Babylon.jpg", "Ishtar Gate model.jpg", "Ishtar Gate Berlin.jpg"]);
+    expect(choose.mock.calls[0]![0].map((p: { title: string }) => p.title)).toEqual(["Ishtar Gate Pergamon.jpg", "Ishtar Gate model.jpg", "Ishtar Gate Berlin.jpg"]);
+    expect(f.search).not.toHaveBeenCalled();
   });
   it("looks at the next files when none of the first four fits", async () => {
     f.article.mockResolvedValue(undefined);
