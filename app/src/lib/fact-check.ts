@@ -32,6 +32,10 @@ export interface FactState {
   read?: number[];
   /** Statements whose source was not found in the first look: the second look searches the web for them. */
   open?: FactClaim[];
+  /** Not found in the web look that is still going on. */
+  missed?: FactClaim[];
+  /** Web looks already made over all open statements: what the first one did not find is looked for once more, in small groups. */
+  looks?: number;
   confirmed: FactRecord[];
   issues: GateIssue[];
   done?: true;
