@@ -244,8 +244,9 @@ export interface OpenAiResponseBody {
   output_text?: string;
   output?: {
     type?: string;
+    status?: string;
     content?: { type: string; text?: string; annotations?: { type?: string; url?: string; title?: string }[] }[];
-    action?: { sources?: { url?: string; title?: string }[] };
+    action?: { type?: string; url?: string | null; sources?: { url?: string; title?: string }[] };
   }[];
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 }
@@ -364,7 +365,7 @@ export async function openaiStructured<S extends z.ZodType>(req: OpenAiStructure
   };
 }
 
-/** D-175: every page the web search returned or the answer cited, once each (http/https only). */
+/** D-175: every page the web search returned, opened or the answer cited, once each (http/https only). */
 export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
   const found = new Map<string, WebSource>();
   const add = (url?: string, title?: string) => {
@@ -375,6 +376,10 @@ export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
   };
   for (const item of body.output ?? []) {
     for (const src of item.action?.sources ?? []) add(src.url, src.title);
+    // A completed open_page identifies its own URL even when search results listed only a landing page.
+    if (item.type === "web_search_call" && item.status === "completed" && item.action?.type === "open_page") {
+      add(item.action.url ?? undefined);
+    }
     for (const part of item.content ?? []) for (const a of part.annotations ?? []) if (a.type === "url_citation") add(a.url, a.title);
   }
   return [...found.values()];

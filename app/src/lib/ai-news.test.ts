@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  acceptVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, NEWS_PLAYLIST_ABOUT, newsDescription, newsLinks, newsTags, pageText, quoteOnPage, safeSourceUrl,
+  acceptVerdict, acceptWebVerdict, issueTitle, keepFoundCandidates, lastFullWeek, lastSevenDays, NEWS_PLAYLIST_ABOUT, newsDescription, newsLinks, newsTags, pageText, quoteOnPage, safeSourceUrl,
   weekLabel, weeklyIssueDue, type NewsCandidate, type VerifiedNews,
 } from "./ai-news";
 import { assertPublicText, publicTextProblem } from "./youtube-public-text";
@@ -61,6 +61,42 @@ describe("AI news sources and checks (D-237)", () => {
     expect("ok" in ok && ok.ok.why).toBe("");
     expect(quoteOnPage("Claude can now remember your projects", "x Claude  can now remember your projects y")).toBe(true);
     expect(quoteOnPage("short", page)).toBe(false);
+  });
+
+  const confirmed = { verdict: "confirmed" as const, headline: "Claude запам’ятовує проєкти", publishedDate: "2026-12-09", quotes: ["Claude can now remember your projects and preferences across conversations."], facts: "Пам’ять доступна в усіх платних планах Claude.", problems: "" };
+  const article = candidate({ sourceUrl: "https://www.anthropic.com/news/memory?id=42" });
+  it("accepts web evidence for the cited article, ignoring only URL normalization and known tracking keys", () => {
+    expect(acceptWebVerdict(article, confirmed, week, [
+      { url: "https://anthropic.com/news/memory/?id=42&utm_source=search&trk=public_post_comment-text&gclid=fake&fbclid=fake&ref_src=fake#details" },
+    ])).toMatchObject({ ok: { method: "web", sourceUrl: article.sourceUrl } });
+    const tracked = candidate({ sourceUrl: article.sourceUrl + "&trk=public_post_comment-text" });
+    expect(acceptWebVerdict(tracked, confirmed, week, [{ url: article.sourceUrl }])).toHaveProperty("ok");
+    expect(keepFoundCandidates([tracked, article], [{ url: article.sourceUrl }])).toHaveLength(1);
+  });
+
+  it.each([
+    "https://evil-anthropic.com/news/memory?id=42",
+    "https://anthropic.com.evil.example/news/memory?id=42",
+    "https://other.anthropic.com/news/memory?id=42",
+    "https://anthropic.com/news/other?id=42",
+    "https://anthropic.com/news/memory?id=43",
+    "https://anthropic.com/news/memory?id=43&trk=public_post_comment-text",
+    "https://anthropic.com/news/memory?id=42&edition=other",
+    "https://anthropic.com/news/memory",
+    "http://anthropic.com/news/memory?id=42",
+    "https://user:password@anthropic.com/news/memory?id=42",
+    "https://anthropic.com:8443/news/memory?id=42",
+    "not a URL",
+  ])("rejects unrelated or unsafe web evidence: %s", url => {
+    expect(acceptWebVerdict(article, confirmed, week, [{ url }])).toHaveProperty("dropped");
+    expect(keepFoundCandidates([article], [{ url }])).toEqual([]);
+  });
+
+  it("fails closed with no citations or an unconfirmed verdict, even if another citation matches", () => {
+    expect(acceptWebVerdict(article, confirmed, week, undefined)).toHaveProperty("dropped");
+    expect(acceptWebVerdict(article, confirmed, week, [])).toHaveProperty("dropped");
+    expect(acceptWebVerdict(article, { ...confirmed, verdict: "partly" }, week, [{ url: article.sourceUrl }])).toHaveProperty("dropped");
+    expect(acceptWebVerdict(article, confirmed, week, [{ url: "https://evil-anthropic.com/" }, { url: article.sourceUrl }])).toHaveProperty("ok");
   });
 
   it("reads the visible text of a page", () => {
