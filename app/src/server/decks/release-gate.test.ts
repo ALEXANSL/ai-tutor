@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
-import { GATE_MAX_ROUNDS, newGate, startFix, type GateIssue } from "@/lib/release-gate";
+import { newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
 const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
 vi.mock("server-only", () => ({}));
@@ -15,7 +15,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
-import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, runGateStep } from "./release-gate";
+import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture } from "./release-gate";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
@@ -27,6 +27,10 @@ const issue = (n: number, where: GateIssue["where"] = "narration", severity: Gat
 const edited = (narration: string, extra = {}) => ({ heading: "Замок", ...base, narration, example: { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" }, ...extra });
 const review = (issues: GateIssue[] = [], scores = good) => ({ result: { scores, summary: "Підсумок.", issues }, model: "openai/x" });
 
+type Remark = { n: number; solved: boolean; left: string; fix: string };
+const recheck = (remarks: Remark[] = [], newIssues: GateIssue[] = [], removeTogether: number[] = []) => ({ result: { remarks, newIssues, removeTogether, summary: "Перевірено." }, model: "openai/x" });
+const sent = (n: number) => JSON.parse(f.call.mock.calls[n]![4].prompt);
+
 let deck: NarratedDeck;
 const step = async () => { const result = await runGateStep("f", "d", deck); return result; };
 beforeEach(() => {
@@ -37,42 +41,68 @@ beforeEach(() => {
 });
 
 describe("release gate steps (D-265)", () => {
-  it("checks, fixes only the named slide, checks again and lets the pictures start", async () => {
+  it("checks once, fixes only slides with critical remarks, and reads only those again", async () => {
     f.call.mockResolvedValueOnce(review([issue(2), issue(3, "screen", "minor")]));
     await step();
-    expect(deck.gate).toMatchObject({ status: "fix", round: 1, todo: [2, 3] });
-    f.call.mockResolvedValueOnce({ result: { slides: [edited("Замок збудували у 1381 році."), edited("Другий слайд.")] }, model: "anthropic/x" });
+    expect(deck.gate).toMatchObject({ status: "fix", round: 1, todo: [2] });
+    f.call.mockResolvedValueOnce({ result: { slides: [edited("Замок збудували у 1381 році.")] }, model: "anthropic/x" });
     await step();
     expect(deck.generated!.plan!.slides[1]!.narration).toBe("Замок збудували у 1381 році.");
+    expect(deck.gate).toMatchObject({ status: "check", scope: [2], tries: { 2: 1 } });
     expect(gateDue(deck)).toBe(true);
-    f.call.mockResolvedValueOnce(review());
+    // A remark about a slide nobody touched is not taken any more; the small one from the first reading stays for the parent.
+    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: true, left: "", fix: "" }], [issue(3)]));
     await step();
-    expect(JSON.parse(f.call.mock.calls[2]![4].prompt).previousIssues).toHaveLength(2);
+    expect(sent(2)).toMatchObject({ slides: [{ slide: 2 }], remarks: [{ n: 1, slide: 2 }] });
     expect(deck.gate).toMatchObject({ status: "pictures", round: 2 });
+    expect(deck.gate!.rounds.at(-1)!.issues).toMatchObject([{ slide: 3, severity: "minor" }]);
     expect(gateDue(deck)).toBe(false);
   });
 
-  it("does not stop at the second failed check, only at the money guard, and then releases nothing", async () => {
-    deck.gate = { ...newGate(), round: 5 };
-    f.call.mockResolvedValueOnce(review([issue(2)]));
+  it("after two fixes that did not help the slide leaves the lesson, and the lesson goes on", async () => {
+    deck.generated!.plan!.slides = [cover, slide("Перший."), slide("Другий."), slide("Третій."), slide("Четвертий."), outro];
+    f.call.mockResolvedValueOnce(review([issue(3)]));
     await step();
-    expect(deck.gate!.status).toBe("fix");
-    deck.gate = { ...newGate(), round: GATE_MAX_ROUNDS - 1 };
-    f.call.mockResolvedValueOnce(review([issue(2)]));
-    expect(await step()).toBeUndefined();
-    expect(deck).toMatchObject({ state: "error", slides: [], gate: { status: "held" } });
+    for (const attempt of [1, 2]) {
+      f.call.mockResolvedValueOnce({ result: { slides: [edited(`Другий, спроба ${attempt}.`)] }, model: "x/x" });
+      await step();
+      f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
+      await step();
+    }
+    // The second fix is told so and made by the other company's model.
+    expect(sent(3).secondAttempt).toEqual([3]);
+    expect(f.call.mock.calls.map(c => c[3])).toEqual([false, false, false, true, false]);
+    expect(sent(4).lastChance).toEqual([3]);
+    expect(deck.generated!.plan!.slides.map(s => s.narration)).toEqual([cover.narration, "Перший.", "Третій.", "Четвертий.", outro.narration]);
+    expect(deck).toMatchObject({ state: "processing", gate: { status: "pictures", round: 3, cut: [{ problem: "досі хибно" }] } });
+    expect(deck.gate!.rounds.at(-1)!.issues).toEqual([]);
   });
 
-  it("brings the ready lesson back when its repair cannot be finished", async () => {
-    const ready = { ...deck, state: "ready" as const, revision: 7, slides: [{ notes: "", narration: "Старий текст", ready: true }] };
+  it("brings the ready lesson back with its own remarks when it would fall apart", async () => {
+    const ready = { ...deck, state: "ready" as const, revision: 7, slides: [{ notes: "", narration: "Старий текст", ready: true }], gate: { ...newGate("audit"), rounds: [{ round: 1, stage: "text" as const, issues: [issue(2)], summary: "Старе", scores: good, model: "m", at: "t" }] } };
     f.load.mockResolvedValue(ready);
-    deck.gate = { ...newGate(), round: GATE_MAX_ROUNDS - 1, repair: true };
-    f.call.mockResolvedValueOnce(review([issue(2)]));
+    deck.generated!.plan!.slides = [cover, ...[1, 2, 3].map(n => slide(`Слайд ${n}.`)), outro];
+    deck.gate = { ...newGate(), round: 3, repair: true, tries: { 2: 2, 3: 2, 4: 2 }, scope: [2, 3, 4], fixing: [issue(2), issue(3), issue(4)] };
+    f.call.mockResolvedValueOnce(recheck([1, 2, 3].map(n => ({ n, solved: false, left: "", fix: "" }))));
     await step();
     expect(deck).toMatchObject({ state: "ready", slides: ready.slides, gate: { status: "held" } });
+    expect(deck.gate!.rounds.at(-1)!.summary).toBe("Старе");
   });
 
-  it("sends a wrong finished picture back, keeps the good one, and takes a hopeless one off the slide", async () => {
+  it("reads a long lesson in parts and starts a repair with the known remarks", async () => {
+    expect(reviewParts(45).map(p => [p[0], p.at(-1)])).toEqual([[1, 15], [16, 30], [31, 45]]);
+    expect(reviewParts(12)).toHaveLength(1);
+    expect(reviewParts(60).flat()).toHaveLength(60);
+    deck.generated!.plan!.slides = [cover, ...Array.from({ length: 18 }, (_, i) => slide(`Слайд ${i}.`)), outro];
+    deck.gate = { ...newGate(), repair: true, fixing: [issue(4)] };
+    f.call.mockResolvedValueOnce(review([issue(5), issue(15)])).mockResolvedValueOnce(review([issue(16), issue(6)], { ...good, age: 4 }));
+    await step();
+    expect([sent(0).onlySlides, sent(1).onlySlides]).toEqual([[1, 10], [11, 20]]);
+    expect(sent(0).knownIssues).toHaveLength(1);
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [4, 5, 16], rounds: [{ deep: true, scores: { age: 4 } }] });
+  });
+
+  it("replaces a wrong picture once, then takes it off and never asks for another", async () => {
     const picture = { visual: { kind: "ai" as const, path: "a.jpg" }, looked: true, seen: "Млин" };
     deck.generated!.plan!.slides = [cover, slide("Замок.", picture), slide("Друге.", { ...picture, seen: "Замок" }), outro];
     deck.gate = newGate("pictures");
@@ -81,16 +111,23 @@ describe("release gate steps (D-265)", () => {
     await step();
     expect(deck.gate).toMatchObject({ status: "fix", pictureRounds: 1, todo: [2] });
     expect(deck.generated!.plan!.slides[2]!.pictureOk).toBe(true);
-    const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], [issue(2, "picture")], deck.generated!, "Замки");
+    const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], deck.generated!, "Замки");
     expect(plan.slides[1]!.visual).toBeUndefined();
-    const removed = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.") }], [issue(2, "picture")], deck.generated!, "Замки", true);
-    expect(removed.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
-    expect(slidePlanSchema.safeParse(removed).success).toBe(true);
+    deck.gate = { ...deck.gate!, status: "pictures" };
+    f.call.mockResolvedValueOnce(review([issue(2, "picture")]));
+    await step();
+    expect(deck.generated!.plan!.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
+    f.call.mockResolvedValueOnce({ result: { slides: [edited("Замок без картинки.", { imagePrompt: "another castle" })] }, model: "x/x" });
+    await step();
+    expect(sent(2).picturesRemoved).toEqual([2]);
+    expect(deck.generated!.plan!.slides[1]).toMatchObject({ narration: "Замок без картинки.", imagePrompt: "", visual: { kind: "none" }, pictureOff: true });
+    expect(slidePlanSchema.safeParse(deck.generated!.plan).success).toBe(true);
+    expect(withoutPicture(slide("x", { visualType: "diagram", visual: { kind: "diagram", path: "p.jpg" }, diagram: { layout: "cards", items: [{ title: "а", note: "" }, { title: "б", note: "" }] } }))).toMatchObject({ visualType: "diagram", visual: { kind: "diagram" } });
   });
 
   it("keeps a picture nobody complained about when only the words change", () => {
     const plan = { slides: [cover, slide("Замок.", { visual: { kind: "ai", path: "a.jpg" }, looked: true, seen: "Замок", pictureOk: true }), outro] };
-    const next = applyEdits(plan, [{ number: 2, slide: edited("Замок на горі.") }], [issue(2)], {}, "Замки").slides[1]!;
+    const next = applyEdits(plan, [{ number: 2, slide: edited("Замок на горі.") }], {}, "Замки").slides[1]!;
     expect(next).toMatchObject({ visual: { path: "a.jpg" }, seen: "Замок", narration: "Замок на горі." });
     expect(next.pictureOk).toBeUndefined();
   });
@@ -98,8 +135,8 @@ describe("release gate steps (D-265)", () => {
   it("never lets the editor rewrite the author's text", () => {
     const plan = { slides: [cover, slide("Текст озвучення: Був вечір. Падав сніг.", { reading: true }), outro] };
     expect(codeIssues(plan, {})).toMatchObject([{ slide: 2, severity: "critical" }]);
-    expect(applyEdits(plan, [{ number: 2, slide: edited("Настав вечір.") }], [], {}, "т").slides[1]).toMatchObject({ narration: "Текст озвучення: Був вечір. Падав сніг.", reading: true });
-    expect(applyEdits(plan, [{ number: 2, slide: edited("Був вечір. Падав сніг.") }], [], {}, "т").slides[1]!.narration).toBe("Був вечір. Падав сніг.");
+    expect(applyEdits(plan, [{ number: 2, slide: edited("Настав вечір.") }], {}, "т").slides[1]).toMatchObject({ narration: "Текст озвучення: Був вечір. Падав сніг.", reading: true });
+    expect(applyEdits(plan, [{ number: 2, slide: edited("Був вечір. Падав сніг.") }], {}, "т").slides[1]!.narration).toBe("Був вечір. Падав сніг.");
   });
 
   it("reviews a maths slide with its board and drawing", async () => {

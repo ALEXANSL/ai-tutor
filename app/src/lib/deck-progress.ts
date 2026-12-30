@@ -40,7 +40,7 @@ export function deckProgressView(deck: NarratedDeck): DeckProgressView {
   }
 
   const gate = deck.gate;
-  if (generated?.plan && !slides.length && gate?.status === "check") return stage(2, gate.round ? `Рецензент перевіряє, чи виправлено зауваження (перевірка ${gate.round + 1}).` : "Рецензент перевіряє весь урок: текст, дошку, схеми й малюнки.");
+  if (generated?.plan && !slides.length && gate?.status === "check") return stage(2, gate.scope?.length ? `Рецензент перевіряє виправлені слайди: ${gate.scope.length}.` : "Рецензент перевіряє весь урок: текст, дошку, схеми й малюнки.");
   if (generated?.plan && !slides.length && gate?.status === "fix") return stage(2, `Редактор виправляє зауваження рецензента: лишилося слайдів ${gate.todo?.length ?? 0}.`);
   if (generated?.plan && !generated.pptxReady && !slides.length) {
     const planned = generated.plan.slides;

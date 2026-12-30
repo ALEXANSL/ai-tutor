@@ -11,12 +11,22 @@ const mark = z.object({
 export const slideVisualTypeSchema = z.enum(["map", "photo", "illustration", "diagram", "none"]);
 const place = z.object({ name: z.string(), lat: z.number(), lon: z.number() });
 /** D-147: a graphic explanation drawn by code with real Ukrainian text (no AI picture, no cost):
- * steps (a sequence with arrows), compare (two columns side by side) or cards (2–4 parts of a whole). */
+ * steps (a sequence with arrows), compare (two columns side by side) or cards (2–5 parts of a whole).
+ * D-265: bars (a bar chart) and scale (points on a line) are drawn to scale: `note` is the number with its unit. */
 export const slideDiagramSchema = z.object({
-  layout: z.enum(["steps", "compare", "cards"]),
+  layout: z.enum(["steps", "compare", "cards", "bars", "scale"]),
   items: z.array(z.object({ title: z.string(), note: z.string() })),
 });
 export type SlideDiagram = z.infer<typeof slideDiagramSchema>;
+/** Layouts drawn to scale from the numbers in `note`; no picture stands beside them. */
+export const EXACT_LAYOUTS: ReadonlySet<string> = new Set(["bars", "scale"]);
+/** The number in «1 204,5 мм», «−3 °C» or «356 р. до н. е.» (years before our era are negative). */
+export function diagramNumber(note: string): number | undefined {
+  const found = /([-−–]?)\s?(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d+))?/u.exec(note);
+  if (!found) return undefined;
+  const value = Number(`${found[2]!.replace(/\D/gu, "")}.${found[3] ?? "0"}`);
+  return found[1] || /до\s*н\.?\s*е|\bBCE?\b/iu.test(note) ? -value : value;
+}
 /** D-195 (Alex 2026-12-15: "an HTML lesson without a single line of code"): a real example drawn by
  * code on the slide. kind "code": a code editor with line numbers and colours (`language`: html, css,
  * javascript, python, scratch, text…); for HTML with `showResult` the app draws the page beside it in

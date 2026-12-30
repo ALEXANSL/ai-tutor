@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import sharp from "sharp";
-import { buildLessonPptx, deckSizes, TYPE_SCALE } from "./design";
+import { buildLessonPptx, cleanCredit, deckSizes, TYPE_SCALE } from "./design";
+import { cleanDiagram } from "./team";
 import { fitSlideText } from "./text-layout";
 import { speakerNotes } from "./notes";
-import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { diagramNumber, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
 
 it("places the stored picture with its credit and never draws decorative shapes", async () => {
   const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#447777" } }).jpeg().toBuffer();
@@ -216,4 +217,28 @@ it("D-223: answer options are readable cards with letters even with an answer li
   const sizes = [...xml.matchAll(/sz="(\d+)"[^>]*b="1"[^>]*>(?:<[^>]+>)*[АБВ]</g)].map(m => Number(m[1]) / 100);
   expect(sizes).toHaveLength(3);
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11);
+});
+
+it("draws a chart and a time line to scale from the numbers (D-265)", async () => {
+  expect(["54 мм", "−3 °C", "356 р. до н. е.", "1 204,5 км", "немає"].map(diagramNumber)).toEqual([54, -3, -356, 1204.5, undefined]);
+  expect(cleanDiagram({ layout: "bars", items: [{ title: "Січень", note: "багато" }, { title: "Липень", note: "70 мм" }] }).layout).toBe("cards");
+  expect(cleanDiagram({ layout: "compare", items: ["а", "б", "в"].map(title => ({ title, note: "" })) })).toMatchObject({ layout: "cards", items: [{}, {}, {}] });
+  const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"], rain = [40, 36, 39, 48, 55, 80, 70, 60, 52, 38, 45, 46];
+  const base: LessonSlidePlan["slides"][number] = { heading: "Опади в Києві за місяцями", takeaway: "Найбільше опадів улітку", caption: "", photoQuery: "", imagePrompt: "", narration: "Поглянь.", visualType: "diagram", visual: { kind: "diagram" } };
+  const slides = [
+    { ...base, diagram: { layout: "bars" as const, items: months.map((title, i) => ({ title, note: `${rain[i]} мм` })) } },
+    { ...base, heading: "Температура за місяцями", diagram: { layout: "bars" as const, items: [["Січень", "−5 °C"], ["Квітень", "9 °C"], ["Липень", "20 °C"], ["Жовтень", "8 °C"]].map(([title, note]) => ({ title: title!, note: note! })) } },
+    { ...base, heading: "Життя Александра", diagram: { layout: "scale" as const, items: [["Народився", "356 р. до н. е."], ["Став царем", "336 р. до н. е."], ["Граник", "334 р. до н. е."], ["Ісс", "333 р. до н. е."], ["Гавгамели", "331 р. до н. е."], ["Помер у Вавилоні", "323 р. до н. е."]].map(([title, note]) => ({ title: title!, note: note! })) } },
+  ];
+  const bytes = await buildLessonPptx("Географія", { slides }, [undefined, undefined, undefined]);
+  if (process.env.DECK_OUT) (await import("node:fs")).writeFileSync(process.env.DECK_OUT, bytes);
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  const heights = [...xml.matchAll(/cy="(\d+)"\/><\/a:xfrm><a:prstGeom prst="rect"><a:avLst><\/a:avLst><\/a:prstGeom><a:solidFill><a:srgbClr val="2EC4B6/gu)].map(m => Number(m[1]));
+  expect(heights).toHaveLength(12);
+  expect(heights[5]! / heights[0]!).toBeCloseTo(2, 1);
+});
+
+it("shows the author of a photo without Commons service notes", () => {
+  expect(cleanCredit("No machine-readable author provided. Matijap assumed (based on copyright claims).")).toBe("Matijap");
+  expect(cleanCredit("Magrippa at English Wikipedia")).toBe("Magrippa at English Wikipedia");
 });

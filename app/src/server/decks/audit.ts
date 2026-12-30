@@ -62,8 +62,8 @@ export async function auditStep(family: string, id: string, deck: NarratedDeck, 
 
 /**
  * «Виправити» on a ready lesson: the ready version is kept aside, the editor works on the chosen
- * remarks, and only changed slides get a new picture or voice. If critical remarks survive every
- * attempt, the old version comes back with them listed.
+ * remarks, and only changed slides get a new picture or voice. What cannot be made right in two fixes
+ * leaves the lesson. The old version comes back only if a quarter of the slides would have to go.
  */
 export async function startRepair(family: string, id: string, deck: NarratedDeck, chosen: GateIssue[]) {
   const spoken = spokenPlan(deck);
@@ -75,12 +75,15 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   const plan = { slides };
   // Slide numbers move when a repeated passage disappears: then the reviewer reads the lesson first.
   const same = cleaned.length === spoken.slides.length && audited(deck);
+  // An older check read a long lesson in one go and missed things: then it is read once more, in parts,
+  // together with the chosen remarks. Otherwise the editor starts at once.
+  const known = deck.gate?.status !== "audit" || deck.gate.rounds.at(-1)?.deep;
   const base: ReleaseGate = { ...newGate("check", deck.gate), repair: true, untouched: planKey(spoken) };
   const todo = [...new Set(chosen.map(issue => issue.slide))].filter(n => n >= 1 && n <= slides.length).sort((a, b) => a - b);
   return updateDeck(family, id, deck, {
     state: "processing", error: "", retry: null, slides: [], video: null, autoRecovery: undefined,
     generated: { ...deck.generated, plan, pptxReady: false, layoutOnly: undefined, layoutChecked: undefined, slideCheck: undefined, checkRound: undefined },
-    gate: same && todo.length ? { ...base, status: "fix", fixing: chosen, todo } : base,
+    gate: same && todo.length ? known && deck.gate?.status !== "held" ? { ...base, status: "fix", fixing: chosen, todo } : { ...base, fixing: chosen } : base,
   });
 }
 
