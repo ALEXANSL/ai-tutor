@@ -2,7 +2,7 @@ import "server-only";
 import { ProviderError } from "@/server/ai/types";
 import { z } from "zod";
 import type { StudioFailureDiagnostic, StudioProject } from "@/lib/studio";
-const processingCodes = new Set(["STUDIO-SOURCE-INTEGRITY", "STUDIO-SOURCE-STORE", "STUDIO-SOURCE-PART-SIZE", "STUDIO-SOURCE-NOTE-REF"]);
+const processingCodes = new Set(["STUDIO-SOURCE-INTEGRITY", "STUDIO-SOURCE-STORE", "STUDIO-SOURCE-PART-SIZE", "STUDIO-SOURCE-NOTE-REF", "STUDIO-PLAN-NOTES-CLEANUP"]);
 export class StudioCapturedOutputError extends Error {
  constructor(readonly failure: { code: string; paths: string[] }) { super(failure.code); }
 }
@@ -27,6 +27,7 @@ const descriptions: Record<string,string> = {
  "STUDIO-BUDGET":"Вичерпано місячний ліміт витрат на ШІ, тому нові платні виклики зупинено. Збільш ліміт у «Бюджет і моделі» або дочекайся нового місяця, потім натисни «Перезапустити».",
  "STUDIO-CONFIG":"Модель або ключ ШІ для цього етапу не налаштовано. Перевір «Бюджет і моделі», потім натисни «Перезапустити».",
  "STUDIO-RESULT-CONTEXT":"Контекст етапу змінився; стару відповідь не застосовано до іншого матеріалу.",
+ "STUDIO-PLAN-NOTES-CLEANUP":"Зауваження збережено, але не вдалося очистити їхню чергу. Повтори етап після відновлення з’єднання. Ліміт бюджету не змінено.",
  "STUDIO-PLAN-COUNT":"План містить іншу кількість уроків, ніж замовлено.", "STUDIO-PLAN-DUPLICATE":"У плані повторюються назви уроків.",
  "STUDIO-SOURCE-REF":"Результат посилається на джерело, якого не було в цьому запиті.", "STUDIO-SOURCE-PLAN":"План посилається на відсутні частини джерела.", "STUDIO-SOURCE-COVERAGE":"Не всі частини матеріалу призначено урокам або обґрунтовано виключено.",
  "STUDIO-INCOMPLETE-LESSON":"В уроці бракує повного пояснення, прикладу або практики.", "STUDIO-LESSON-SIZE":"Обсяг уроку перевищив місткість цього етапу.",

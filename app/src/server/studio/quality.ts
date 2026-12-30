@@ -67,7 +67,7 @@ export async function reviseByWaitingNotes(familyId: string, id: string, project
   const waiting = await readPlanNotes(familyId, id).catch(() => []);
   if (!waiting.length || project.state !== "plan_ready") return false;
   await saveStudioProject(familyId, id, project, planRevision({ ...project, planNotes: mergePlanNotes(project.planNotes, waiting) }, "", true));
-  await removePlanNotes(familyId, waiting);
+  if (!await removePlanNotes(familyId, waiting)) throw new Error("STUDIO-PLAN-NOTES-CLEANUP");
   return true;
 }
 
@@ -99,9 +99,22 @@ export async function runStudioQualityStep(familyId: string, id: string, project
     const fresh = await readPlanNotes(familyId, id).catch(() => []);
     if (fresh.length) {
       const planNotes = mergePlanNotes(project.planNotes, fresh);
-      // A finished version goes straight back to the planner; an unfinished one gets the remark in its next call.
-      await saveStudioProject(familyId, id, project, project.planReviewDue && project.plan ? planRevision({ ...project, planNotes }, "", true) : { planNotes });
-      await removePlanNotes(familyId, fresh);
+      // A remark may affect earlier batches, not only the next one. Revisit them even when
+      // independent plan review is off. The planner still gets the existing draft as context.
+      let changes: Partial<StudioProject> = { planNotes };
+      if (project.planReviewDue && project.plan) {
+        changes = planRevision({ ...project, planNotes }, "", true);
+      } else if (project.plan?.lessons.length) {
+        const previous = project.planPrevious;
+        // Preserve the old version's not-yet-revised modules and the current reviewer fixes.
+        const planPrevious = previous ? { ...project.plan, lessons: [
+          ...project.plan.lessons, ...previous.lessons.slice(project.plan.lessons.length),
+        ] } : project.plan;
+        changes = { ...changes, plan: null, planPrevious, state: "planning", phase: "plan", cursor: 0,
+          planRoundsFrom: project.planReview?.length ?? 0, planReviewErrors: undefined };
+      }
+      await saveStudioProject(familyId, id, project, changes);
+      if (!await removePlanNotes(familyId, fresh)) throw new Error("STUDIO-PLAN-NOTES-CLEANUP");
       // The caller holds the older revision, so the work goes on in the next step.
       return { requeue: true };
     }

@@ -13,3 +13,9 @@ it("names a monthly budget stop and a missing model setup instead of a generic p
  const budget=studioFailureDiagnostic(new BudgetBlockedError("deferred","studio.plan_full"),"plan");expect(budget).toMatchObject({code:"STUDIO-BUDGET",category:"processing",phase:"plan"});expect(studioFailureMessage(budget,false)).toContain("місячний ліміт");
  expect(studioFailureDiagnostic(new AiNotConfiguredError("studio_route"),"plan").code).toBe("STUDIO-CONFIG");
 });
+
+it("reports a plan remark cleanup failure as processing, not budget or content",()=>{
+ const diagnostic=studioFailureDiagnostic(new Error("STUDIO-PLAN-NOTES-CLEANUP"),"plan");
+ expect(diagnostic).toMatchObject({code:"STUDIO-PLAN-NOTES-CLEANUP",category:"processing",phase:"plan"});
+ const message=studioFailureMessage(diagnostic,false);expect(message).toContain("Зауваження збережено");expect(message).toContain("Ліміт бюджету не змінено");
+});
