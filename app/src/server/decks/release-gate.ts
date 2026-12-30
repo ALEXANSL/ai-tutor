@@ -299,7 +299,7 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     // The facts come first: every statement gets its source, and the reviewer then knows what is wrong with them.
     if (gate.status === "check" && !gate.scope?.length && !facts?.done) {
       const material = (await sources(family, generated)).lesson;
-      await save({ ...gate, facts: await factStep(family, id, deck, plan, material, reviewParts(plan.slides.length), reserve) });
+      await save({ ...gate, facts: await factStep(family, id, deck, plan, material, reserve) });
       return { requeue: true as const };
     }
     const pictures = gate.status === "pictures";

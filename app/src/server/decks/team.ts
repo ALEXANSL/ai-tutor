@@ -154,6 +154,8 @@ export async function callDeckTeam<S extends z.ZodType>(
   webSearches = 0,
   /** D-253: GPT on OpenAI's half-price flex tier; off for a retry, so a slow tier never costs two attempts. */
   flex = false,
+  /** A step whose answer is longer than the role's usual one (the fact check lists every statement). */
+  params: Partial<ModelRoute["params"]> = {},
 ) {
   const route = await teamRoute(familyId, role);
   const pick = reserve && route.fallback_provider && route.fallback_model
@@ -161,7 +163,7 @@ export async function callDeckTeam<S extends z.ZodType>(
     : { provider: route.primary_provider, model: route.primary_model };
   if (!["anthropic", "openai", "gemini"].includes(pick.provider)) throw new AiNotConfiguredError(`deck_team_provider_${pick.provider}`);
   const single: ModelRoute = { ...route, primary_provider: pick.provider, primary_model: pick.model, fallback_provider: null, fallback_model: null, escalation_provider: null, escalation_model: null,
-    params: { ...route.params,
+    params: { ...route.params, ...params,
       // D-175: the reviewer may check doubtful facts on the web (OpenAI only; Claude as reserve reviews without it).
       ...(webSearches > 0 ? { web_search: { max_calls: webSearches } } : {}),
       ...(flex && pick.provider === "openai" ? { service_tier: "flex" as const, timeout_ms: Math.max(Number(route.params?.timeout_ms) || 0, FLEX_TIMEOUT_MS) } : {}) } };
