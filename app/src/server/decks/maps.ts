@@ -33,7 +33,8 @@ const DETAIL_SPAN = 8;
  * shown world instead of being dropped. */
 const MAX_LAT = 80;
 export function validPlaces(places: MapPlace[] | undefined) {
-  return (places ?? []).filter(p => p.name.trim() && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+  // «Що це за місце?»: the point of a question has no name and is shown as «?» (without it the slide had no map at all).
+  return (places ?? []).map(p => p.name.trim() || (!p.lat && !p.lon) ? p : { ...p, name: "?" }).filter(p => p.name.trim() && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
     .map(p => Math.abs(p.lat) > MAX_LAT ? { ...p, lat: Math.sign(p.lat) * MAX_LAT } : p).slice(0, 10);
 }
 

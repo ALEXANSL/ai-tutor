@@ -26,6 +26,22 @@ describe("slidePicture (D-265)", () => {
     expect(await slidePicture("Ishtar Gate", choose)).toMatchObject({ credit: expect.stringContaining("Ishtar Gate Berlin") });
     expect(choose.mock.calls[0]![0].map((p: { title: string }) => p.title)).toEqual(["Pergamonmuseum Babylon.jpg", "Ishtar Gate model.jpg", "Ishtar Gate Berlin.jpg"]);
   });
+  it("looks at the next files when none of the first four fits", async () => {
+    f.article.mockResolvedValue(undefined);
+    f.search.mockResolvedValue([1, 2, 3, 4, 5, 6].map(n => ({ ...file(n, `Ishtar Gate ${n}.jpg`), license: "CC BY-SA 3.0 de" })));
+    const choose = vi.fn().mockResolvedValueOnce(-1).mockResolvedValueOnce(1);
+    expect(await slidePicture("Ishtar Gate", choose)).toMatchObject({ credit: expect.stringContaining("Ishtar Gate 6") });
+  });
+  it("stops opening files when the time of the search is over", async () => {
+    vi.useFakeTimers();
+    try {
+      f.article.mockResolvedValue(undefined);
+      f.search.mockResolvedValue(Array.from({ length: 20 }, (_, n) => file(n + 1, `Ishtar Gate ${n}.jpg`)));
+      f.download.mockImplementation(async () => { vi.advanceTimersByTime(15_000); throw new Error("timeout"); });
+      expect(await slidePicture("Ishtar Gate", vi.fn())).toBeUndefined();
+      expect(f.download).toHaveBeenCalledTimes(4);
+    } finally { vi.useRealTimers(); }
+  });
   it("gives no photo when none shows the object, and passes over a file that does not open", async () => {
     f.article.mockRejectedValue(new Error("down"));
     f.search.mockResolvedValue([file(2, "Ishtar Gate model.jpg"), file(4, "Ishtar Gate Berlin.jpg")]);

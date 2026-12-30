@@ -287,13 +287,16 @@ export function cleanCredit(text: string) {
     .replace(/\s+assumed\b\.?/giu, "").replace(/\s+/gu, " ").replace(/^[\s.·]+|[\s·]+$/gu, "").trim();
 }
 
-const FREE_LICENCE = /^(public domain|cc0|cc by(?:-sa)? [\d.]+)$/i;
-/** Photos looked at before one is chosen. */
-const PHOTO_CHOICES = 4;
+const FREE_LICENCE = /^(public domain|no restrictions|cc0(?: [\d.]+)?|cc by(?:-sa)? [\d.]+(?: [a-z]{2,4})?)$/i;
+/** Photos looked at together before one is chosen, and how many such groups: when none of the first
+ * four fits (a plan, a copy, a detail), the next four are looked at. */
+const PHOTO_CHOICES = 4, PHOTO_GROUPS = 2;
+/** No new file is opened after this time: three slides share one background step of 300 s, and an AI picture may still follow. */
+const PHOTO_SEARCH_MS = 60_000;
 /**
  * A real photo of the named object. D-265: the first file with a similar name was often another thing
  * (a part of it, a model, a map). The picture of the object's own Wikipedia article comes first, then the
- * Commons search, and `choose` looks at up to four of them and takes the one that fits the slide, or none.
+ * Commons search, and `choose` looks at four at a time and takes the one that fits the slide, or none.
  */
 export async function slidePicture(query: string, choose?: (pictures: { title: string; bytes: Buffer }[]) => Promise<number>): Promise<Picture | undefined> {
   if (!query.trim()) return;
@@ -302,18 +305,24 @@ export async function slidePicture(query: string, choose?: (pictures: { title: s
     const matches = await commonsPictures(query).catch(error => { if (lead) return []; throw error; });
     const found = [...(lead ? [lead] : []), ...matches.filter(p => relevantCommonsFile(query, p.title))].filter(p => FREE_LICENCE.test(p.license));
     const images = found.filter((p, i) => found.findIndex(other => other.pageId === p.pageId) === i);
-    const ready: { image: (typeof images)[number]; bytes: Buffer }[] = [];
-    // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
-    for (const image of images) {
-      try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
-      if (ready.length >= (choose ? PHOTO_CHOICES : 1)) break;
+    type Ready = { image: (typeof images)[number]; bytes: Buffer };
+    const until = Date.now() + PHOTO_SEARCH_MS;
+    let chosen: Ready | undefined, opened = 0;
+    const rest = [...images];
+    for (let group = 0; group < (choose ? PHOTO_GROUPS : 1) && rest.length && !chosen && Date.now() < until; group++) {
+      const ready: Ready[] = [];
+      // One at a time: Wikimedia refuses bursts. A file that does not open gives way to the next one.
+      while (rest.length && ready.length < (choose ? PHOTO_CHOICES : 1) && Date.now() < until) {
+        const image = rest.shift()!;
+        try { ready.push({ image, bytes: await normaliseIllustration(await downloadCommonsPicture(image.url)) }); } catch { continue; }
+      }
+      opened += ready.length;
+      if (ready.length) chosen = ready[choose ? await choose(ready.map(r => ({ title: r.image.title, bytes: r.bytes }))) : 0];
     }
-    const index = choose && ready.length ? await choose(ready.map(r => ({ title: r.image.title, bytes: r.bytes }))) : 0;
-    const chosen = ready[index];
-    if (!chosen) return;
+    if (!chosen) { console.warn(`deck photo not found: ${query.slice(0, 80)} (files ${matches.length}, suitable ${images.length}, opened ${opened})`); return; }
     const { image, bytes } = chosen;
     return { bytes, credit: [cleanCredit(image.title.replace(/\.(?:jpe?g|png|webp|tiff?|gif)$/iu, "")), cleanCredit(image.credit), image.license, image.sourceUrl].filter(Boolean).join(" · ") };
-  } catch { return; } // The slide then keeps a text-only layout.
+  } catch (error) { console.warn(`deck photo search failed: ${query.slice(0, 80)}: ${(error as Error).message}`); return; } // The slide then keeps a text-only layout.
 }
 
 /** Picture layouts, used in turn so neighbouring slides never look the same (D-153). */
