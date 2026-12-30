@@ -7,6 +7,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import type { LessonSlide, LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import type { SlideCheckIssue } from "@/lib/narrated-deck";
+import { slideOnScreen } from "@/lib/slide-screen";
 import { deckPromptSection } from "./team";
 
 /**
@@ -15,15 +16,21 @@ import { deckPromptSection } from "./team";
  * or spilling out of its box, overlapping elements, unreadable contrast and words broken across
  * lines. Overflowing or broken text gets one automatic fix (shorter on-screen text, same voice);
  * whatever remains is kept on the deck for the record. Never a hard stop (studio-autonomy).
+ * D-266 (audit of 2026-12-31): until then nobody ever looked at a finished slide with its meaning in mind:
+ * the reviewer reads a description, and this check was told to ignore the content. A number line with
+ * «−3» in a wrong place, or a photo of something else, passed every stage. "content" issues now go back
+ * to the release gate once more before the voice is recorded.
  */
 export const SLIDE_CHECK_ROLE = "deck.slide_check";
 export const SLIDE_CHECK_PAGES = 8;
-const MODEL = "gpt-5.4-mini";
+/** D-266: the check also judges WHAT is on the finished slide (a drawing against the voice), so the
+ * light model is not enough. Rows seeded with it earlier are read as this model. */
+const MODEL = "gpt-5.4", OLD_MODEL = "gpt-5.4-mini";
 
 export const slideCheckSchema = z.object({
   issues: z.array(z.object({
     slide: z.number().int(),
-    kind: z.enum(["overflow", "overlap", "contrast", "broken_word", "other"]),
+    kind: z.enum(["overflow", "overlap", "contrast", "broken_word", "other", "content"]),
     problem: z.string(),
     fix: z.string(),
   })),
@@ -34,16 +41,16 @@ export const FIXABLE_KINDS: ReadonlySet<SlideCheckIssue["kind"]> = new Set(["ove
 
 async function checkRoute(familyId: string): Promise<ModelRoute> {
   const db = createServiceClient();
-  const price = await db.from("model_prices").upsert({ provider: "openai", model: MODEL, input_usd_per_mtok: 0.75, output_usd_per_mtok: 4.5, cache_read_usd_per_mtok: 0.075, notes: "GPT-5.4 mini list prices checked 2026-12-20; finished-slide check (D-246)." }, { onConflict: "provider,model", ignoreDuplicates: true });
+  const price = await db.from("model_prices").upsert({ provider: "openai", model: MODEL, input_usd_per_mtok: 2.5, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.25, notes: "GPT-5.4 list prices; finished-slide check (D-246, D-266)." }, { onConflict: "provider,model", ignoreDuplicates: true });
   const seeded = await db.from("model_routes").upsert({
     family_id: familyId, role: SLIDE_CHECK_ROLE, primary_provider: "openai", primary_model: MODEL,
     fallback_provider: "anthropic", fallback_model: "claude-sonnet-5",
-    params: { max_tokens: 4000, effort: "low", timeout_ms: 90_000, budget_policy: "primary" },
+    params: { max_tokens: 4000, effort: "low", timeout_ms: 170_000, budget_policy: "primary" },
   }, { onConflict: "family_id,role", ignoreDuplicates: true });
   if (price.error || seeded.error) throw new AiNotConfiguredError("deck_slide_check_route");
   const { data, error } = await forFamily(familyId).select("model_routes", "*").eq("role", SLIDE_CHECK_ROLE).maybeSingle<ModelRoute>();
   if (error || !data) throw new AiNotConfiguredError("deck_slide_check_route_read");
-  return data;
+  return data.primary_model === OLD_MODEL ? { ...data, primary_model: MODEL, params: { ...data.params, timeout_ms: Math.max(Number(data.params?.timeout_ms) || 0, 170_000) } } : data;
 }
 
 /** What the slide is meant to say on screen, so the model can tell a cut word from a short one. */
@@ -52,6 +59,18 @@ function screenText(slide: LessonSlide | undefined) {
   return {
     heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption,
     ...(slide.diagram?.items.length ? { diagram: slide.diagram.items } : {}),
+  };
+}
+
+/** What the voice says and what the drawing must show: only the check that looks at the pages needs it. */
+function meaning(slide: LessonSlide) {
+  const { board, drawing, example, mapPlaces } = slideOnScreen(slide) as { board?: unknown; drawing?: { figures?: unknown; labels?: { text: string }[] }; example?: unknown; mapPlaces?: unknown };
+  return {
+    narration: slide.narration,
+    ...(board ? { board } : {}), ...(example ? { example } : {}), ...(mapPlaces ? { mapPlaces } : {}),
+    // The pixels of a hand-made drawing are on the page itself; its words are enough here.
+    ...(drawing ? { drawing: drawing.figures ? { figures: drawing.figures } : { labels: drawing.labels?.map(label => label.text) } } : {}),
+    ...(slide.cover || slide.outro ? { madeByApp: true } : {}), ...(slide.pictureOff ? { pictureRemoved: true } : {}),
   };
 }
 
@@ -75,7 +94,7 @@ export async function checkSlidePages(familyId: string, deckId: string, pdf: Uin
     const route = await checkRoute(familyId);
     const answer = await callVisionStructured(SLIDE_CHECK_ROLE, {
       system: deckPromptSection("slide_check"),
-      prompt: JSON.stringify({ firstSlide: from + 1, slides: plan.slides.slice(from, from + count).map((slide, i) => ({ slide: from + i + 1, ...screenText(slide) })) }),
+      prompt: JSON.stringify({ firstSlide: from + 1, slides: plan.slides.slice(from, from + count).map((slide, i) => ({ slide: from + i + 1, ...screenText(slide), ...meaning(slide) })) }),
       schema: slideCheckSchema,
       documents: [{ mediaType: "application/pdf", data: Buffer.from(await part.save()).toString("base64") }],
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });

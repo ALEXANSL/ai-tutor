@@ -9,6 +9,7 @@ import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialo
 import { listLines } from "@/lib/list-lines";
 import { codeRuns, highlightParts, htmlPreview, looksLikeHtml, type CodeTone, type HtmlPreview } from "@/lib/code-example";
 import { channelHandle, type DeckVoiceOptions } from "@/lib/deck-opening";
+import type { SketchLabel } from "./math/sketch";
 import { mascotPng, type MascotMood } from "./mascot";
 import { articlePicture, commonsPictures, objectPictures, downloadCommonsPicture, normaliseIllustration } from "@/server/studio/illustrations";
 
@@ -377,12 +378,19 @@ export async function buildLessonPptx(title: string, plan: LessonSlidePlan, pict
 
 /** D-165: labels of a maths drawing, centred on their points, in bold slide text on a white chip so
  * lines under them stay readable; kept inside the drawing. */
-function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: { name: string; x: number; y: number }[], ix: number, iy: number, w: number, h: number, pass: Pass) {
-  const size = Math.max(14, Math.round(pass.sizes.label * 1.25));
+function sketchLabels(deck: pptxgen, page: Page, fit: SlideText, labels: SketchLabel[], ix: number, iy: number, w: number, h: number, pass: Pass) {
+  // A drawing across the whole slide has room for bigger words.
+  const base = Math.max(14, Math.round(pass.sizes.label * 1.25)), size = Math.round(Math.min(28, Math.max(base, base * w / 7.7)));
   const placed: { x: number; y: number; w: number; h: number }[] = [];
   for (const label of labels) {
-    const lw = Math.min(w - 0.1, 0.22 + measuredWidth(label.name, size) / 72 / 0.93), lh = 0.42;
-    const lx = Math.min(Math.max(ix + label.x * w - lw / 2, ix), ix + w - lw);
+    if (label.tick) {
+      // A number under an axis stands exactly at its mark: small, without a chip, never moved.
+      const ts = Math.max(12, Math.min(18, Math.round(w * 2.6))), tw = 0.1 + measuredWidth(label.name, ts) / 72 / 0.93;
+      fit(label.name, ix + label.x * w - tw / 2, iy + label.y * h - 0.17, tw, 0.34, ts, { bold: true, align: "center" });
+      continue;
+    }
+    const lw = Math.min(w - 0.1, 0.22 + measuredWidth(label.name, size) / 72 / 0.93), lh = 0.42 * size / base;
+    const lx = Math.min(Math.max(ix + label.x * w - (label.left ? 0 : lw / 2), ix), ix + w - lw);
     let ly = Math.min(Math.max(iy + label.y * h - lh / 2, iy), iy + h - lh);
     // Two labels never cover each other: the later one moves just below (or above) the earlier.
     const hits = (y: number) => placed.some(b => lx < b.x + b.w && b.x < lx + lw && y < b.y + b.h && b.y < y + lh);
@@ -518,25 +526,27 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
 
     if (s.board?.length) {
       // Loaded only for maths boards, so MathJax never touches other lessons' decks.
-      const { BOARD_NOTE_PT, boardRows, boardScale, notebookSheet, rowWidth } = await import("./math/board");
+      const { BOARD_NOTE_PT, boardRows, boardScale, notebookSheet, rowWidth, wrapLongNotes } = await import("./math/board");
       // D-159: maths — a notebook page with the solution written line by line; a textbook figure
       // (when the problem has one) sits beside it on a white card.
       band(deck, page, accent);
       blob(deck, page, W - 2.2, -1.5, 3.4, accent, 84);
       const art = bytes ?? sketch?.bytes;
-      const figureW = art ? (bytes ? 4.3 : 5.6) : 0;
+      // A number line or a bar is wide and low: it stands across the whole slide above a short board.
+      const strip = !bytes && sketch && sketch.ratio >= 1.9 && s.board.length + s.board.filter(row => row.tex.includes("frac")).length <= 4 ? await contain(sketch.bytes, W - 1.2, 2.75, !!pass.need) : undefined;
+      const figureW = art && !strip ? (bytes ? 4.3 : 5.6) : 0;
       pill(deck, page, 0.6, 0.38, 1.0, accent);
       fit(s.heading, 0.6, 0.5, W - 1.2 - (figureW ? 0 : 0.6), 0.85, "heading", { display: true });
-      const sheetY = 1.5, sheetH = H - sheetY - 0.55, sheetW = W - 1.2 - (figureW ? figureW + 0.3 : 0);
+      const sheetY = 1.5 + (strip ? strip.h + 0.25 : 0), sheetH = H - sheetY - 0.55, sheetW = W - 1.2 - (figureW ? figureW + 0.3 : 0);
       page.addImage({ data: pass.need ? BLANK : data(await notebookSheet(sheetW, sheetH)), x: 0.6, y: sheetY, w: sheetW, h: sheetH, altText: "Сторінка зошита" });
-      const rows = await boardRows(s.board, plan.slides[i - 1]?.board ?? []);
       const helper = !art && (last || isQuestion(s));
-      const innerW = sheetW - 1.3 - (helper ? 1.9 : 0), innerH = sheetH - 0.5, scale = boardScale(rows, innerW, innerH);
+      const innerW = sheetW - 1.3 - (helper ? 1.9 : 0), innerH = sheetH - 0.5;
+      const rows = wrapLongNotes(await boardRows(s.board, plan.slides[i - 1]?.board ?? []), innerW, innerH), scale = boardScale(rows, innerW, innerH);
       let y = sheetY + 0.25;
       for (const row of rows) {
         const h = row.h * scale, x0 = 1.05;
         if (row.answer) page.addShape(deck.ShapeType.roundRect, { x: x0 - 0.15, y: y + 0.02, w: Math.min(innerW + 0.3, rowWidth(row, scale) + 0.3), h: h - 0.04, rectRadius: 0.12, fill: { color: T.sun, transparency: 55 }, line: { transparency: 100 } });
-        if (row.isNew && rows.some(r => !r.isNew)) page.addShape(deck.ShapeType.roundRect, { x: 0.72, y: y + h / 2 - 0.16, w: 0.12, h: 0.32, rectRadius: 0.06, fill: { color: T.coral }, line: { transparency: 100 } });
+        if (row.isNew && !row.more && rows.some(r => !r.isNew)) page.addShape(deck.ShapeType.roundRect, { x: 0.72, y: y + h / 2 - 0.16, w: 0.12, h: 0.32, rectRadius: 0.06, fill: { color: T.coral }, line: { transparency: 100 } });
         let x = x0;
         if (row.note) {
           const nw = Math.min(innerW, row.noteW * scale);
@@ -545,13 +555,18 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         }
         if (row.tex) {
           const w = row.tex.w * scale, th = row.tex.h * scale;
-          page.addImage({ data: pass.need ? BLANK : png(row.tex.png), x, y: y + (h - th) / 2, w, h: th, altText: s.board[rows.indexOf(row)]?.tex ?? "" });
+          page.addImage({ data: pass.need ? BLANK : png(row.tex.png), x, y: y + (h - th) / 2, w, h: th, altText: s.board[rows.filter(r => !r.more).indexOf(row)]?.tex ?? "" });
           x += w + 0.1 * scale;
         }
         if (row.after) fit(row.after, x, y, Math.min(row.afterW * scale + 0.05, 0.6 + innerW + 1.05 - x), h, Math.round(BOARD_NOTE_PT * scale), { color: row.isNew ? T.ink : "5E5A55" });
         y += h;
       }
-      if (art) {
+      if (strip) {
+        const fx = (W - strip.w) / 2, fy = 1.42;
+        page.addShape(deck.ShapeType.roundRect, { x: 0.6, y: fy, w: W - 1.2, h: strip.h, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 } });
+        page.addImage({ data: pass.need ? BLANK : data(strip.bytes), x: fx, y: fy, w: strip.w, h: strip.h, altText: s.caption });
+        sketchLabels(deck, page, fit, sketch!.labels, fx, fy, strip.w, strip.h, pass);
+      } else if (art) {
         const box = await contain(art, figureW - 0.3, sheetH - 0.3, !!pass.need);
         const fx = W - 0.6 - figureW + (figureW - box.w) / 2, fy = sheetY + (sheetH - box.h) / 2;
         page.addShape(deck.ShapeType.roundRect, { x: fx - 0.15, y: fy - 0.15, w: box.w + 0.3, h: box.h + 0.3, rectRadius: 0.2, fill: { color: T.white }, line: { transparency: 100 },
@@ -689,14 +704,15 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       // Map: the whole map (labels sit on known points), text on a coloured side panel.
       page.background = { color: panel };
       band(deck, page, accent);
-      const wide = visual?.kind === "map" ? await contain(bytes, W - 0.9, 5.1, !!pass.need) : undefined;
-      if (wide && wide.w > 10) {
+      const wide = visual?.kind === "map" || (sketchOnly && sketch!.ratio >= 1.9) ? await contain(bytes, W - 0.9, sketchOnly ? 4.7 : 5.1, !!pass.need) : undefined;
+      if (wide && wide.w > (sketchOnly ? 8.5 : 10)) {
         // A wide map (a journey, the world) takes the whole width; the words stand above and below it.
-        const ix = (W - wide.w) / 2, iy = 1.35;
+        const ix = (W - wide.w) / 2, iy = 1.35 + (sketchOnly ? Math.max(0, (4.7 - wide.h) / 2) : 0);
         fit(s.heading, 0.45, 0.4, W - 0.9, 0.8, "heading", { display: true, color: ink });
         page.addShape(deck.ShapeType.roundRect, { x: ix - 0.08, y: iy - 0.08, w: wide.w + 0.16, h: wide.h + 0.16, rectRadius: 0.15, fill: { color: T.white }, line: { transparency: 100 } });
         page.addImage({ data: pass.need ? BLANK : data(wide.bytes), x: ix, y: iy, w: wide.w, h: wide.h, altText: s.caption });
-        mapLabels(deck, page, fit, s, ix, iy, wide.w, wide.h, accent, pass);
+        if (sketchOnly) sketchLabels(deck, page, fit, sketch!.labels, ix, iy, wide.w, wide.h, pass);
+        else mapLabels(deck, page, fit, s, ix, iy, wide.w, wide.h, accent, pass);
         fit(s.takeaway, 0.45, iy + wide.h + 0.12, W - 1.6, 0.62, "body", { bold: true, color: ink });
         creditLine(ink === T.white, 0.45, 7.7, false);
         counter(deck, page, fit, i + 1, total, ink === T.white);

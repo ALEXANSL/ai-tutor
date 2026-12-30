@@ -76,6 +76,8 @@ export interface ReleaseGate {
   untouched?: string;
   /** The narration the reviewer accepted or audited (see narrationHash). */
   hash?: string;
+  /** When these checks began: their cost is counted from here (GATE_BUDGET_USD). */
+  since?: string;
   /** The parent accepted the remaining small remarks as they are. */
   accepted?: string;
 }
@@ -199,7 +201,7 @@ export function startFix(gate: ReleaseGate, issues: GateIssue[]): ReleaseGate {
 
 /** «Доопрацювати ще раз» on a held lesson: it is read anew and every remark gets its fixes again. */
 export function resumeGate(gate: ReleaseGate): ReleaseGate {
-  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined, facts: undefined };
+  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined, facts: undefined, since: undefined };
 }
 
 /** The checkbox value of a remark: the same remark keeps it across page loads. */
@@ -253,6 +255,27 @@ export function afterScreenChange(gate: ReleaseGate, changed: number[], layoutOn
   // The shortening is a new change: these slides get one more fix, whatever was spent on them before.
   const tries = Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, changed.includes(Number(n)) ? Math.min(count, 1) : count]));
   return { ...gate, status: "check", hash: undefined, fixing: undefined, todo: undefined, scope: changed, tries, round: Math.min(gate.round, GATE_MAX_ROUNDS - 3) };
+}
+
+/** D-266: how many times the finished slides may send a lesson back. */
+export const EYE_ROUNDS = 1;
+/** D-266: what one lesson's checks and repairs may cost from the moment they start. A usual lesson needs
+ * $1–2; one lesson took $13 on 2026-12-30. Above it nothing is rewritten any more: what is still wrong
+ * leaves the lesson, exactly as after the last round. */
+export const GATE_BUDGET_USD = 3;
+
+/** The finished slides were looked at: critical remarks about what is on them go to the editor (`again`),
+ * otherwise they stay as small ones for the parent. */
+export function afterFinishedLook(gate: ReleaseGate, found: readonly { slide: number; problem: string; fix: string }[], plan: Pick<LessonSlidePlan, "slides">, again: boolean): ReleaseGate {
+  const issues = gateIssues({ issues: found.map(({ slide, problem, fix }) => ({ slide, problem, fix, where: "screen" as const, severity: again ? "critical" as const : "minor" as const })) }, plan)
+    .filter(issue => plan.slides[issue.slide - 1] && !plan.slides[issue.slide - 1]!.cover);
+  if (!issues.length) return gate;
+  const last = lastRound(gate);
+  const round: GateRound = { round: gate.round, stage: "text", scope: slidesOf(issues), issues: [...(gateView({ ...gate, accepted: undefined })?.minor ?? []), ...issues], summary: "Перевірка готових слайдів: що видно на екрані.", scores: last?.scores ?? {}, model: "slide_check", at: new Date().toISOString() };
+  const seen = withRound(gate, round);
+  if (!again) return seen;
+  const tries = Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, round.scope!.includes(Number(n)) ? Math.min(count, 1) : count]));
+  return startFix({ ...seen, hash: undefined, tries, round: Math.min(gate.round, GATE_MAX_ROUNDS - 3) }, issues);
 }
 
 export function heldText(gate: ReleaseGate) {

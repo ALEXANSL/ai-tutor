@@ -15,11 +15,13 @@ export function measuredWidth(text: string, size: number, display = false) {
   return units * size / font.unitsPerEm;
 }
 
+/** A number never parts with its unit: «−3» at the end of a line and «°C» on the next one is hard to read. */
+const GAP = /\s+(?!(?:°[CС]?|%|грн|мм|см|дм|км|м|кг|г|мл|л|год|хв|с)[²³]?(?![\p{L}\p{N}]))|(?<!\d)\s+/u;
 function wrapWords(value: string, fits: (line: string) => boolean) {
   const lines: string[] = [];
   for (const paragraph of value.trim().split(/\r?\n/)) {
     let line = "";
-    for (const word of paragraph.trim().split(/\s+/u)) {
+    for (const word of paragraph.trim().split(GAP)) {
       const parts = fits(word) ? [word] : word.split(/(?<=[-‐])/u).filter(Boolean);
       if (parts.some(part => !fits(part))) return null;
       parts.forEach((part, index) => {

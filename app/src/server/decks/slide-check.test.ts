@@ -41,6 +41,14 @@ it("sends only the pages of this step with what each slide should say", async ()
   expect((await PDFDocument.load(Buffer.from(request.documents[0].data, "base64"))).getPageCount()).toBe(2);
 });
 
+it("D-266: tells the check what the voice says and what the drawing shows, and uses the strong model", async () => {
+  f.vision.mockImplementation(async (_role, _req, _ctx, deps) => { expect((await deps.loadRoute()).primary_model).toBe("gpt-5.4"); return { result: { issues: [{ slide: 1, kind: "content", problem: "«−3» стоїть праворуч від «−2»", fix: "number_line від −5 до 2" }] } }; });
+  const figure = { kind: "number_line" as const, title: "", min: "−5", max: "2", step: "1", items: [{ as: "point" as const, label: "", value: "−3", to: "", color: "blue" as const }] };
+  const result = await checkSlidePages("family", "deck", await pdf(1), 0, { slides: [{ ...base, sketch: { svg: "", labels: [], figures: [figure] } }] });
+  expect(result.issues).toMatchObject([{ slide: 1, kind: "content" }]);
+  expect(JSON.parse(f.vision.mock.calls[0]![1].prompt).slides[0]).toMatchObject({ narration: "Голос", drawing: { figures: [figure] } });
+});
+
 it("never stops the lesson when the check fails", async () => {
   f.vision.mockRejectedValue(new Error("rate limit"));
   await expect(checkSlidePages("family", "deck", await pdf(2), 0, plan)).resolves.toEqual({ pages: 2, issues: [] });

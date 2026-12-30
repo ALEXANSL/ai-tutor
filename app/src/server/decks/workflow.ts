@@ -7,9 +7,9 @@ import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
-import { afterScreenChange } from "@/lib/release-gate";
+import { EYE_ROUNDS, afterFinishedLook, afterScreenChange } from "@/lib/release-gate";
 import { withTextbook } from "./textbook";
-import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep } from "./release-gate";
+import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep, withoutWrongDecoration } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
@@ -161,9 +161,9 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       // D-147: before the voice is recorded, look at every picture (D-265: the words are not changed here).
       const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (deck.gate ? hasCheckedPicture(slide) : slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
       if (!generated.layoutOnly && unlooked.length) {
-        const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!)));
+        const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!, (deck.retry?.failures ?? 0) >= 2)));
         const slides = [...plan.slides];
-        unlooked.forEach((index, n) => { slides[index] = looked[n]!; });
+        unlooked.forEach((index, n) => { slides[index] = withoutWrongDecoration(looked[n]!); });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }
@@ -192,6 +192,19 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         await updateDeck(family, id, deck, { generated: { ...generated, slideCheck: { next, pages, issues: found } }, retry: null });
         return { requeue: true as const };
       }
+      // D-266: what is wrong on the finished slide itself (a drawing against the voice, a wrong photo) goes
+      // back to the editor and the reviewer once more; after EYE_ROUNDS it only stays in the record.
+      const wrong = found.filter(issue => issue.kind === "content");
+      let recorded = deck.gate;
+      if (wrong.length && !generated.layoutOnly && deck.gate?.status === "passed") {
+        const again = (generated.eyeRounds ?? 0) < EYE_ROUNDS;
+        const gate = afterFinishedLook(deck.gate, wrong, generated.plan, again);
+        if (gate.status === "fix") {
+          await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: false, layoutChecked: undefined, slideCheck: undefined, eyeRounds: (generated.eyeRounds ?? 0) + 1 }, gate, retry: null });
+          return { requeue: true as const };
+        }
+        recorded = gate;
+      }
       if (!generated.checkRound && found.some(issue => FIXABLE_KINDS.has(issue.kind))) {
         const plan = await fitSlideTexts(family, id, generated.plan, found);
         if (plan !== generated.plan) {
@@ -202,7 +215,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         }
       }
       if (found.length) console.warn(`deck slide check: ${found.length} issue(s) left: ${found.map(issue => `${issue.slide} ${issue.kind}`).join(", ")}`);
-      await updateDeck(family, id, deck, { generated: { ...generated, checkRound: undefined, slideCheck: { next, pages, issues: found, done: true } }, retry: null });
+      await updateDeck(family, id, deck, { generated: { ...generated, checkRound: undefined, slideCheck: { next, pages, issues: found, done: true } }, ...(recorded ? { gate: recorded } : {}), retry: null });
       return { requeue: true as const };
     }
     const token = await getUserAccessToken(family);

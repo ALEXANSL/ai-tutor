@@ -27,7 +27,7 @@ export interface DeckSlide {
   voiceIssues?: string[];
 }
 /** D-246: a problem a vision model saw on a finished slide (numbered from 1). */
-export type SlideCheckIssue = { slide: number; kind: "overflow" | "overlap" | "contrast" | "broken_word" | "other"; problem: string; fix: string };
+export type SlideCheckIssue = { slide: number; kind: "overflow" | "overlap" | "contrast" | "broken_word" | "other" | "content"; problem: string; fix: string };
 export type SlideCheckState = { next: number; pages?: number; issues: SlideCheckIssue[]; done?: true };
 
 export interface NarratedDeck {
@@ -51,7 +51,9 @@ export interface NarratedDeck {
     /** D-246: the check of the finished slides (rendered PDF) before the voice; reset on every new PPTX. */
     slideCheck?: SlideCheckState;
     /** D-246: 1 once the on-screen text was shortened after a check; the next check only records. */
-    checkRound?: 1 };
+    checkRound?: 1;
+    /** D-266: how many times the finished slides were sent back because of what is on them, not how it is laid out. */
+    eyeRounds?: number };
   /** D-265: the reviewer's gate between the written plan and pictures, voice and YouTube. */
   gate?: ReleaseGate | null;
   slides: DeckSlide[];

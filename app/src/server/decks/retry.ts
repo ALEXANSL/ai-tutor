@@ -38,7 +38,7 @@ export const legacyDeckLayoutError = (message: string) => /^Слайд \d+: (т�
 const QUOTA_PLACES: Record<string, string> = {
   openai: "OpenAI: закінчились кошти на рахунку API (platform.openai.com → Settings → Billing). Поповни баланс або підніми ліміт",
   elevenlabs: "ElevenLabs: закінчились символи цього місяця (elevenlabs.io → Subscription). Докупи символи або дочекайся оновлення ліміту",
-  anthropic: "Claude (Anthropic): закінчились кредити на рахунку API (console.anthropic.com → Plans & Billing). Поповни баланс",
+  anthropic: "Claude (Anthropic): закінчились кредити або вичерпано місячну межу витрат (platform.claude.com → Settings → Billing і Limits). Поповни баланс або підніми межу",
   gemini: "Gemini: немає коштів або не підключена оплата (aistudio.google.com → Billing). Поповни рахунок",
 };
 

@@ -8,6 +8,7 @@ import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import type { LessonSlide } from "@/lib/lesson-slide-plan";
 import { deckPromptSection } from "./team";
+import { deckRetry } from "./retry";
 import { loadDeckImage } from "./visuals";
 
 /**
@@ -46,7 +47,8 @@ async function lookRoute(familyId: string): Promise<ModelRoute> {
 export const photoChoiceSchema = z.object({ photos: z.array(z.object({ n: z.number(), shows: z.string(), fits: z.boolean() })), best: z.number() });
 /**
  * D-265: which of the found photos shows the very object the slide is about. The index of the best one,
- * -1 when none fits; a failed look keeps the first one (the pictures are judged again before the voice).
+ * -1 when none fits. A failed look takes none (D-266): the first file found by a word is how a music
+ * trio came to stand for «торт на трьох».
  */
 export async function choosePhoto(familyId: string, deckId: string, slide: LessonSlide, pictures: { title: string; bytes: Buffer }[]): Promise<number> {
   try {
@@ -61,12 +63,14 @@ export async function choosePhoto(familyId: string, deckId: string, slide: Lesso
     return pictures[Math.round(best) - 1] ? Math.round(best) - 1 : -1;
   } catch (error) {
     console.error(`deck photo choice skipped: ${(error as Error).message}`);
-    return 0;
+    return -1;
   }
 }
 
-/** Returns the slide with what its picture really shows, marked as looked. Its words are never changed here. */
-export async function lookAtSlide(familyId: string, deckId: string, title: string, slide: LessonSlide): Promise<LessonSlide> {
+/** Returns the slide with what its picture really shows, marked as looked. Its words are never changed here.
+ * D-266: a failed look is not a passed one: a temporary failure is thrown, so the step is tried again;
+ * only after `giveUp` does the slide go on unseen (the finished slide is still looked at before the voice). */
+export async function lookAtSlide(familyId: string, deckId: string, title: string, slide: LessonSlide, giveUp = true): Promise<LessonSlide> {
   const path = slide.visual?.path;
   if (!path || !["ai", "photo", "diagram"].includes(slide.visual?.kind ?? "")) return { ...slide, looked: true };
   try {
@@ -81,6 +85,7 @@ export async function lookAtSlide(familyId: string, deckId: string, title: strin
     const { seen, matches, problem } = lookSchema.parse(answer.result);
     return { ...slide, looked: true, seen: seen.trim().slice(0, 900) || undefined, doubt: matches ? undefined : problem.trim().slice(0, 400) || undefined };
   } catch (error) {
+    if (!giveUp && deckRetry(error, 0)) throw error;
     console.error(`deck look skipped: ${(error as Error).message}`);
     return { ...slide, looked: true };
   }
