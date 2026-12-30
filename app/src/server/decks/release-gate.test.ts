@@ -63,7 +63,7 @@ describe("release gate steps (D-265)", () => {
   it("gives every statement a source before the reviewer reads the lesson", async () => {
     deck.gate = newGate();
     deck.generated!.source = "Замок збудували в 1340 році за наказом князя.";
-    const claim = { n: 0, slide: 2, claim: "Замок збудували 1340 року", verdict: "true", source: "lesson", evidence: "Замок збудували в 1340 році", correct: "" };
+    const claim = { n: 0, slide: 2, also: [], claim: "Замок збудували 1340 року", verdict: "true", source: "lesson", evidence: "Замок збудували в 1340 році", correct: "" };
     f.call.mockResolvedValueOnce({ result: { claims: [claim, { ...claim, slide: 3, claim: "У замку 200 веж", source: "none", verdict: "unknown", evidence: "" }] }, model: "x/x", sources: [] });
     expect(await step()).toEqual({ requeue: true });
     expect(deck.gate).toMatchObject({ status: "check", round: 0, facts: { confirmed: [{ slide: 2 }], open: [{ slide: 3 }] } });

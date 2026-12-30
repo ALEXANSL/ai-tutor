@@ -35,7 +35,7 @@ export async function factStep(family: string, id: string, deck: NarratedDeck, p
     const size = Math.max(FIRST_PART, Math.ceil(unread.length / FIRST_PARTS_MAX));
     const answers = await finished(split(unread, size), part => callDeckTeam(family, id, "review", reserve, {
       system, prompt: JSON.stringify({ ...base, stage: "first", slides: part }), schema: factCheckSchema }, 0, flex, ANSWER));
-    const own = answers.flatMap(({ part, answer }) => answer.result.claims.filter(claim => part.some(slide => slide.slide === Math.round(claim.slide))));
+    const own = answers.flatMap(({ part, answer }) => answer.result.claims.flatMap(claim => part.some(slide => slide.slide === Math.round(claim.slide)) ? [{ ...claim, also: claim.also.filter(n => part.some(slide => slide.slide === Math.round(n))) }] : []));
     const settled = settleFacts(own, material, urls, false), read = [...state.read ?? [], ...answers.flatMap(({ part }) => part.map(slide => slide.slide))];
     const open = [...state.open ?? [], ...settled.open ?? []];
     return { read, confirmed: [...state.confirmed, ...settled.confirmed], issues: [...state.issues, ...settled.issues], open, ...(read.length >= slides.length && !open.length ? { done: true as const } : {}) };
@@ -47,7 +47,7 @@ export async function factStep(family: string, id: string, deck: NarratedDeck, p
   // The checker answers for the statements it was given, in their own words; one it passed over stays without a source.
   const found = new Map(answers.flatMap(({ answer }) => answer.result.claims.map(claim => [Math.round(claim.n), claim] as const)));
   const asked = answers.flatMap(({ part }) => part), left = open.filter(claim => !asked.includes(claim));
-  const settled = settleFacts(asked.map(claim => { const answer = found.get(claim.n); return answer ? { ...answer, slide: claim.slide, claim: claim.claim } : { ...claim, verdict: "unknown", source: "none" }; }),
+  const settled = settleFacts(asked.map(claim => { const answer = found.get(claim.n); return answer ? { ...answer, slide: claim.slide, also: claim.also, claim: claim.claim } : { ...claim, verdict: "unknown", source: "none" }; }),
     material, [...urls, ...answers.flatMap(({ answer }) => answer.sources.map(s => s.url))], true);
   return { read: state.read, confirmed: [...state.confirmed, ...settled.confirmed], issues: [...state.issues, ...settled.issues], ...(left.length ? { open: left } : { done: true as const }) };
 }
