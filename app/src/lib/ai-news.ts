@@ -134,9 +134,15 @@ export function safeSourceUrl(raw: string): string | null {
   } catch { return null; }
 }
 
+/** Use the same safe URL identity for both discovery and independent verification. */
+function sourceEvidenceKey(raw: string): string | null {
+  const safe = safeSourceUrl(raw);
+  return safe ? normalizeUrl(safe) : null;
+}
+
 /** The search's own pages: a candidate whose source the search never returned is not a found fact. */
 export function keepFoundCandidates(items: NewsCandidate[], found: { url: string }[] | undefined): NewsCandidate[] {
-  const known = new Set((found ?? []).map(f => normalizeUrl(f.url)).filter(Boolean));
+  const known = new Set((found ?? []).map(f => sourceEvidenceKey(f.url)).filter(Boolean));
   const seen = new Set<string>();
   const out: NewsCandidate[] = [];
   for (const item of items) {
@@ -199,6 +205,17 @@ export function acceptVerdict(item: NewsCandidate, verdict: NewsVerdict, week: N
   if (date < addDays(week.start, -1) || date > addDays(week.end, 1)) return drop(`дата ${date} поза тижнем ${week.label}`);
   // Only checked text goes on: the checker's headline and facts; the finder's «why» is not a checked fact.
   return { ok: { ...item, headline: verdict.headline.trim(), what: verdict.facts.trim(), why: "", facts: verdict.facts.trim(), quotes: quotes.slice(0, 3), publishedDate: date, method: page ? "page" : "web" } };
+}
+
+/** When the server cannot read the article, require evidence for that article, not just its domain.
+ * The verifier's citations still cannot prove a verbatim quote without the actual page text.
+ */
+export function acceptWebVerdict(item: NewsCandidate, verdict: NewsVerdict, week: NewsWeek, sources: { url: string }[] | undefined): ReturnType<typeof acceptVerdict> {
+  const key = sourceEvidenceKey(item.sourceUrl);
+  if (!key || !(sources ?? []).some(s => sourceEvidenceKey(s.url) === key)) {
+    return { dropped: { headline: item.headline, sourceUrl: item.sourceUrl, reason: "сторінку джерела не вдалося відкрити для перевірки" } };
+  }
+  return acceptVerdict(item, verdict, week, null);
 }
 
 /** The checked material the deck team may tell (and nothing beyond it). */
