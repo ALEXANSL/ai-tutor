@@ -70,10 +70,14 @@ describe("release gate steps (D-265)", () => {
     f.call.mockResolvedValueOnce({ result: { claims: [{ ...claim, n: 1, verdict: "unknown", source: "none", evidence: "" }] }, model: "x/x", sources: [] });
     await step();
     expect(sent(1)).toMatchObject({ stage: "second", claims: [{ n: 1, slide: 3 }] });
+    // Not found at once: looked for once more, and only then it is a remark.
+    expect(deck.gate!.facts).toMatchObject({ looks: 1, open: [{ slide: 3 }], issues: [] });
+    f.call.mockResolvedValueOnce({ result: { claims: [] }, model: "x/x", sources: [] });
+    await step();
     expect(deck.gate!.facts).toMatchObject({ done: true, issues: [{ slide: 3, severity: "critical" }] });
     f.call.mockResolvedValueOnce(review());
     await step();
-    expect(sent(2).knownIssues).toHaveLength(1);
+    expect(sent(3).knownIssues).toHaveLength(1);
     expect(deck.gate).toMatchObject({ status: "fix", todo: [3] });
   });
 
