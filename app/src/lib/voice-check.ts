@@ -30,7 +30,8 @@ const numberOf = (word: string) => /^тисяч/u.test(word) ? 1000 : NUMBERS.fi
 /** The listener writes «триста тридцять восьмий» as «338»: number words whose value it wrote in digits were
  * heard. A different number stays unheard, so a wrongly read date is still found. */
 function numbersHeard(written: string[], heard: string[]) {
-  const digits = new Set(heard.filter(w => /^\d+/u.test(w)).map(w => parseInt(w, 10))), ok = new Set<number>();
+  const digits = heard.filter(w => /^\d+/u.test(w)).map(w => parseInt(w, 10)), ok = new Set<number>();
+  let from = 0;
   for (let i = 0; i < written.length; i++) {
     let total = 0, part = 0, end = i, last = Infinity;
     for (; end < written.length; end++) {
@@ -42,7 +43,9 @@ function numbersHeard(written: string[], heard: string[]) {
       part += n; last = n >= 100 ? 100 : n >= 20 ? 20 : n;
     }
     if (end === i) continue;
-    if (digits.has(total + part)) for (let k = i; k < end; k++) ok.add(k);
+    // In the order of the text: dates swapped between two events are an error too.
+    const at = digits.indexOf(total + part, from);
+    if (at >= 0) { from = at + 1; for (let k = i; k < end; k++) ok.add(k); }
     i = end - 1;
   }
   return ok;
