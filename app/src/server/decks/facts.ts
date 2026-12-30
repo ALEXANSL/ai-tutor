@@ -12,7 +12,7 @@ const FIRST_PART = 8, FIRST_PARTS_MAX = 8;
 /** Thinking counts towards the answer: 12,000 tokens cut the list of a 17-slide part in half (2026-12-30). */
 const ANSWER = { max_tokens: 32_000, timeout_ms: 250_000, effort: "low" as const };
 /** Statements one second look takes, and how many such looks run side by side. */
-const SECOND_PART = 8, SECOND_PARTS_MAX = 6;
+const SECOND_PART = 10, SECOND_PARTS_MAX = 10;
 /** Material sent to the checker; the code compares quotations with all of it. */
 const MATERIAL_MAX = 60_000;
 
