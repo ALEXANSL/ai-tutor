@@ -2,16 +2,17 @@ import "server-only";
 import { z } from "zod";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
-import { narrationHash, newGate, withRound, type GateIssue, type ReleaseGate } from "@/lib/release-gate";
+import { gateView, narrationHash, newGate, withRound, type GateIssue, type ReleaseGate } from "@/lib/release-gate";
 import { cleanReadingSlides } from "@/lib/service-text";
 import { registerJobHandler, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { ProviderError } from "@/server/ai/types";
 import { saveDeckBackup } from "./backup";
+import { scheduleDeck } from "./lesson-deck";
 import { lookAtSlide } from "./look";
 import { hasCheckedPicture, planKey, reviewSlides } from "./release-gate";
 import { deckRetry } from "./retry";
-import { getDeck, updateDeck } from "./store";
+import { DECK_TYPE, getDeck, updateDeck } from "./store";
 import { checkLessonQuality } from "@/server/youtube/quality";
 
 /**
@@ -83,6 +84,25 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   });
 }
 
+/** A lesson under repair is not shown to the child, so only a few are repaired at the same time. */
+export const REPAIRS_AT_ONCE = 3;
+
+/**
+ * One lesson of a repair the parent approved for many lessons at once: the same as pressing
+ * «Виправити зауваження» on its page. Only a verdict for the lesson's present words is acted on.
+ */
+export async function repairStep(family: string, id: string, deck: NarratedDeck): Promise<"wait" | "started" | "nothing"> {
+  const view = gateView(deck.gate, narrationHash(deck.slides));
+  if (deck.state !== "ready" || deck.gate?.status !== "audit" || !view?.blocked || view.outdated) return "nothing";
+  const { count, error } = await createServiceClient().from("jobs").select("id", { count: "exact", head: true })
+    .eq("family_id", family).eq("type", DECK_TYPE).eq("payload->>state", "processing");
+  if (error) throw new Error("Unable to count lessons in preparation.");
+  if ((count ?? 0) >= REPAIRS_AT_ONCE) return "wait";
+  await startRepair(family, id, deck, view.critical);
+  await scheduleDeck(family, id);
+  return "started";
+}
+
 export function registerAuditJobs() {
   registerJobHandler(AUDIT_TYPE, {
     async run(job, ctx) {
@@ -95,6 +115,7 @@ export function registerAuditJobs() {
         if (!deck || (deck.state === "processing" && deck.gate)) return;
         // One that is being rebuilt or uploaded right now is checked a little later.
         if (deck.state === "processing" || deck.video?.state === "pending" || deck.youtube?.state === "pending") return { requeue: true, delaySeconds: 900 };
+        if (job.payload.repair === true) return await repairStep(job.family_id, id, deck) === "wait" ? { requeue: true, delaySeconds: 600, resetAttempts: true } : undefined;
         return (await auditStep(job.family_id, id, deck)).done ? undefined : { requeue: true, resetAttempts: true };
       } catch (error) {
         const policy = deckRetry(error, 2);

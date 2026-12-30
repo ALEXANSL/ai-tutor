@@ -3,19 +3,20 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
 import { GATE_MAX_ROUNDS, newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
 vi.mock("server-only", () => ({}));
-vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get }));
+vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get, DECK_TYPE: "presentation.deck" }));
+vi.mock("./lesson-deck", () => ({ scheduleDeck: f.schedule }));
 vi.mock("./backup", () => ({ loadDeckBackup: f.load, removeDeckBackup: f.remove, saveDeckBackup: f.save }));
 vi.mock("./look", () => ({ lookAtSlide: f.look }));
 vi.mock("./team", async original => ({ ...await original<typeof import("./team")>(), callDeckTeam: f.call }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f.run }));
-vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
+vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; Object.defineProperty(q, "count", { get: () => f.busy() }); q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
 import { applyEdits, codeIssues, finishGate, gateDue, picturesDue, runGateStep } from "./release-gate";
-import { auditStep, drainAudits, startRepair } from "./audit";
+import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
 const base = { takeaway: "Думка", caption: "Підпис", visualType: "illustration" as const, places: [], photoQuery: "", imagePrompt: "a castle", diagram: { layout: "cards" as const, items: [] } };
@@ -140,6 +141,24 @@ describe("ready lessons (D-265)", () => {
     deck = { ...deck, gate: { ...deck.gate!, status: "pictures" } };
     expect(await finishGate("f", "d", deck)).toBeUndefined();
     expect(deck).toMatchObject({ state: "ready", slides: original.slides, gate: { status: "passed" } });
+  });
+  it("an approved batch repairs a few lessons at a time and only those with critical remarks", async () => {
+    ready();
+    f.call.mockResolvedValue(review([issue(2), issue(3, "screen", "minor")]));
+    await auditStep("f", "d", deck);
+    f.busy.mockReturnValue(3);
+    expect(await repairStep("f", "d", deck)).toBe("wait");
+    expect(deck.state).toBe("ready");
+    f.busy.mockReturnValue(2);
+    expect(await repairStep("f", "d", { ...deck, slides: deck.slides.map(s => ({ ...s, narration: `${s.narration} Нове.` })) })).toBe("nothing");
+    expect(await repairStep("f", "d", deck)).toBe("started");
+    expect(deck).toMatchObject({ state: "processing", gate: { repair: true, todo: [2] } });
+    expect(f.schedule).toHaveBeenCalledWith("f", "d");
+    expect(await repairStep("f", "d", deck)).toBe("nothing");
+    ready();
+    f.call.mockResolvedValue(review([issue(3, "screen", "minor")]));
+    await auditStep("f", "d", deck);
+    expect(await repairStep("f", "d", deck)).toBe("nothing");
   });
   it("starts over only the slides with small remarks when no critical one is left", () => {
     expect(startFix(newGate(), [issue(3, "screen", "minor")]).todo).toEqual([3]);

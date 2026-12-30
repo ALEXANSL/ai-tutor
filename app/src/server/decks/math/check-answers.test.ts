@@ -22,6 +22,7 @@ describe("textRelations / checkAnswers (D-180)", () => {
     // D-265: "21 980" is one number, not 21.
     expect(checkAnswers([{ takeaway: "219,8 · 100 = 21 980 см ≈ 219,8 м — так рахує спідометр!" }])).toEqual([]);
     expect(checkAnswers([{ takeaway: "219,8 · 100 = 21 890 см" }])).toHaveLength(1);
+    expect(checkAnswers([{ takeaway: "1 125/200 = 1,625" }, { takeaway: "21 980 / 2 = 10 990" }])).toEqual([]);
     expect(textRelations("Отже, 3/8 < 3/4, бо восьма частина менша.")).toEqual(["3/8 < 3/4"]);
     expect(textRelations("0,5 = 1/2.")).toEqual(["0,5 = 1/2"]);
     expect(textRelations("Числа 2, 3 і 4")).toEqual([]);
