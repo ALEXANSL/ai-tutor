@@ -309,7 +309,8 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
   const generated = deck.generated!, plan = generated.plan!;
   const since = deck.gate!.since ?? new Date().toISOString();
   // Too expensive already: this counts as the last round, so what is wrong is taken out, not rewritten.
-  const gate: ReleaseGate = { ...deck.gate!, since, ...(await gateSpent(family, id, deck.gate!.since) >= GATE_BUDGET_USD ? { round: Math.max(deck.gate!.round, GATE_MAX_ROUNDS) } : {}) };
+  const over = await gateSpent(family, id, deck.gate!.since) >= GATE_BUDGET_USD;
+  const gate: ReleaseGate = { ...deck.gate!, since, ...(over ? { round: Math.max(deck.gate!.round, GATE_MAX_ROUNDS) } : {}) };
   const facts = gate.facts;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
   const reserve = !!gate.fallback?.includes(role);
@@ -317,6 +318,13 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
   try {
     if (gate.status === "fix") {
       const todo = gate.todo ?? [];
+      // Over the limit the rest is not rewritten: the last check takes out what is still wrong. Only words
+      // that speak of a removed picture are still freed from it, otherwise the whole slide would go.
+      if (over && gate.fixing?.some(issue => issue.where !== "picture")) {
+        const scope = [...new Set(gate.fixing.map(issue => issue.slide))].filter(n => plan.slides[n - 1] && !plan.slides[n - 1]!.outro).sort((a, b) => a - b);
+        await save({ ...gate, status: "check", todo: undefined, scope });
+        return { requeue: true as const };
+      }
       // The title slide is fixed by code, everything else by the editor.
       const editable = todo.filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.cover && !slide.outro; });
       const base = todo.includes(1) && plan.slides[0]?.cover ? fixCover(plan, deck.title, generated.course) : plan;

@@ -206,6 +206,15 @@ describe("release gate steps (D-265)", () => {
     expect(deck.generated!.plan!.slides).toHaveLength(11);
   });
 
+  it("D-266: the limit reached halfway through the fixes stops the editor too", async () => {
+    deck.generated!.plan = { slides: [cover, ...Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`)), outro] };
+    deck.gate = startFix({ ...newGate(), facts: checkedFacts, since: "2026-12-30T00:00:00Z", round: 1 }, [issue(3), issue(5)]);
+    f.spent.mockReturnValue([{ cost_usd: 3.2 }]);
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck.gate).toMatchObject({ status: "check", scope: [3, 5] });
+  });
+
   it("D-266: a wrong decoration beside a scheme leaves at once", () => {
     const scheme = slide("Три кроки.", { visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Крок", note: "" }, { title: "Два", note: "" }] }, visual: { kind: "diagram", path: "p", credit: "ШІ" }, looked: true, seen: "Вовк", doubt: "не про це" });
     expect(withoutWrongDecoration(scheme)).toMatchObject({ visual: { kind: "diagram" }, looked: true, imagePrompt: "", diagram: scheme.diagram });

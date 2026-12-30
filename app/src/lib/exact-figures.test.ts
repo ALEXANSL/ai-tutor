@@ -55,4 +55,20 @@ describe("exact figures (D-266)", () => {
     expect(drawFigures([figure("grid", [item("120")], { max: "100" })]).problems[0]).toContain("більше");
     expect(drawFigures([figure("number_line", [item("abc")])]).problems[0]).toContain("не число");
   });
+
+  it("does not draw parts, sectors or cells whose numbers would silently mean something else", () => {
+    const part = (value: string, label = "а") => ({ as: "part" as const, label, value, to: "", color: "blue" as const });
+    const problem = (f: ExactFigure) => drawFigures([f]).problems[0] ?? "";
+    expect(problem(figure("pie", [part("25 %"), part("30 %")]))).toContain("55");
+    expect(problem(figure("pie", [part("25 %"), part("270°")]))).toContain("різних одиницях");
+    expect(problem(figure("pie", [part("25 %"), part("75 %")]))).toBe("");
+    expect(problem(figure("pie", [part("8"), part("16")]))).toBe("");
+    expect(problem(figure("disc", [part("1/4")]))).toContain("градуси");
+    expect(problem(figure("grid", [part("1/4")], { max: "20" }))).toContain("5");
+    expect(problem(figure("parts", [part("900", ""), part("300", "")]))).toContain("без підписів");
+  });
+  it("keeps the origin on a coordinate plane whatever range was asked for", () => {
+    const drawn = drawFigures([figure("plane", [{ as: "point", label: "A", value: "3", to: "4", color: "orange" }], { min: "2", max: "5", step: "1" })]);
+    expect(drawn.labels.filter(l => l.tick).map(l => l.text)).toEqual(expect.arrayContaining(["0", "1", "5"]));
+  });
 });

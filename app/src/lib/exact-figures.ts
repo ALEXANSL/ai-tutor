@@ -273,6 +273,7 @@ function pie(figure: ExactFigure): Part {
   if (parts.length < 2 || parts.some(p => p.v <= 0)) throw new Problem("Круговій діаграмі потрібні щонайменше дві частки, більші за нуль.");
   // A whole that is not whole would be stretched to the full circle without a word.
   const wholes = parts.map(p => /%/u.test(p.item.value) ? 100 : /°/u.test(p.item.value) ? 360 : /\d\s*\/\s*\d/u.test(p.item.value) ? 1 : 0);
+  if (wholes.some(w => w !== wholes[0])) throw new Problem("Частки кругової діаграми записано в різних одиницях: пиши всі у відсотках, усі в градусах або всі дробами.");
   if (wholes[0] && wholes.every(w => w === wholes[0]) && Math.abs(total - wholes[0]) > wholes[0] * 0.011) throw new Problem(`Частки кругової діаграми разом дають ${figureText(total)}, а мають дати ціле (${wholes[0]}): додай решту окремою часткою.`);
   if (parts.length > 8) throw new Problem("На круговій діаграмі не більше 8 часток.");
   // The names stand in a legend at the side, so they never cover each other.
@@ -337,7 +338,9 @@ function grid(figure: ExactFigure): Part {
 
 function plane(figure: ExactFigure): Part {
   const pts = figure.items.map(item => ({ item, x: num(item.value, `x точки ${item.label}`), y: num(item.to, `y точки ${item.label}`) }));
-  const { min, max, ticks, step } = axis(figure, pts.flatMap(p => [p.x, p.y]));
+  // The axes cross at 0, so 0 is always on them, whatever range was asked for.
+  const end = (text: string, side: 1 | -1) => (figureNumber(text) ?? 0) * side > 0 ? "0" : text;
+  const { min, max, ticks, step } = axis({ ...figure, min: end(figure.min, 1), max: end(figure.max, -1) }, pts.flatMap(p => [p.x, p.y]));
   const x0 = 130, size = 540, X = (v: number) => x0 + (v - min) / (max - min) * size, Y = (v: number) => 30 + size - (v - min) / (max - min) * size;
   const ox = X(Math.min(Math.max(0, min), max)), oy = Y(Math.min(Math.max(0, min), max));
   let svg = "";

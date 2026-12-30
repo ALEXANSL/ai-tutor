@@ -9,7 +9,7 @@ import { splitCyrillic } from "./board-text";
  * the lines of the solution. Lines new on this slide (not on the previous slide of the same chain)
  * get a coral marker, so the child sees which step the voice is explaining; the answer is
  * highlighted like a teacher's underline. */
-export interface BoardRow { note: string; after: string; tex?: RenderedTex; isNew: boolean; answer: boolean; h: number; noteW: number; afterW: number }
+export interface BoardRow { note: string; after: string; tex?: RenderedTex; isNew: boolean; answer: boolean; h: number; noteW: number; afterW: number; /** The second line of a long note. */ more?: boolean }
 
 const cache = new Map<string, Promise<RenderedTex | undefined>>();
 function tex(value: string): Promise<RenderedTex | undefined> {
@@ -63,6 +63,26 @@ export function boardScale(rows: BoardRow[], w: number, h: number) {
   const height = rows.reduce((sum, r) => sum + r.h, 0);
   const width = Math.max(0.1, ...rows.map(r => rowWidth(r, 1)));
   return Math.max(0.55, Math.min(1.25, h / Math.max(height, 0.1), w / width));
+}
+
+/** One long sentence used to shrink the whole board to tiny letters over an empty page: it is written in
+ * two lines instead, as long as that makes the board bigger. */
+export function wrapLongNotes(rows: BoardRow[], w: number, h: number): BoardRow[] {
+  let now = rows;
+  for (let step = 0; step < 4; step++) {
+    const scale = boardScale(now, w, h);
+    if (scale >= 1) break;
+    const at = now.reduce((best, r, i) => rowWidth(r, 1) > rowWidth(now[best]!, 1) ? i : best, 0), long = now[at]!;
+    const words = long.note.split(/\s+/u);
+    if (long.tex || long.after || words.length < 4) break;
+    const width = (text: string) => measuredWidth(text, NOTE_PT) / 72 * 1.1 + 0.2;
+    const cut = words.slice(1).reduce((best, _, i) => { const wide = (n: number) => Math.max(width(words.slice(0, n).join(" ")), width(words.slice(n).join(" "))); return wide(i + 1) < wide(best) ? i + 1 : best; }, 1);
+    const [first, second] = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
+    const next = [...now.slice(0, at), { ...long, note: first, noteW: width(first) }, { ...long, note: second, noteW: width(second), more: true }, ...now.slice(at + 1)];
+    if (boardScale(next, w, h) <= scale) break;
+    now = next;
+  }
+  return now;
 }
 
 /** The width of a row at `scale`: note, formula and the words after it, with small gaps. */

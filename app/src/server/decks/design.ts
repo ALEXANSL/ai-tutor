@@ -526,27 +526,27 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
 
     if (s.board?.length) {
       // Loaded only for maths boards, so MathJax never touches other lessons' decks.
-      const { BOARD_NOTE_PT, boardRows, boardScale, notebookSheet, rowWidth } = await import("./math/board");
+      const { BOARD_NOTE_PT, boardRows, boardScale, notebookSheet, rowWidth, wrapLongNotes } = await import("./math/board");
       // D-159: maths — a notebook page with the solution written line by line; a textbook figure
       // (when the problem has one) sits beside it on a white card.
       band(deck, page, accent);
       blob(deck, page, W - 2.2, -1.5, 3.4, accent, 84);
       const art = bytes ?? sketch?.bytes;
       // A number line or a bar is wide and low: it stands across the whole slide above a short board.
-      const strip = !bytes && sketch && sketch.ratio >= 1.9 && s.board.length <= 4 ? await contain(sketch.bytes, W - 1.2, 2.75, !!pass.need) : undefined;
+      const strip = !bytes && sketch && sketch.ratio >= 1.9 && s.board.length + s.board.filter(row => row.tex.includes("frac")).length <= 4 ? await contain(sketch.bytes, W - 1.2, 2.75, !!pass.need) : undefined;
       const figureW = art && !strip ? (bytes ? 4.3 : 5.6) : 0;
       pill(deck, page, 0.6, 0.38, 1.0, accent);
       fit(s.heading, 0.6, 0.5, W - 1.2 - (figureW ? 0 : 0.6), 0.85, "heading", { display: true });
       const sheetY = 1.5 + (strip ? strip.h + 0.25 : 0), sheetH = H - sheetY - 0.55, sheetW = W - 1.2 - (figureW ? figureW + 0.3 : 0);
       page.addImage({ data: pass.need ? BLANK : data(await notebookSheet(sheetW, sheetH)), x: 0.6, y: sheetY, w: sheetW, h: sheetH, altText: "Сторінка зошита" });
-      const rows = await boardRows(s.board, plan.slides[i - 1]?.board ?? []);
       const helper = !art && (last || isQuestion(s));
-      const innerW = sheetW - 1.3 - (helper ? 1.9 : 0), innerH = sheetH - 0.5, scale = boardScale(rows, innerW, innerH);
+      const innerW = sheetW - 1.3 - (helper ? 1.9 : 0), innerH = sheetH - 0.5;
+      const rows = wrapLongNotes(await boardRows(s.board, plan.slides[i - 1]?.board ?? []), innerW, innerH), scale = boardScale(rows, innerW, innerH);
       let y = sheetY + 0.25;
       for (const row of rows) {
         const h = row.h * scale, x0 = 1.05;
         if (row.answer) page.addShape(deck.ShapeType.roundRect, { x: x0 - 0.15, y: y + 0.02, w: Math.min(innerW + 0.3, rowWidth(row, scale) + 0.3), h: h - 0.04, rectRadius: 0.12, fill: { color: T.sun, transparency: 55 }, line: { transparency: 100 } });
-        if (row.isNew && rows.some(r => !r.isNew)) page.addShape(deck.ShapeType.roundRect, { x: 0.72, y: y + h / 2 - 0.16, w: 0.12, h: 0.32, rectRadius: 0.06, fill: { color: T.coral }, line: { transparency: 100 } });
+        if (row.isNew && !row.more && rows.some(r => !r.isNew)) page.addShape(deck.ShapeType.roundRect, { x: 0.72, y: y + h / 2 - 0.16, w: 0.12, h: 0.32, rectRadius: 0.06, fill: { color: T.coral }, line: { transparency: 100 } });
         let x = x0;
         if (row.note) {
           const nw = Math.min(innerW, row.noteW * scale);
@@ -555,7 +555,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         }
         if (row.tex) {
           const w = row.tex.w * scale, th = row.tex.h * scale;
-          page.addImage({ data: pass.need ? BLANK : png(row.tex.png), x, y: y + (h - th) / 2, w, h: th, altText: s.board[rows.indexOf(row)]?.tex ?? "" });
+          page.addImage({ data: pass.need ? BLANK : png(row.tex.png), x, y: y + (h - th) / 2, w, h: th, altText: s.board[rows.filter(r => !r.more).indexOf(row)]?.tex ?? "" });
           x += w + 0.1 * scale;
         }
         if (row.after) fit(row.after, x, y, Math.min(row.afterW * scale + 0.05, 0.6 + innerW + 1.05 - x), h, Math.round(BOARD_NOTE_PT * scale), { color: row.isNew ? T.ink : "5E5A55" });
