@@ -40,6 +40,17 @@ it("leaves an interrupted worker's message available for redelivery after its le
   expect(f.run).not.toHaveBeenCalled();
 });
 
+it("puts a deck parked for months to rest with one accepted message instead of asking again at once", async () => {
+  f.read.mockResolvedValue({ data: { ...initial, run_after: new Date(Date.now() + 60 * 86400_000).toISOString() } });
+  await kickDeck(msg.familyId, msg.id);
+  await consumeDeck(msg);
+  await consumeDeck(msg);
+  expect(f.run).not.toHaveBeenCalled();
+  const options = f.send.mock.calls.map(call => call[2]);
+  expect(options.every(o => o.delaySeconds > 0 && o.delaySeconds < o.retentionSeconds)).toBe(true);
+  expect(options[1].idempotencyKey).toBe(options[2].idempotencyKey);
+});
+
 it("does not acknowledge a step when publication of its successor fails", async () => {
   f.read.mockResolvedValueOnce({ data: initial }).mockResolvedValueOnce({ data: { ...initial, updated_at: "next" } });
   f.send.mockRejectedValueOnce(new Error("broker unavailable"));

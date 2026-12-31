@@ -19,8 +19,13 @@ function delayFor(work: Work) {
   const date = work.status === "running" ? work.locked_until : work.run_after;
   return date ? Math.max(0, Math.ceil((Date.parse(date) - Date.now()) / 1000)) : 0;
 }
+/** The broker refuses a new message delayed for longer than it is kept (7 days), and a redelivery later
+ * than an hour. 2026-12-31: lessons parked until March were refused both ways, so their deliveries came
+ * back at once and asked the database again and again all night. */
+const MAX_DELAY_SECONDS = 6 * 86400;
+export const MAX_REDELIVERY_SECONDS = 3600;
 async function publish(message: Delivery, key: string, delaySeconds: number) {
-  await send(topic, message, { idempotencyKey: key, delaySeconds, retentionSeconds: 604800 });
+  await send(topic, message, { idempotencyKey: key, delaySeconds: Math.min(delaySeconds, MAX_DELAY_SECONDS), retentionSeconds: 604800 });
 }
 
 /** Await the broker's acceptance before acknowledging the parent request. */
@@ -108,6 +113,8 @@ export async function consumeDeck(message: Delivery) {
   // opened before a release ran wholly on the old code. Hand it to the newest deployment instead.
   if (await handOffToNewest(familyId, id)) return;
   const delay = delayFor(work);
+  // A long wait is a new message, one for all deliveries of this deck that came within the hour.
+  if (delay > MAX_REDELIVERY_SECONDS) { await publish(message, `rest-${jobId}-${work.updated_at}-${Math.floor(Date.now() / 3600000)}`, delay); return; }
   if (delay > 0) throw new WaitForDeck(delay);
   if (work.status === "queued" && await busyWorkers(familyId) >= MAX_PARALLEL_DECKS) throw new WaitForDeck(TURN_WAIT_SECONDS);
   if (work.status === "queued" && await olderDeckWaiting(familyId, work)) throw new WaitForDeck(TURN_WAIT_SECONDS);
