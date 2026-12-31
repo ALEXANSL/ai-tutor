@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createMotion, mouthAt, trackSpeech } from "./speechMotion";
+import { createMotion, mouthAt, speechBeat, trackSpeech } from "./speechMotion";
 
 const phrase = (text: string) => ({ text }) as SpeechSynthesisUtterance;
 const event = (charIndex = 0) => ({ charIndex }) as SpeechSynthesisEvent;
@@ -7,7 +7,12 @@ const event = (charIndex = 0) => ({ charIndex }) as SpeechSynthesisEvent;
 afterEach(() => { vi.useRealTimers(); });
 
 it("matches common Ukrainian mouth positions", () => {
-  expect(Array.from("Мія тут!", mouthAt)).toEqual(["rest", "wide", "open", "rest", "wide", "round", "wide", "rest"]);
+  expect(Array.from("Мія тут!", mouthAt)).toEqual(["closed", "wide", "open", "rest", "narrow", "round", "narrow", "rest"]);
+  expect(mouthAt("ф")).toBe("teeth");
+  expect(speechBeat("стр", 0)).toEqual({ mouth: "narrow", end: 3, duration: 175 });
+  expect(speechBeat("аа", 0)).toEqual({ mouth: "open", end: 2, duration: 165 });
+  expect(speechBeat("!? ", 0)).toEqual({ mouth: "rest", end: 3, duration: 175 });
+  expect(speechBeat("а", NaN)).toBeNull();
 });
 
 it("waits for audio, follows word boundaries and freezes between pause and resume", () => {
@@ -23,7 +28,7 @@ it("waits for audio, follows word boundaries and freezes between pause and resum
   expect(speak).toHaveBeenLastCalledWith(true);
   expect(motion.read()).toBe("open");
   u.onboundary!(event(5));
-  vi.advanceTimersByTime(78);
+  vi.advanceTimersByTime(85);
   expect(motion.read()).toBe("round");
   u.onpause!(event());
   u.onboundary!(event(5));
@@ -91,3 +96,4 @@ it("keeps the speaking status between consecutive sentences", () => {
   expect(speak).toHaveBeenLastCalledWith(false);
   expect(vi.getTimerCount()).toBe(0);
 });
+
