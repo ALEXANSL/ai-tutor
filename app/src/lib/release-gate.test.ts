@@ -8,6 +8,13 @@ const round = (issues: GateIssue[] = [], scores: Record<string, number> = good, 
 const slide = (extra: object = {}) => ({ heading: "h", takeaway: "", caption: "", photoQuery: "", narration: "n", ...extra }) as LessonSlide;
 
 describe("the release gate (D-265)", () => {
+  it("keeps every critical remark of a long lesson when many small ones came first", () => {
+    const long = { slides: Array.from({ length: 51 }, (_, i) => ({ heading: `${i}`, narration: "x" })) } as Parameters<typeof gateIssues>[1];
+    const remark = (slide: number, severity: "minor" | "critical", problem: string): GateIssue => ({ slide, severity, where: "screen", problem, fix: "f" });
+    const all = [...Array.from({ length: 70 }, (_, i) => remark(i % 50 + 1, "minor", `small ${i}`)), ...Array.from({ length: 20 }, (_, i) => remark(i + 1, "critical", `wrong ${i}`))];
+    expect(gateIssues({ issues: all }, long).filter(i => i.severity === "critical")).toHaveLength(20);
+  });
+
   const plan = { slides: [slide({ cover: true }), ...Array.from({ length: 12 }, (_, i) => slide({ heading: `s${i + 2}` })), slide({ reading: true }), slide({ outro: true })] };
   const at = (tries: Record<string, number>, extra = {}) => ({ ...newGate(), round: 3, tries, ...extra });
   it("lets a lesson through only without critical remarks and low scores", () => {

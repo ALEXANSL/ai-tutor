@@ -118,7 +118,8 @@ export function gateIssues(review: Pick<GateReview, "issues">, plan: Pick<Lesson
     seen.add(key);
     // A picture taken off on purpose is not missing.
     return [{ slide, severity: target && !(target.pictureOff && issue.where === "picture") ? issue.severity : "minor" as const, where: issue.where, problem: issue.problem.trim().slice(0, 500), fix: issue.fix.trim().slice(0, 700) }];
-  }).slice(0, 60);
+    // A 51-slide lesson with one known remark a slide filled the old limit of 60, and new critical ones were lost.
+  }).sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical")).slice(0, 200);
 }
 
 export const criticalOf = (issues: readonly GateIssue[]) => issues.filter(issue => issue.severity === "critical");
