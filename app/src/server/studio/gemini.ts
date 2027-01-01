@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { parseStructuredOutput, structuredIssuePaths } from "@/server/ai/structured-repair";
 import { getServerSecret } from "@/server/env";
-import { AiNotConfiguredError, ProviderError } from "@/server/ai/types";
+import { AiNotConfiguredError, ProviderError, requestTimedOut } from "@/server/ai/types";
 import type { StructuredRequest } from "@/server/ai/providers/anthropic";
 import type { OpenAiCapturedResult } from "@/server/ai/providers/openai";
 
@@ -25,10 +25,13 @@ export async function geminiStudio(req: StructuredRequest<z.ZodType>) {
       }), signal: AbortSignal.timeout(req.params.timeout_ms ?? 120000), redirect: "error",
     });
   } catch (error) {
-    throw new ProviderError("Gemini request interrupted", "gemini", null, true, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network");
+    throw new ProviderError("Gemini request interrupted", "gemini", null, true, requestTimedOut(error) ? "timeout" : "network");
   }
   if (!response.ok) throw new ProviderError("Gemini request rejected", "gemini", response.status, response.status === 429 || response.status >= 500, "http");
-  const body = await response.json();
+  const body = await response.json().catch(error => {
+    if (requestTimedOut(error)) throw new ProviderError("Gemini response body timed out", "gemini", null, true, "timeout");
+    throw error;
+  });
   const counts = body.usageMetadata;
   const input = counts?.promptTokenCount, output = counts?.candidatesTokenCount ?? 0, thinking = counts?.thoughtsTokenCount ?? 0;
   if (![input, output, thinking].every(n => Number.isSafeInteger(n) && n >= 0) || !Number.isSafeInteger(counts?.totalTokenCount) || counts.totalTokenCount !== input + output + thinking)
@@ -47,3 +50,4 @@ export async function geminiStudio(req: StructuredRequest<z.ZodType>) {
   }
   return { data, usage: { inputTokens: input, outputTokens: output + thinking } };
 }
+

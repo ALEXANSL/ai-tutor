@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
 import { getServerSecret } from "../../env";
-import { AiNotConfiguredError, ProviderError, type PromptContent, type RouteParams, type Usage, type VisionDocument } from "../types";
+import { AiNotConfiguredError, ProviderError, requestTimedOut, type PromptContent, type RouteParams, type Usage, type VisionDocument } from "../types";
 
 export interface StructuredRequest<S extends z.ZodType> {
   onDelta?: (text: string) => void;
@@ -137,6 +137,10 @@ async function runStructured<S extends z.ZodType>(
     return { data: response.parsed_output as z.infer<S>, usage };
   } catch (e) {
     if (e instanceof ProviderError || e instanceof AiNotConfiguredError) throw e;
+    // The SDK timeout is an APIConnectionError/APIError, not a native TimeoutError.
+    if (e instanceof Anthropic.APIConnectionTimeoutError || requestTimedOut(e)) {
+      throw new ProviderError("anthropic request timed out", "anthropic", null, true, "timeout");
+    }
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
       throw new ProviderError(`anthropic auth error ${e.status}`, "anthropic", e.status ?? null, false);
     }
@@ -186,3 +190,4 @@ export async function anthropicVisionStructured<S extends z.ZodType>(
   const content: Anthropic.ContentBlockParam[] = [...documentBlocks(req.documents), { type: "text", text: req.prompt }];
   return runStructured(anthropic, req.model, req.system, content, req.schema, req.params);
 }
+

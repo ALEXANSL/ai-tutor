@@ -2,7 +2,7 @@ import "server-only";
 import { Mp3Encoder } from "@breezystack/lamejs";
 import { TUTOR_VOICE } from "@/lib/tutor-voice";
 import { getServerSecret } from "@/server/env";
-import { AiNotConfiguredError, ProviderError, type AudioResult, type RouteParams, type Usage } from "../types";
+import { AiNotConfiguredError, ProviderError, requestTimedOut, type AudioResult, type RouteParams, type Usage } from "../types";
 
 /**
  * Gemini text-to-speech (D-252): the reserve voice after OpenAI closes its Speech API, and the
@@ -33,13 +33,17 @@ export async function geminiTts(req: { model: string; text: string; voiceId?: st
       signal: AbortSignal.timeout(Math.max(req.params.timeout_ms ?? 0, MIN_TIMEOUT_MS)),
     });
   } catch (e) {
+    if (requestTimedOut(e)) throw new ProviderError("gemini tts timed out", "gemini", null, true, "timeout");
     throw new ProviderError(`gemini tts network error: ${(e as Error).name}`, "gemini", null, true);
   }
   if (!res.ok) {
     if (res.status === 402) throw new ProviderError("gemini tts error 402", "gemini", 402, false, "quota");
     throw new ProviderError(`gemini tts error ${res.status}`, "gemini", res.status, res.status === 429 || res.status >= 500);
   }
-  const body = await res.json() as { candidates?: { finishReason?: string; content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
+  const body = await res.json().catch(error => {
+    if (requestTimedOut(error)) throw new ProviderError("gemini tts body timed out", "gemini", null, true, "timeout");
+    throw error;
+  }) as { candidates?: { finishReason?: string; content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
   const candidate = body.candidates?.[0];
   const parts = (candidate?.content?.parts ?? []).flatMap(p => (p.inlineData?.data ? [p.inlineData] : []));
   if (!parts.length) throw new ProviderError("gemini tts: no audio in the answer", "gemini", res.status, true);
@@ -80,3 +84,4 @@ export function encodeMp3(pcm: Buffer, rate: number): Buffer {
   keep(encoder.flush());
   return Buffer.concat(out);
 }
+

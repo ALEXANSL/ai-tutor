@@ -5,7 +5,14 @@ import { DriveError } from "@/server/drive/google";
 export const TIMEOUTS_MAX = 8;
 export const NO_ANSWER = "ШІ-сервіс багато разів поспіль не встиг відповісти, тому підготовку зупинено, щоб не витрачати гроші. Усе готове збережено. Натисни «Продовжити», коли захочеш спробувати ще раз.";
 
-export const timedOut = (error: unknown) => error instanceof ProviderError && (error.code === "timeout" || error.status === 504);
+const providerTimedOut = (error: unknown) =>
+  error instanceof ProviderError && (error.code === "timeout" || error.status === 504);
+
+// The router rethrows the reserve's failure but preserves the primary error.
+// A failed step with either provider cut off by time counts once, even if the
+// other failure was quota/network/configuration. Storage timeouts do not count.
+export const timedOut = (error: unknown) =>
+  providerTimedOut(error) || (error instanceof Error && "primaryError" in error && providerTimedOut(error.primaryError));
 
 /** `timeouts`: how many of the earlier `failures` were cut off by time. Waiting for money or a key costs nothing and does not count. */
 export function deckRetry(error: unknown, failures: number, timeouts = 0): { seconds: number; reason: string; stop?: true } | null {
@@ -56,3 +63,4 @@ const QUOTA_PLACES: Record<string, string> = {
 export function quotaReason(provider: string) {
   return `${QUOTA_PLACES[provider] ?? `${provider}: закінчився ліміт або кошти на рахунку. Поповни рахунок`}, і система продовжить сама.`;
 }
+

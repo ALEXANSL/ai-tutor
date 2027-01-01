@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiNotConfiguredError, ProviderError } from "@/server/ai/types";
-import { deckRetry, NO_ANSWER } from "./retry";
+import { deckRetry, NO_ANSWER, timedOut } from "./retry";
 
 describe("deckRetry", () => {
   it("names the provider whose money ran out", () => {
@@ -21,7 +21,22 @@ describe("deckRetry", () => {
     expect(deckRetry(slow, 7, 7)).toMatchObject({ stop: true, reason: NO_ANSWER });
   });
 
+  it("counts a paid timeout hidden by a failed reserve, but not ordinary failures", () => {
+    const reserve = new ProviderError("network", "gemini", null, true, "network");
+    Object.defineProperty(reserve, "primaryError", { value: new ProviderError("timeout", "elevenlabs", null, true, "timeout") });
+    expect(timedOut(reserve)).toBe(true);
+    expect(deckRetry(reserve, 7, 7)).toMatchObject({ stop: true, reason: NO_ANSWER });
+
+    const quota = new ProviderError("balance", "gemini", 402, false, "quota");
+    Object.defineProperty(quota, "primaryError", { value: new ProviderError("network", "elevenlabs", null, true, "network") });
+    expect(timedOut(quota)).toBe(false);
+    expect(deckRetry(quota, 20, 7)?.seconds).toBe(3600);
+    expect(timedOut(new DOMException("storage", "TimeoutError"))).toBe(false);
+    expect(timedOut(new ProviderError("gateway timeout", "anthropic", 504, true))).toBe(true);
+  });
+
   it("still sends a missing key to the access settings", () => {
     expect(deckRetry(new AiNotConfiguredError("OPENAI_API_KEY is not set"), 0)?.reason).toMatch(/налаштування доступу/);
   });
 });
+
