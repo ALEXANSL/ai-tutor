@@ -11,7 +11,7 @@ import type { JobHandler } from "@/server/jobs/runner";
  * ones. The stubborn ones never agree and never improve anything: the lesson must still end, and the number of
  * paid calls of each role has a ceiling. The same ceilings are written in docs/agents/lesson-pipeline.md.
  */
-const f = vi.hoisted(() => ({ register: vi.fn(), call: vi.fn(), vision: vi.fn(), visual: vi.fn(), redraw: vi.fn(), check: vi.fn(), voice: vi.fn(), research: vi.fn(), state: { deck: null as unknown, files: new Map<string, unknown>() } }));
+const f = vi.hoisted(() => ({ register: vi.fn(), call: vi.fn(), vision: vi.fn(), visual: vi.fn(), redraw: vi.fn(), check: vi.fn(), voice: vi.fn(), voiceCheck: vi.fn(), research: vi.fn(), state: { deck: null as unknown, files: new Map<string, unknown>() } }));
 vi.mock("server-only", () => ({}));
 vi.mock("./slots", () => ({ deckSlotsBusy: async () => false, deckWaitSeconds: () => 25 }));
 vi.mock("./lesson-deck", () => ({ scheduleDeck: vi.fn() }));
@@ -37,7 +37,7 @@ vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/ai/router", () => ({ callStructured: f.call, callVisionStructured: f.vision, defaultRouterDeps: { providers: { structured: {} } } }));
 vi.mock("@/server/lessons/narration", () => ({ requestNarration: f.voice }));
 vi.mock("@/server/audiobooks/storage", () => ({ audioExists: async () => false, saveAudioBytes: vi.fn() }));
-vi.mock("./voice-check", async original => ({ ...await original<typeof import("./voice-check")>(), voiceCheckedNarration: async (...args: unknown[]) => ({ audio: await f.voice(...args), check: { ok: true, problems: [] } }) }));
+vi.mock("./voice-check", async original => ({ ...await original<typeof import("./voice-check")>(), voiceCheckedNarration: async (...args: unknown[]) => ({ audio: await f.voice(...args), check: f.voiceCheck() }) }));
 vi.mock("@/server/voice-settings", () => ({ defaultNarrationVoice: async () => "v" }));
 vi.mock("@/server/ai/providers/elevenlabs", () => ({ elevenLabsCharactersLeft: async () => 1_000_000 }));
 vi.mock("@/server/env", () => ({ getServerSecret: () => "key" }));
@@ -70,14 +70,14 @@ const slide = (n: number, extra: object = {}) => ({
 });
 const scores = { facts: 5, age: 5, safety: 5, clarity: 5, visuals: 5 };
 const SLIDES = 24;
-interface Agents { /** Each of these never agrees or never improves anything. */ author?: boolean; reviewer?: boolean; eyes?: boolean; broken?: (role: string, n: number) => Error | undefined }
+interface Agents { /** Each of these never agrees or never improves anything. */ author?: boolean; reviewer?: boolean; eyes?: boolean; rendered?: boolean; voiceBad?: boolean; broken?: (role: string, n: number) => Error | undefined }
 
 let calls: Record<string, number>, handler: JobHandler;
 const count = (name: string) => (calls[name] = (calls[name] ?? 0) + 1);
 const deck = () => f.state.deck as NarratedDeck;
 const paid = () => Object.values(calls).reduce((a, b) => a + b, 0);
 
-function agents({ author = false, reviewer = false, eyes = false, broken }: Agents = {}) {
+function agents({ author = false, reviewer = false, eyes = false, rendered = false, voiceBad = false, broken }: Agents = {}) {
   const fail = (name: string) => { const n = count(name), error = broken?.(name, n); if (error) throw error; };
   const answer = (role: string, name: string, make: () => unknown) => {
     fail(name);
@@ -109,8 +109,9 @@ function agents({ author = false, reviewer = false, eyes = false, broken }: Agen
     count("redraw"); const { seen: _s, doubt: _d, looked: _l, pictureOk: _o, ...rest } = s;
     return { ...rest, visual: { ...s.visual, path: `again-${calls.redraw}.jpg` }, redrawn: true };
   });
-  f.check.mockImplementation(async (_f, _i, _pdf, from: number, plan: { slides: unknown[] }) => { fail("slide_check"); return { pages: plan.slides.length, issues: eyes ? [{ slide: from + 2, kind: "content", problem: "не сходиться", fix: "виправ" }] : [] }; });
+  f.check.mockImplementation(async (_f, _i, _pdf, from: number, plan: { slides: unknown[] }) => { fail("slide_check"); return { pages: plan.slides.length, issues: (eyes || rendered) ? [{ slide: from + 2, kind: "content", problem: "не сходиться", fix: "виправ" }] : [] }; });
   f.voice.mockImplementation(async () => { fail("voice"); return { audioBase64: "a" }; });
+  f.voiceCheck.mockReturnValue(voiceBad ? { ok: false, problems: ["Wrong words"] } : { ok: true, problems: [] });
 }
 
 /** Runs the lesson to its end; a lesson that needs more steps than this is going round in circles. */
@@ -151,18 +152,57 @@ describe("the whole way of a lesson (D-268)", () => {
     ["all of them together", { author: true, reviewer: true, eyes: true }],
   ] as [string, Agents][])("cannot be kept going round by %s", async (_name, who) => {
     agents(who);
-    const steps = await runLesson();
+    await runLesson();
     const { "-": _own, ...used } = calls;
-    expect({ state: deck().state, slides: deck().generated!.plan!.slides.length, steps, ...used }).toMatchSnapshot();
+    expect(deck().generated!.plan!.slides).toHaveLength(SLIDES + 2);
+    if (who.reviewer || who.eyes) {
+      expect(deck()).toMatchObject({ state: "error", gate: { status: "held" } });
+      expect(used.voice).toBeUndefined();
+    }
     // The ceilings of docs/agents/lesson-pipeline.md.
     const parts = Math.ceil(SLIDES / 8);
     expect([used.analyst, used.council, used.gaps ?? 0, used.teacher, used.redo ?? 0].map((n, i) => n! <= [1, 1, 1, parts, parts][i]!)).toEqual([true, true, true, true, true]);
     expect(used.review).toBe(2);
-    expect(used.recheck ?? 0).toBeLessThanOrEqual(9);
-    expect(used.editor ?? 0).toBeLessThanOrEqual(3 * SLIDES / 8 + 9);
+    expect(deck().gate!.qualityFixCycles ?? 0).toBeLessThanOrEqual(2);
+    expect(used.editor ?? 0).toBeLessThanOrEqual(2 * Math.ceil((SLIDES + 2) / 8));
     expect((used.picture ?? 0) + (used.redraw ?? 0)).toBeLessThanOrEqual(3 * SLIDES);
     expect(used.slide_check ?? 0).toBeLessThanOrEqual(8);
     expect(used.voice ?? 0).toBeLessThanOrEqual(SLIDES + 2);
+  });
+
+  it("a new adult module uses the same bounded pipeline without a duplicate team review", async () => {
+    deck().generated!.course = { audience: "adult" };
+    agents();
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "ready", generated: { team: { single: true } }, gate: { status: "passed", round: 1 } });
+    expect(calls.review).toBe(2);
+    expect(deck().generated!.plan!.slides).toHaveLength(SLIDES + 2);
+  });
+
+  it("an adult module with an unresolved critical error never enters media production", async () => {
+    deck().generated!.course = { audience: "adult" };
+    agents({ reviewer: true });
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "error", gate: { status: "held" } });
+    expect(deck().generated!.plan!.slides).toHaveLength(SLIDES + 2);
+    expect(calls.picture).toBeUndefined();
+    expect(calls.voice).toBeUndefined();
+  });
+
+  it("does not accept a finished PDF that still disagrees with the lesson", async () => {
+    agents({ rendered: true });
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "error", gate: { status: "held" } });
+    expect(calls.voice).toBeUndefined();
+  });
+
+  it("holds an incorrectly spoken adult recording without accepting it as ready", async () => {
+    deck().generated!.course = { audience: "adult" };
+    agents({ voiceBad: true });
+    await runLesson();
+    expect(deck().state).toBe("error");
+    expect(deck().slides[0]).toMatchObject({ ready: false, voiceIssues: ["Wrong words"] });
+    expect(calls.voice).toBe(1);
   });
 
   it("goes on through passing failures of every service and pays for no finished step twice", async () => {
@@ -180,6 +220,15 @@ describe("the whole way of a lesson (D-268)", () => {
     // Two models at most, one request at a time, eight times in a row.
     expect(calls.review).toBeLessThanOrEqual(10);
     expect(calls.picture).toBeUndefined();
+  });
+
+  it("keeps the completed visual check batch and stops before voice when the next batch never answers", async () => {
+    agents({ broken: (role, n) => role === "slide_check" && n > 1 ? new ProviderError("timeout", "openai", 504, true) : undefined });
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "error", error: NO_ANSWER, generated: { slideCheck: { next: 8 } } });
+    expect(deckDecision({ error: deck().error, updatedAt: "2026-01-01T00:00:00Z" }, Date.now())).toEqual({ act: "skip" });
+    expect(calls.slide_check).toBe(9);
+    expect(calls.voice).toBeUndefined();
   });
 
   it("waits an hour between tries when an account is empty, and asks no other agent meanwhile", async () => {

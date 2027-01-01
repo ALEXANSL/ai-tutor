@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
+import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterFinishedLook, boundedFix, boundedTextGate, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
 import type { LessonSlide } from "./lesson-slide-plan";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 4, visuals: 4 };
@@ -46,7 +46,7 @@ describe("the release gate (D-265)", () => {
     const held = withRound(newGate("held"), round(many.map(n => issue(n))));
     expect(isHeldDeck(heldText(held))).toBe(true);
     expect(gateVerdict(held, [{ narration: "n" }])).toBe("hold");
-    expect(resumeGate({ ...held, round: 5, tries: { 2: 2 } })).toMatchObject({ status: "check", round: 0, tries: undefined });
+    expect(resumeGate({ ...held, round: 5, tries: { 2: 2 } })).toMatchObject({ status: "fix", round: 0, tries: undefined, qualityFixCycles: 1 });
   });
   it("moves every slide number after a cut", () => {
     const done = cutSlides(plan, at({ 3: 1, 4: 2, 6: 1 }), [issue(3), issue(4), issue(6)], [4]);
@@ -80,5 +80,34 @@ describe("the release gate (D-265)", () => {
     expect(afterScreenChange({ ...passed, tries: { 3: 2, 4: 2 } }, [3])).toMatchObject({ status: "check", hash: undefined, scope: [3], tries: { 3: 1, 4: 2 } });
     expect(gateVerdict(afterScreenChange(passed, [3], true), [{ narration: "n" }])).toBeNull();
     expect(afterScreenChange({ ...passed, status: "waived" }, [3]).status).toBe("waived");
+  });
+});
+
+describe("bounded release gate: never publish a known critical error", () => {
+  it("accepts a clean reading and sends only named critical slides for correction", () => {
+    const gate = newGate();
+    expect(boundedTextGate(gate, gate, round()).status).toBe("pictures");
+    const fixed = boundedTextGate(gate, gate, round([issue(2), issue(3, "minor")]));
+    expect(fixed).toMatchObject({ status: "fix", qualityFixCycles: 1, todo: [2] });
+  });
+  it("holds a failed targeted recheck, including a title or an author's passage", () => {
+    const fixed = { ...boundedFix(newGate(), [issue(1), issue(14)]), scope: [1, 14] };
+    const left = boundedTextGate(fixed, fixed, round([issue(1), issue(14)]));
+    expect(left.status).toBe("held");
+    expect(gateView(left)).toMatchObject({ blocked: true, critical: [issue(1), issue(14)] });
+    expect(left.cut).toBeUndefined();
+    expect(gateVerdict(left, [])).toBe("hold");
+  });
+  it("permits two total correction passes, then holds rather than deleting material", () => {
+    const first = boundedFix(newGate(), [issue(2)]);
+    const second = boundedFix(first, [issue(3, "critical", "picture")]);
+    expect(second).toMatchObject({ status: "fix", qualityFixCycles: 2 });
+    expect(boundedFix(second, [issue(4)])).toMatchObject({ status: "held", qualityFixCycles: 2 });
+  });
+  it("holds a final PDF disagreement instead of downgrading it", () => {
+    const p = { slides: [slide({ cover: true }), slide(), slide({ outro: true })] };
+    const result = afterFinishedLook(newGate("passed"), [{ slide: 2, problem: "Wrong label", fix: "Correct it" }], p, false);
+    expect(result.status).toBe("held");
+    expect(gateView(result)).toMatchObject({ blocked: true, critical: [{ slide: 2, severity: "critical" }] });
   });
 });

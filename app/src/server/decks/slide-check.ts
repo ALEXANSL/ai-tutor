@@ -8,14 +8,14 @@ import { forFamily } from "@/server/db/family-scope";
 import type { LessonSlide, LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import type { SlideCheckIssue } from "@/lib/narrated-deck";
 import { slideOnScreen } from "@/lib/slide-screen";
-import { deckPromptSection, outOfFunds } from "./team";
+import { deckPromptSection } from "./team";
 
 /**
  * D-246 (Alex 2026-12-20, idea from the pptx skill's Visual QA): a vision model looks at the
  * finished slides, as the child will see them, before the voice is recorded. It flags text cut off
  * or spilling out of its box, overlapping elements, unreadable contrast and words broken across
  * lines. Overflowing or broken text gets one automatic fix (shorter on-screen text, same voice);
- * whatever remains is kept on the deck for the record. Never a hard stop (studio-autonomy).
+ * whatever remains is kept on the deck for the record. An unsuccessful check is not a verdict.
  * D-266 (audit of 2026-12-31): until then nobody ever looked at a finished slide with its meaning in mind:
  * the reviewer reads a description, and this check was told to ignore the content. A number line with
  * «−3» in a wrong place, or a photo of something else, passed every stage. "content" issues now go back
@@ -81,30 +81,25 @@ export function acceptIssues(answer: z.infer<typeof slideCheckSchema>, from: num
     .map(issue => ({ slide: issue.slide, kind: issue.kind, problem: issue.problem.trim().slice(0, 300), fix: issue.fix.trim().slice(0, 300) }));
 }
 
-/** Checks slides from+1 … from+count of the rendered PDF; on a failure returns no issues. Without funds
- * the lesson waits instead: the last look at the finished slides is not skipped silently. */
+/** Checks slides from+1 … from+count of the rendered PDF. Failed or invalid checks must propagate:
+ * a successful empty list means checked, no issues. The workflow retries the same saved cursor. */
 export async function checkSlidePages(familyId: string, deckId: string, pdf: Uint8Array, from: number, plan: LessonSlidePlan, most = SLIDE_CHECK_PAGES): Promise<{ issues: SlideCheckIssue[]; pages: number }> {
   const source = await PDFDocument.load(pdf);
   const pages = source.getPageCount();
+  if (pages !== plan.slides.length) throw new Error("Кількість сторінок PDF не відповідає кількості слайдів уроку.");
   const count = Math.max(0, Math.min(most, SLIDE_CHECK_PAGES, pages - from));
   if (!count) return { issues: [], pages };
-  try {
-    const part = await PDFDocument.create();
-    const copied = await part.copyPages(source, Array.from({ length: count }, (_, i) => from + i));
-    copied.forEach(page => part.addPage(page));
-    const route = await checkRoute(familyId);
-    const answer = await callVisionStructured(SLIDE_CHECK_ROLE, {
-      system: deckPromptSection("slide_check"),
-      prompt: JSON.stringify({ firstSlide: from + 1, slides: plan.slides.slice(from, from + count).map((slide, i) => ({ slide: from + i + 1, ...screenText(slide), ...meaning(slide) })) }),
-      schema: slideCheckSchema,
-      documents: [{ mediaType: "application/pdf", data: Buffer.from(await part.save()).toString("base64") }],
-    }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
-    return { issues: acceptIssues(slideCheckSchema.parse(answer.result), from, count), pages };
-  } catch (error) {
-    if (outOfFunds(error)) throw error;
-    console.error(`deck slide check skipped: ${(error as Error).message}`);
-    return { issues: [], pages };
-  }
+  const part = await PDFDocument.create();
+  const copied = await part.copyPages(source, Array.from({ length: count }, (_, i) => from + i));
+  copied.forEach(page => part.addPage(page));
+  const route = await checkRoute(familyId);
+  const answer = await callVisionStructured(SLIDE_CHECK_ROLE, {
+    system: deckPromptSection("slide_check"),
+    prompt: JSON.stringify({ firstSlide: from + 1, slides: plan.slides.slice(from, from + count).map((slide, i) => ({ slide: from + i + 1, ...screenText(slide), ...meaning(slide) })) }),
+    schema: slideCheckSchema,
+    documents: [{ mediaType: "application/pdf", data: Buffer.from(await part.save()).toString("base64") }],
+  }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
+  return { issues: acceptIssues(slideCheckSchema.parse(answer.result), from, count), pages };
 }
 
 export const slideFitSchema = z.object({

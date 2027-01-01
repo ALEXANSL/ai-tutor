@@ -23,7 +23,7 @@ import { insertPlanned, missingTerms } from "@/lib/lesson-coverage";
 import { asksForChart } from "@/lib/chart-picture";
 import { cleanSketchSvg, sketchProblems } from "./math/sketch";
 import {
-  ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, planGapsSchema, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
+  deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, planGapsSchema, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckReview, type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
@@ -32,7 +32,7 @@ import { IMAGE_RULES } from "./image-rules";
 import { subjectStyle } from "@/lib/subject-style";
 import { lessonMaterial } from "./textbook";
 import { updateDeck } from "./store";
-import { newGate } from "@/lib/release-gate";
+import { HELD_PREFIX, newGate } from "@/lib/release-gate";
 import { readableMaterial } from "@/lib/service-text";
 import { DECK_MAX_SLIDES_WITH_READINGS, extractReadings, placeReadings, readingMarker, readingsForDeck } from "./readings";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS, type QualitySettings } from "@/lib/quality";
@@ -167,6 +167,13 @@ const FLEX_TIMEOUT_MS = 250_000;
  */
 export const outOfFunds = (error: unknown) => error instanceof ProviderError && error.code === "quota";
 
+/** Fail before any paid call when the configured routes cannot provide an independent reviewer/editor. */
+export class DeckRoleConflictError extends Error {
+  constructor(role: string) { super(`Неможливо незалежно виконати роль ${role}: налаштовані моделі збігаються з авторами або рецензентами.`); }
+}
+export const modelsToProviders = (models: readonly (string | undefined)[]) => [...new Set(models.flatMap(model => model?.includes("/") ? [model.split("/")[0]!] : []))];
+export const rememberModel = (models: readonly string[] | undefined, model: string) => [...new Set([...(models ?? []), model])];
+
 /** One role, one model: the route's primary, or its reserve after the primary failed (no
  * in-call fallback, so a step never runs two long calls inside one worker). */
 export async function callDeckTeam<S extends z.ZodType>(
@@ -177,11 +184,15 @@ export async function callDeckTeam<S extends z.ZodType>(
   flex = false,
   /** A step whose answer is longer than the role's usual one (the fact check lists every statement). */
   params: Partial<ModelRoute["params"]> = {},
+  avoidProviders: readonly string[] = [],
 ) {
   const route = await teamRoute(familyId, role);
-  const pick = reserve && route.fallback_provider && route.fallback_model
-    ? { provider: route.fallback_provider, model: route.fallback_model }
-    : { provider: route.primary_provider, model: route.primary_model };
+  const primary = { provider: route.primary_provider, model: route.primary_model };
+  const fallback = route.fallback_provider && route.fallback_model ? { provider: route.fallback_provider, model: route.fallback_model } : undefined;
+  // If the primary was excluded, the first request already used the independent reserve.
+  const candidates = reserve ? (avoidProviders.includes(primary.provider) ? [] : [fallback ?? primary]) : [primary, ...(fallback ? [fallback] : [])];
+  const pick = candidates.find(candidate => !avoidProviders.includes(candidate.provider));
+  if (!pick) throw new DeckRoleConflictError(role);
   if (!["anthropic", "openai", "gemini"].includes(pick.provider)) throw new AiNotConfiguredError(`deck_team_provider_${pick.provider}`);
   const single: ModelRoute = { ...route, primary_provider: pick.provider, primary_model: pick.model, fallback_provider: null, fallback_model: null, escalation_provider: null, escalation_model: null,
     params: { ...route.params, ...params,
@@ -260,7 +271,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
       const readings = readingsForDeck(extractReadings(readableMaterial(material), answer.result.readings ?? []), course);
       // D-175: with research switched off the council follows at once (no extra step).
-      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(course?.audience === "adult" && !course.news ? { maxRounds: ADULT_MODULE_ROUNDS } : {}), since: new Date().toISOString(), ...(course ? {} : { single: true }), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
+      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), since: new Date().toISOString(), ...(course?.news ? {} : { single: true }), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
       // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
       // D-237: a news issue tells only its checked material; a fresh search would bring unchecked facts.
@@ -294,6 +305,10 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       await save({ brief: answer.result, ...(gaps.length ? { gaps } : {}), models: { ...team.models, council: answer.model } });
     } else if (role === "teacher") {
       const plan = team.brief?.slidePlan ?? [];
+      if (team.single && course?.audience === "adult" && (!plan.length || plan.length > DECK_MAX_SLIDES)) {
+        await updateDeck(family, id, deck, { state: "error", retry: null, error: `${HELD_PREFIX}: план модуля порожній або перевищує межу ${DECK_MAX_SLIDES} слайдів; потрібен повний план без обрізання.` });
+        return;
+      }
       const parts = team.scriptParts ?? [];
       // D-267: a part with something the program found wrong goes back to its author once, only those slides.
       const last = team.redo?.length ? parts.at(-1)! : undefined, earlier = last ? parts.slice(0, -1) : parts;
@@ -311,6 +326,10 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const fresh = (result.result.slides as AuthorSlide[]).map(s => ({ ...s, heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
         ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) ?? NO_SKETCH } : { example: cleanExample(s.example) ?? NO_EXAMPLE }) }));
       const broken = fresh.some(s => !s.heading || !s.takeaway || !s.narration);
+      if (team.single && course?.audience === "adult" && !last && (broken || fresh.length !== to - from)) {
+        await updateDeck(family, id, deck, { state: "error", retry: null, error: `${HELD_PREFIX}: автор повернув ${fresh.length} слайдів замість ${to - from} або неповний текст. Готові частини збережено.` });
+        return;
+      }
       if (last && (broken || fresh.length !== wrong.length)) {
         // The reviewer still sees what is left; a second try of the same correction is not worth its price.
         console.warn("deck author: the corrected slides came back incomplete");
@@ -318,19 +337,19 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const corrected = last ? broken || fresh.length !== wrong.length ? last : last.map((s, i) => { const at = wrong.indexOf(from + i + 1); return at < 0 ? s : fresh[at]!; }) : fresh;
       const english = course?.language === "en", before = flat.slice(-4);
       const slides = settleQuizzes([...before, ...corrected], english).slice(before.length) as typeof corrected;
-      const next = [...earlier, slides], models = { ...team.models, teacher: result.model };
+      const next = [...earlier, slides], models = { ...team.models, teacher: result.model }, writerModels = rememberModel(team.writerModels, result.model);
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
       if (!last) {
         const redo = authorFixes([...flat, ...slides], { math, english, complete: done, order: !!team.single }).filter(fix => fix.slide > from);
-        if (redo.length) { await save({ scriptParts: next, redo, models }); return { requeue: true as const }; }
+        if (redo.length) { await save({ scriptParts: next, redo, models, writerModels }); return { requeue: true as const }; }
       }
-      if (!done) { await save({ scriptParts: next, redo: undefined, models }); return { requeue: true as const }; }
+      if (!done) { await save({ scriptParts: next, redo: undefined, models, writerModels }); return { requeue: true as const }; }
       // D-158: the passages of the work go in verbatim, in full, where the teacher put their markers.
       const placed = placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), readingsForDeck(team.readings ?? [], course));
       const script = { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim = placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS);
       // Every slide already has its picture ordered; only the pages of a long passage still need scenes of their own.
       const ordered = script.slides.every(hasVisuals);
-      await save({ scriptParts: next, redo: undefined, script, verbatim, ...(ordered ? { draft: script } : {}), models },
+      await save({ scriptParts: next, redo: undefined, script, verbatim, ...(ordered ? { draft: script } : {}), models, writerModels },
         ordered && team.single ? finalPlan(deck.title, script.slides, { ...team, script, verbatim }, math, course) : undefined);
     } else if (role === "art") {
       const slides = team.script!.slides, todo = slides.flatMap((s, i) => hasVisuals(s) ? [] : [i]);
@@ -371,7 +390,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       // D-253: only the slides the reviewer named are rewritten; the rest keep their text and cost nothing.
       const { to, numbers } = editorPart(team.review!, all.length, from, !!team.numbersFixed);
       const chunk = all.slice(from, to);
-      let edited: unknown[] = chunk, model = team.models?.editor;
+      let edited: unknown[] = chunk, model = team.models?.editor, writerModels = team.writerModels;
       if (numbers.length) {
         const review = { ...team.review, fixes: team.review!.fixes.filter(fix => numbers.includes(fix.slide)) };
         const prompt = { review, part: { slideNumbers: numbers, total: all.length }, slides: numbers.map(n => all[n - 1]), neighbours: neighbourSlides(all, numbers), ...verbatimNote(team, numbers) };
@@ -381,6 +400,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
         edited = chunk.map((slide, i) => { const at = numbers.indexOf(from + i + 1); return at < 0 ? slide : slides[at]; });
         model = answer.model;
+        writerModels = rememberModel(writerModels, answer.model);
       }
       const next = [...done, edited];
       const finished = to >= all.length;
@@ -392,10 +412,10 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         ? [...checkAnswers(next.flat() as MathCheckSlide[]), ...solutionFixes(next.flat() as MathDraftSlide[], math)] : [];
       if (remaining.length) {
         await save({ review: { ...team.review!, verdict: "revise", fixes: remaining }, draft: { slides: next.flat() }, editedParts: [], edited: false, numbersFixed: true,
-          models: { ...team.models, ...(model ? { editor: model } : {}) } });
+          models: { ...team.models, ...(model ? { editor: model } : {}) }, writerModels });
         return { requeue: true as const };
       }
-      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) } }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math, course) : undefined);
+      await save({ editedParts: next, ...(finished ? { edited: true } : {}), models: { ...team.models, ...(model ? { editor: model } : {}) }, writerModels }, finished && !recheckDue ? finalPlan(deck.title, next.flat(), team, math, course) : undefined);
     }
   } catch (error) {
     // A refused or broken primary hands the role to its reserve model on the next step; a

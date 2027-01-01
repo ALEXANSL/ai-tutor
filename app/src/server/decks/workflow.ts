@@ -7,9 +7,9 @@ import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
-import { EYE_ROUNDS, afterFinishedLook, afterScreenChange } from "@/lib/release-gate";
+import { EYE_ROUNDS, HELD_PREFIX, afterFinishedLook, afterScreenChange, newGate } from "@/lib/release-gate";
 import { withTextbook } from "./textbook";
-import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep, slideKeys, withoutWrongDecoration } from "./release-gate";
+import { finishGate, gateDue, hasCheckedPicture, holdDeck, picturesDue, runGateStep, slideKeys, withoutWrongDecoration } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
@@ -118,6 +118,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
   const bucket = createServiceClient().storage.from("course_assets");
   const path = pdfPath(family, id);
   const generated = deck.generated;
+  // An explicitly held gate never falls through to render/voice on another queue invocation.
+  if (deck.gate?.status === "held") { await holdDeck(family, id, deck, deck.gate); return; }
   // D-265: nothing is drawn, voiced or released while the reviewer still has critical remarks.
   if (generated?.plan && !deck.slides.length && !generated.layoutOnly && gateDue(deck)) return runGateStep(family, id, await withTextbook(family, id, deck));
   if (!deck.slides.length || generated?.layoutOnly) {
@@ -209,8 +211,8 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         await updateDeck(family, id, deck, { generated: { ...generated, slideCheck: { next, pages, issues: found } }, retry: null });
         return { requeue: true as const };
       }
-      // D-266: what is wrong on the finished slide itself (a drawing against the voice, a wrong photo) goes
-      // back to the editor and the reviewer once more; after EYE_ROUNDS it only stays in the record.
+      // A known content error in the finished slide stays critical. One targeted fix at most;
+      // after the allowance is exhausted the saved lesson is held, never voiced.
       const wrong = found.filter(issue => issue.kind === "content");
       let recorded = deck.gate;
       if (wrong.length && !generated.layoutOnly && deck.gate?.status === "passed") {
@@ -220,6 +222,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
           await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: false, layoutChecked: undefined, slideCheck: undefined, eyeRounds: (generated.eyeRounds ?? 0) + 1, eyed: slideKeys(generated.plan.slides).filter((_, i) => !found.some(issue => issue.slide === i + 1)) }, gate, retry: null });
           return { requeue: true as const };
         }
+        if (gate.status === "held") { await holdDeck(family, id, deck, gate); return; }
         recorded = gate;
       }
       if (!generated.checkRound && found.some(issue => FIXABLE_KINDS.has(issue.kind))) {
@@ -230,6 +233,16 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
           await updateDeck(family, id, deck, { generated: { ...generated, plan, pptxReady: false, layoutChecked: undefined, checkRound: 1, slideCheck: undefined }, ...(deck.gate ? { gate: afterScreenChange(deck.gate, plan.slides.flatMap((slide, i) => JSON.stringify(slide) === JSON.stringify(generated.plan!.slides[i]) ? [] : [i + 1]), !!generated.layoutOnly) } : {}), retry: null });
           return { requeue: true as const };
         }
+      }
+      const blocking = found.filter(issue => issue.kind === "content" || FIXABLE_KINDS.has(issue.kind) || issue.kind === "contrast");
+      if (blocking.length && generated.layoutOnly) {
+        await updateDeck(family, id, deck, { state: "error", retry: null, error: `${HELD_PREFIX}: оновлений макет містить невиправлені помилки.`, generated: { ...generated, slideCheck: { next: 0, pages, issues: found } } });
+        return;
+      }
+      if (blocking.length) {
+        const held = afterFinishedLook(recorded ?? newGate("passed"), blocking, generated.plan, false);
+        await holdDeck(family, id, deck, { ...held, status: "held" }, undefined, `Готовий PDF містить невиправлені змістові або візуальні помилки (${blocking.length}).`);
+        return;
       }
       if (found.length) console.warn(`deck slide check: ${found.length} issue(s) left: ${found.map(issue => `${issue.slide} ${issue.kind}`).join(", ")}`);
       await updateDeck(family, id, deck, { generated: { ...generated, checkRound: undefined, eyed: undefined, slideCheck: { next, pages, issues: found, done: true } }, ...(recorded ? { gate: recorded } : {}), retry: null });
@@ -303,7 +316,6 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       return { requeue: true as const };
     }
     const key = audioHash(slide.narration);
-    let issues: string[] | undefined;
     if (!await audioExists(family, id, key)) {
       // The cache key stays the written narration; only the voice gets the ear-friendly text (D-147).
       const options = { openaiOnly: deck.voice === "openai", voiceId: deck.voiceId };
@@ -311,10 +323,16 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       // D-265: so does every lesson. D-203: the English version of a course is voiced in English.
       const english = isEnglishDeck(deck);
       const { audio, check } = await voiceCheckedNarration(family, ref, slide.narration, speechText(slide.narration, english), options, deck.digest ? VOICE_ATTEMPTS : LESSON_VOICE_ATTEMPTS, english ? "en-GB" : undefined);
+      if (!check || !check.ok) {
+        // This rejected recording must not become the accepted cache entry. Keep it for inspection.
+        await saveAudioBytes(family, id, audioHash(`unverified:${slide.narration}`), audio.audioBase64);
+        const problems = check?.problems ?? ["Озвучення не перевірено: сервіс розпізнавання не відповів."];
+        await updateDeck(family, id, deck, { state: "error", retry: null, error: `${HELD_PREFIX}: озвучення слайда ${index + 1} не пройшло перевірку.`, slides: deck.slides.map((s, i) => i === index ? { ...s, ready: false, voiceIssues: problems } : s) });
+        return;
+      }
       await saveAudioBytes(family, id, key, audio.audioBase64);
-      if (check && !check.ok) issues = check.problems;
     }
-    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true, voiceIssues: issues } : s);
+    const slides = deck.slides.map((s, i) => i === index ? { ...s, ready: true, voiceIssues: undefined } : s);
     const finished = slides.every(s => s.ready);
     await updateDeck(family, id, deck, { retry: null, slides, state: finished ? "ready" : "processing", ...(finished ? { video: { state: "pending" as const } } : {}) });
   }

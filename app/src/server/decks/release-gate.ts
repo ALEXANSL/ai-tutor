@@ -8,7 +8,7 @@ import { NO_EXAMPLE, NO_MAP, NO_SKETCH, editedOutlineSchema, type LessonSlide, t
 import { editedMathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
-  GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, narrationHash, startFix, withRound,
+  GATE_CRITERIA, GATE_PICTURE_ROUNDS, HELD_PREFIX, boundedFix, boundedTextGate, criticalOf, gateIssues, gateReviewSchema, gateView, heldText, lastRound, narrationHash, withRound,
   type GateIssue, type GateRound, type ReleaseGate,
 } from "@/lib/release-gate";
 import { asksForChart } from "@/lib/chart-picture";
@@ -30,14 +30,13 @@ import { factStep } from "./facts";
 import { sketchProblems } from "./math/sketch";
 import { solutionFixes } from "./math/solution-check";
 import { updateDeck } from "./store";
-import { DECK_PART_SLIDES, callDeckTeam, courseTeamAddendum, deckPromptSection, finalPlan, mathTeamAddendum, outOfFunds, subjectTeamAddendum, ukrainianTextFixes } from "./team";
+import { DECK_PART_SLIDES, callDeckTeam, courseTeamAddendum, DeckRoleConflictError, deckPromptSection, finalPlan, mathTeamAddendum, modelsToProviders, outOfFunds, rememberModel, subjectTeamAddendum, ukrainianTextFixes } from "./team";
 
 /**
  * D-265: the release gate at work (rules in lib/release-gate.ts). One model call per background step:
  * the reviewer reads the final slides, the editor rewrites the slides it named, the reviewer reads only
- * those again. After two fixes a remark is settled by code: the picture or the slide leaves the lesson.
- * The same reviewer then judges the finished pictures. Only after that does the lesson get its files and
- * its voice.
+ * those again. A maximum of two targeted passes over the entire release process. Critical errors
+ * never become acceptable after the limit; no content is deleted to obtain a passing verdict.
  */
 type Generated = NonNullable<NarratedDeck["generated"]>;
 type Plan = LessonSlidePlan;
@@ -66,7 +65,7 @@ async function gateSystem(family: string, deck: NarratedDeck, role: "review" | "
   if (role === "review") return [...(course ? [charter] : []), deckPromptSection(section)].join("\n\n")
     + (math ? `\n\n${promptSection("math_deck.md", "gate")}` : "")
     + (course?.audience === "adult" ? "" : subjectTeamAddendum(role, await subjectName(family, deck.subjectId)))
-    + (course ? courseTeamAddendum(role, course) + "\n\nФормат відповіді й що вважати помилкою — лише те, що описано в розділі перевірки: правила курсу кажуть, яким має бути модуль, а не що тобі покращувати." : "");
+    + (course ? courseTeamAddendum(role, course) + "\n\nФормат відповіді — з розділу перевірки. Не шукай стилістичних покращень. Пропущена обов'язкова ціль, дія, приклад, практика або перевірка розуміння, неправильна відповідь, непідтверджений факт, вигадана кнопка чи застаріла інструкція є критичною помилкою, якщо це суперечить матеріалу або плану модуля. Вкажи конкретну відсутність і найближчий слайд для виправлення. Для дорослих курсів звір точні назви й дії з авторськими джерелами та офіційними доказами, не вигадуй достовірність. Оцінка без конкретної помилки не запускає нове коло." : section === "final_gate" ? "\n\nЗвір фактичне пояснення з навчальними цілями й планом автора: пропущений обов'язковий зміст — критична помилка, а не стилістична пропозиція. Не пропонуй зміни вже повноцінного матеріалу." : "");
   const rules = await ownerRules(family, [course?.audience === "adult" ? "adult_course" : "lesson"]);
   return [charter, deckPromptSection(section), `Правила зображень:\n${IMAGE_RULES}`, deckPromptSection("speech"), rules].join("\n\n")
     + (math ? mathTeamAddendum(role, math.format) : "")
@@ -110,6 +109,8 @@ export function reviewParts(total: number): number[][] {
 }
 
 const shownSlide = (slide: LessonSlide, i: number) => ({ slide: i + 1, ...slideOnScreen(slide), ...(slide.pictureOff ? { pictureRemoved: true } : {}), narration: slide.narration });
+const writerProviders = (deck: NarratedDeck) => modelsToProviders([...(deck.generated?.team?.writerModels ?? []), deck.generated?.team?.models?.teacher, deck.generated?.team?.models?.editor, ...(deck.gate?.editorModels ?? [])]);
+const reviewerProviders = (gate: ReleaseGate) => { const last = gate.rounds.findLast(r => r.stage === "text" && modelsToProviders(r.models ?? [r.model]).length > 0); return modelsToProviders(last ? last.models ?? [last.model] : []); };
 
 /** D-266: how much of the textbook a check of a few changed slides gets. The whole material went with every
  * one of up to ten checks, and that was the largest part of what repairs cost. */
@@ -126,14 +127,14 @@ export async function reviewSlides({ family, id, deck, plan, known, fixed, round
   const slides = plan.slides.map(shownSlide);
   const settings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
   const system = await gateSystem(family, deck, "review", "final_gate");
-  const base = { title: deck.title, total: plan.slides.length, slides, ...await sources(family, generated), ...(known?.length ? { knownIssues: known } : {}), ...(fixed?.length ? { fixedBefore: fixed } : {}) };
+  const base = { title: deck.title, total: plan.slides.length, slides, learningGoals: generated.team?.brief?.goals ?? null, authorPlan: generated.team?.brief?.slidePlan ?? [], requestedScope: generated.wishes, ...await sources(family, generated), ...(known?.length ? { knownIssues: known } : {}), ...(fixed?.length ? { fixedBefore: fixed } : {}) };
   const parts = reviewParts(plan.slides.length);
   const ask = (part: number[]) => callDeckTeam(family, id, "review", reserve, {
     system,
     // The part comes last: the calls share everything before it, and that share is paid in full only once.
     prompt: parts.length > 1 ? sharedPrompt(base, { onlySlides: [part[0], part.at(-1)] }) : JSON.stringify(base),
     schema: gateReviewSchema,
-  }, search && (single || settings.research) ? REVIEW_SEARCHES : 0, flex).then(({ result, model }) => ({ ...result, model }));
+  }, search && (single || settings.research) ? REVIEW_SEARCHES : 0, flex, {}, writerProviders(deck)).then(({ result, model }) => ({ ...result, model }));
   // The first part alone: the others then find the shared text remembered and do not pay for it again.
   const left = parts.filter(part => !read?.[part[0]!]), first = await Promise.allSettled(left.slice(0, 1).map(ask));
   // A service that did not answer the first is not asked for the rest: every request may be charged.
@@ -147,7 +148,7 @@ export async function reviewSlides({ family, id, deck, plan, known, fixed, round
     round, stage: "text", issues: gateIssues({ issues: [...(known ?? []), ...own] }, plan, codeIssues(plan, generated, !!deck.gate?.cut?.length)),
     summary: answers.map(answer => answer.summary.trim()).join(" ").slice(0, 700),
     scores: Object.fromEntries(GATE_CRITERIA.map(key => [key, Math.min(...answers.map(answer => answer.scores[key] ?? 5))])),
-    model: answers[0]!.model, at: new Date().toISOString(), deep: true,
+    model: answers[0]!.model, models: [...new Set(answers.map(answer => answer.model))], at: new Date().toISOString(), deep: true,
   };
 }
 
@@ -166,6 +167,7 @@ export function pictureRound(plan: Plan, round: number, first: boolean): GateRou
     if (lostPicture(slide)) return [lostPictureIssue(slide, number)];
     if (honest.includes(number)) return one("Справжнього фото на слайді немає, його замінив малюнок ШІ, а голос чи підпис посилається на фото або карту.", "Назви картинку малюнком («на малюнку», «так це може виглядати») або дай інший точний photoQuery.");
     if (!hasCheckedPicture(slide) || slide.pictureOk) return [];
+    if (!slide.seen) return one("Результат перевірки картинки відсутній.", "Перевірити наявну картинку без її повторного створення.");
     return slide.doubt ? one(`${slide.doubt}${slide.seen ? ` Насправді на картинці: ${slide.seen}` : ""}`, "Якщо потрібний предмет на картинці є, узгодь із нею голос і підпис. Якщо ні, дай інший точний запит або візуал, який малює програма.") : [];
   });
   return { round, stage: "pictures", issues: gateIssues({ issues }, plan), summary: issues.length ? "Частина картинок не показує замовленого." : "Усі картинки показують те, що замовив автор.", scores: {}, model: "code", at: new Date().toISOString() };
@@ -176,7 +178,7 @@ export const recheckSchema = z.object({
   remarks: z.array(z.object({ n: z.number(), solved: z.boolean(), left: z.string(), fix: z.string() })),
   /** Only what the change itself broke, or a plain error of fact in the changed words. */
   newIssues: gateReviewSchema.shape.issues,
-  /** Slides that make no sense without a slide from `lastChance` whose remark is still not solved. */
+  /** Legacy response field: no slides are deleted by the bounded gate. */
   removeTogether: z.array(z.number()),
   summary: z.string(),
 });
@@ -188,17 +190,17 @@ export const recheckSchema = z.object({
 async function recheckSlides(family: string, id: string, deck: NarratedDeck, plan: Plan, gate: ReleaseGate, reserve: boolean) {
   const generated = deck.generated!, scope = gate.scope!, asked = (gate.fixing ?? []).filter(issue => scope.includes(issue.slide));
   const near = [...new Set(scope.flatMap(n => [n - 2, n - 1, n + 1, n + 2]))].filter(n => plan.slides[n - 1] && !scope.includes(n)).sort((a, b) => a - b);
-  const lastChance = scope.filter(n => (gate.tries?.[n] ?? 0) >= GATE_FIXES);
   const answer = await callDeckTeam(family, id, "review", reserve, {
     system: await gateSystem(family, deck, "review", "gate_recheck"),
     prompt: JSON.stringify({
-      title: deck.title, total: plan.slides.length, ...await sources(family, generated, RECHECK_MATERIAL),
+      title: deck.title, total: plan.slides.length, learningGoals: generated.team?.brief?.goals ?? null, authorPlan: generated.team?.brief?.slidePlan ?? [], requestedScope: generated.wishes,
+      ...await sources(family, generated, generated.course?.audience === "adult" ? undefined : RECHECK_MATERIAL),
       slides: scope.map(n => shownSlide(plan.slides[n - 1]!, n - 1)),
       neighbours: near.map(n => ({ slide: n, heading: plan.slides[n - 1]!.heading, narration: plan.slides[n - 1]!.narration })),
-      remarks: asked.map((issue, n) => ({ n: n + 1, ...issue })), ...(lastChance.length ? { lastChance } : {}),
+      remarks: asked.map((issue, n) => ({ n: n + 1, ...issue })),
     }),
     schema: recheckSchema,
-  }, 0, !deck.retry?.failures);
+  }, 0, !deck.retry?.failures, {}, writerProviders(deck));
   const { remarks, newIssues, removeTogether, summary } = answer.result;
   const left: GateIssue[] = [], silent: GateIssue[] = [];
   asked.forEach((issue, i) => {
@@ -301,14 +303,15 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
     }),
   };
   const flex = !deck.retry?.failures;
-  const answer = math ? await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedMathOutlineSchema }, 0, flex) : await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedOutlineSchema }, 0, flex);
+  const avoid = reviewerProviders(gate);
+  const answer = math ? await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedMathOutlineSchema }, 0, flex, {}, avoid) : await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedOutlineSchema }, 0, flex, {}, avoid);
   const slides = answer.result.slides;
   if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
-  return applyEdits(plan, numbers.map((number, i) => ({ number, slide: slides[i] })), generated, deck.title);
+  return { plan: applyEdits(plan, numbers.map((number, i) => ({ number, slide: slides[i] })), generated, deck.title), model: answer.model };
 }
 
 /** Nothing is released: a repaired lesson gets its old version back, a new one waits with its remarks. */
-async function hold(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate, left = lastRound(gate)?.issues ?? []) {
+export async function holdDeck(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate, left = lastRound(gate)?.issues ?? [], reason?: string) {
   const held: ReleaseGate = { ...gate, status: "held", todo: undefined, fixing: undefined };
   const backup = gate.repair ? await loadDeckBackup(family, id) : undefined;
   if (backup) {
@@ -321,7 +324,7 @@ async function hold(family: string, id: string, deck: NarratedDeck, gate: Releas
     await removeDeckBackup(family, id);
     return;
   }
-  await updateDeck(family, id, deck, { state: "error", retry: null, error: heldText(held), gate: held });
+  await updateDeck(family, id, deck, { state: "error", retry: null, error: reason ? `${HELD_PREFIX}: ${reason}` : heldText(held), gate: held });
 }
 
 /** True while the lesson must not get its files, voice or video yet and the gate has a step to make. */
@@ -329,27 +332,26 @@ export const gateDue = (deck: NarratedDeck) => !!deck.generated?.plan && (deck.g
 
 /** Pictures are ready and looked at, but some of them are not settled yet. */
 export const picturesDue = (deck: NarratedDeck) => deck.gate?.status === "pictures" && !!deck.generated?.plan
-  && (deck.generated.plan.slides.some(slide => lostPicture(slide) || (hasCheckedPicture(slide) && !!slide.seen && !slide.pictureOk))
+  && (deck.generated.plan.slides.some(slide => lostPicture(slide) || (hasCheckedPicture(slide) && !slide.pictureOk))
     || (!deck.gate.pictureRounds && calledPhoto(deck.generated.plan).length > 0));
-
-/** A new cause (another picture, words freed from a picture) gets a fix of its own. */
-const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fromEntries(Object.entries(gate.tries ?? {}).map(([n, count]) => [n, slides.has(Number(n)) ? Math.min(count, 1) : count]));
 
 export async function runGateStep(family: string, id: string, deck: NarratedDeck) {
   const generated = deck.generated!, plan = generated.plan!;
   const since = deck.gate!.since ?? new Date().toISOString();
   // Its author worked from facts with quotes and sources, so the one reading checks the facts too.
   const single = !!generated.team?.single && !deck.gate!.repair;
-  const gate: ReleaseGate = { ...deck.gate!, since };
+  const gate: ReleaseGate = { ...deck.gate!, since, qualityFixCycles: deck.gate!.qualityFixCycles ?? (deck.gate!.status === "fix" || deck.gate!.scope?.length && deck.gate!.fixing?.length ? 1 : 0) };
   const facts = gate.facts;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
   const reserve = !!gate.fallback?.includes(role);
-  const save = (next: ReleaseGate, nextPlan?: Plan) => updateDeck(family, id, deck, { retry: null, gate: next, ...(nextPlan ? { generated: { ...generated, plan: nextPlan } } : {}) });
+  const save = (next: ReleaseGate, nextPlan?: Plan) => updateDeck(family, id, deck, { retry: null, gate: next, ...(nextPlan ? { generated: { ...generated, plan: nextPlan, ...(generated.pptxReady ? { pptxReady: false, layoutChecked: undefined, slideCheck: undefined } : {}) } } : {}) });
   try {
     // What is already known is fixed first: reading a lesson whole to be told the same, then reading the
     // corrected slides again, spent the whole limit before the editor was done (2027-01-01).
     if (gate.status === "check" && gate.round === 0 && gate.repair && !gate.early && !gate.scope?.length && criticalOf(gate.fixing ?? []).length) {
-      await save({ ...startFix(gate, gate.fixing!), early: gate.fixing });
+      const next = boundedFix(gate, gate.fixing!);
+      if (next.status === "held") { await holdDeck(family, id, deck, next); return; }
+      await save({ ...next, early: gate.fixing });
       return { requeue: true as const };
     }
     if (gate.status === "fix") {
@@ -358,15 +360,14 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
       // The title slide is fixed by code, everything else by the editor.
       const editable = todo.filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.cover && !slide.outro; });
       const base = todo.includes(1) && plan.slides[0]?.cover ? fixCover(plan, deck.title, generated.course) : plan;
-      // The slides fixed once already come first: the other company's model tries them, the first one is stuck.
       const tried = (n: number) => gate.tries?.[n] ?? 0;
-      const order = [...editable].sort((a, b) => Number(tried(b) > 0) - Number(tried(a) > 0) || a - b);
-      const numbers = order.slice(0, DECK_PART_SLIDES).filter(n => (tried(n) > 0) === (tried(order[0]!) > 0)), rest = editable.filter(n => !numbers.includes(n));
-      const edited = numbers.length ? await editSlides(family, id, deck, base, gate, numbers, reserve || tried(numbers[0]!) > 0) : base;
+      const numbers = editable.slice(0, DECK_PART_SLIDES), rest = editable.filter(n => !numbers.includes(n));
+      const result = numbers.length ? await editSlides(family, id, deck, base, gate, numbers, reserve) : { plan: base, model: undefined };
+      const edited = result.plan, editorModels = result.model ? rememberModel(gate.editorModels, result.model) : gate.editorModels;
       const tries = { ...gate.tries, ...Object.fromEntries((numbers.length ? [...numbers, ...todo.filter(n => !editable.includes(n))] : todo).map(n => [n, tried(n) + 1])) };
       const scope = [...new Set((gate.fixing ?? []).map(issue => issue.slide))].filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.outro; }).sort((a, b) => a - b);
-      if (early) await save(rest.length ? { ...gate, todo: rest } : { ...gate, status: "check", todo: undefined, fixing: undefined }, edited);
-      else await save(rest.length ? { ...gate, tries, todo: rest } : { ...gate, status: "check", tries, todo: undefined, scope }, edited);
+      if (early) await save(rest.length ? { ...gate, editorModels, todo: rest } : { ...gate, editorModels, status: "check", todo: undefined, fixing: undefined }, edited);
+      else await save(rest.length ? { ...gate, editorModels, tries, todo: rest } : { ...gate, editorModels, status: "check", tries, todo: undefined, scope }, edited);
       return { requeue: true as const };
     }
     // D-237: a news issue is checked by its own fact check against the news material; here only its pictures are.
@@ -384,25 +385,24 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
       const next = withRound({ ...gate, fixing: undefined, todo: undefined, scope: undefined }, round);
       const wrong = criticalOf(round.issues).map(issue => ({ ...issue, where: "picture" as const }));
       const bad = new Set(wrong.map(issue => issue.slide)), pictureRounds = (gate.pictureRounds ?? 0) + 1;
-      // Another order did not help either: the picture leaves the slide, and the editor only frees the words from it.
-      const drop = pictureRounds > GATE_PICTURE_ROUNDS || gate.round >= GATE_MAX_ROUNDS;
-      const judged: Plan = { slides: plan.slides.map((slide, i) => bad.has(i + 1) ? (drop ? withoutPicture(slide) : slide) : hasCheckedPicture(slide) && slide.seen ? { ...slide, pictureOk: true } : slide) };
-      await save(wrong.length ? startFix({ ...next, pictureRounds, tries: freshTries(gate, bad) }, wrong) : next, judged);
+      const judged: Plan = { slides: plan.slides.map((slide, i) => !bad.has(i + 1) && hasCheckedPicture(slide) && slide.seen ? { ...slide, pictureOk: true } : slide) };
+      const unchecked = plan.slides.some(slide => hasCheckedPicture(slide) && !slide.pictureOk && !slide.seen);
+      if (unchecked) { await holdDeck(family, id, deck, next, round.issues, "Перевірка наявних картинок не підтверджена."); return; }
+      const correction = wrong.length ? (pictureRounds > GATE_PICTURE_ROUNDS ? { ...next, status: "held" as const, pictureRounds } : boundedFix({ ...next, pictureRounds }, wrong)) : next;
+      if (correction.status === "held") { await holdDeck(family, id, deck, correction); return; }
+      await save(correction, judged);
       return { requeue: true as const };
     }
     const checked = gate.scope?.length ? await recheckSlides(family, id, deck, plan, gate, reserve)
       // A repair starts from the remarks the parent saw or ticked; the thorough reading adds what they missed.
       : { round: await reviewSlides({ family, id, deck, plan, known: gate.round === 0 ? [...(gate.repair ? gate.fixing ?? [] : []), ...(facts?.issues ?? [])] : undefined, fixed: gate.round === 0 ? gate.early : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && (single || !!gate.repair), single, read: gate.read ?? {} }), unsolved: [], together: [] };
     const counted = { ...gate, round: gate.round + 1, read: undefined, early: undefined, fixing: undefined, todo: undefined, scope: undefined };
-    const decision = afterCheck(counted, checked.round, plan, checked.unsolved, checked.together);
-    if (decision.action === "hold") { await hold(family, id, deck, withRound(counted, checked.round)); return; }
-    const dropped: Plan = decision.dropPictures.length ? { slides: plan.slides.map((slide, i) => decision.dropPictures.includes(i + 1) ? withoutPicture(slide) : slide) } : plan;
-    const after = cutSlides(dropped, { ...counted, tries: freshTries(gate, new Set(decision.dropPictures)) }, decision.issues, decision.cut);
-    const next = withRound(after.gate, { ...checked.round, issues: after.issues });
-    const fix = cutSlides(dropped, counted, decision.fix, decision.cut).issues;
-    await save(decision.action === "fix" ? startFix(next, fix) : { ...next, status: "pictures" }, after.plan === plan ? undefined : after.plan);
+    const next = boundedTextGate(gate, counted, checked.round);
+    if (next.status === "held") { await holdDeck(family, id, deck, next); return; }
+    await save(next);
   } catch (error) {
     if (error instanceof PartlyRead) { await save({ ...gate, read: error.parts }); return { requeue: true as const }; }
+    if (error instanceof DeckRoleConflictError) { await holdDeck(family, id, deck, gate, undefined, error.message); return; }
     const switchable = error instanceof AiNotConfiguredError || error instanceof ProviderError;
     const transient = error instanceof ProviderError && error.retryable && !deck.retry?.failures;
     if (!switchable || transient || reserve || outOfFunds(error)) throw error;
