@@ -166,6 +166,11 @@ export class AiNotConfiguredError extends Error {
   }
 }
 
+/** A provider's own request deadline can abort either fetch or response-body consumption.
+ * Only use this at provider boundaries, not for storage/network operations in general. */
+export const requestTimedOut = (error: unknown) =>
+  error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+
 /** Provider call failed; `retryable` = worth trying again later / on the fallback. */
 export class ProviderError extends Error {
   constructor(
@@ -184,3 +189,4 @@ export class ProviderError extends Error {
 export class BackgroundResponsePending extends Error {
   constructor(readonly responseId: string) { super("OpenAI background response pending"); }
 }
+

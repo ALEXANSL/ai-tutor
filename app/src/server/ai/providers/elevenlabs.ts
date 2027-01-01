@@ -1,7 +1,7 @@
 import "server-only";
 import type { ElevenLabsVoice } from "@/lib/elevenlabs-voice";
 import { getServerSecret } from "@/server/env";
-import { AiNotConfiguredError, ProviderError, type AudioResult, type RouteParams, type Usage } from "../types";
+import { AiNotConfiguredError, ProviderError, requestTimedOut, type AudioResult, type RouteParams, type Usage } from "../types";
 
 /**
  * ElevenLabs text-to-speech (ADR-049): the narration voice for narrated
@@ -53,6 +53,7 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
       signal: AbortSignal.timeout(req.params.timeout_ms ?? 60_000),
     });
   } catch (e) {
+    if (requestTimedOut(e)) throw new ProviderError("elevenlabs tts timed out", "elevenlabs", null, true, "timeout");
     throw new ProviderError(`elevenlabs network error: ${(e as Error).name}`, "elevenlabs", null, true);
   }
   if (!res.ok) {
@@ -62,7 +63,10 @@ export async function elevenlabsTts(req: ElevenLabsTtsRequest, fetchImpl: typeof
     const quota = res.status === 402 || /quota_exceeded|credits|paid_plan_required/i.test(reason);
     throw new ProviderError(`elevenlabs tts error ${res.status}${reason ? `: ${reason}` : ""}`, "elevenlabs", res.status, quota ? false : retryable, quota ? "quota" : "http");
   }
-  const bytes = Buffer.from(await res.arrayBuffer());
+  const bytes = Buffer.from(await res.arrayBuffer().catch(error => {
+    if (requestTimedOut(error)) throw new ProviderError("elevenlabs tts body timed out", "elevenlabs", null, true, "timeout");
+    throw error;
+  }));
   if (!bytes.length) throw new ProviderError("elevenlabs tts: empty audio", "elevenlabs", res.status, true);
   return { data: { audioBase64: bytes.toString("base64"), mimeType: "audio/mpeg" }, usage: { inputTokens: 0, outputTokens: 0 } };
 }
@@ -136,3 +140,4 @@ async function errorReason(res: Response): Promise<string> {
     return "";
   }
 }
+
