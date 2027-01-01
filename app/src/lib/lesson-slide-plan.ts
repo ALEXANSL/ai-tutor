@@ -86,6 +86,10 @@ const outlineSlide = z.object({
   narration: z.string(),
 });
 export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
+/** D-268: whoever writes or rewrites a slide says item by item what its picture must show; without this field in
+ * the answer form the order is lost and the author is asked for it again in vain. */
+export const pictureOrder = { mustShow: z.array(z.string()) };
+export const editedOutlineSchema = z.object({ slides: z.array(outlineSlide.extend(pictureOrder)) });
 /** D-159: one line of a maths "board" (a school notebook drawn by code): a formula in LaTeX and/or
  * a short Ukrainian note before it ("Розв'язання", "Відповідь:"). Text in Cyrillic never goes into tex. */
 export const boardLineSchema = z.object({ note: z.string(), tex: z.string() });

@@ -161,7 +161,8 @@ describe("release gate steps (D-265)", () => {
     expect(f.call).not.toHaveBeenCalled();
     expect(deck.gate).toMatchObject({ status: "fix", pictureRounds: 1, todo: [2], fixing: [{ problem: expect.stringContaining("Не видно: замок") }] });
     expect(deck.generated!.plan!.slides[2]!.pictureOk).toBe(true);
-    const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], deck.generated!, "Замки");
+    const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill", mustShow: ["замок"] }) }], deck.generated!, "Замки");
+    expect(plan.slides[1]).toMatchObject({ mustShow: ["замок"] });
     expect(plan.slides[1]!.visual).toBeUndefined();
     // The second picture is wrong too: it leaves the slide and nobody draws a third.
     deck.gate = { ...deck.gate!, status: "pictures" };

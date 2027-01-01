@@ -9,8 +9,8 @@ import { callStructured, defaultRouterDeps, type ProviderAdapters } from "@/serv
 import { AiNotConfiguredError, ProviderError, type ModelRoute, type PromptContent } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { geminiStudio } from "@/server/studio/gemini";
-import { EXACT_LAYOUTS, NO_EXAMPLE, NO_MAP, NO_SKETCH, diagramNumber, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
-import { mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
+import { EXACT_LAYOUTS, NO_EXAMPLE, NO_MAP, NO_SKETCH, diagramNumber, editedOutlineSchema, outlineSchema, slideVisualsSchema, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
+import { editedMathOutlineSchema, mathOutlineSchema, mathScriptSchema, type MathDeckFormat } from "@/lib/math-deck";
 import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { cleanBoard, solutionFixes } from "./math/solution-check";
 import { DIAGRAM_MAX, countedPartsFixes } from "@/lib/counted-parts";
@@ -376,7 +376,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         const review = { ...team.review, fixes: team.review!.fixes.filter(fix => numbers.includes(fix.slide)) };
         const prompt = { review, part: { slideNumbers: numbers, total: all.length }, slides: numbers.map(n => all[n - 1]), neighbours: neighbourSlides(all, numbers), ...verbatimNote(team, numbers) };
         const stable = { title: deck.title, brief: team.brief, factSheet: team.factSheet, ...authorMaterialNote(material, course) };
-        const answer = math ? await call(prompt, mathOutlineSchema, 0, stable) : await call(prompt, outlineSchema, 0, stable);
+        const answer = math ? await call(prompt, editedMathOutlineSchema, 0, stable) : await call(prompt, editedOutlineSchema, 0, stable);
         const slides = answer.result.slides;
         if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.takeaway.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
         edited = chunk.map((slide, i) => { const at = numbers.indexOf(from + i + 1); return at < 0 ? slide : slides[at]; });

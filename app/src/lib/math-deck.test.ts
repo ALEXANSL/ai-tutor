@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isMathSubject, parseProblemNumbers } from "./math-deck";
+import { isMathSubject, editedMathOutlineSchema, mathScriptSchema, parseProblemNumbers } from "./math-deck";
+import { scriptSchema } from "./deck-team";
+import { editedOutlineSchema } from "./lesson-slide-plan";
 import { splitCyrillic } from "@/server/decks/math/board-text";
 
 describe("maths modules (D-159)", () => {
@@ -8,6 +10,9 @@ describe("maths modules (D-159)", () => {
     expect(parseProblemNumbers("№ 107 - 109; 120.1")).toEqual(["107", "108", "109", "120.1"]);
     expect(() => parseProblemNumbers("сто")).toThrow(/Не розумію/);
     expect(() => parseProblemNumbers("10-90")).toThrow(/діапазон/);
+  });
+  it("keeps the picture order in every answer form of the author and the editor (D-268)", () => {
+    for (const schema of [mathScriptSchema, editedMathOutlineSchema, scriptSchema, editedOutlineSchema]) expect(Object.keys(schema.shape.slides.element.shape)).toContain("mustShow");
   });
   it("knows maths subjects", () => {
     expect(isMathSubject("Математика")).toBe(true);

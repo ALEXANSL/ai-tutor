@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { coverNarration } from "@/lib/deck-opening";
 import type { DeckCourse, NarratedDeck } from "@/lib/narrated-deck";
-import { NO_EXAMPLE, NO_MAP, NO_SKETCH, outlineSchema, type LessonSlide, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
-import { mathOutlineSchema } from "@/lib/math-deck";
+import { NO_EXAMPLE, NO_MAP, NO_SKETCH, editedOutlineSchema, type LessonSlide, type LessonSlidePlan } from "@/lib/lesson-slide-plan";
+import { editedMathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
   GATE_BUDGET_USD, lessonBudget, lessonTextBudget, GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, narrationHash, startFix, withRound,
@@ -219,7 +219,7 @@ async function recheckSlides(family: string, id: string, deck: NarratedDeck, pla
 /** The slide in the shape the editor reads and returns. */
 function draftOf(slide: LessonSlide, math: boolean) {
   const base = { heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, visualType: slide.visualType ?? "none", places: slide.places ?? [], map: slide.map ?? NO_MAP,
-    photoQuery: slide.photoQuery ?? "", imagePrompt: slide.imagePrompt ?? "", diagram: slide.diagram ?? { layout: "cards" as const, items: [] }, sketch: { ...NO_SKETCH, ...slide.sketch }, quiz: slide.quiz ?? NO_QUIZ, narration: slide.narration };
+    photoQuery: slide.photoQuery ?? "", imagePrompt: slide.imagePrompt ?? "", mustShow: slide.mustShow ?? [], diagram: slide.diagram ?? { layout: "cards" as const, items: [] }, sketch: { ...NO_SKETCH, ...slide.sketch }, quiz: slide.quiz ?? NO_QUIZ, narration: slide.narration };
   return math ? { ...base, board: slide.board ?? [], figure: slide.figure ?? "" } : { ...base, example: slide.example ?? NO_EXAMPLE };
 }
 
@@ -311,7 +311,7 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
     }),
   };
   const flex = !deck.retry?.failures;
-  const answer = math ? await callDeckTeam(family, id, "editor", reserve, { ...request, schema: mathOutlineSchema }, 0, flex) : await callDeckTeam(family, id, "editor", reserve, { ...request, schema: outlineSchema }, 0, flex);
+  const answer = math ? await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedMathOutlineSchema }, 0, flex) : await callDeckTeam(family, id, "editor", reserve, { ...request, schema: editedOutlineSchema }, 0, flex);
   const slides = answer.result.slides;
   if (slides.length !== numbers.length || slides.some(s => !s.heading.trim() || !s.narration.trim())) throw new Error("ШІ повернув неповний план презентації.");
   return applyEdits(plan, numbers.map((number, i) => ({ number, slide: slides[i] })), generated, deck.title);

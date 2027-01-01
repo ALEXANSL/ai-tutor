@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
+import type { ZodType } from "zod";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { LessonSlide } from "@/lib/lesson-slide-plan";
 import type { JobHandler } from "@/server/jobs/runner";
@@ -80,8 +81,12 @@ function agents({ author = false, reviewer = false, eyes = false, broken }: Agen
     fail(name);
     return { result: make(), model: { provider: "test", model: role }, sources: [] };
   };
-  f.call.mockImplementation(async (role: string, req: { prompt: PromptContent }) => {
-    const q = asked(req.prompt);
+  f.call.mockImplementation(async (role: string, req: { prompt: PromptContent; schema: ZodType }) => {
+    const given = reply(role, asked(req.prompt));
+    // As with the real models, only the fields of the answer form come back.
+    return { ...given, result: req.schema.parse(given.result) };
+  });
+  const reply = (role: string, q: ReturnType<typeof asked>) => {
     if (role === "deck.analyst") return answer(role, "analyst", () => ({ subject: "Історія", topic: "Замки", textbookGoals: [], keyFacts: [], terms: author ? [{ term: "Барбакан", meaning: "укріплення" }] : [], people: [], places: [], dates: [], quotes: [], doubts: [], readings: [] }));
     // A stubborn council does not add the forgotten term even when asked.
     if (role === "deck.council" && q.planGaps) return answer(role, "gaps", () => ({ insert: [], offTopic: [] }));
@@ -92,7 +97,7 @@ function agents({ author = false, reviewer = false, eyes = false, broken }: Agen
     if (role === "deck.review" && q.remarks) return answer(role, "recheck", () => ({ remarks: (q.remarks as { n: number }[]).map(({ n }) => ({ n, solved: !reviewer, left: "досі хибно", fix: "інакше" })), newIssues: reviewer ? (q.slides as { slide: number }[]).map(({ slide: n }) => ({ slide: n, severity: "critical", where: "narration", problem: `ще одна помилка ${calls.recheck}`, fix: "виправ" })) : [], removeTogether: [], summary: "" }));
     if (role === "deck.review") return answer(role, "review", () => ({ scores: reviewer ? { ...scores, facts: 1, visuals: 1 } : scores, summary: "", issues: reviewer ? [3, 8, 20].map(n => ({ slide: n, severity: "critical", where: "narration", problem: "помилка", fix: "виправ" })) : [] }));
     throw new Error(`unexpected role ${role}`);
-  });
+  };
   f.research.mockImplementation(async () => answer("research", "research", () => null) && { summary: "", audience: "", format: "", must: [], nice: [], later: [], methods: [], facts: [], corrections: [], doubtful: [], sources: [], model: "x", web: true, costUsd: 0, at: "" });
   f.vision.mockImplementation(async () => answer("look", "look", () => eyes ? { seen: "Млин", matches: false, problem: "не вежа", writing: true, missing: ["кам’яна вежа"] } : { seen: "Вежа", matches: true, problem: "", writing: false, missing: [] }));
   f.visual.mockImplementation(async () => { fail("picture"); return { kind: "ai", path: `deck-images/${calls.picture}.jpg`, credit: "ШІ" }; });

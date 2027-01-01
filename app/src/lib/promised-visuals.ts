@@ -33,7 +33,7 @@ export function promisedVisualFixes(slides: readonly unknown[]): { slide: number
     }
     if (MAP.test(said) && type !== "map" && slide.visual?.kind !== "map" && slide.visual?.kind !== "photo") return one("Голос просить подивитися на карту, а карти на слайді немає.", "Постав visualType \"map\" з places або прибери слова про карту.");
     if ((PHOTO.test(said) || THIS_PHOTO.test(said) || PHOTO_CAPTION.test(slide.caption ?? "")) && (slide.visual?.path ? slide.visual.kind !== "photo" && slide.visual.kind !== "screen" : type !== "photo")) return one("Голос чи підпис посилається на фото, а справжнього фото на слайді немає.", "Постав visualType \"photo\" з точним photoQuery або не називай картинку фото.");
-    if (TABLE.test(said) && !drawn && slide.visual?.kind !== "photo" && slide.visual?.kind !== "screen") return one("Голос говорить про таблицю, а її на слайді немає.", "Дай таблицю в example (kind \"text\", result — рядки з клітинками через « | »).");
+    if (TABLE.test(said) && !drawn && slide.visual?.kind !== "photo" && slide.visual?.kind !== "screen") return one("Голос говорить про таблицю, а її на слайді немає.", "Дай таблицю в example (kind \"text\", result — рядки з клітинками через « | »), а на уроці математики — рядками дошки (board).");
     if (ANY.test(said) && !drawn && !picture) return one("Голос просить подивитися, а на слайді немає нічого, крім слів.", "Дай слайду малюнок, схему чи рисунок саме того, про що говорить голос, або прибери ці слова.");
     return [];
   });
