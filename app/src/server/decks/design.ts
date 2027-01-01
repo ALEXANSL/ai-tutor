@@ -163,6 +163,8 @@ async function drawMascot(page: Page, mood: MascotMood, x: number, y: number, si
   page.addImage({ data: png(await mascotPng(mood)), x, y, w: size, h: size, altText: "Вогник" });
 }
 /** A slide that asks the child something: a check, a riddle or a «як думаєш?». */
+/** The line under the heading says the same words again: once is enough. */
+const repeats = (s: Pick<Slide, "heading" | "takeaway">) => { const words = (t: string) => t.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim(); return words(s.heading) === words(s.takeaway); };
 export const isQuestion = (s: Pick<Slide, "heading" | "takeaway">) =>
   /\?\s*$/u.test(s.heading.trim()) || /^\s*(самоперевірка|перевір себе|загадка|подумай|як думаєш)/iu.test(s.heading);
 
@@ -560,7 +562,7 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
       blob(deck, page, W - 2.0, -1.3, 3.2, accent, 82);
       pill(deck, page, left, 0.5, 1.0, accent);
       fit(s.heading, left, 0.65, width - 0.8, 1.15, "heading", { display: true });
-      if (s.takeaway) fit(s.takeaway, left, 1.85, width, 0.75, "body", { bold: true, color: "6B6862", valign: "top" });
+      if (s.takeaway && !repeats(s)) fit(s.takeaway, left, 1.85, width, 0.75, "body", { bold: true, color: "6B6862", valign: "top" });
       drawQuiz(deck, page, s.quiz, 2.75, fit, left, width, english);
       creditLine(false, 0.45, 5.3);
       counter(deck, page, fit, i + 1, total, false);

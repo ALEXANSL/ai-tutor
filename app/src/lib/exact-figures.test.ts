@@ -50,6 +50,15 @@ describe("exact figures (D-266)", () => {
       for (const l of drawn.labels) { expect(l.x, one.kind).toBeGreaterThanOrEqual(0); expect(l.x, one.kind).toBeLessThanOrEqual(drawn.width); expect(l.y, one.kind).toBeGreaterThanOrEqual(0); expect(l.y, one.kind).toBeLessThanOrEqual(drawn.height); }
     }
   });
+  it("keeps the point of «x > 0» empty and names the ray over the ray, not over its start", () => {
+    const ray = item("0", { label: "додатні", as: "ray_right" }), open = item("0", { as: "open_point" });
+    const drawn = drawFigures([figure("number_line", [open, ray], { min: "−4", max: "4", step: "1" })]);
+    const zero = drawn.labels.find(l => l.text === "0")!, name = drawn.labels.find(l => l.text === "додатні")!;
+    const two = drawn.labels.find(l => l.text === "2")!;
+    expect(name.x).toBeGreaterThan(zero.x + (two.x - zero.x) / 2);
+    expect(drawn.svg.match(/<circle/gu)).toHaveLength(1);
+    expect(drawFigures([figure("number_line", [ray], { min: "−4", max: "4", step: "1" })]).svg.match(/<circle/gu)).toHaveLength(1);
+  });
   it("says what is wrong with data it cannot draw", () => {
     expect(drawFigures([figure("triangle", [item("1"), item("1"), item("9")])]).problems).toHaveLength(1);
     expect(drawFigures([figure("grid", [item("120")], { max: "100" })]).problems[0]).toContain("більше");

@@ -53,7 +53,9 @@ export interface NarratedDeck {
     /** D-246: 1 once the on-screen text was shortened after a check; the next check only records. */
     checkRound?: 1;
     /** D-266: how many times the finished slides were sent back because of what is on them, not how it is laid out. */
-    eyeRounds?: number };
+    eyeRounds?: number;
+    /** D-267: the finished slides already looked at without a remark; a second look reads only the others. */
+    eyed?: string[] };
   /** D-265: the reviewer's gate between the written plan and pictures, voice and YouTube. */
   gate?: ReleaseGate | null;
   slides: DeckSlide[];

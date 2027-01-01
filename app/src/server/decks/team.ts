@@ -201,6 +201,8 @@ export function authorFixes(slides: readonly object[], { math, english = false, 
     ...countedPartsFixes(list), ...quizFixes(list, english, complete), ...promisedVisualFixes(list),
     ...list.flatMap((slide, i) => { const wrong = sketchProblems(slide.sketch); return wrong ? [{ slide: i + 1, ...wrong }] : []; }),
     ...(list as { imagePrompt?: string; visualType?: string }[]).flatMap((slide, i) => slide.visualType !== "map" && asksForChart(slide.imagePrompt) ? [{ slide: i + 1, problem: "Діаграму, шкалу, таблицю чи карту замовлено малюнком ШІ.", fix: "Дай точний візуал, який малює програма (bars, scale, таблиця, map, sketch.figures), а в imagePrompt опиши предмет або залиш порожнім." }] : []),
+    // A painted thermometer or ruler has no readable marks (pictures carry no text), and the finished slide is then refused.
+    ...(list as { imagePrompt?: string; visualType?: string }[]).flatMap((slide, i) => slide.visualType === "illustration" && /thermometer|\bruler\b|термометр|лінійк/iu.test(slide.imagePrompt ?? "") ? [{ slide: i + 1, problem: "Прилад зі шкалою замовлено малюнком ШІ: поділок і чисел на ньому не буде.", fix: "Намалюй прилад точно через sketch.figures (thermometer, number_line), а imagePrompt залиш порожнім або опиши сцену без приладу; голос узгодь із тим, що на екрані." }] : []),
     ...(english ? ukrainianTextFixes([...list]) : []),
   ];
 }
@@ -239,7 +241,8 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         ? [{ type: "text", text: JSON.stringify({ ...stable, ...revision }), cache_control: { type: "ephemeral" } }, { type: "text", text: JSON.stringify(prompt) }]
         : JSON.stringify({ ...prompt, ...revision }),
       schema,
-    }, webSearches, !deck.retry?.failures);
+      // D-267: the council only plans; the one author after it thinks the slides through.
+    }, webSearches, !deck.retry?.failures, role === "council" && team.single ? { effort: "medium" } : {});
   };
   const save = (patch: DeckTeamState, plan?: Generated["plan"]) =>
     updateDeck(family, id, deck, { retry: null, generated: { ...generated, team: { ...team, ...patch }, ...(plan ? { plan } : {}) },

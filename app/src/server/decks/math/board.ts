@@ -74,6 +74,13 @@ export function wrapLongNotes(rows: BoardRow[], w: number, h: number): BoardRow[
     if (scale >= 1) break;
     const at = now.reduce((best, r, i) => rowWidth(r, 1) > rowWidth(now[best]!, 1) ? i : best, 0), long = now[at]!;
     const words = long.note.split(/\s+/u);
+    // Words and a formula that do not fit side by side: the formula goes to a line of its own.
+    if (long.tex && long.note && words.length >= 3) {
+      const next = [...now.slice(0, at), { ...long, tex: undefined, after: "", afterW: 0, h: 0.62 }, { ...long, note: "", noteW: 0, more: true }, ...now.slice(at + 1)];
+      if (boardScale(next, w, h) <= scale) break;
+      now = next;
+      continue;
+    }
     if (long.tex || long.after || words.length < 4) break;
     const width = (text: string) => measuredWidth(text, NOTE_PT) / 72 * 1.1 + 0.2;
     const cut = words.slice(1).reduce((best, _, i) => { const wide = (n: number) => Math.max(width(words.slice(0, n).join(" ")), width(words.slice(n).join(" "))); return wide(i + 1) < wide(best) ? i + 1 : best; }, 1);
