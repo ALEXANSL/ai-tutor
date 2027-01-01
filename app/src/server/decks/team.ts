@@ -15,9 +15,12 @@ import { checkAnswers, type MathCheckSlide } from "./math/check-answers";
 import { cleanBoard, solutionFixes } from "./math/solution-check";
 import { DIAGRAM_MAX, countedPartsFixes } from "@/lib/counted-parts";
 import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
-import { cleanSketchSvg } from "./math/sketch";
 import { FIGURES_MAX } from "@/lib/exact-figures";
 import { hasDrawing, type Sketch } from "@/lib/lesson-slide-plan";
+import { NO_QUIZ, cleanQuiz, quizFixes, settleQuizzes, type SlideQuiz } from "@/lib/slide-quiz";
+import { promisedVisualFixes } from "@/lib/promised-visuals";
+import { asksForChart } from "@/lib/chart-picture";
+import { cleanSketchSvg, sketchProblems } from "./math/sketch";
 import {
   ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckReview, type DeckTeamRole, type DeckTeamState,
@@ -56,10 +59,10 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
   review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
   editor: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
 };
-/** D-145/D-147: a full lesson is 15–20 minutes (an adult course module up to ~28) of short linked micro-slides. The teacher and the
+/** D-145/D-147: a full lesson is 10–13 minutes since D-267 (an adult course module up to ~28) of short linked micro-slides. The teacher and the
  * editor write at most this many slides per call, so one call stays well inside the worker's time limit. */
 export const DECK_PART_SLIDES = 8;
-/** D-147: micro-slides of 15–30 seconds, so a 15–20 minute lesson has up to ~48 of them and an adult module up to 52. */
+/** D-147: micro-slides of 15–30 seconds, so a lesson has 26–32 of them (D-267; older ones up to ~48) and an adult module up to 52. */
 export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 
@@ -99,9 +102,11 @@ export function deckTeamSystem(role: DeckTeamRole, course?: DeckCourse) {
   // D-222: an adult course module gets its own charter; the school charter (pupil, NUSh, readings) never reaches it.
   // D-237: a weekly news issue has its own charter (facts only from the checked material, lively presenter).
   const charter = course?.news ? promptSection("deck_course.md", "charter_news") : course?.audience === "adult" ? promptSection("deck_course.md", "charter_adult") : deckPromptSection("charter"), own = deckPromptSection(role);
+  // D-267: the author is also the art director of his slides.
+  const art = role === "teacher" ? `\n\n${deckPromptSection("art")}` : "";
   const pictures = role === "teacher" || role === "art" || role === "review" || role === "editor" ? `\n\nПравила зображень:\n${IMAGE_RULES}` : "";
   const ear = role === "teacher" || role === "editor" ? `\n\n${deckPromptSection("speech")}` : "";
-  return `${charter}\n\n${own}${pictures}${ear}`;
+  return `${charter}\n\n${own}${art}${pictures}${ear}`;
 }
 
 /** D-203: the rules of prompts/deck_course.md for a course module (stricter, less filler; adult,
@@ -185,6 +190,20 @@ export async function callDeckTeam<S extends z.ZodType>(
 }
 
 type Generated = NonNullable<NarratedDeck["generated"]>;
+type AuthorSlide = { heading: string; takeaway: string; screen: string; narration: string; visualType?: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch; quiz?: SlideQuiz };
+const hasVisuals = (slide: object) => !!(slide as { visualType?: string }).visualType;
+
+/** D-267: everything the program can tell about freshly written slides by itself, before anyone is paid to read them. */
+export function authorFixes(slides: readonly object[], { math, english = false, complete = true }: { math?: MathDeckInfo; english?: boolean; complete?: boolean } = {}) {
+  const list = slides as MathDraftSlide[];
+  return [
+    ...(math ? [...checkAnswers(list as MathCheckSlide[]), ...missingSketchFixes(list, math.format)] : []),
+    ...countedPartsFixes(list), ...quizFixes(list, english, complete), ...promisedVisualFixes(list),
+    ...list.flatMap((slide, i) => { const wrong = sketchProblems(slide.sketch); return wrong ? [{ slide: i + 1, ...wrong }] : []; }),
+    ...(list as { imagePrompt?: string; visualType?: string }[]).flatMap((slide, i) => slide.visualType !== "map" && asksForChart(slide.imagePrompt) ? [{ slide: i + 1, problem: "Діаграму, шкалу, таблицю чи карту замовлено малюнком ШІ.", fix: "Дай точний візуал, який малює програма (bars, scale, таблиця, map, sketch.figures), а в imagePrompt опиши предмет або залиш порожнім." }] : []),
+    ...(english ? ukrainianTextFixes([...list]) : []),
+  ];
+}
 
 async function deckSubjectName(family: string, subjectId: string) {
   if (!subjectId) return null;
@@ -231,7 +250,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const answer = await call({ ...base, lesson: material.slice(0, 120000) }, factSheetSchema);
       const readings = readingsForDeck(extractReadings(readableMaterial(material), answer.result.readings ?? []), course);
       // D-175: with research switched off the council follows at once (no extra step).
-      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(course?.audience === "adult" && !course.news ? { maxRounds: ADULT_MODULE_ROUNDS } : {}), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
+      await save({ factSheet: answer.result, readings, recheck: settings.recheck || !!course, ...(course ? { strict: true } : {}), ...(course?.audience === "adult" && !course.news ? { maxRounds: ADULT_MODULE_ROUNDS } : {}), since: new Date().toISOString(), ...(course ? {} : { single: true }), ...(settings.research ? {} : { research: { skipped: "off" } }), models: { ...team.models, analyst: answer.model } });
     } else if (role === "research") {
       // D-175: never a hard stop — switched off or failed, the deck goes on with its own material.
       // D-237: a news issue tells only its checked material; a fresh search would bring unchecked facts.
@@ -254,32 +273,51 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
     } else if (role === "teacher") {
       const plan = team.brief?.slidePlan ?? [];
       const parts = team.scriptParts ?? [];
-      const from = parts.flat().length, total = Math.max(plan.length, 1);
+      // D-267: a part with something the program found wrong goes back to its author once, only those slides.
+      const last = team.redo?.length ? parts.at(-1)! : undefined, earlier = last ? parts.slice(0, -1) : parts;
+      const flat = earlier.flat(), from = flat.length, total = Math.max(plan.length, 1);
       const to = Math.min(total, from + DECK_PART_SLIDES);
-      const flat = parts.flat();
       // D-159: the last boards go along, so a maths chain continues the same board line by line.
-      const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}) }));
+      const written = flat.map((s, i) => ({ slide: i + 1, heading: s.heading, takeaway: s.takeaway, screen: s.screen, ...(s.board && i >= flat.length - 2 ? { board: s.board } : {}), ...(i >= flat.length - 2 && (s as { quiz?: SlideQuiz }).quiz ? { quiz: (s as { quiz?: SlideQuiz }).quiz } : {}) }));
       const readings = readingsForDeck(team.readings ?? [], course).map((r, i) => ({ marker: readingMarker(i + 1), title: r.title, scene: r.scene, words: r.text.split(/\s+/).length, beginning: r.text.slice(0, 1500) }));
       const stable = { ...base, ...(math?.format === "problems" ? { workedExamples: material.split("## Теорія уроку")[0] } : {}), brief: team.brief, factSheet: team.factSheet, ...authorMaterialNote(material, course), ...researchNote, ...(readings.length ? { readings } : {}) };
-      const prompt = { part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
+      const wrong = last ? [...new Set(team.redo!.map(fix => fix.slide))].filter(n => last[n - from - 1]).sort((a, b) => a - b) : [];
+      const prompt = last
+        ? { correct: { slideNumbers: wrong, remarks: team.redo, slides: wrong.map(n => last[n - from - 1]), neighbours: last.map((s, i) => ({ slide: from + i + 1, heading: s.heading, narration: s.narration })).filter(s => !wrong.includes(s.slide)) } }
+        : { part: { from: from + 1, to, total, slidePlan: plan.slice(from, to), previousSlides: written } };
       const result = math ? (await call(prompt, mathScriptSchema, 0, stable)) : (await call(prompt, scriptSchema, 0, stable));
-      const answer = { model: result.model, result: { slides: result.result.slides as { heading: string; takeaway: string; screen: string; narration: string; example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string; sketch?: Sketch }[] } };
-      const slides = answer.result.slides.map(s => ({ heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
-        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) } : { example: cleanExample(s.example) ?? NO_EXAMPLE }) }));
-      if (!slides.length || slides.length > to - from + 2 || slides.some(s => !s.heading || !s.takeaway || !s.narration)) throw new Error("ШІ повернув неповний план презентації.");
-      const next = [...parts, slides];
+      const fresh = (result.result.slides as AuthorSlide[]).map(s => ({ ...s, heading: s.heading.trim(), takeaway: s.takeaway.trim(), screen: s.screen.trim(), narration: s.narration.trim(),
+        ...(math ? { board: cleanBoard(s.board), figure: math.figures?.[s.figure?.trim() ?? ""] ? s.figure!.trim() : "", sketch: cleanSketch(s.sketch) ?? NO_SKETCH } : { example: cleanExample(s.example) ?? NO_EXAMPLE }) }));
+      const broken = fresh.some(s => !s.heading || !s.takeaway || !s.narration);
+      if (last && (broken || fresh.length !== wrong.length)) {
+        // The reviewer still sees what is left; a second try of the same correction is not worth its price.
+        console.warn("deck author: the corrected slides came back incomplete");
+      } else if (!fresh.length || (!last && fresh.length > to - from + 2) || broken) throw new Error("ШІ повернув неповний план презентації.");
+      const corrected = last ? broken || fresh.length !== wrong.length ? last : last.map((s, i) => { const at = wrong.indexOf(from + i + 1); return at < 0 ? s : fresh[at]!; }) : fresh;
+      const english = course?.language === "en", before = flat.slice(-4);
+      const slides = settleQuizzes([...before, ...corrected], english).slice(before.length) as typeof corrected;
+      const next = [...earlier, slides], models = { ...team.models, teacher: result.model };
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
+      if (!last) {
+        const redo = authorFixes([...flat, ...slides], { math, english, complete: done }).filter(fix => fix.slide > from);
+        if (redo.length) { await save({ scriptParts: next, redo, models }); return { requeue: true as const }; }
+      }
+      if (!done) { await save({ scriptParts: next, redo: undefined, models }); return { requeue: true as const }; }
       // D-158: the passages of the work go in verbatim, in full, where the teacher put their markers.
-      const placed = done ? placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), readingsForDeck(team.readings ?? [], course)) : null;
-      await save({ scriptParts: next, ...(placed ? { script: { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim: placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS) } : {}), models: { ...team.models, teacher: answer.model } });
+      const placed = placeReadings(next.flat().slice(0, DECK_MAX_SLIDES), readingsForDeck(team.readings ?? [], course));
+      const script = { slides: placed.slides.slice(0, DECK_MAX_SLIDES_WITH_READINGS) }, verbatim = placed.verbatim.slice(0, DECK_MAX_SLIDES_WITH_READINGS);
+      // Every slide already has its picture ordered; only the pages of a long passage still need scenes of their own.
+      const ordered = script.slides.every(hasVisuals);
+      await save({ scriptParts: next, redo: undefined, script, verbatim, ...(ordered ? { draft: script } : {}), models },
+        ordered && team.single ? finalPlan(deck.title, script.slides, { ...team, script, verbatim }, math, course) : undefined);
     } else if (role === "art") {
-      const slides = team.script!.slides;
-      const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides, ...(ownMedia.length ? { ownMedia } : {}) }, slideVisualsSchema);
+      const slides = team.script!.slides, todo = slides.flatMap((s, i) => hasVisuals(s) ? [] : [i]);
+      const answer = await call({ title: deck.title, imageIdeas: team.brief?.slidePlan.map(p => p.image), slides: todo.map(i => slides[i]), ...(ownMedia.length ? { ownMedia } : {}) }, slideVisualsSchema);
       const { visuals } = answer.result;
-      if (visuals.length !== slides.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
+      if (visuals.length !== todo.length) throw new Error("ШІ повернув неповний опис ілюстрацій.");
       // The teacher's own drawing (maths) is never replaced by an empty one.
-      const draft = slides.map((s, i) => ({ ...s, ...visuals[i]!, ...(hasDrawing((s as { sketch?: Sketch }).sketch) ? { sketch: (s as { sketch?: Sketch }).sketch! } : {}) }));
-      await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } });
+      const draft = slides.map((s, i) => { const at = todo.indexOf(i); return at < 0 ? s : { ...s, ...visuals[at]!, ...(hasDrawing((s as { sketch?: Sketch }).sketch) ? { sketch: (s as { sketch?: Sketch }).sketch! } : {}) }; });
+      await save({ draft: { slides: draft }, models: { ...team.models, art: answer.model } }, team.single ? finalPlan(deck.title, draft, team, math, course) : undefined);
     } else if (role === "review") {
       const round = recheck ? (team.round ?? 1) + 1 : 1;
       // D-175: round 2 reviews the editor's slides; the reviewer may check facts on the web.
@@ -412,8 +450,8 @@ export { cleanBoard } from "./math/solution-check";
 export function finalPlan(title: string, slides: unknown[], team: DeckTeamState = {}, math?: MathDeckInfo, course?: DeckCourse): LessonSlidePlan {
   // Drafts saved before D-147 have no diagram field.
   const withDefaults = slides.map(s => {
-    const slide = { diagram: NO_DIAGRAM, map: NO_MAP, sketch: NO_SKETCH, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
-    return { ...slide, map: slide.map ?? NO_MAP, sketch: { ...NO_SKETCH, ...(slide.sketch as Sketch | undefined ?? {}) } };
+    const slide = { quiz: NO_QUIZ, diagram: NO_DIAGRAM, map: NO_MAP, sketch: NO_SKETCH, ...(math ? { board: [], figure: "" } : { example: NO_EXAMPLE }), ...(s as object) } as Record<string, unknown>;
+    return { ...slide, quiz: slide.quiz ?? NO_QUIZ, map: slide.map ?? NO_MAP, sketch: { ...NO_SKETCH, ...(slide.sketch as Sketch | undefined ?? {}) } };
   });
   const parsed: { slides: (z.infer<typeof outlineSchema>["slides"][number] | z.infer<typeof mathOutlineSchema>["slides"][number] & { reading?: boolean })[] } =
     math ? mathOutlineSchema.parse({ slides: withDefaults }) : outlineSchema.parse({ slides: withDefaults });
@@ -430,7 +468,18 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM, ...(promise.length ? { promise } : {}),
     narration: coverNarration(title, promise, course),
   };
-  return { slides: [cover, ...parsed.slides.map(s => {
+  const slidesOut = parsed.slides.map(({ quiz: given, ...s }): LessonSlidePlan["slides"][number] => {
+    // D-267: a question with options shows the question, the options and, when it helps, one picture or drawing.
+    const quiz = cleanQuiz(given);
+    if (quiz) {
+      const drawing = cleanSketch(s.sketch), figure = "figure" in s ? math?.figures?.[s.figure as string] : undefined;
+      const pictured = !drawing && !figure && (s.visualType === "photo" || s.visualType === "illustration");
+      const { board: _board, example: _example, figure: _figure, ...rest } = s as typeof s & { board?: unknown; example?: unknown; figure?: string };
+      return { ...rest, quiz: { ...quiz, options: quiz.options.map(option => universalText(option)) }, heading: universalText(s.heading), takeaway: universalText(s.takeaway), caption: universalText(s.caption), narration: universalNarration(cleanNarration(s.narration)),
+        diagram: NO_DIAGRAM, places: [], map: undefined, sketch: figure ? undefined : drawing, photoQuery: pictured ? s.photoQuery : "", imagePrompt: pictured ? s.imagePrompt.trim() : "",
+        ...(figure ? { figure: (s as { figure: string }).figure, visualType: "photo" as const, visual: { kind: "photo" as const, path: figure.path, credit: "Рисунок з підручника" } }
+          : pictured ? { visualType: s.visualType } : { visualType: "none" as const, visual: { kind: "none" as const } }) };
+    }
     if (math && "board" in s) {
       // D-159: a slide with a board is a notebook page; a textbook figure is its only picture.
       const m = s as typeof s & { board: { note: string; tex: string }[]; figure: string; sketch?: Sketch };
@@ -458,7 +507,8 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     const ownShot = /^own:/u.test((s as { photoQuery?: string }).photoQuery ?? "");
     if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], map: undefined, sketch: undefined, ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
     return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: EXACT_LAYOUTS.has(diagram.layout) ? "" : s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [], map: visualType === "map" && (s.map.route || s.map.areas.length) ? s.map : undefined, sketch: undefined };
-  }), outroSlide(course)] };
+  });
+  return { slides: [cover, ...settleQuizzes(slidesOut, course?.language === "en"), outroSlide(course)] };
 }
 
 /** A stage direction for the artist ("На картинці має бути зображена…") is not lesson text: the

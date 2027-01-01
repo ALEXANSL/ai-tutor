@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slideQuizSchema } from "./slide-quiz";
 import { figureSchema } from "./exact-figures";
 
 /** Legacy (before ADR-050): abstract shapes drawn when no photo was found. Kept
@@ -80,6 +81,8 @@ const outlineSlide = z.object({
   sketch: sketchSchema,
   /** D-195: the code or text example shown on the slide (kind "none" when there is none). */
   example: slideExampleSchema,
+  /** D-267: a question with answer options; the program sets the letters and marks the right one. */
+  quiz: slideQuizSchema,
   narration: z.string(),
 });
 export const outlineSchema = z.object({ slides: z.array(outlineSlide) });
@@ -112,6 +115,9 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   imagePrompt: z.string().optional(),
   diagram: slideDiagramSchema.optional(),
   example: slideExampleSchema.optional(),
+  quiz: slideQuizSchema.optional(),
+  /** D-267: the picture was made once more because the first one did not show what was ordered. */
+  redrawn: z.boolean().optional(),
   /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */
   board: z.array(boardLineSchema).optional(),
   /** D-165: the code-drawn maths drawing of the slide (shown beside the board, or as its picture). */

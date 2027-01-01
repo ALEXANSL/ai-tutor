@@ -64,10 +64,10 @@ function screenText(slide: LessonSlide | undefined) {
 
 /** What the voice says and what the drawing must show: only the check that looks at the pages needs it. */
 function meaning(slide: LessonSlide) {
-  const { board, drawing, example, mapPlaces } = slideOnScreen(slide) as { board?: unknown; drawing?: { figures?: unknown; labels?: { text: string }[] }; example?: unknown; mapPlaces?: unknown };
+  const { board, drawing, example, mapPlaces, options } = slideOnScreen(slide) as { options?: unknown; board?: unknown; drawing?: { figures?: unknown; labels?: { text: string }[] }; example?: unknown; mapPlaces?: unknown };
   return {
     narration: slide.narration,
-    ...(board ? { board } : {}), ...(example ? { example } : {}), ...(mapPlaces ? { mapPlaces } : {}),
+    ...(board ? { board } : {}), ...(options ? { options } : {}), ...(example ? { example } : {}), ...(mapPlaces ? { mapPlaces } : {}),
     // The pixels of a hand-made drawing are on the page itself; its words are enough here.
     ...(drawing ? { drawing: drawing.figures ? { figures: drawing.figures } : { labels: drawing.labels?.map(label => label.text) } } : {}),
     ...(slide.cover || slide.outro ? { madeByApp: true } : {}), ...(slide.pictureOff ? { pictureRemoved: true } : {}),

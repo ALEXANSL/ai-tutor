@@ -37,8 +37,6 @@ export function parseProblemNumbers(input: string): string[] {
 /** The teacher of a maths deck writes the board of each slide along with the voice; `figure` names
  * a textbook figure of the problem to show beside it ("" for none). */
 const mathExtra = { board: z.array(boardLineSchema), figure: z.string(), sketch: sketchSchema };
-export const mathScriptSchema = z.object({ slides: z.array(z.object({
-  heading: z.string(), takeaway: z.string(), screen: z.string(), narration: z.string(), ...mathExtra,
-})) });
+export const mathScriptSchema = z.object({ slides: z.array(z.object({ screen: z.string() }).extend(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra).shape)) });
 /** The editor of a maths deck returns the slides with their boards. */
 export const mathOutlineSchema = z.object({ slides: z.array(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra)) });

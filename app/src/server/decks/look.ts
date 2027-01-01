@@ -26,6 +26,8 @@ export const lookSchema = z.object({
   /** What is really in the picture, in two to four Ukrainian sentences: the reviewer reads this. */
   seen: z.string(),
   matches: z.boolean(),
+  /** D-267: letters, digits or scribbles that look like writing on a picture made by AI. */
+  writing: z.boolean(),
   /** What does not agree with the slide's words; empty when everything does. */
   problem: z.string(),
 });
@@ -78,12 +80,14 @@ export async function lookAtSlide(familyId: string, deckId: string, title: strin
     const image = await loadDeckImage(path);
     const answer = await callVisionStructured(DECK_LOOK_ROLE, {
       system: deckPromptSection("look"),
-      prompt: JSON.stringify({ lesson: title, heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration }),
+      prompt: JSON.stringify({ lesson: title, ordered: slide.visual?.kind === "photo" ? slide.photoQuery : slide.imagePrompt ?? "", kind: slide.visual?.kind === "photo" ? "фото" : "малюнок ШІ", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration }),
       schema: lookSchema,
       documents: [{ mediaType: "image/jpeg", data: image.toString("base64") }],
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
-    const { seen, matches, problem } = lookSchema.parse(answer.result);
-    return { ...slide, looked: true, seen: seen.trim().slice(0, 900) || undefined, doubt: matches ? undefined : problem.trim().slice(0, 400) || undefined };
+    const { seen, matches, problem, writing } = lookSchema.parse(answer.result);
+    const scribbled = writing && slide.visual?.kind !== "photo", right = matches && !scribbled;
+    const wrong = [matches ? "" : problem.trim(), scribbled ? "На малюнку є літери, числа або схожі на них знаки." : ""].filter(Boolean).join(" ");
+    return { ...slide, looked: true, seen: seen.trim().slice(0, 900) || undefined, doubt: right ? undefined : wrong.slice(0, 400) || "Картинка не відповідає слайду.", ...(right ? { pictureOk: true } : {}) };
   } catch (error) {
     if (!giveUp && deckRetry(error, 0)) throw error;
     console.error(`deck look skipped: ${(error as Error).message}`);

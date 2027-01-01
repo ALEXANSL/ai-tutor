@@ -266,6 +266,10 @@ export const EYE_ROUNDS = 1;
  * $1–2; one lesson took $13 on 2026-12-30. Above it nothing is rewritten any more: what is still wrong
  * leaves the lesson, exactly as after the last round. */
 export const GATE_BUDGET_USD = 3;
+/** D-267 (Alex 2027-01-01: «питання в раціональності витрат»): a whole new lesson costs about $3. Pictures
+ * and the voice need about a dollar of it; the rest is for the text, its one reading and the corrections. */
+export const LESSON_BUDGET_USD = 3;
+export const LESSON_TEXT_BUDGET_USD = LESSON_BUDGET_USD - 1;
 
 /** The finished slides were looked at: critical remarks about what is on them go to the editor (`again`),
  * otherwise they stay as small ones for the parent. */

@@ -10,7 +10,7 @@ export const deckOutline = (plan: NonNullable<NarratedDeck["generated"]>["plan"]
  * everything written after them starts again with all the remarks so far.
  */
 export function remarkedDeckPatch(generated: NonNullable<NarratedDeck["generated"]>, remark: string): Partial<NarratedDeck> {
-  const { factSheet, readings, research, recheck, strict, maxRounds, models } = generated.team ?? {};
+  const { factSheet, readings, research, recheck, strict, maxRounds, single, models } = generated.team ?? {};
   const notes = [generated.revisionNotes, remark].filter(Boolean).join("\n\n");
   const outline = deckOutline(generated.plan) ?? generated.previousOutline;
   return {
@@ -19,7 +19,7 @@ export function remarkedDeckPatch(generated: NonNullable<NarratedDeck["generated
       href: generated.href, wishes: generated.wishes, source: generated.source, standaloneCourse: generated.standaloneCourse,
       ...(generated.course ? { course: generated.course } : {}), ...(generated.math ? { math: generated.math } : {}),
       revisionNotes: notes.slice(-6000), ...(outline ? { previousOutline: outline } : {}),
-      ...(factSheet ? { team: { factSheet, readings, research, recheck, strict, maxRounds, models } } : {}),
+      ...(factSheet ? { team: { factSheet, readings, research, recheck, strict, maxRounds, single, since: new Date().toISOString(), models } } : {}),
     },
   };
 }

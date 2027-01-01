@@ -2,7 +2,7 @@ import { PPTX_BUCKET, PPTX_MIME, powerpointDestination, storageFailure } from ".
 import { buildLessonPptx } from "./design";
 import { callHomeworkModel } from "@/server/homework/model";
 import { slideVisualsSchema } from "@/lib/lesson-slide-plan";
-import { DECK_IMAGES_PER_STEP, freeSlidePhoto, loadDeckImage, prepareSlideVisual, redrawBrokenMap } from "./visuals";
+import { DECK_IMAGES_PER_STEP, freeSlidePhoto, loadDeckImage, prepareSlideVisual, redrawBrokenMap, redrawPicture } from "./visuals";
 import { labelsOnMap } from "./maps";
 import { IMAGE_RULES } from "./image-rules";
 import { cleanDiagram, runDeckTeamStep } from "./team";
@@ -163,7 +163,9 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       if (!generated.layoutOnly && unlooked.length) {
         const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!, (deck.retry?.failures ?? 0) >= 2)));
         const slides = [...plan.slides];
-        unlooked.forEach((index, n) => { slides[index] = withoutWrongDecoration(looked[n]!); });
+        const course = generated.course;
+        const settled = await Promise.all(looked.map(async slide => await redrawPicture(family, id, deck.title, slide, course) ?? withoutWrongDecoration(slide)));
+        unlooked.forEach((index, n) => { slides[index] = settled[n]!; });
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }

@@ -13,7 +13,7 @@ vi.mock("@/server/studio/image-provider", async () => {
   return { ImageProviderError, IMAGE_MODELS: { gemini: "g-img", openai: "o-img" }, IMAGE_RESERVE_USD: 0.15, generateLessonImage: f.generate,
     imageProviders: () => [{ provider: "gemini", available: true }, { provider: "openai", available: true }] };
 });
-import { deckImageEstimateUsd, deckImagePrompt, prepareSlideVisual } from "./visuals";
+import { deckImageEstimateUsd, deckImagePrompt, prepareSlideVisual, redrawPicture } from "./visuals";
 import { ImageProviderError } from "@/server/studio/image-provider";
 
 const slide = { heading: "Море", takeaway: "Греки стали мореплавцями", caption: "Кораблі в бухті", photoQuery: "trireme", imagePrompt: "Greek triremes in a rocky bay", narration: "" };
@@ -105,4 +105,23 @@ it("prefers a real photo for a real object and paints only when none is found", 
 it("leaves a slide without a picture when its type is none", async () => {
   expect(await prepareSlideVisual("fam", "deck", "Т", { ...slide, visualType: "none" })).toEqual({ kind: "none" });
   expect(f.generate).not.toHaveBeenCalled(); expect(f.photo).not.toHaveBeenCalled();
+});
+
+it("makes a wrong picture once more with the problem named, and never a third time (D-267)", async () => {
+  f.generate.mockResolvedValue({ bytes: new Uint8Array([7]), inputTokens: 1, outputTokens: 1, costUsd: 0.03, estimated: false });
+  const wrong = { ...slide, visual: { kind: "ai" as const, path: "old.jpg" }, looked: true, seen: "Літак", doubt: "На картинці літак, а не трієра" };
+  const again = await redrawPicture("fam", "deck", "Давня Греція", wrong);
+  expect(f.generate.mock.calls[0]![1]).toContain("На картинці літак");
+  expect(again).toMatchObject({ redrawn: true, visual: { kind: "ai" } });
+  expect(again!.visual!.path).not.toBe("old.jpg"); expect(again!.looked).toBeUndefined(); expect(again!.doubt).toBeUndefined();
+  await expect(redrawPicture("fam", "deck", "Давня Греція", { ...wrong, redrawn: true })).resolves.toBeUndefined();
+  await expect(redrawPicture("fam", "deck", "Давня Греція", { ...wrong, doubt: undefined })).resolves.toBeUndefined();
+  f.generate.mockRejectedValue(new Error("down")); vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(redrawPicture("fam", "deck", "Давня Греція", wrong)).resolves.toBeUndefined();
+});
+
+it("tries the next exact name when the first photo is not found (D-267)", async () => {
+  f.photo.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ bytes: Buffer.from("p"), credit: "c", sourceUrl: "u" });
+  await expect(prepareSlideVisual("fam", "deck", "Давня Греція", { ...slide, visualType: "photo", photoQuery: "Trireme Olympias | Olympias ship" })).resolves.toMatchObject({ kind: "photo" });
+  expect(f.photo.mock.calls.map(c => c[0])).toEqual(["Trireme Olympias", "Olympias ship"]);
 });
