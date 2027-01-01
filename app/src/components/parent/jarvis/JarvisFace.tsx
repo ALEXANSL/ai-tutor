@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import type { SpeechMotion, Mouth } from "./speechMotion";
+import { PortraitMotion } from "./PortraitMotion";
 import "./portrait.css";
 import { AssistantName } from "./Name";
 
@@ -11,7 +12,7 @@ const LABEL: Record<JarvisMood, string> = { idle: "на зв’язку", listen
 const rest = (): Mouth => "rest";
 const noop = () => () => {};
 
-/** The base portrait stays visible if the local expression sheet is unavailable. */
+/** The base portrait stays visible if local animation is unavailable. */
 export function JarvisAvatar({ mood, className = "size-12", motion, greet, smile }: {
   mood: JarvisMood; className?: string; greet?: boolean; smile?: number; motion?: SpeechMotion;
 }) {
@@ -19,9 +20,8 @@ export function JarvisAvatar({ mood, className = "size-12", motion, greet, smile
   return (
     <span aria-hidden="true" data-mood={mood} data-mouth={mood === "speaking" ? mouth : "rest"}
       className={`ava-portrait flex-none ${className}`}>
-      {greet && <span className="ava-greeting" />}
-      <span className="ava-reaction" />
-      {!!smile && <span key={smile} className="ava-smile" />}
+      {(motion || greet || smile || mood !== "idle") ? <PortraitMotion mood={mood}
+        mouth={mood === "speaking" ? mouth : "rest"} greet={greet} smile={smile} /> : null}
       <span className="ava-signal" />
     </span>
   );
@@ -39,3 +39,4 @@ export function JarvisFace({ mood, motion }: { mood: JarvisMood; motion?: Speech
     </span>
   );
 }
+
