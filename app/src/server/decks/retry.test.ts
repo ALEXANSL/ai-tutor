@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiNotConfiguredError, ProviderError } from "@/server/ai/types";
-import { deckRetry } from "./retry";
+import { deckRetry, NO_ANSWER } from "./retry";
 
 describe("deckRetry", () => {
   it("names the provider whose money ran out", () => {
@@ -16,7 +16,9 @@ describe("deckRetry", () => {
 
   it("asks a service that never answers in time ever more rarely: such calls may be charged (D-268)", () => {
     const slow = new ProviderError("timeout", "openai", null, true, "timeout");
-    expect([0, 3, 6].map(failures => deckRetry(slow, failures)?.seconds)).toEqual([30, 240, 21600]);
+    expect([0, 3, 6].map(failures => deckRetry(slow, failures, failures)?.seconds)).toEqual([30, 240, 21600]);
+    expect(deckRetry(slow, 7, 0)?.stop).toBeUndefined(); // seven hours without money are not timeouts
+    expect(deckRetry(slow, 7, 7)).toMatchObject({ stop: true, reason: NO_ANSWER });
   });
 
   it("still sends a missing key to the access settings", () => {

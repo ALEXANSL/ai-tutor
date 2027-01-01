@@ -62,7 +62,8 @@ export interface NarratedDeck {
   state: "processing" | "ready" | "error";
   published: boolean;
   revision: number;
-  retry?: { failures: number; reason: string; at: string } | null;
+  /** `timeouts`: the failures that were requests cut off by time (each may have been charged). */
+  retry?: { failures: number; timeouts?: number; reason: string; at: string } | null;
   retryPolicyVersion?: number;
   audioLookupRecovered?: boolean;
   error: string;

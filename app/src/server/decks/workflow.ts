@@ -32,7 +32,7 @@ import { forFamily } from "@/server/db/family-scope";
 import { registerJobHandler } from "@/server/jobs/runner";
 import { getDeck, pdfPath, pptxPath, updateDeck, WORK_TYPE } from "./store";
 import { narrationFromNotes, speakerNotes } from "./notes";
-import { deckRetry } from "./retry";
+import { deckRetry, timedOut } from "./retry";
 import { deckSlotsBusy, deckWaitSeconds } from "./slots";
 import { renderDeckPdf } from "./convert";
 import { cleanDeckVideoParts, renderDeckVideoStep, VideoToolMissing } from "./video";
@@ -344,10 +344,11 @@ export function registerDeckJobs() {
           }
         }
         const failures = deck.retry?.failures ?? 0;
-        const policy = deckRetry(error, failures);
+        const timeouts = deck.retry?.timeouts ?? 0, policy = deckRetry(error, failures, timeouts);
         if (!policy) throw error;
+        if (policy.stop) { await updateDeck(job.family_id, id, deck, { state: "error", error: policy.reason, retry: null }); return; }
         await updateDeck(job.family_id, id, deck, { retry: {
-          failures: failures + 1, reason: policy.reason, at: new Date(Date.now() + policy.seconds * 1000).toISOString(),
+          failures: failures + 1, timeouts: timeouts + (timedOut(error) ? 1 : 0), reason: policy.reason, at: new Date(Date.now() + policy.seconds * 1000).toISOString(),
         } });
         return { requeue: true, delaySeconds: policy.seconds };
       }
