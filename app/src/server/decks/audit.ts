@@ -55,7 +55,7 @@ export async function auditStep(family: string, id: string, deck: NarratedDeck, 
     await updateDeck(family, id, deck, { generated: { ...deck.generated!, plan: { slides } } });
     return { done: false };
   }
-  const round = await reviewSlides({ family, id, deck, plan, stage: "text", round: 1 });
+  const round = await reviewSlides({ family, id, deck, plan, round: 1 });
   await updateDeck(family, id, deck, { gate: { ...withRound(gate, round), round: 1, hash: narrationHash(deck.slides) } });
   return { done: true };
 }

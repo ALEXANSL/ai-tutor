@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { boardLineSchema, outlineSchema, sketchSchema } from "./lesson-slide-plan";
+import { boardLineSchema, outlineSchema, pictureOrder, sketchSchema } from "./lesson-slide-plan";
 
 /** D-159 (Alex 2026-12-05): maths lessons as modules. "theory" — a bright lesson on one topic with
  * worked examples; "problems" — textbook problems № xxx–yyy solved school-style on a board;
@@ -37,6 +37,8 @@ export function parseProblemNumbers(input: string): string[] {
 /** The teacher of a maths deck writes the board of each slide along with the voice; `figure` names
  * a textbook figure of the problem to show beside it ("" for none). */
 const mathExtra = { board: z.array(boardLineSchema), figure: z.string(), sketch: sketchSchema };
-export const mathScriptSchema = z.object({ slides: z.array(z.object({ screen: z.string() }).extend(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra).shape)) });
-/** The editor of a maths deck returns the slides with their boards. */
+export const mathScriptSchema = z.object({ slides: z.array(z.object({ screen: z.string(), ...pictureOrder }).extend(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra).shape)) });
+/** A maths slide as it is stored in the plan. */
 export const mathOutlineSchema = z.object({ slides: z.array(outlineSchema.shape.slides.element.omit({ example: true }).extend(mathExtra)) });
+/** The editor of a maths deck returns the slides with their boards and picture orders. */
+export const editedMathOutlineSchema = z.object({ slides: z.array(mathOutlineSchema.shape.slides.element.extend(pictureOrder)) });

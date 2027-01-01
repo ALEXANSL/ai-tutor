@@ -4,6 +4,8 @@ import { DriveError } from "@/server/drive/google";
 export function deckRetry(error: unknown, failures: number) {
   const message = error instanceof Error ? error.message : "";
   const delay = Math.min(1800, 30 * 2 ** Math.min(failures, 6));
+  // D-268: a request cut off by time may still be charged, so one that never fits is asked ever more rarely.
+  if (error instanceof ProviderError && (error.code === "timeout" || error.status === 504) && failures >= 6) return { seconds: 6 * 3600, reason: "ШІ-сервіс кілька разів не встиг відповісти. Наступна спроба за кілька годин." };
   if (error instanceof ProviderError && error.code === "quota") {
     // 2026-12-09: name the provider whose money ran out, so the parent knows which account to top up.
     return { seconds: 3600, reason: quotaReason(error.provider) };

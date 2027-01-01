@@ -51,7 +51,7 @@ it("prepares presentations of an autonomous project's ready lessons before publi
 });
 
 it("asks for a ten-minute lesson unless the parent raised the length himself (D-267)", () => {
-  expect(schoolLength(12)).toContain("26–32 слайди");
+  expect(schoolLength(12)).toContain("визначає тема");
   expect(schoolLength(20)).toBe(schoolLength(12));
-  expect(schoolLength(30)).toContain("до 30 хвилин");
+  expect(schoolLength(30)).toContain("близько 30 хвилин");
 });

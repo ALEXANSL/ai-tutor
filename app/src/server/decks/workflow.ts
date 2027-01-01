@@ -88,6 +88,15 @@ async function storedPdf(bucket: ReturnType<ReturnType<typeof createServiceClien
   return new Uint8Array(await stored.data.arrayBuffer());
 }
 
+/** D-268: what is done for some slides of a step is kept when another one fails; only the failed are asked again.
+ * Nothing done at all is a failure of the step (its pauses grow, see retry.ts). */
+async function keepDone<T>(indexes: number[], make: (index: number) => Promise<T>): Promise<[number, T][]> {
+  const results = await Promise.allSettled(indexes.map(make));
+  const done = results.flatMap((result, i) => result.status === "fulfilled" ? [[indexes[i]!, result.value] as [number, T]] : []);
+  if (!done.length && results.length) throw (results[0] as PromiseRejectedResult).reason;
+  return done;
+}
+
 async function prepareSlide(family: string, id: string, targeted: boolean, exhausted: boolean) {
   const deck = await getDeck(family, id);
   if (deck?.state === "ready" && deck.video?.state === "pending") {
@@ -145,9 +154,9 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       }
       const pending = plan.slides.flatMap((slide, index) => slide.visual ? [] : [index]).slice(0, DECK_IMAGES_PER_STEP);
       if (!generated.layoutOnly && pending.length) {
-        const visuals = await Promise.all(pending.map(i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!, generated.course)));
+        const visuals = await keepDone(pending, i => prepareSlideVisual(family, id, deck.title, plan.slides[i]!, generated.course));
         const slides = [...plan.slides];
-        pending.forEach((index, n) => { slides[index] = { ...slides[index]!, visual: visuals[n]! }; });
+        for (const [index, visual] of visuals) slides[index] = { ...slides[index]!, visual };
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }
@@ -161,11 +170,13 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
       // D-147: before the voice is recorded, look at every picture (D-265: the words are not changed here).
       const unlooked = plan.slides.flatMap((slide, index) => !slide.looked && (deck.gate ? hasCheckedPicture(slide) : slide.visual?.kind === "ai" || slide.visual?.kind === "photo") ? [index] : []).slice(0, DECK_LOOKS_PER_STEP);
       if (!generated.layoutOnly && unlooked.length) {
-        const looked = await Promise.all(unlooked.map(i => lookAtSlide(family, id, deck.title, plan.slides[i]!, (deck.retry?.failures ?? 0) >= 2)));
         const slides = [...plan.slides];
         const course = generated.course;
-        const settled = await Promise.all(looked.map(async slide => await redrawPicture(family, id, deck.title, slide, course) ?? withoutWrongDecoration(slide)));
-        unlooked.forEach((index, n) => { slides[index] = settled[n]!; });
+        const settled = await keepDone(unlooked, async i => {
+          const slide = await lookAtSlide(family, id, deck.title, plan.slides[i]!, (deck.retry?.failures ?? 0) >= 2);
+          return await redrawPicture(family, id, deck.title, slide, course) ?? withoutWrongDecoration(slide);
+        });
+        for (const [index, slide] of settled) slides[index] = slide;
         await updateDeck(family, id, deck, { generated: { ...generated, plan: { slides } }, retry: null });
         return { requeue: true as const };
       }

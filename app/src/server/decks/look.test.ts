@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 it("reports what the picture shows and never changes the slide's words (D-265)", async () => {
-  f.vision.mockResolvedValue({ result: { seen: "Хлопчик у навушниках", matches: false, problem: "Голос каже «дівчинка», на картинці хлопчик", writing: false } });
+  f.vision.mockResolvedValue({ result: { seen: "Хлопчик у навушниках", matches: false, problem: "Голос каже «дівчинка», на картинці хлопчик", writing: false, missing: [] } });
   const looked = await lookAtSlide("family", "deck", "Медіа", slide);
   expect(looked).toMatchObject({ narration: slide.narration, caption: slide.caption, looked: true, seen: "Хлопчик у навушниках", doubt: "Голос каже «дівчинка», на картинці хлопчик" });
   expect(f.vision.mock.calls[0]![1].documents[0]).toEqual({ mediaType: "image/jpeg", data: Buffer.from("jpeg").toString("base64") });
@@ -33,10 +33,10 @@ it("goes on when the check fails, and sends no slide without a picture to the mo
 });
 
 it("accepts a right picture at once and refuses one with writing on it (D-267)", async () => {
-  f.vision.mockResolvedValue({ result: { seen: "Дівчинка у навушниках", matches: true, problem: "", writing: false } });
+  f.vision.mockResolvedValue({ result: { seen: "Дівчинка у навушниках", matches: true, problem: "", writing: false, missing: [] } });
   await expect(lookAtSlide("family", "deck", "Медіа", slide)).resolves.toMatchObject({ pictureOk: true, doubt: undefined });
   expect(JSON.parse(f.vision.mock.calls[0]![1].prompt).ordered).toBe("girl with headphones");
-  f.vision.mockResolvedValue({ result: { seen: "Дівчинка, вивіска з літерами", matches: true, problem: "", writing: true } });
+  f.vision.mockResolvedValue({ result: { seen: "Дівчинка, вивіска з літерами", matches: true, problem: "", writing: true, missing: [] } });
   const wrong = await lookAtSlide("family", "deck", "Медіа", slide);
   expect(wrong.doubt).toContain("літери"); expect(wrong.pictureOk).toBeUndefined();
 });

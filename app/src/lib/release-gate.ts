@@ -68,6 +68,8 @@ export interface ReleaseGate {
   cut?: { heading: string; problem: string }[];
   /** Every statement of fact with its source, checked before the first reading. */
   facts?: FactState;
+  /** D-268: parts of the whole reading already answered (and paid for) while another part failed: first slide -> answer. */
+  read?: Record<string, { issues: GateIssue[]; summary: string; scores: Record<string, number>; model: string }>;
   /** How many times the pictures were sent back; after GATE_PICTURE_ROUNDS a wrong picture is removed. */
   pictureRounds?: number;
   /** Roles whose main model failed: the reserve model works. */
@@ -87,8 +89,9 @@ export interface ReleaseGate {
 /** A remark is fixed at most twice; a slide with a second, different mistake is rewritten at most three times. */
 export const GATE_FIXES = 2;
 export const GATE_SLIDE_FIXES = 3;
-/** A wrong or missing picture is replaced at most twice, then it leaves the slide (the last resort). */
-export const GATE_PICTURE_ROUNDS = 2;
+/** A wrong picture is made once more at once (redrawPicture); if that did not help, the editor orders another one
+ * this many times, then it leaves the slide (the last resort). */
+export const GATE_PICTURE_ROUNDS = 1;
 /** The last guard: from this check on nothing more is rewritten, only taken out. */
 export const GATE_MAX_ROUNDS = 10;
 /** A lesson that would lose more than this share of its slides is not the same lesson any more. */
@@ -127,13 +130,14 @@ export function gateIssues(review: Pick<GateReview, "issues">, plan: Pick<Lesson
 export const criticalOf = (issues: readonly GateIssue[]) => issues.filter(issue => issue.severity === "critical");
 export const lowScores = (scores: Record<string, number>) => GATE_CRITERIA.filter(key => (scores[key] ?? 5) < (key === "facts" || key === "safety" ? 4 : 3));
 
-/** Does this round stop the lesson? A low score stops it too, whatever the named remarks are. */
-export const roundBlocks = (round: Pick<GateRound, "issues" | "scores" | "stage" | "scope">) => criticalOf(round.issues).length > 0 || (round.stage === "text" && !round.scope && lowScores(round.scores).length > 0);
+/** Does this round stop the lesson? D-268: only a named mistake does. A low score alone is an opinion, and it
+ * sent lessons round again without saying what to correct. */
+export const roundBlocks = (round: Pick<GateRound, "issues">) => criticalOf(round.issues).length > 0;
 
 export const lastRound = (gate: Pick<ReleaseGate, "rounds"> | null | undefined) => gate?.rounds.at(-1);
 
 export interface GateDecision {
-  action: "pass" | "fix" | "again" | "hold";
+  action: "pass" | "fix" | "hold";
   /** Remarks for the editor. */
   fix: GateIssue[];
   /** Slides whose picture is taken off by code: it could not be made right. */
@@ -156,12 +160,7 @@ export function afterCheck(gate: ReleaseGate, round: GateRound, plan: Pick<Lesso
   const tries = (n: number) => gate.tries?.[n] ?? 0;
   const spent = (n: number) => gate.round >= GATE_MAX_ROUNDS || (tries(n) >= GATE_FIXES && unsolved.includes(n)) || tries(n) >= GATE_SLIDE_FIXES;
   const critical = criticalOf(round.issues);
-  if (!critical.length) {
-    if (!roundBlocks(round)) return { action: "pass", ...none };
-    // A low score with named small remarks: they are fixed once. Without any it is asked for once more.
-    if (round.issues.length) return { action: "fix", ...none, fix: round.issues };
-    return { action: gate.round >= 2 ? "pass" : "again", ...none };
-  }
+  if (!critical.length) return { action: "pass", ...none };
   const fixed = (n: number) => { const slide = plan.slides[n - 1]; return !slide || !!slide.cover || !!slide.outro || !!slide.reading; };
   const over = slidesOf(critical).filter(spent);
   // Only the picture is wrong: the slide stays without it, and the words are read once more.
@@ -269,7 +268,12 @@ export const GATE_BUDGET_USD = 3;
 /** D-267 (Alex 2027-01-01: «питання в раціональності витрат»): a whole new lesson costs about $3. Pictures
  * and the voice need about a dollar of it; the rest is for the text, its one reading and the corrections. */
 export const LESSON_BUDGET_USD = 3;
-export const LESSON_TEXT_BUDGET_USD = LESSON_BUDGET_USD - 1;
+/** D-268 (Alex 2027-01-01: «ліміти не повинні бути жорсткими, пріорітет повнота»): a longer topic may cost more.
+ * The trial lesson took $3.62 for 31 slides. This is a guard against a runaway, never a reason to cut the topic. */
+export const SLIDE_BUDGET_USD = 0.12;
+export const lessonBudget = (slides: number) => Math.round(Math.max(LESSON_BUDGET_USD, slides * SLIDE_BUDGET_USD) * 100) / 100;
+/** About a third goes to pictures, the voice and the look at the finished slides. */
+export const lessonTextBudget = (slides: number) => Math.round(lessonBudget(slides) * 200 / 3) / 100;
 
 /** The finished slides were looked at: critical remarks about what is on them go to the editor (`again`),
  * otherwise they stay as small ones for the parent. */

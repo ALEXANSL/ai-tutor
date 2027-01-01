@@ -36,7 +36,7 @@ it("asks for a full 10–13 minute lesson with the homework explained and the pa
   const [lesson, homework] = [entries[1]!.entry, entries[3]!.entry];
   const request = studioRequestSchema.parse(schoolPrepRequest(lesson, [homework], { wish: "Більше задач", narratedDeck: true, budgetUsd: 3, grade: 6, subjectId: subject }));
   expect(request).toMatchObject({ mode: "course", subjectId: subject, materialId: null, lessonCount: 1, minutes: 12, narratedDeck: true, title: "Математика: Дроби + ДЗ" });
-  expect(request.idea).toContain("10–13 хвилин");
+  expect(request.idea).toContain("тривалість визначає тема");
   expect(request.idea).toContain("підручник");
   expect(request.idea).toContain("№ 245");
   expect(request.idea).toContain("Готових відповідей до самого завдання не давай");
