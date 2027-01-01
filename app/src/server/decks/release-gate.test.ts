@@ -96,26 +96,22 @@ describe("release gate steps (D-265)", () => {
     deck.gate = { ...newGate(), round: 1, tries: { 2: 1 }, scope: [2], fixing: [issue(2)] };
     f.call.mockResolvedValueOnce(recheck([]));
     await step();
-    expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ slide: 2, problem: "помилка 2" }] });
+    expect(deck).toMatchObject({ state: "error", gate: { status: "held", rounds: [expect.objectContaining({ issues: [expect.objectContaining({ slide: 2, severity: "critical" })] })] } });
   });
 
-  it("after two fixes that did not help the slide leaves the lesson, and the lesson goes on", async () => {
+  it("holds an unresolved correction without removing content or calling any more models", async () => {
     deck.generated!.plan!.slides = [cover, slide("Перший."), slide("Другий."), slide("Третій."), slide("Четвертий."), outro];
     f.call.mockResolvedValueOnce(review([issue(3)]));
     await step();
-    for (const attempt of [1, 2]) {
-      f.call.mockResolvedValueOnce({ result: { slides: [edited(`Другий, спроба ${attempt}.`)] }, model: "x/x" });
-      await step();
-      f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
-      await step();
-    }
-    // The second fix is told so and made by the other company's model.
-    expect(sent(3).secondAttempt).toEqual([3]);
-    expect(f.call.mock.calls.map(c => c[3])).toEqual([false, false, false, true, false]);
-    expect(sent(4).lastChance).toEqual([3]);
-    expect(deck.generated!.plan!.slides.map(s => s.narration)).toEqual([cover.narration, "Перший.", "Третій.", "Четвертий.", outro.narration]);
-    expect(deck).toMatchObject({ state: "processing", gate: { status: "pictures", round: 3, cut: [{ problem: "досі хибно" }] } });
-    expect(deck.gate!.rounds.at(-1)!.issues).toEqual([]);
+    f.call.mockResolvedValueOnce({ result: { slides: [edited("Другий, спроба.")] }, model: "anthropic/x" });
+    await step();
+    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
+    await step();
+    expect(f.call).toHaveBeenCalledTimes(3);
+    expect(deck.generated!.plan!.slides).toHaveLength(6);
+    expect(deck).toMatchObject({ state: "error", gate: { status: "held", round: 2, qualityFixCycles: 1 } });
+    expect(deck.gate!.rounds.at(-1)!.issues).toMatchObject([{ slide: 3, severity: "critical" }]);
+    expect(deck.gate!.cut).toBeUndefined();
   });
 
   it("brings the ready lesson back with its own remarks when it would fall apart", async () => {
@@ -164,17 +160,24 @@ describe("release gate steps (D-265)", () => {
     const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill", mustShow: ["замок"] }) }], deck.generated!, "Замки");
     expect(plan.slides[1]).toMatchObject({ mustShow: ["замок"] });
     expect(plan.slides[1]!.visual).toBeUndefined();
-    // The second picture is wrong too: it leaves the slide and nobody draws a third.
+    // The second picture is wrong too: keep the draft and do not release it.
     deck.gate = { ...deck.gate!, status: "pictures" };
     await step();
     expect(f.call).not.toHaveBeenCalled();
-    expect(deck.generated!.plan!.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
-    f.call.mockResolvedValueOnce({ result: { slides: [edited("Замок без картинки.", { imagePrompt: "another castle" })] }, model: "x/x" });
-    await step();
-    expect(sent(0).picturesRemoved).toEqual([2]);
-    expect(deck.generated!.plan!.slides[1]).toMatchObject({ narration: "Замок без картинки.", imagePrompt: "", visual: { kind: "none" }, pictureOff: true });
-    expect(slidePlanSchema.safeParse(deck.generated!.plan).success).toBe(true);
+    expect(deck).toMatchObject({ state: "error", gate: { status: "held" } });
+    expect(deck.generated!.plan!.slides[1]).toMatchObject({ visual: { kind: "ai", path: "a.jpg" } });
+    expect(deck.generated!.plan!.slides[1]!.pictureOff).toBeUndefined();
     expect(withoutPicture(slide("x", { visualType: "diagram", visual: { kind: "diagram", path: "p.jpg" }, diagram: { layout: "cards", items: [{ title: "а", note: "" }, { title: "б", note: "" }] } }))).toMatchObject({ visualType: "diagram", visual: { kind: "diagram" } });
+  });
+
+  it("holds a picture whose inspection never produced evidence without creating another image", async () => {
+    deck.generated!.plan!.slides = [cover, slide("Замок.", { visual: { kind: "ai", path: "kept.jpg" }, looked: true }), outro];
+    deck.gate = newGate("pictures");
+    expect(picturesDue(deck)).toBe(true);
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck).toMatchObject({ state: "error", gate: { status: "held" } });
+    expect(deck.generated!.plan!.slides[1]!.visual?.path).toBe("kept.jpg");
   });
 
   it("does not let an AI picture be called a photo when the real photo was not found (D-268)", async () => {
@@ -225,7 +228,7 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate!.fallback).toEqual(["review"]);
   });
 
-  it("D-269: no sum of money takes a slide out or leaves its remark: the editor tries again", async () => {
+  it("D-269: an unresolved critical remark holds the complete lesson", async () => {
     deck.generated!.plan = { slides: [cover, ...Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`)), outro] };
     deck.generated!.team = { single: true, since: "2027-01-01T00:00:00Z" };
     deck.gate = newGate();
@@ -240,7 +243,7 @@ describe("release gate steps (D-265)", () => {
     f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
     await step();
     expect(f.call).toHaveBeenCalledTimes(3);
-    expect(deck.gate).toMatchObject({ status: "fix", todo: [3] });
+    expect(deck).toMatchObject({ state: "error", gate: { status: "held" } });
     expect(deck.gate!.cut ?? []).toHaveLength(0);
     expect(deck.generated!.plan!.slides).toHaveLength(12);
   });

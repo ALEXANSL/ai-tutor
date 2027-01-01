@@ -1,6 +1,7 @@
 import { solutionFixes } from "./math/solution-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import { z } from "zod";
 import type { DeckReview } from "@/lib/deck-team";
 
 const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), material: vi.fn(), route: vi.fn(), upsert: vi.fn(), settings: vi.fn(), research: vi.fn() }));
@@ -13,14 +14,14 @@ vi.mock("@/server/quality/rules", () => ({ qualitySettings: f.settings, ownerRul
 vi.mock("@/server/quality/research", () => ({ researchBrief: f.research }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
-import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes, editorPart, authorMaterialNote } from "./team";
+import { runDeckTeamStep, deckTeamSystem, cleanDiagram, cleanNarration, DECK_TEAM_ROUTES, ukrainianTextFixes, editorPart, authorMaterialNote, callDeckTeam, DeckRoleConflictError } from "./team";
 import { ProviderError, type PromptContent } from "@/server/ai/types";
 import { seededRoute } from "@/server/ai/seeded-route";
 
 /** The whole question a role was asked, whether it was sent as one text or as cached + changing parts. */
 const asked = (prompt: PromptContent) => typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map(b => JSON.parse(b.text)));
 let deck: NarratedDeck;
-/** A deck begun before D-267 (and every course) still has its own review and editor. */
+/** A deck begun before D-267 still has its own review and editor. */
 let reviewed = false;
 const step = () => runDeckTeamStep("family", "deck", deck, deck.generated!);
 const route = (role: string) => {
@@ -453,7 +454,8 @@ describe("D-222: adult course charter", () => {
     }
     expect(deckTeamSystem("teacher")).toContain("11–12 років");
   });
-  it("gives the writer and the editor of an adult module the author's exact prompts (D-264)", async () => {
+  it("gives the writer and the editor of a legacy adult module the author's exact prompts (D-264)", async () => {
+    reviewed = true;
     const source = "Запит 1\nПостав мені до 5 запитань.";
     deck = { ...deck, generated: { ...deck.generated!, source, course: { audience: "adult" } } };
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 1, problem: "Запит змінено", fix: "Поверни текст автора" }] });
@@ -464,6 +466,20 @@ describe("D-222: adult course charter", () => {
       expect(asked(request.prompt).authorMaterial).toBe(source);
       expect(request.system).toContain("точний текст");
     }
+  });
+  it("holds an incomplete new adult author part rather than silently leaving out planned content", async () => {
+    deck.generated!.course = { audience: "adult" };
+    await step(); // analyst
+    await step(); // council
+    expect(deck.generated!.team!.single).toBe(true);
+    deck.generated!.team!.brief!.slidePlan = [{ purpose: "практика", idea: "Олімп", image: "Mount Olympus", mustShow: ["гора"] }];
+    answers["deck.teacher"] = { slides: [slide, slide] };
+    try {
+      await step();
+      expect(deck).toMatchObject({ state: "error" });
+      expect(deck.generated!.plan).toBeUndefined();
+      expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher"]);
+    } finally { answers["deck.teacher"] = { slides: [slide] }; }
   });
   it("keeps a child's lesson, a news issue and a whole book out of the writer's prompt", () => {
     expect(authorMaterialNote("Текст", undefined)).toEqual({});
@@ -490,4 +506,23 @@ it("keeps a scheme ordered together with a board: the voice speaks about it", as
   const plan = finalPlan("Дужки", [slide], {}, { format: "theory" } as never);
   expect(plan.slides[1]!.diagram).toEqual(two);
   expect(plan.slides[1]!.board).toHaveLength(1);
+});
+
+describe("independent paid role routing", () => {
+  it("selects the configured independent provider, or holds before a paid call", async () => {
+    const config = route("deck.review");
+    const primary = config.primary_provider;
+    const fallback = config.fallback_provider;
+    f.call.mockImplementation(async (_role, _req, _ctx, deps) => {
+      const r = await deps.loadRoute();
+      return { result: { ok: true }, model: { provider: r.primary_provider, model: r.primary_model } };
+    });
+    const ask = { system: "review", prompt: "draft", schema: z.object({ ok: z.boolean() }) };
+    const answer = await callDeckTeam("family", "deck", "review", false, ask, 0, false, {}, [primary]);
+    expect(answer.model).toBe(`${fallback}/${config.fallback_model}`);
+    expect(f.call).toHaveBeenCalledTimes(1);
+    await expect(callDeckTeam("family", "deck", "review", false, ask, 0, false, {}, [primary, fallback])).rejects.toBeInstanceOf(DeckRoleConflictError);
+    await expect(callDeckTeam("family", "deck", "review", true, ask, 0, false, {}, [primary])).rejects.toBeInstanceOf(DeckRoleConflictError);
+    expect(f.call).toHaveBeenCalledTimes(1);
+  });
 });

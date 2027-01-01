@@ -89,7 +89,7 @@ export interface DeckTeamState {
   scriptParts?: (Pick<DeckScript["slides"][number], "heading" | "takeaway" | "screen" | "narration"> & { example?: SlideExample; visualType?: string; board?: { note: string; tex: string }[]; figure?: string })[][];
   /** D-267: what the program found in the last part; the author puts it right once, in the same conversation. */
   redo?: { slide: number; problem: string; fix: string }[];
-  /** D-267: a school lesson is read once, by the release reviewer: no review and editor before it. */
+  /** New lessons and course modules are read once, by the release reviewer; news and legacy paths differ. */
   single?: boolean;
   /** D-267: when the work on this lesson began: everything it costs is counted from here. */
   since?: string;
@@ -119,6 +119,8 @@ export interface DeckTeamState {
   forAlex?: DeckReview["fixes"];
   /** D-180: the editor already had its extra pass for numbers that code found wrong. */
   numbersFixed?: boolean;
+  /** All actual content writer models across parts and repairs (provider/model). */
+  writerModels?: string[];
   /** Model that actually answered for each finished role ("provider/model"). */
   models?: Partial<Record<DeckTeamRole, string>>;
 }

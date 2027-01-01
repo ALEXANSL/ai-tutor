@@ -9,7 +9,7 @@ The video is assembled by our own code (ffmpeg) from finished slides and recorde
 
 ## Voice
 - The voice reads exactly the slide's `narration`. Change words there, never in the audio step. `speech.ts` only turns signs and numbers into words that are easy to say.
-- A slide's recording is heard back and compared with the text; at most 2 takes per slide of a lesson, the better one is kept. Audio is stored by a hash of the text: unchanged slides are not paid for twice.
+- A slide's recording is heard back and compared with the text; at most 2 takes per slide of a lesson, only a verified correct take is accepted. An incorrect or unchecked take is held separately from the accepted cache entry and blocks release; preserve previously accepted recordings. Audio is stored by a hash of the text: unchanged verified slides are not paid for twice. Do not start a new synthesis just to test the pipeline; investigate the saved recording first.
 - One lesson has one voice. If ElevenLabs has too few characters left, the whole lesson starts with the reserve voice.
 - Long silences are cut. A pause «подумай» is therefore said as «постав відео на паузу», not left as silence.
 
