@@ -14,7 +14,7 @@ vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; Object.defineProperty(q, "count", { get: () => f.busy() }); q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }), gte: () => ({ in: () => ({ limit: async () => ({ data: f.spent() }) }) }) }) }) }) }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }), gte: () => ({ limit: async () => ({ data: f.spent("whole") }), in: () => ({ limit: async () => ({ data: f.spent("checks") }) }) }) }) }) }) }));
 import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture, withoutWrongDecoration } from "./release-gate";
 import { ProviderError } from "@/server/ai/types";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
@@ -217,6 +217,26 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate).toMatchObject({ status: "pictures" });
     expect(deck.gate!.cut).toHaveLength(1);
     expect(deck.generated!.plan!.slides).toHaveLength(11);
+  });
+
+  it("D-267: a new lesson is read once with the web, corrected once, and above its limit the wrong slide leaves it", async () => {
+    deck.generated!.plan = { slides: [cover, ...Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`)), outro] };
+    deck.generated!.team = { single: true, since: "2027-01-01T00:00:00Z" };
+    deck.gate = newGate();
+    f.spent.mockImplementation((what: string) => [{ cost_usd: what === "whole" ? 2.4 : 0.2 }]);
+    f.call.mockResolvedValueOnce(review([issue(3)]));
+    await step();
+    // No separate fact step, and the remark is corrected although the limit is reached.
+    expect(f.call).toHaveBeenCalledTimes(1);
+    expect(f.call.mock.calls[0]![5]).toBeGreaterThan(0);
+    expect(deck.gate).toMatchObject({ status: "fix", round: 1, todo: [3] });
+    f.call.mockResolvedValueOnce({ result: { slides: [edited("Виправлено.")] }, model: "anthropic/x" });
+    await step();
+    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
+    await step();
+    expect(f.call).toHaveBeenCalledTimes(3);
+    expect(deck.gate).toMatchObject({ status: "pictures" });
+    expect(deck.gate!.cut).toHaveLength(1);
   });
 
   it("D-266: the limit reached halfway through the fixes stops the editor too", async () => {

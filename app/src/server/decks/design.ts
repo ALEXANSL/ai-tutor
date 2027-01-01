@@ -3,6 +3,7 @@ import pptxgen from "pptxgenjs";
 import sharp from "sharp";
 import { fitSlideText, measuredWidth } from "./text-layout";
 import { EXACT_LAYOUTS, diagramNumber, type LessonSlidePlan, type SlideDiagram, type SlideExample } from "@/lib/lesson-slide-plan";
+import { quizLetters, type SlideQuiz } from "@/lib/slide-quiz";
 import { splitChoices, type Choices } from "@/lib/choice-options";
 import { splitTable, type TextTable } from "@/lib/text-table";
 import { splitDialogue, withoutBrokenTail, type DialogueTurn } from "@/lib/dialogue-turns";
@@ -225,6 +226,26 @@ function drawDiagram(deck: pptxgen, page: Page, diagram: SlideDiagram, top: numb
     fit(item.note, x + 0.2, top + d + 1.1, w - 0.4, height - d - 1.25, "cardNote", { bold: true, color: "6B6862", valign: "top", align: "center" });
     if (diagram.layout === "steps" && i < n - 1) {
       page.addShape(deck.ShapeType.chevron, { x: x + w + gap / 2 - 0.18, y: top + height / 2, w: 0.36, h: 0.5, fill: { color: T.night }, line: { transparency: 100 } });
+    }
+  });
+}
+
+/** D-267: one card per option, the letter in a round badge. On the answer slide the right card is green and
+ * says so in words (never colour alone), the others step back. */
+const RIGHT = "1E9E6A";
+function drawQuiz(deck: pptxgen, page: Page, quiz: SlideQuiz, top: number, fit: SlideText, left: number, width: number, english: boolean) {
+  const n = quiz.options.length, gap = 0.18, h = Math.min(1.05, (H - 0.7 - top - gap * (n - 1)) / n), letters = quizLetters(english);
+  quiz.options.forEach((option, i) => {
+    const y = top + i * (h + gap), right = quiz.reveal && i === quiz.correct - 1, faded = quiz.reveal && !right, d = Math.min(0.74, h - 0.16);
+    page.addShape(deck.ShapeType.roundRect, { x: left, y, w: width, h, rectRadius: 0.2, fill: { color: right ? "DDF5E9" : T.white, transparency: faded ? 35 : 0 }, line: right ? { color: RIGHT, width: 3 } : { color: "E6DFD3", width: 1 } });
+    const color = right ? RIGHT : faded ? "B9B3A8" : T.accents[i % T.accents.length]!;
+    page.addShape(deck.ShapeType.ellipse, { x: left + 0.2, y: y + (h - d) / 2, w: d, h: d, fill: { color }, line: { transparency: 100 } });
+    fit(letters[i]!, left + 0.2, y + (h - d) / 2, d, d, Math.round(d * 34), { display: true, color: faded ? T.white : textOn(color), align: "center" });
+    const tagW = right ? 1.75 : 0;
+    fit(option, left + 0.4 + d, y + 0.05, width - 0.65 - d - tagW, h - 0.1, "cardTitle", { bold: true, color: faded ? "6B6862" : T.ink });
+    if (right) {
+      page.addShape(deck.ShapeType.roundRect, { x: left + width - tagW - 0.1, y: y + (h - 0.44) / 2, w: tagW - 0.1, h: 0.44, rectRadius: 0.22, fill: { color: RIGHT }, line: { transparency: 100 } });
+      fit(english ? "Correct" : "Правильно", left + width - tagW - 0.1, y + (h - 0.44) / 2, tagW - 0.1, 0.44, 16, { bold: true, color: T.white, align: "center" });
     }
   });
 }
@@ -521,6 +542,29 @@ async function layoutDeck(title: string, plan: LessonSlidePlan, pictures: (Buffe
         fit("До зустрічі!", W - 5.5, H - 2.55, 2.5, 0.75, 24, { bold: true, align: "center" });
       }
       page.addNotes(s.narration);
+      continue;
+    }
+
+    if (s.quiz && s.quiz.options.length >= 2) {
+      // D-267: answer options drawn by code: the letters are always there and the right one is marked by number.
+      // The picture is shown whole, never cropped: the question is often about a detail at its edge.
+      const art = bytes ?? sketch?.bytes, left = art ? 6.2 : 0.6, width = W - left - 0.6;
+      if (art) {
+        const box = await contain(art, 5.1, 5.2, !!pass.need), fy = 1.25 + (5.2 - box.h) / 2, fx = 0.55 + (5.1 - box.w) / 2;
+        page.addShape(deck.ShapeType.roundRect, { x: fx - 0.12, y: fy - 0.12, w: box.w + 0.24, h: box.h + 0.24, rectRadius: 0.15, fill: { color: T.white }, line: { transparency: 100 } });
+        page.addImage({ data: pass.need ? BLANK : data(box.bytes), x: fx, y: fy, w: box.w, h: box.h, altText: s.caption });
+        if (sketchOnly) sketchLabels(deck, page, fit, sketch!.labels, fx, fy, box.w, box.h, pass);
+        else if (visual?.kind === "map") mapLabels(deck, page, fit, s, fx, fy, box.w, box.h, accent, pass);
+      }
+      band(deck, page, accent);
+      blob(deck, page, W - 2.0, -1.3, 3.2, accent, 82);
+      pill(deck, page, left, 0.5, 1.0, accent);
+      fit(s.heading, left, 0.65, width - 0.8, 1.15, "heading", { display: true });
+      if (s.takeaway) fit(s.takeaway, left, 1.85, width, 0.75, "body", { bold: true, color: "6B6862", valign: "top" });
+      drawQuiz(deck, page, s.quiz, 2.75, fit, left, width, english);
+      creditLine(false, 0.45, 5.3);
+      counter(deck, page, fit, i + 1, total, false);
+      notes();
       continue;
     }
 

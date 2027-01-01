@@ -20,15 +20,20 @@ import { seededRoute } from "@/server/ai/seeded-route";
 /** The whole question a role was asked, whether it was sent as one text or as cached + changing parts. */
 const asked = (prompt: PromptContent) => typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map(b => JSON.parse(b.text)));
 let deck: NarratedDeck;
+/** A deck begun before D-267 (and every course) still has its own review and editor. */
+let reviewed = false;
 const step = () => runDeckTeamStep("family", "deck", deck, deck.generated!);
 const route = (role: string) => {
   const plan = DECK_TEAM_ROUTES[role.replace("deck.", "") as keyof typeof DECK_TEAM_ROUTES];
   return { role, primary_provider: plan.primary.provider, primary_model: plan.primary.model, fallback_provider: plan.fallback.provider, fallback_model: plan.fallback.model, params: {} };
 };
 const noExample = { kind: "none", language: "", source: "", highlight: [], showResult: false, result: "" };
-const slide = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", example: noExample, narration: "Уяви гору до неба…" };
+const words = { heading: "Олімп", takeaway: "Боги жили на Олімпі", screen: "Карта з горою Олімп", example: noExample, narration: "Уяви гору до неба…" };
+const noQuiz = { options: [], correct: 0, reveal: false };
 const noDiagram = { layout: "cards", items: [] };
 const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], map: { route: false, areas: [] }, sketch: { svg: "", labels: [] }, photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
+/** D-267: the author writes the words and orders the picture in one answer. */
+const slide = { ...words, ...visual, quiz: noQuiz };
 const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
@@ -40,6 +45,7 @@ const answers: Record<string, unknown> = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  reviewed = false;
   deck = { driveId: "", subjectId: "s", state: "processing", title: "Міфи Греції", revision: 0, slides: [], error: "", published: false, generated: { href: "/l/1", wishes: "" } };
   f.material.mockResolvedValue("Текст уроку про Олімп");
   f.settings.mockResolvedValue({ research: false, recheck: false, rules: "" });
@@ -51,12 +57,13 @@ beforeEach(() => {
     return { result: answers[role], model: { provider: r.primary_provider, model: r.primary_model } };
   });
   f.upsert.mockImplementation(async (row: { role?: string }) => { if (row.role) current = row.role; return { error: null }; });
-  f.update.mockImplementation(async (_f, _id, prev, patch) => { deck = { ...prev, ...patch, revision: prev.revision + 1 }; return deck; });
+  f.update.mockImplementation(async (_f, _id, prev, patch) => { deck = { ...prev, ...patch, revision: prev.revision + 1 }; if (reviewed && deck.generated?.team) deck.generated.team.single = undefined; return deck; });
 });
 
 describe("research and the second review round (D-175)", () => {
   const research = { summary: "Як зрозуміли", audience: "6 клас", format: "15 хв", must: ["Олімп"], nice: [], later: [], methods: [{ name: "Карта", apply: "показати", source: "" }],
     facts: [{ fact: "Олімп — 2917 м", sources: ["https://en.wikipedia.org/wiki/Mount_Olympus"] }], corrections: [], doubtful: ["точна дата"], sources: [], model: "openai/gpt-5.4", web: true, costUsd: 0.2, at: "" };
+  beforeEach(() => { reviewed = true; });
   it("researches online, gives the brief to the council and reviews again after the editor", async () => {
     f.settings.mockResolvedValue({ research: true, recheck: true, rules: "" });
     f.research.mockResolvedValue(research);
@@ -66,16 +73,16 @@ describe("research and the second review round (D-175)", () => {
       const r = await deps.loadRoute();
       return { result: role === "deck.review" ? reviews.shift() : answers[role], model: { provider: r.primary_provider, model: r.primary_model } };
     });
-    for (let i = 0; i < 7; i++) await step();
+    for (let i = 0; i < 6; i++) await step();
     expect(deck.generated?.plan).toBeUndefined();
     await step();
-    expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.art", "deck.review", "deck.editor", "deck.review"]);
+    expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.review", "deck.editor", "deck.review"]);
     expect(f.research).toHaveBeenCalledOnce();
     expect(asked(f.call.mock.calls[1]![1].prompt).research.must).toEqual(["Олімп"]);
     expect(f.call.mock.calls[1]![1].system).toContain("Правила Алекса: тест");
     // The reviewer may search the web; the second round sees the editor's slides and the earlier fixes.
-    expect((await f.call.mock.calls[4]![3].loadRoute()).params.web_search).toEqual({ max_calls: 5 });
-    const second = asked(f.call.mock.calls[6]![1].prompt);
+    expect((await f.call.mock.calls[3]![3].loadRoute()).params.web_search).toEqual({ max_calls: 5 });
+    const second = asked(f.call.mock.calls[5]![1].prompt);
     expect(second.round).toBe(2);
     expect(second.slides[0].narration).toBe("А як думаєш?");
     expect(deck.generated?.team?.rounds?.map(r => r.round)).toEqual([1, 2]);
@@ -86,36 +93,63 @@ describe("research and the second review round (D-175)", () => {
     f.settings.mockResolvedValue({ research: true, recheck: false, rules: "" });
     f.research.mockRejectedValue(new Error("network"));
     answers["deck.review"] = review();
-    for (let i = 0; i < 6; i++) await step();
+    for (let i = 0; i < 5; i++) await step();
     expect(deck.generated?.team?.research).toEqual({ skipped: "error" });
     expect(deck.generated?.plan).toBeDefined();
   });
 });
 
 describe("lesson team (ADR-052)", () => {
-  it("runs analyst, council, teacher, art director and reviewer as separate saved steps across three AIs", async () => {
-    answers["deck.review"] = review();
-    for (let i = 0; i < 5; i++) await expect(step()).resolves.toEqual({ requeue: true });
-    expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher", "deck.art", "deck.review"]);
-    expect(deck.generated?.team?.models).toEqual({ analyst: "gemini/gemini-3.1-flash-lite", council: "anthropic/claude-opus-5-5", teacher: "anthropic/claude-opus-5-5", art: "openai/gpt-5.4", review: "openai/gpt-5.4" });
-    // The reviewer sees the whole lesson, not only the analyst's summary.
-    expect(asked(f.call.mock.calls[4]![1].prompt).lesson).toContain("Олімп");
-    expect(f.call.mock.calls[4]![1].system).toContain("незалежний рецензент");
+  it("writes the lesson in three saved steps: facts, plan, and words with their pictures together (D-267)", async () => {
+    for (let i = 0; i < 3; i++) await expect(step()).resolves.toEqual({ requeue: true });
+    expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.teacher"]);
+    expect(deck.generated?.team?.models).toEqual({ analyst: "gemini/gemini-3.1-flash-lite", council: "anthropic/claude-opus-5-5", teacher: "anthropic/claude-opus-5-5" });
     expect(deck.generated?.plan?.slides).toEqual([
       // D-176: the title slide promises what the child will learn; the last slide leads to the playlist.
       expect.objectContaining({ cover: true, heading: deck.title, visual: { kind: "none" }, promise: ["хто жив на Олімпі"], narration: expect.stringContaining("ти дізнаєшся: хто жив на Олімпі") }),
       { ...written, ...visual, imagePrompt: "", map: undefined, sketch: undefined },
       expect.objectContaining({ outro: true, heading: "Що далі?" }),
     ]);
-    // The art director gets what the teacher put on the screen, so picture and voice agree (D-147).
-    expect(asked(f.call.mock.calls[3]![1].prompt).slides[0].screen).toBe("Карта з горою Олімп");
-    expect(deck.generated?.team?.edited).toBeUndefined();
+    // One reading, by the release reviewer, before any picture or voice is paid for.
+    expect(deck.gate).toMatchObject({ status: "check", round: 0 });
+  });
+
+  it("gives a part with plain mistakes back to its author once, only the wrong slides (D-267)", async () => {
+    const plan = [1, 2, 3].map(n => ({ purpose: "пояснення", idea: `Думка ${n}`, image: "x" }));
+    const council = answers["deck.council"];
+    answers["deck.council"] = { ...(council as object), slidePlan: plan };
+    const question = { ...slide, visualType: "none", places: [], heading: "Хто бог моря?", narration: "Подумай…", quiz: { options: ["Зевс", "Посейдон"], correct: 2, reveal: false } };
+    const answer = { ...question, heading: "Відповідь", narration: "Правильна відповідь — А, Посейдон.", quiz: { options: ["Посейдон", "Зевс"], correct: 1, reveal: true } };
+    const turns = [[{ ...slide, visualType: "illustration", places: [], imagePrompt: "a sea god", narration: "Подивись на карту: ось море." }, question, answer], [{ ...slide, narration: "Подивись на карту: ось море." }]];
+    f.call.mockImplementation(async (role: string, _req, _ctx, deps) => { const r = await deps.loadRoute(); return { result: role === "deck.teacher" ? { slides: turns.shift() } : answers[role], model: { provider: r.primary_provider, model: r.primary_model } }; });
+    for (let i = 0; i < 4; i++) await step();
+    answers["deck.council"] = council;
+    const second = asked(f.call.mock.calls[3]![1].prompt).correct;
+    expect(second).toMatchObject({ slideNumbers: [1], remarks: [{ slide: 1, problem: expect.stringContaining("карти на слайді немає") }] });
+    const slides = deck.generated!.plan!.slides;
+    expect(slides[1]).toMatchObject({ visualType: "map" });
+    // The answer slide takes the order of the question, and the voice the right letter.
+    expect(slides[3]).toMatchObject({ quiz: { options: ["Зевс", "Посейдон"], correct: 2, reveal: true }, narration: "Правильна відповідь — Б, Посейдон." });
+    expect(f.call).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks the art director only for the scenes of a long passage", async () => {
+    answers["deck.review"] = review(); reviewed = true;
+    for (let i = 0; i < 2; i++) await step();
+    const { visualType: _v, ...bare } = slide;
+    deck.generated!.team = { ...deck.generated!.team!, single: true, script: { slides: [slide, bare, slide] as never } };
+    reviewed = false;
+    await step();
+    expect(f.call.mock.calls.at(-1)![0]).toBe("deck.art");
+    expect(asked(f.call.mock.calls.at(-1)![1].prompt).slides).toHaveLength(1);
+    expect(deck.generated!.plan!.slides).toHaveLength(5);
   });
 
   it("sends a deck with fixes to the editor once and keeps places only on map slides", async () => {
+    reviewed = true;
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 1, problem: "Немає питання", fix: "Додай питання" }] });
     answers["deck.editor"] = { slides: [{ ...slide, ...visual, visualType: "photo", narration: "А як думаєш?" }] };
-    for (let i = 0; i < 5; i++) await step();
+    for (let i = 0; i < 4; i++) await step();
     expect(deck.generated?.plan).toBeUndefined();
     await step();
     expect(f.call.mock.calls.at(-1)![0]).toBe("deck.editor");
@@ -146,6 +180,7 @@ describe("lesson team (ADR-052)", () => {
   });
 
   it("writes a long lesson in parts and edits only the parts that have fixes (D-145)", async () => {
+    reviewed = true;
     const plan = Array.from({ length: 20 }, (_, i) => ({ purpose: "пояснення", idea: `Думка ${i + 1}`, image: "x" }));
     answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: plan };
     const teacherCalls: { from: number; to: number; previous: number }[] = [];
@@ -158,11 +193,11 @@ describe("lesson team (ADR-052)", () => {
         result = { slides: Array.from({ length: prompt.part.to - prompt.part.from + 1 }, (_, i) => ({ ...slide, heading: `Слайд ${prompt.part.from + i}` })) };
       }
       if (role === "deck.art") result = { visuals: prompt.slides.map(() => visual) };
-      if (role === "deck.editor") result = { slides: prompt.slides.map((s: object) => ({ ...s, narration: "Виправлено" })) };
+      if (role === "deck.editor") result = { slides: prompt.slides.map((s: object) => ({ ...s, quiz: noQuiz, narration: "Виправлено" })) };
       return { result, model: { provider: r.primary_provider, model: r.primary_model } };
     });
     answers["deck.review"] = review({ verdict: "revise", fixes: [{ slide: 12, problem: "Сухо", fix: "Додай приклад" }] });
-    for (let i = 0; i < 8; i++) await step();
+    for (let i = 0; i < 7; i++) await step();
     // D-212: parts of 8 slides, so one call never runs into the time or output limit.
     expect(teacherCalls).toEqual([{ from: 1, to: 8, previous: 0 }, { from: 9, to: 16, previous: 8 }, { from: 17, to: 20, previous: 16 }]);
     expect(deck.generated?.team?.script?.slides).toHaveLength(20);
@@ -200,9 +235,9 @@ describe("lesson team (ADR-052)", () => {
   it("keeps a code-drawn diagram only with 2+ parts and turns an empty one into a picture (D-147)", async () => {
     const steps = { layout: "steps", items: [{ title: "Вкладка «Вставлення»", note: "Знайди її вгорі" }, { title: "Аудіо", note: "Обери файл" }, { title: " ", note: "" }] };
     answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: [{ purpose: "пояснення", idea: "Кроки", image: "кроки" }] };
-    answers["deck.art"] = { visuals: [{ ...visual, visualType: "diagram", places: [], imagePrompt: "", diagram: steps }] };
-    answers["deck.review"] = review();
-    for (let i = 0; i < 5; i++) await step();
+    answers["deck.teacher"] = { slides: [{ ...slide, visualType: "diagram", places: [], imagePrompt: "", diagram: steps }] };
+    for (let i = 0; i < 3; i++) await step();
+    answers["deck.teacher"] = { slides: [slide] };
     expect(deck.generated?.plan?.slides[1]).toMatchObject({ visualType: "diagram", diagram: { layout: "steps", items: [{ title: "Вкладка «Вставлення»" }, { title: "Аудіо" }] } });
     expect(cleanDiagram({ layout: "compare", items: [{ title: "Пауза", note: "" }] }).items).toEqual([]);
   });
@@ -217,8 +252,8 @@ it("uses saved lesson materials directly for a presentation without a text lesso
 
 it("shows parent feedback and old slide references to all roles including the reviewer", async () => {
   deck.generated = { ...deck.generated!, revisionNotes: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" };
-  answers["deck.review"] = review();
-  for (let i = 0; i < 5; i++) await step();
+  answers["deck.review"] = review(); reviewed = true;
+  for (let i = 0; i < 4; i++) await step();
   for (const [_role, request] of f.call.mock.calls) {
     expect(asked(request.prompt)).toMatchObject({ parentFeedback: "Слайд 4: скороти підпис.", previousOutline: "4. Підпис" });
   }
@@ -227,11 +262,11 @@ it("shows parent feedback and old slide references to all roles including the re
 describe("maths modules (D-159)", () => {
   const board = [{ note: "1)", tex: "50\\,000\\cdot 0{,}08=4000" }, { note: "Відповідь: 4000 грн", tex: "" }];
   const noSketch = { svg: "", labels: [] };
-  const mathSlide = { ...slide, heading: "Задача № 131", board, figure: "", sketch: noSketch };
+  const mathSlide = { ...slide, visualType: "none", places: [], heading: "Задача № 131", board, figure: "", sketch: noSketch };
   beforeEach(() => {
+    reviewed = true;
     deck.generated = { href: "/math-course-v2/x", wishes: "", source: "Задача № 131 …", math: { format: "problems", problems: ["131"], figures: { figure_03: { path: "fam/f.webp", alt: "Малюнок 3" } } } };
     answers["deck.teacher"] = { slides: [mathSlide, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }, { ...mathSlide, heading: "Неправильно", board: [{ note: "", tex: "7\\cdot 8=54" }] }] };
-    answers["deck.art"] = { visuals: [visual, visual, visual] };
   });
 
   it("gives every role the maths rules, keeps boards and textbook figures, and sends wrong arithmetic to the editor", async () => {
@@ -260,7 +295,7 @@ describe("maths modules (D-159)", () => {
     const emptied = () => {
       const team = deck.generated!.team!;
       const flagged = team.draft!.slides.filter((_, i) => team.review!.fixes.some(x => x.slide === i + 1));
-      return { slides: flagged.map(s => ({ ...(s as object), board: [], sketch: noSketch })) };
+      return { slides: flagged.map(s => ({ ...(s as object), quiz: noQuiz, board: [], sketch: noSketch })) };
     };
     answers["deck.editor"] = emptied();
     await step();
@@ -278,7 +313,7 @@ describe("maths modules (D-159)", () => {
   it("gives the editor one extra pass when its numbers are still wrong, then finishes (D-180)", async () => {
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
-    const draft = (deck.generated!.team!.draft!.slides as { heading: string; board: { note: string; tex: string }[] }[]).map(s => ({ ...s, sketch: noSketch }));
+    const draft = (deck.generated!.team!.draft!.slides as { heading: string; board: { note: string; tex: string }[] }[]).map(s => ({ ...s, quiz: noQuiz, sketch: noSketch }));
     // D-253: the editor gets and returns only the slides with remarks.
     const flagged = draft.filter((_, i) => deck.generated!.team!.review!.fixes.some(x => x.slide === i + 1));
     answers["deck.editor"] = { slides: flagged };
@@ -298,7 +333,6 @@ describe("maths modules (D-159)", () => {
   it("draws board slides without paid pictures and a figure slide with the textbook picture", async () => {
     const sketch = { svg: '<rect x="100" y="100" width="600" height="400"/>', labels: [{ text: "50 000 грн", x: 400, y: 80 }] };
     answers["deck.teacher"] = { slides: [{ ...mathSlide, sketch }, { ...mathSlide, heading: "Малюнок", board: [], figure: "figure_03" }] };
-    answers["deck.art"] = { visuals: [visual, visual] };
     answers["deck.review"] = review();
     for (let i = 0; i < 5; i++) await step();
     const [, first, second] = deck.generated!.plan!.slides;
@@ -308,6 +342,7 @@ describe("maths modules (D-159)", () => {
 });
 
 describe("cheaper calls (D-253)", () => {
+  beforeEach(() => { reviewed = true; answers["deck.teacher"] = { slides: [slide] }; });
   const low = { facts: 5, coverage: 5, age: 5, pedagogy: 3, voice: 2, visuals: 5 };
   const fix = (slide: number) => ({ slide, problem: "p", fix: "f" });
   it("rewrites only the named slides even with low scores, up to 8 per call", () => {
@@ -323,7 +358,8 @@ describe("cheaper calls (D-253)", () => {
     expect(editorPart(review(), 10, 0)).toEqual({ to: 10, numbers: [] });
   });
   it("caches the teacher's unchanging material and asks GPT for the half-price tier, but not on a retry", async () => {
-    answers["deck.review"] = review();
+    answers["deck.review"] = review({ verdict: "revise", fixes: [fix(1)] });
+    answers["deck.editor"] = { slides: [slide] };
     for (let i = 0; i < 4; i++) await step();
     const prompt = f.call.mock.calls[2]![1].prompt;
     expect(prompt[0].cache_control).toEqual({ type: "ephemeral" });

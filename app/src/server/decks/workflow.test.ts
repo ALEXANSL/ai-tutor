@@ -17,7 +17,7 @@ vi.mock("./team", async original => ({ cleanDiagram: (await original<typeof impo
 vi.mock("./look", () => ({ DECK_LOOKS_PER_STEP: 4, lookAtSlide: f.look }));
 vi.mock("./slide-check", () => ({ SLIDE_CHECK_PAGES: 8, FIXABLE_KINDS: new Set(["overflow", "broken_word", "overlap"]), checkSlidePages: f.check, fitSlideTexts: f.fit }));
 vi.mock("./design", () => ({ buildLessonPptx: f.design }));
-vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, freeSlidePhoto: f.free, loadDeckImage: f.image }));
+vi.mock("./visuals", () => ({ DECK_IMAGES_PER_STEP: 3, prepareSlideVisual: f.visual, redrawPicture: async () => undefined, freeSlidePhoto: f.free, loadDeckImage: f.image }));
 vi.mock("./notes", async original => ({ narrationFromNotes: (await original<typeof import("./notes")>()).narrationFromNotes, speakerNotes: f.notes }));
 vi.mock("./convert", () => ({ renderDeckPdf: f.render }));
 vi.mock("@/server/drive/google", async original => ({ ...await original<typeof import("@/server/drive/google")>(), downloadFile: f.source }));

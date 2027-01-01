@@ -1,3 +1,4 @@
+import { quizLetters } from "./slide-quiz";
 import { hasDrawing, type LessonSlide } from "./lesson-slide-plan";
 
 /**
@@ -16,6 +17,7 @@ export function slideOnScreen(slide: LessonSlide) {
   const example = slide.example && slide.example.kind !== "none" ? slide.example : undefined;
   const visual = slide.visual;
   const labels = visual?.kind === "map" ? visual.labels?.map(label => label.name) : undefined;
+  const letters = quizLetters(!/[А-яІіЇїЄєҐґ]/u.test(slide.heading + slide.narration));
   return {
     heading: slide.heading,
     ...(slide.takeaway ? { takeaway: slide.takeaway } : {}),
@@ -25,6 +27,7 @@ export function slideOnScreen(slide: LessonSlide) {
     ...(sketch ? { drawing: sketch.figures?.length ? { figures: sketch.figures } : { svg: sketch.svg.slice(0, SVG_MAX), labels: sketch.labels } } : {}),
     ...(slide.diagram?.items.length ? { diagram: { layout: slide.diagram.layout, items: slide.diagram.items } } : {}),
     ...(example ? { example } : {}),
+    ...(slide.quiz ? { options: { shown: slide.quiz.options.map((option, n) => `${letters[n]}) ${option}`), right: letters[slide.quiz.correct - 1] ?? "", rightIsShown: slide.quiz.reveal } } : {}),
     ...(labels?.length || (slide.visualType === "map" && slide.places?.length) ? { mapPlaces: labels?.length ? labels : slide.places!.map(place => place.name) } : {}),
     ...(slide.visualType === "map" && slide.map?.route ? { mapRoute: "стрілки від місця до місця за порядком номерів" } : {}),
     ...(slide.visualType === "map" && slide.map?.areas.length && !visual?.path ? { mapAreas: slide.map.areas } : labels && slide.map?.areas.length ? { mapAreas: slide.map.areas.map(({ name, countries, outline }) => ({ name, countries, outline })).filter(area => labels.includes(area.name.trim().slice(0, 40))) } : {}),

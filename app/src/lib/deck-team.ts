@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { StoredResearch } from "./quality";
-import { slideExampleSchema, type SlideExample } from "./lesson-slide-plan";
+import { outlineSchema, type SlideExample } from "./lesson-slide-plan";
 
 /**
  * ADR-052: the lesson team that writes a narrated deck. Each role is one model
@@ -46,7 +46,10 @@ export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise">
 /** D-147: `screen` is what the child sees while the voice speaks (one picture or one code-drawn
  * graphic); the narration may point only at what `screen` holds, so voice and picture agree. */
 /** D-195: `example` is the real code or sentence the slide shows (drawn by code, read by the child). */
-export const scriptSchema = z.object({ slides: z.array(z.object({ heading: z.string(), takeaway: z.string(), screen: z.string(), example: slideExampleSchema, narration: z.string() })) });
+/** D-267 (Alex 2027-01-01: «якщо сказано що потрібна ілюстрація, то вона створена чи знайдена з першого разу»):
+ * the author orders the picture in the same answer as the words, so the voice never speaks of what another
+ * model did not draw. `screen` comes first: what the child sees is decided before the voice is written. */
+export const scriptSchema = z.object({ slides: z.array(z.object({ screen: z.string() }).extend(outlineSchema.shape.slides.element.shape)) });
 export type DeckScript = z.infer<typeof scriptSchema>;
 
 export const REVIEW_CRITERIA = ["facts", "coverage", "age", "pedagogy", "voice", "visuals"] as const;
@@ -74,7 +77,13 @@ export interface DeckTeamState {
   brief?: TeachingBrief;
   script?: { slides: NonNullable<DeckTeamState["scriptParts"]>[number] };
   /** D-145: the teacher writes a long deck in parts; `script` is set once all parts exist. */
-  scriptParts?: (Omit<DeckScript["slides"][number], "example"> & { example?: SlideExample; board?: { note: string; tex: string }[]; figure?: string })[][];
+  scriptParts?: (Pick<DeckScript["slides"][number], "heading" | "takeaway" | "screen" | "narration"> & { example?: SlideExample; visualType?: string; board?: { note: string; tex: string }[]; figure?: string })[][];
+  /** D-267: what the program found in the last part; the author puts it right once, in the same conversation. */
+  redo?: { slide: number; problem: string; fix: string }[];
+  /** D-267: a school lesson is read once, by the release reviewer: no review and editor before it. */
+  single?: boolean;
+  /** D-267: when the work on this lesson began: everything it costs is counted from here. */
+  since?: string;
   /** D-145: slides the editor has already returned, part by part. */
   editedParts?: unknown[][];
   /** Script plus the art director's visuals, before review. */
@@ -109,7 +118,7 @@ export const DECK_TEAM_STAGE: Record<DeckTeamRole, string> = {
   analyst: "Аналітик джерел складає паспорт фактів уроку.",
   research: "Дослідник шукає в інтернеті найкращі методики й перевіряє факти.",
   council: "Педагогічна рада (методист, предметник, психолог) продумує урок.",
-  teacher: "Учитель-оповідач пише слайди й текст диктора.",
+  teacher: "Автор пише слайди й одразу замовляє до них ілюстрації.",
   art: "Художній директор добирає карти, фото й ілюстрації.",
   review: "Незалежний рецензент перевіряє факти, вік і методику.",
   editor: "Редактор виправляє зауваження рецензента.",
@@ -134,6 +143,7 @@ export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | un
   if (!team.brief) return "council";
   if (!team.script) return "teacher";
   if (!team.draft) return "art";
+  if (!team.review && team.single) return undefined;
   if (!team.review) return "review";
   if (!team.edited && needsEditing(team.review, team.strict)) return "editor";
   // D-175: after the editor, the reviewer looks once more (round 2) unless that was switched off.

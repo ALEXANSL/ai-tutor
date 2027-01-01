@@ -29,6 +29,10 @@ export function deckImageEstimateUsd(slides: number) {
   return provider ? Math.round(slides * DECK_IMAGE_PRICE_USD[provider] * 100) / 100 : 0;
 }
 
+/** D-267: text on a picture was the third most frequent critical remark (139 of 1310): a model «writes» on
+ * whatever usually carries words, so those surfaces are ordered blank. */
+const NO_WRITING = "STRICTLY NO text, letters, numbers, captions, labels, symbols resembling writing, logos or watermarks anywhere in the picture. Anything that usually carries writing (book and notebook pages, covers, signs, posters, screens, boards, packages, clothes, clock faces, maps, scrolls) is blank, turned away or too far to show any marks.";
+
 /** D-203: pictures for an adult course module: grown-up, realistic, no cartoon characters. */
 export function adultDeckImagePrompt(lessonTitle: string, scene: string) {
   return [
@@ -38,7 +42,7 @@ export function adultDeckImagePrompt(lessonTitle: string, scene: string) {
     "COMPOSITION: wide 16:9 frame for a full-screen slide; the object or situation named in the scene is the large, clearly recognisable subject, slightly off-centre with calmer space in the lower third and one side, so words can sit there.",
     "ACCURACY: show devices, screens, places and people exactly as the scene describes, nothing unrelated to the topic; no real brands, real people or identifiable faces of public figures. Screens show only abstract shapes, never readable text.",
     "SAFETY: calm and respectful; no violence, gore or shocking images, even for scam or security topics.",
-    "STRICTLY NO text, letters, numbers, captions, labels, signs with writing, symbols resembling writing, logos or watermarks anywhere in the picture.",
+    NO_WRITING,
   ].join("\n");
 }
 
@@ -52,7 +56,7 @@ export function deckImagePrompt(lessonTitle: string, scene: string) {
     "COMPOSITION: wide 16:9 frame for a full-screen slide; the object or event named in the scene is the large, clearly recognisable subject (if the scene is about the pyramids, show the pyramids up close, not just desert), slightly off-centre with calmer sky, sea, wall or ground in the lower third and one side, so words can sit there; reads well on a tablet.",
     "ACCURACY: show people, their appearance, clothing, hairstyles, tools, weapons, buildings, plants, animals and landscapes exactly as they were in that period and place according to historical, archaeological and scientific sources; no modern reinterpretation, no anachronisms, nothing unrelated to the topic. Gods and mythological figures follow their classical iconography (for Greek gods: as in ancient Greek sculpture and vase painting, e.g. Zeus a mature bearded man with a thunderbolt and an eagle). Historical scenes are artistic reconstructions; no identifiable portraits of real people.",
     "SAFETY: friendly and calm, suitable for a child; no violence, blood, weapons in focus or frightening faces.",
-    "STRICTLY NO text, letters, numbers, captions, labels, signs with writing, symbols resembling writing, logos or watermarks anywhere in the picture.",
+    NO_WRITING,
   ].join("\n");
 }
 
@@ -105,9 +109,12 @@ export async function generatedIllustration(family: string, deckId: string, less
   return;
 }
 
+/** The ordered object may have several exact names («Bust of Pericles | Pericles Vatican bust»): each is looked for in turn. */
+export const photoNames = (query: string) => [...new Set(query.split("|").map(name => name.trim()).filter(Boolean))].slice(0, 3);
 /** With `deckId` the found photos are looked at and the one that fits the slide is taken (a paid, but tiny, look). */
 async function commonsPhoto(family: string, slide: LessonSlide, deckId?: string): Promise<SlideVisual | undefined> {
-  const photo = await slidePicture(slide.photoQuery, deckId ? async pictures => (await import("./look")).choosePhoto(family, deckId, slide, pictures) : undefined);
+  let photo: Awaited<ReturnType<typeof slidePicture>>;
+  for (const name of photoNames(slide.photoQuery)) { photo = await slidePicture(name, deckId ? async pictures => (await import("./look")).choosePhoto(family, deckId, slide, pictures) : undefined); if (photo) break; }
   if (!photo) return;
   const path = `deck-images/${family}/${createHash("sha256").update(photo.bytes).digest("hex")}.jpg`;
   await save(path, photo.bytes);
@@ -166,6 +173,19 @@ export async function prepareSlideVisual(family: string, deckId: string, lessonT
     : [ai];
   for (const next of order) { const visual = await next(); if (visual) return visual; }
   return { kind: "none" };
+}
+
+/** D-267: a made picture that does not show what was ordered, or has letters on it, is made once more at
+ * once, with what was wrong said in the order; nobody reads the lesson again for that. Nothing for other pictures. */
+export async function redrawPicture(family: string, deckId: string, lessonTitle: string, slide: LessonSlide, course?: DeckCourse): Promise<LessonSlide | undefined> {
+  const scene = slide.imagePrompt?.trim();
+  if (slide.visual?.kind !== "ai" || !slide.doubt || slide.redrawn || !scene) return undefined;
+  const visual = await generatedIllustration(family, deckId, lessonTitle, `${scene}\nA previous attempt was rejected by the editor: ${slide.doubt.slice(0, 300)} Correct exactly this.`, course)
+    // The first picture stays with its doubt: the reviewer decides about it, and nothing is looked at twice.
+    .catch((error: unknown) => { console.error("deck picture redraw failed", error instanceof Error ? error.message : error); return undefined; });
+  if (!visual) return undefined;
+  const { seen: _seen, doubt: _doubt, pictureOk: _ok, looked: _looked, ...rest } = slide;
+  return { ...rest, visual, redrawn: true };
 }
 
 /** D-203: the author's screenshot named by the slide's photoQuery «own:own-N», if the course has it. */
