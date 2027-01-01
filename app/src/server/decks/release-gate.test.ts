@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
-import { newGate, startFix, type GateIssue } from "@/lib/release-gate";
+import { GATE_FIXES, newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), work: vi.fn(), keep: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), spent: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), work: vi.fn(), keep: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get, DECK_TYPE: "presentation.deck" }));
 vi.mock("./lesson-deck", () => ({ scheduleDeck: f.schedule }));
@@ -14,7 +14,7 @@ vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const q: Record<string, unknown> = {}; for (const k of ["from", "select", "eq", "or", "order", "limit"]) q[k] = () => q; Object.defineProperty(q, "count", { get: () => f.busy() }); q.returns = async () => ({ data: f.rows(), error: null }); return q; } }));
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
-vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }), gte: () => ({ limit: async () => ({ data: f.spent("whole") }), in: () => ({ limit: async () => ({ data: f.spent("checks") }) }) }) }) }) }) }));
+vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }) }) }) }) }));
 import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, slideKeys, withoutPicture, withoutWrongDecoration } from "./release-gate";
 import { ProviderError } from "@/server/ai/types";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
@@ -225,26 +225,13 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate!.fallback).toEqual(["review"]);
   });
 
-  it("D-266: a lesson that has cost too much is not rewritten again: the wrong slide leaves it", async () => {
-    const slides = Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`));
-    deck.generated!.plan = { slides: [cover, ...slides, outro] };
-    deck.gate = { ...startFix({ ...newGate(), facts: checkedFacts, since: "2026-12-30T00:00:00Z", round: 1 }, [issue(3)]), status: "check", scope: [3], fixing: [issue(3)], tries: { 3: 1 } };
-    f.spent.mockReturnValue([{ cost_usd: "2.5" }, { cost_usd: 0.6 }]);
-    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
-    await step();
-    expect(deck.gate).toMatchObject({ status: "pictures" });
-    expect(deck.gate!.cut).toHaveLength(1);
-    expect(deck.generated!.plan!.slides).toHaveLength(11);
-  });
-
-  it("D-267: a new lesson is read once with the web, corrected once, and above its limit the wrong slide leaves it", async () => {
+  it("D-269: no sum of money takes a slide out or leaves its remark: the editor tries again", async () => {
     deck.generated!.plan = { slides: [cover, ...Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`)), outro] };
     deck.generated!.team = { single: true, since: "2027-01-01T00:00:00Z" };
     deck.gate = newGate();
-    f.spent.mockImplementation((what: string) => [{ cost_usd: what === "whole" ? 2.4 : 0.2 }]);
     f.call.mockResolvedValueOnce(review([issue(3)]));
     await step();
-    // No separate fact step, and the remark is corrected although the limit is reached.
+    // No separate fact step: the one reading checks the facts with the web.
     expect(f.call).toHaveBeenCalledTimes(1);
     expect(f.call.mock.calls[0]![5]).toBeGreaterThan(0);
     expect(deck.gate).toMatchObject({ status: "fix", round: 1, todo: [3] });
@@ -253,17 +240,9 @@ describe("release gate steps (D-265)", () => {
     f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: false, left: "досі хибно", fix: "інакше" }]));
     await step();
     expect(f.call).toHaveBeenCalledTimes(3);
-    expect(deck.gate).toMatchObject({ status: "pictures" });
-    expect(deck.gate!.cut).toHaveLength(1);
-  });
-
-  it("D-266: the limit reached halfway through the fixes stops the editor too", async () => {
-    deck.generated!.plan = { slides: [cover, ...Array.from({ length: 10 }, (_, i) => slide(`Слайд ${i}.`)), outro] };
-    deck.gate = startFix({ ...newGate(), facts: checkedFacts, since: "2026-12-30T00:00:00Z", round: 1 }, [issue(3), issue(5)]);
-    f.spent.mockReturnValue([{ cost_usd: 3.2 }]);
-    await step();
-    expect(f.call).not.toHaveBeenCalled();
-    expect(deck.gate).toMatchObject({ status: "check", scope: [3, 5] });
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [3] });
+    expect(deck.gate!.cut ?? []).toHaveLength(0);
+    expect(deck.generated!.plan!.slides).toHaveLength(12);
   });
 
   it("D-266: a wrong decoration beside a scheme leaves at once", () => {
@@ -318,7 +297,7 @@ describe("ready lessons (D-265)", () => {
     expect(await finishGate("f", "d", deck)).toBeUndefined();
     expect(deck).toMatchObject({ state: "ready", slides: original.slides, gate: { status: "passed" } });
   });
-  it("keeps the corrected slides of a repair stopped by its limit, and the next repair goes on from them", async () => {
+  it("keeps the corrected slides of a repair given up after its rounds, and the next repair goes on from them", async () => {
     ready();
     f.call.mockResolvedValue(review([issue(2)]));
     await auditStep("f", "d", deck);
@@ -326,8 +305,7 @@ describe("ready lessons (D-265)", () => {
     await startRepair("f", "d", deck, [issue(2)]);
     f.load.mockResolvedValue(original);
     const slides = deck.generated!.plan!.slides.map((old, i) => i === 1 ? { ...old, narration: "Виправлено." } : old);
-    f.spent.mockReturnValue([{ cost_usd: 3.5 }]);
-    deck = { ...deck, generated: { ...deck.generated!, plan: { slides } }, gate: { ...deck.gate!, facts: checkedFacts, since: "2027-01-01T00:00:00Z", round: 1, scope: [2, 3], fixing: [issue(2), issue(3)], tries: {} } };
+    deck = { ...deck, generated: { ...deck.generated!, plan: { slides } }, gate: { ...deck.gate!, facts: checkedFacts, since: "2027-01-01T00:00:00Z", round: 1, scope: [2, 3], fixing: [issue(2), issue(3)], tries: { 3: GATE_FIXES } } };
     f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: true, left: "", fix: "" }, { n: 2, solved: false, left: "досі хибно", fix: "інакше" }]));
     deck.gate!.cut = [{ heading: "a", problem: "b" }, { heading: "c", problem: "d" }];
     await step();
@@ -338,29 +316,6 @@ describe("ready lessons (D-265)", () => {
     await startRepair("f", "d", deck, [issue(2)]);
     expect(deck.generated!.plan!.slides[1]!.narration).toBe("Виправлено.");
     expect(deck.gate).toMatchObject({ status: "check", repair: true, fixing: [{ slide: 3 }] });
-  });
-  it("never releases a repair whose limit ran out before the lesson was read whole", async () => {
-    ready();
-    const original = deck;
-    await startRepair("f", "d", deck, [issue(2), issue(3)]);
-    f.load.mockResolvedValue(original);
-    f.spent.mockReturnValue([{ cost_usd: 3.5 }]);
-    const slides = deck.generated!.plan!.slides.map((old, i) => i === 1 ? { ...old, narration: "Виправлено." } : old);
-    const half = { ...deck, generated: { ...deck.generated!, plan: { slides } } };
-    deck = { ...half, gate: { ...newGate("fix"), repair: true, untouched: deck.gate!.untouched, since: "t", early: [issue(2), issue(3)], fixing: [issue(2), issue(3)], todo: [3] } };
-    await step();
-    expect(f.call).not.toHaveBeenCalled();
-    expect(deck).toMatchObject({ state: "ready", slides: original.slides, gate: { status: "held" } });
-    expect(f.keep.mock.calls[0]![2].issues).toMatchObject([{ slide: 3 }]);
-    // Everything known is fixed, but no fact was checked: held too, and the next repair starts with the reading.
-    deck = { ...half, gate: { ...newGate(), repair: true, untouched: half.gate!.untouched, since: "t", early: [issue(2)] } };
-    await step();
-    expect(deck.gate!.status).toBe("held");
-    const kept = f.keep.mock.calls[1]![2];
-    expect(kept.issues).toEqual([]);
-    f.work.mockResolvedValue(kept);
-    await startRepair("f", "d", deck, [issue(2)]);
-    expect(deck.gate!.fixing).toBeUndefined();
   });
   it("an approved batch repairs a few lessons at a time and only those with critical remarks", async () => {
     ready();

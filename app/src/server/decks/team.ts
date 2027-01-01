@@ -63,8 +63,8 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
 /** D-145/D-147: a full lesson is as long as its topic needs since D-268 (an adult course module up to ~28 minutes): short linked micro-slides. The teacher and the
  * editor write at most this many slides per call, so one call stays well inside the worker's time limit. */
 export const DECK_PART_SLIDES = 8;
-/** D-147: micro-slides of 15–30 seconds. D-268: the topic decides how many; this is only the technical guard. */
-export const DECK_MAX_SLIDES = 56;
+/** D-147: micro-slides of 15–30 seconds. D-269: the topic decides how many; this is only the technical guard. */
+export const DECK_MAX_SLIDES = 80;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 
 
