@@ -49,9 +49,22 @@ it("D-266: tells the check what the voice says and what the drawing shows, and u
   expect(JSON.parse(f.vision.mock.calls[0]![1].prompt).slides[0]).toMatchObject({ narration: "Голос", drawing: { figures: [figure] } });
 });
 
-it("never stops the lesson when the check fails", async () => {
-  f.vision.mockRejectedValue(new Error("rate limit"));
-  await expect(checkSlidePages("family", "deck", await pdf(2), 0, plan)).resolves.toEqual({ pages: 2, issues: [] });
+it("does not mistake a failed vision request for a checked clean page batch", async () => {
+  f.vision.mockRejectedValueOnce(new Error("rate limit")).mockResolvedValueOnce({ result: { issues: [] } });
+  const bytes = await pdf(3);
+  await expect(checkSlidePages("family", "deck", bytes, 0, plan)).rejects.toThrow("rate limit");
+  await expect(checkSlidePages("family", "deck", bytes, 0, plan)).resolves.toEqual({ pages: 3, issues: [] });
+  expect(f.vision).toHaveBeenCalledTimes(2);
+});
+
+it("rejects a PDF with missing pages before making a paid vision request", async () => {
+  await expect(checkSlidePages("family", "deck", await pdf(2), 0, plan)).rejects.toThrow("Кількість сторінок PDF");
+  expect(f.vision).not.toHaveBeenCalled();
+});
+
+it("does not mistake an invalid model result for a checked page batch", async () => {
+  f.vision.mockResolvedValue({ result: {} });
+  await expect(checkSlidePages("family", "deck", await pdf(3), 0, plan)).rejects.toThrow();
 });
 
 it("takes only shorter on-screen text and keeps the voice and the diagram shape", () => {
@@ -77,7 +90,7 @@ it("asks for shorter text only for overflowing or broken slides", async () => {
 
 it("waits for funds instead of skipping the last look at the slides", async () => {
   f.vision.mockRejectedValueOnce(Object.assign(new Error("no money"), { code: "quota" }));
-  await expect(checkSlidePages("family", "deck", await pdf(1), 0, plan)).rejects.toThrow("no money");
+  await expect(checkSlidePages("family", "deck", await pdf(3), 0, plan)).rejects.toThrow("no money");
   f.vision.mockRejectedValueOnce(new Error("timeout"));
-  expect(await checkSlidePages("family", "deck", await pdf(1), 0, plan)).toEqual({ issues: [], pages: 1 });
+  await expect(checkSlidePages("family", "deck", await pdf(3), 0, plan)).rejects.toThrow("timeout");
 });

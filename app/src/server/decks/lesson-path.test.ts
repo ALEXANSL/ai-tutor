@@ -182,6 +182,15 @@ describe("the whole way of a lesson (D-268)", () => {
     expect(calls.picture).toBeUndefined();
   });
 
+  it("keeps the completed visual check batch and stops before voice when the next batch never answers", async () => {
+    agents({ broken: (role, n) => role === "slide_check" && n > 1 ? new ProviderError("timeout", "openai", 504, true) : undefined });
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "error", error: NO_ANSWER, generated: { slideCheck: { next: 8 } } });
+    expect(deckDecision({ error: deck().error, updatedAt: "2026-01-01T00:00:00Z" }, Date.now())).toEqual({ act: "skip" });
+    expect(calls.slide_check).toBe(9);
+    expect(calls.voice).toBeUndefined();
+  });
+
   it("waits an hour between tries when an account is empty, and asks no other agent meanwhile", async () => {
     agents({ broken: role => role === "council" ? new ProviderError("no money", "anthropic", 400, false, "quota") : undefined });
     await expect(runLesson(12)).rejects.toThrow("round in circles");
