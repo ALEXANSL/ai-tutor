@@ -9,7 +9,7 @@ import { splitCyrillic } from "./board-text";
  * the lines of the solution. Lines new on this slide (not on the previous slide of the same chain)
  * get a coral marker, so the child sees which step the voice is explaining; the answer is
  * highlighted like a teacher's underline. */
-export interface BoardRow { note: string; after: string; tex?: RenderedTex; isNew: boolean; answer: boolean; h: number; noteW: number; afterW: number; /** The second line of a long note. */ more?: boolean }
+export interface BoardRow { note: string; after: string; tex?: RenderedTex; isNew: boolean; answer: boolean; source: string; h: number; noteW: number; afterW: number; /** The second line of a long note. */ more?: boolean }
 
 const cache = new Map<string, Promise<RenderedTex | undefined>>();
 function tex(value: string): Promise<RenderedTex | undefined> {
@@ -36,7 +36,7 @@ export async function boardRows(lines: BoardLine[], previous: BoardLine[] = []):
     const after = split.words;
     const width = (text: string) => text ? measuredWidth(text, NOTE_PT) / 72 * 1.1 + 0.2 : 0;
     const h = Math.max(rendered?.h ?? 0, note || after ? 0.5 : 0) + 0.12;
-    return { note, after, tex: rendered, isNew: !previous.some(p => same(p, line)), answer: /^\s*відповідь/iu.test(line.note), h, noteW: width(note), afterW: width(after) };
+    return { note, after, tex: rendered, source: rendered ? split.tex : "", isNew: !previous.some(p => same(p, line)), answer: /^\s*відповідь/iu.test(line.note), h, noteW: width(note), afterW: width(after) };
   }));
 }
 
@@ -59,37 +59,54 @@ export function notebookSheet(w: number, h: number, px = 96) {
 
 /** How much the rows must shrink to fit `w`×`h` (a short board grows up to 1.25× for the tablet;
  * at least 0.55 so text stays readable). */
-export function boardScale(rows: BoardRow[], w: number, h: number) {
+export function boardScale(rows: BoardRow[], w: number, h: number, least = 0.55) {
   const height = rows.reduce((sum, r) => sum + r.h, 0);
   const width = Math.max(0.1, ...rows.map(r => rowWidth(r, 1)));
-  return Math.max(0.55, Math.min(1.25, h / Math.max(height, 0.1), w / width));
+  return Math.max(least, Math.min(1.25, h / Math.max(height, 0.1), w / width));
 }
 
-/** One long sentence used to shrink the whole board to tiny letters over an empty page: it is written in
- * two lines instead, as long as that makes the board bigger. */
-export function wrapLongNotes(rows: BoardRow[], w: number, h: number): BoardRow[] {
-  let now = rows;
-  for (let step = 0; step < 4; step++) {
-    const scale = boardScale(now, w, h);
-    if (scale >= 1) break;
-    const at = now.reduce((best, r, i) => rowWidth(r, 1) > rowWidth(now[best]!, 1) ? i : best, 0), long = now[at]!;
-    const words = long.note.split(/\s+/u);
-    // Words and a formula that do not fit side by side: the formula goes to a line of its own.
-    if (long.tex && long.note && words.length >= 3) {
-      const next = [...now.slice(0, at), { ...long, tex: undefined, after: "", afterW: 0, h: 0.62 }, { ...long, note: "", noteW: 0, more: true }, ...now.slice(at + 1)];
-      if (boardScale(next, w, h) <= scale) break;
-      now = next;
-      continue;
-    }
-    if (long.tex || long.after || words.length < 4) break;
-    const width = (text: string) => measuredWidth(text, NOTE_PT) / 72 * 1.1 + 0.2;
-    const cut = words.slice(1).reduce((best, _, i) => { const wide = (n: number) => Math.max(width(words.slice(0, n).join(" ")), width(words.slice(n).join(" "))); return wide(i + 1) < wide(best) ? i + 1 : best; }, 1);
-    const [first, second] = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
-    const next = [...now.slice(0, at), { ...long, note: first, noteW: width(first) }, { ...long, note: second, noteW: width(second), more: true }, ...now.slice(at + 1)];
-    if (boardScale(next, w, h) <= scale) break;
-    now = next;
+/** The places where a long chain «a = b = c» may go on the next line: before an «=» outside any brackets. */
+export function equalsBreaks(tex: string): number[] {
+  const out: number[] = [];
+  let depth = 0;
+  for (let i = 0; i < tex.length; i++) {
+    const c = tex[i]!;
+    if (c === "\\") { i++; continue; }
+    if ("{([".includes(c)) depth++;
+    else if ("})]".includes(c)) depth--;
+    else if (c === "=" && depth === 0 && tex.slice(0, i).trim()) out.push(i);
   }
-  return now;
+  return out;
+}
+
+/** One long line used to shrink the whole board to tiny letters over an empty page, or ran off the sheet:
+ * it is written in two lines instead (words, then the formula; a formula from its «=»), as long as the board gets bigger. */
+export async function wrapLongNotes(rows: BoardRow[], w: number, h: number): Promise<BoardRow[]> {
+  const width = (text: string) => measuredWidth(text, NOTE_PT) / 72 * 1.1 + 0.2;
+  // Two lines of the same length gain nothing until both are wrapped, so the search goes on and keeps the best board seen.
+  let now = rows, kept = rows;
+  for (let step = 0; step < 10; step++) {
+    if (boardScale(now, w, h, 0) >= 1) break;
+    const at = now.reduce((best, r, i) => rowWidth(r, 1) > rowWidth(now[best]!, 1) ? i : best, 0), long = now[at]!;
+    const options: BoardRow[][] = [], put = (...next: BoardRow[]) => options.push([...now.slice(0, at), ...next, ...now.slice(at + 1)]);
+    const words = long.note.split(/\s+/u);
+    if (long.tex) {
+      if (long.note.length > 4) put({ ...long, tex: undefined, source: "", after: "", afterW: 0, h: 0.62 }, { ...long, note: "", noteW: 0, more: true });
+      for (const cut of equalsBreaks(long.source)) {
+        const [first, second] = await Promise.all([tex(long.source.slice(0, cut)), tex(long.source.slice(cut))]);
+        if (first && second) put({ ...long, tex: first, source: long.source.slice(0, cut), after: "", afterW: 0, h: Math.max(first.h, long.note ? 0.5 : 0) + 0.12 }, { ...long, tex: second, source: long.source.slice(cut), note: "", noteW: 0, h: Math.max(second.h, long.after ? 0.5 : 0) + 0.12, more: true });
+      }
+    } else if (!long.after && words.length >= 4) {
+      const cut = words.slice(1).reduce((best, _, i) => { const wide = (n: number) => Math.max(width(words.slice(0, n).join(" ")), width(words.slice(n).join(" "))); return wide(i + 1) < wide(best) ? i + 1 : best; }, 1);
+      const [first, second] = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
+      put({ ...long, note: first, noteW: width(first) }, { ...long, note: second, noteW: width(second), more: true });
+    }
+    const best = options.reduce<BoardRow[] | undefined>((a, b) => !a || boardScale(b, w, h, 0) > boardScale(a, w, h, 0) ? b : a, undefined);
+    if (!best) break;
+    now = best;
+    if (boardScale(now, w, h, 0) > boardScale(kept, w, h, 0)) kept = now;
+  }
+  return kept;
 }
 
 /** The width of a row at `scale`: note, formula and the words after it, with small gaps. */

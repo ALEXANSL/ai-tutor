@@ -45,9 +45,8 @@ const line = (x1: number, y1: number, x2: number, y2: number, color = INK, width
   `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
 const dot = (x: number, y: number, color: string, open = false, size = 12) =>
   `<circle cx="${r(x)}" cy="${r(y)}" r="${size}" fill="${open ? "#FFFFFF" : color}" stroke="${open ? color : "#FFFFFF"}" stroke-width="${open ? 5 : 3}"/>`;
-const arrow = (x: number, y: number, dx: number, dy: number, color = INK) => {
-  const a = 20, b = 11;
-  return `<polygon points="${r(x)},${r(y)} ${r(x - dx * a - dy * b)},${r(y - dy * a - dx * b)} ${r(x - dx * a + dy * b)},${r(y - dy * a + dx * b)}" fill="${color}" stroke="${color}" stroke-width="2"/>`;
+const arrow = (x: number, y: number, dx: number, dy: number, color = INK, a = 20, b = 11) => {
+  return `<polygon points="${r(x)},${r(y)} ${r(x - dx * a - dy * b)},${r(y - dy * a + dx * b)} ${r(x - dx * a + dy * b)},${r(y - dy * a - dx * b)}" fill="${color}" stroke="${color}" stroke-width="2"/>`;
 };
 const sector = (cx: number, cy: number, radius: number, from: number, to: number, attrs: string) => {
   if (to - from >= 359.99) return `<circle cx="${cx}" cy="${cy}" r="${radius}" ${attrs}/>`;
@@ -102,7 +101,9 @@ function numberLine(figure: ExactFigure): Part {
     return [s.item, i] as const;
   }));
   // A number that stands between the marks is written above its point: under the line it would hide its neighbours.
-  const onMark = (v: number) => short(v) && ticks.some(t => Math.abs(t - v) < 1e-6);
+  // Under a jump the names of the points stand below the numbers: above the line they covered the arrow itself.
+  const below = nums.some(n => n.item.as === "jump");
+  const onMark = (v: number) => short(v) && (below || ticks.some(t => Math.abs(t - v) < 1e-6));
   const same = (n: { item: Item; a: number }) => { const own = figureNumber(n.item.label); return !n.item.label.trim() || (own !== undefined && Math.abs(own - n.a) < 1e-6 && /^[\d\s.,/+−–-]+$/u.test(n.item.label.trim())); };
   const written = (n: { item: Item; a: number }) => n.item.label.trim() || (/\//u.test(n.item.value) ? n.item.value.trim().replace(/^-/u, "−") : figureText(n.a));
   const points = nums.filter((n, i) => n.b === undefined && (!same(n) || !onMark(n.a)) && nums.findIndex(o => o.b === undefined && o.a === n.a && written(o) === written(n)) === i);
@@ -117,7 +118,8 @@ function numberLine(figure: ExactFigure): Part {
     tagRow.push({ lo: at - half, hi: at + half, up });
     return { text, at, x: named ? undefined : from, up };
   });
-  const tagHeight = tags.length ? 30 + 64 * (Math.max(...tags.map(t => t.up)) + 1) : 0;
+  const underHeight = below && tags.length ? 66 * (Math.max(...tags.map(t => t.up)) + 1) : 0;
+  const tagHeight = tags.length && !below ? 30 + 64 * (Math.max(...tags.map(t => t.up)) + 1) : 0;
   const y = 40 + levels.length * 88 + tagHeight;
   let svg = line(30, y, W - 30, y, INK, 5) + arrow(W - 22, y, 1, 0);
   const labels: FigureLabel[] = [];
@@ -144,7 +146,10 @@ function numberLine(figure: ExactFigure): Part {
     if (n.b === undefined) continue;
     const up = y - tagHeight - 40 - level.get(n.item)! * 88, a = x(n.a), b = x(n.b);
     if (n.item.as === "jump") {
-      svg += `<path d="M${r(a)},${y - 16} Q${r((a + b) / 2)},${up - 62} ${r(b)},${y - 20}" fill="none" stroke="${color}" stroke-width="6"/>` + arrow(b, y - 14, Math.sign(b - a) * 0.5, 0.86, color);
+      // The head points along the curve and stops above the dot of its point, never under it.
+      const dotted = (v: number) => nums.some(o => o.b === undefined && Math.abs(o.a - v) < 1e-6), tip = y - (dotted(n.b) ? 20 : 8), start = y - (dotted(n.a) ? 20 : 8);
+      const cx = (a + b) / 2, cy = up - 62, long = Math.hypot(b - cx, tip - cy) || 1, dx = (b - cx) / long, dy = (tip - cy) / long;
+      svg += `<path d="M${r(a)},${r(start)} Q${r(cx)},${r(cy)} ${r(b - dx * 20)},${r(tip - dy * 20)}" fill="none" stroke="${color}" stroke-width="6"/>` + arrow(b, tip, dx, dy, color, 32, 15);
       if (n.item.label.trim()) labels.push({ text: n.item.label.trim(), x: r((a + b) / 2), y: r((y - 18 + up - 62) / 2 - 24) });
     } else {
       svg += line(a, up, b, up, color, 9) + line(a, up - 12, a, up + 12, color, 5) + line(b, up - 12, b, up + 12, color, 5) + line(a, up + 12, a, y - 14, color, 3, "8 8") + line(b, up + 12, b, y - 14, color, 3, "8 8");
@@ -152,6 +157,7 @@ function numberLine(figure: ExactFigure): Part {
     }
   }
   for (const t of tags) {
+    if (below) { labels.push({ text: t.text, x: r(t.at), y: y + 42 + 64 * (t.up + 1) }); continue; }
     const top = y - 30 - 64 * t.up - 30;
     if (t.x !== undefined) svg += line(t.x, top + 20, t.x, y - 12, SOFT, 3);
     labels.push({ text: t.text, x: r(t.at), y: top });
@@ -159,7 +165,7 @@ function numberLine(figure: ExactFigure): Part {
   // A ray starts with a filled point unless the slide asks for its own one there: «x > 0» has an empty point at zero.
   const own = (n: { item: Item; a: number }) => ray(n) && nums.some(o => (o.item.as === "point" || o.item.as === "open_point") && Math.abs(o.a - n.a) < 1e-9);
   for (const n of nums) if (n.b === undefined && !own(n)) svg += dot(x(n.a), y, HEX[n.item.color], n.item.as === "open_point", 14);
-  return { svg, labels, height: y + 80 };
+  return { svg, labels, height: y + 80 + underHeight };
 }
 
 function thermometer(figure: ExactFigure): Part {

@@ -511,9 +511,11 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
       // D-159: a slide with a board is a notebook page; a textbook figure is its only picture.
       const m = s as typeof s & { board: { note: string; tex: string }[]; figure: string; sketch?: Sketch };
       const board = cleanBoard(m.board), figure = math.figures?.[m.figure], sketch = cleanSketch(m.sketch);
+      // A scheme ordered together with a board used to vanish without a word while the voice said «подивись на схему».
+      const scheme = board.length && !figure && !sketch ? cleanDiagram(m.diagram) : NO_DIAGRAM;
       if (board.length || figure || sketch) {
         return { ...s, board, sketch, heading: s.heading.trim(), takeaway: s.takeaway.trim(), narration: s.narration.trim(), caption: figure ? (figure.alt || s.caption).trim() : s.caption.trim(),
-          diagram: NO_DIAGRAM, places: [], map: undefined, photoQuery: "", imagePrompt: "",
+          diagram: scheme, places: [], map: undefined, photoQuery: "", imagePrompt: "",
           ...(figure ? { figure: m.figure, visualType: "photo" as const, visual: { kind: "photo" as const, path: figure.path, credit: "Рисунок з підручника" } } : { figure: undefined, visualType: "none" as const, visual: { kind: "none" as const } }) };
       }
     }

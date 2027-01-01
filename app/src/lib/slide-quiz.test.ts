@@ -49,6 +49,12 @@ describe("promised visuals (D-267)", () => {
     expect(look("Подивись на малюнок.")).toEqual([]);
     expect(look("Сонце — точка, наче країна на карті. Подивись на картки. Подивись на цих полководців: кожен тягне карту до себе.")).toEqual([]);
   });
+  it("does not take a formula on the board for the scheme the voice points at", () => {
+    const slide = { narration: "Чому ж у дужках? Подивись на схему.", board: [{ note: "Запис суми:", tex: "-2+(-3)" }], visualType: "none" };
+    expect(promisedVisualFixes([slide])).toEqual([expect.objectContaining({ slide: 1, problem: expect.stringContaining("лише запис на дошці") })]);
+    expect(promisedVisualFixes([{ ...slide, diagram: { items: [{}, {}] } }])).toEqual([]);
+    expect(promisedVisualFixes([{ ...slide, narration: "Подивись на дошку." }])).toEqual([]);
+  });
   it("knows when an AI picture is asked to write", () => {
     expect(asksForWriting("A poster with the words Hello")).toBe(true);
     expect(asksForWriting("An open book with blank pages, no text, no letters or numbers")).toBe(false);

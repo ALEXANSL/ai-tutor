@@ -482,3 +482,12 @@ describe("ukrainianTextFixes (D-237)", () => {
     expect(fixes.map(f => f.slide)).toEqual([2, 3]);
   });
 });
+
+it("keeps a scheme ordered together with a board: the voice speaks about it", async () => {
+  const { finalPlan } = await import("./team");
+  const two = { layout: "compare" as const, items: [{ title: "«+» — знак дії", note: "додаємо" }, { title: "«−» — знак числа", note: "від’ємне" }] };
+  const slide = { heading: "Навіщо дужки?", takeaway: "Т", caption: "", narration: "Подивись на схему.", visualType: "diagram", photoQuery: "", imagePrompt: "", places: [], board: [{ note: "Запис:", tex: "-2+(-3)" }], figure: "", diagram: two };
+  const plan = finalPlan("Дужки", [slide], {}, { format: "theory" } as never);
+  expect(plan.slides[1]!.diagram).toEqual(two);
+  expect(plan.slides[1]!.board).toHaveLength(1);
+});
