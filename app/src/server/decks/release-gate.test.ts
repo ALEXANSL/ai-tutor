@@ -301,6 +301,29 @@ describe("ready lessons (D-265)", () => {
     expect(deck.generated!.plan!.slides[1]!.narration).toBe("Виправлено.");
     expect(deck.gate).toMatchObject({ status: "check", repair: true, fixing: [{ slide: 3 }] });
   });
+  it("never releases a repair whose limit ran out before the lesson was read whole", async () => {
+    ready();
+    const original = deck;
+    await startRepair("f", "d", deck, [issue(2), issue(3)]);
+    f.load.mockResolvedValue(original);
+    f.spent.mockReturnValue([{ cost_usd: 3.5 }]);
+    const slides = deck.generated!.plan!.slides.map((old, i) => i === 1 ? { ...old, narration: "Виправлено." } : old);
+    const half = { ...deck, generated: { ...deck.generated!, plan: { slides } } };
+    deck = { ...half, gate: { ...newGate("fix"), repair: true, untouched: deck.gate!.untouched, since: "t", early: [issue(2), issue(3)], fixing: [issue(2), issue(3)], todo: [3] } };
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck).toMatchObject({ state: "ready", slides: original.slides, gate: { status: "held" } });
+    expect(f.keep.mock.calls[0]![2].issues).toMatchObject([{ slide: 3 }]);
+    // Everything known is fixed, but no fact was checked: held too, and the next repair starts with the reading.
+    deck = { ...half, gate: { ...newGate(), repair: true, untouched: half.gate!.untouched, since: "t", early: [issue(2)] } };
+    await step();
+    expect(deck.gate!.status).toBe("held");
+    const kept = f.keep.mock.calls[1]![2];
+    expect(kept.issues).toEqual([]);
+    f.work.mockResolvedValue(kept);
+    await startRepair("f", "d", deck, [issue(2)]);
+    expect(deck.gate!.fixing).toBeUndefined();
+  });
   it("an approved batch repairs a few lessons at a time and only those with critical remarks", async () => {
     ready();
     f.call.mockResolvedValue(review([issue(2), issue(3, "screen", "minor")]));

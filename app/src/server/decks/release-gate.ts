@@ -282,12 +282,12 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
 }
 
 /** Nothing is released: a repaired lesson gets its old version back, a new one waits with its remarks. */
-async function hold(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate) {
+async function hold(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate, left = lastRound(gate)?.issues ?? []) {
   const held: ReleaseGate = { ...gate, status: "held", todo: undefined, fixing: undefined };
   const backup = gate.repair ? await loadDeckBackup(family, id) : undefined;
   if (backup) {
     const plan = deck.generated?.plan;
-    if (plan && gate.untouched && planKey(plan) !== gate.untouched) await saveDeckWork(family, id, { from: gate.untouched, slides: plan.slides, issues: lastRound(gate)?.issues ?? [] });
+    if (plan && gate.untouched && planKey(plan) !== gate.untouched) await saveDeckWork(family, id, { from: gate.untouched, slides: plan.slides, issues: left });
     const { revision: _revision, ...saved } = backup;
     // The remarks shown must belong to the text that came back, not to the one that was given up.
     const old = lastRound(backup.gate);
@@ -324,6 +324,12 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     if (gate.status === "check" && gate.round === 0 && gate.repair && !gate.early && !gate.scope?.length && criticalOf(gate.fixing ?? []).length) {
       await save({ ...startFix(gate, gate.fixing!), early: gate.fixing });
       return { requeue: true as const };
+    }
+    // The limit ran out before the lesson was read whole: it is not released on the known remarks alone.
+    // The corrected slides are kept, and the next repair fixes only what is left, then reads.
+    if (over && gate.early && !(gate.status === "check" && facts?.done)) {
+      await hold(family, id, deck, gate, gate.status === "fix" ? (gate.fixing ?? []).filter(issue => gate.todo?.includes(issue.slide)) : []);
+      return;
     }
     if (gate.status === "fix") {
       const early = gate.round === 0 && !!gate.early;

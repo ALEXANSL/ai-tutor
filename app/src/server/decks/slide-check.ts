@@ -8,7 +8,7 @@ import { forFamily } from "@/server/db/family-scope";
 import type { LessonSlide, LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import type { SlideCheckIssue } from "@/lib/narrated-deck";
 import { slideOnScreen } from "@/lib/slide-screen";
-import { deckPromptSection } from "./team";
+import { deckPromptSection, outOfFunds } from "./team";
 
 /**
  * D-246 (Alex 2026-12-20, idea from the pptx skill's Visual QA): a vision model looks at the
@@ -81,7 +81,8 @@ export function acceptIssues(answer: z.infer<typeof slideCheckSchema>, from: num
     .map(issue => ({ slide: issue.slide, kind: issue.kind, problem: issue.problem.trim().slice(0, 300), fix: issue.fix.trim().slice(0, 300) }));
 }
 
-/** Checks slides from+1 … from+count of the rendered PDF; on any failure returns no issues. */
+/** Checks slides from+1 … from+count of the rendered PDF; on a failure returns no issues. Without funds
+ * the lesson waits instead: the last look at the finished slides is not skipped silently. */
 export async function checkSlidePages(familyId: string, deckId: string, pdf: Uint8Array, from: number, plan: LessonSlidePlan): Promise<{ issues: SlideCheckIssue[]; pages: number }> {
   const source = await PDFDocument.load(pdf);
   const pages = source.getPageCount();
@@ -100,6 +101,7 @@ export async function checkSlidePages(familyId: string, deckId: string, pdf: Uin
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
     return { issues: acceptIssues(slideCheckSchema.parse(answer.result), from, count), pages };
   } catch (error) {
+    if (outOfFunds(error)) throw error;
     console.error(`deck slide check skipped: ${(error as Error).message}`);
     return { issues: [], pages };
   }

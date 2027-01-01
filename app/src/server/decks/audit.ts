@@ -71,7 +71,7 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   await saveDeckBackup(family, id, deck);
   // An earlier repair of this very lesson that ran out of its limit: its corrected slides are taken, not paid for again.
   const work = await loadDeckWork(family, id), kept = work?.from === planKey(spoken) ? work : undefined;
-  if (kept?.issues.length) chosen = kept.issues;
+  if (kept) chosen = kept.issues;
   const cleaned = cleanReadingSlides(kept?.slides ?? spoken.slides);
   // A picture whose content is unknown is looked at again; the rest keep what is known about them.
   // D-265: photos could not be downloaded for a while, and AI pictures stood in for real objects: they are looked for again.
