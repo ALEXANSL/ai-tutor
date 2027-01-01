@@ -415,8 +415,16 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
 /** A fingerprint of everything on the slides, to see whether a repair changed anything at all. */
 export const planKey = (plan: Pick<Plan, "slides">) => createHash("sha256").update(JSON.stringify(plan.slides.map(slide => [slideOnScreen({ ...slide, seen: undefined }), slide.narration, slide.visual?.path ?? ""]))).digest("hex").slice(0, 24);
 
-/** One finished slide as the check saw it. */
-export const slideKey = (slide: LessonSlide) => planKey({ slides: [slide] });
+/** Every finished slide as the check saw it. A picture slide takes its layout in turn after the picture
+ * slides before it (pictureLayout), so a change in one of those makes it a new page too. */
+export const slideKeys = (slides: LessonSlide[]) => {
+  const pictured: LessonSlide[] = [];
+  return slides.map(slide => {
+    if (!slide.visual || slide.visual.kind === "none") return planKey({ slides: [slide] });
+    pictured.push(slide);
+    return planKey({ slides: pictured });
+  });
+};
 
 /** Text and pictures are accepted: the lesson may be laid out and voiced. A repair that changed nothing
  * costs no new files or voice: the ready lesson simply comes back with a clean check. */

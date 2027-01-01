@@ -15,7 +15,7 @@ vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => { const
 vi.mock("@/server/youtube/quality", () => ({ checkLessonQuality: vi.fn() }));
 vi.mock("@/server/quality/rules", () => ({ ownerRules: async () => "", qualitySettings: async () => ({ research: true, recheck: true, rules: "" }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_uk: "Історія" } }), gte: () => ({ limit: async () => ({ data: f.spent("whole") }), in: () => ({ limit: async () => ({ data: f.spent("checks") }) }) }) }) }) }) }));
-import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, withoutPicture, withoutWrongDecoration } from "./release-gate";
+import { applyEdits, asksForChart, codeIssues, finishGate, gateDue, picturesDue, reviewParts, runGateStep, slideKeys, withoutPicture, withoutWrongDecoration } from "./release-gate";
 import { ProviderError } from "@/server/ai/types";
 import { auditStep, drainAudits, repairStep, startRepair } from "./audit";
 
@@ -35,6 +35,13 @@ const sent = (n: number) => {
   const { prompt } = f.call.mock.calls[n]![4];
   return typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map((block: { text: string }) => JSON.parse(block.text)));
 };
+
+it("looks again at a picture slide whose layout may have moved, and leaves the rest alone", () => {
+  const pictured = (text: string) => slide(text, { visual: { kind: "ai", path: `${text}.jpg` } });
+  const before = slideKeys([cover, pictured("Мур"), pictured("Вежа"), outro]);
+  const after = slideKeys([cover, slide("Мур", { visual: { kind: "none" } }), pictured("Вежа"), outro]);
+  expect(after.map((key, i) => key === before[i])).toEqual([true, false, false, true]);
+});
 
 let deck: NarratedDeck;
 const step = async () => { const result = await runGateStep("f", "d", deck); return result; };

@@ -9,7 +9,7 @@ import { cleanDiagram, runDeckTeamStep } from "./team";
 import { DECK_LOOKS_PER_STEP, lookAtSlide } from "./look";
 import { EYE_ROUNDS, afterFinishedLook, afterScreenChange } from "@/lib/release-gate";
 import { withTextbook } from "./textbook";
-import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep, slideKey, withoutWrongDecoration } from "./release-gate";
+import { finishGate, gateDue, hasCheckedPicture, picturesDue, runGateStep, slideKeys, withoutWrongDecoration } from "./release-gate";
 import { FIXABLE_KINDS, SLIDE_CHECK_PAGES, checkSlidePages, fitSlideTexts } from "./slide-check";
 import { speechText } from "./speech";
 import { ProviderError } from "@/server/ai/types";
@@ -189,7 +189,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
     const check = generated?.plan && generated.pptxReady ? generated.slideCheck : undefined;
     if (generated?.plan && check && !check.done) {
       // After a correction only the slides not yet seen in this form are looked at again.
-      const fresh = generated.plan.slides.map(slide => !generated.eyed?.includes(slideKey(slide)));
+      const fresh = slideKeys(generated.plan.slides).map(key => !generated.eyed?.includes(key));
       const from = fresh.indexOf(true, check.next), last = from < 0 ? -1 : fresh.lastIndexOf(true, from + SLIDE_CHECK_PAGES - 1);
       const { issues, pages } = from < 0 ? { issues: [], pages: generated.plan.slides.length }
         : await checkSlidePages(family, id, await storedPdf(bucket, path), from, generated.plan, last - from + 1);
@@ -206,7 +206,7 @@ async function prepareSlide(family: string, id: string, targeted: boolean, exhau
         const again = (generated.eyeRounds ?? 0) < EYE_ROUNDS;
         const gate = afterFinishedLook(deck.gate, wrong, generated.plan, again);
         if (gate.status === "fix") {
-          await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: false, layoutChecked: undefined, slideCheck: undefined, eyeRounds: (generated.eyeRounds ?? 0) + 1, eyed: generated.plan.slides.filter((_, i) => !found.some(issue => issue.slide === i + 1)).map(slideKey) }, gate, retry: null });
+          await updateDeck(family, id, deck, { generated: { ...generated, pptxReady: false, layoutChecked: undefined, slideCheck: undefined, eyeRounds: (generated.eyeRounds ?? 0) + 1, eyed: slideKeys(generated.plan.slides).filter((_, i) => !found.some(issue => issue.slide === i + 1)) }, gate, retry: null });
           return { requeue: true as const };
         }
         recorded = gate;
