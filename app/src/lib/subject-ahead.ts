@@ -18,7 +18,7 @@ export interface PreparedWork {
   /** D-212: the topics were checked (audit) or chosen by the parent: never guess others from the title. */
   pinned?: boolean;
 }
-export interface AheadBaseTopic { id: string; title: string; pageFrom: number | null; pageTo: number | null; href: string | null }
+export interface AheadBaseTopic { id: string; title: string; pageFrom: number | null; pageTo: number | null; href: string | null; /** The textbook these pages belong to. */ materialId?: string }
 
 const STATE_ORDER: Record<PreparedState, number> = { done: 0, preparing: 1, stuck: 2 };
 /** The best work per topic: a ready one beats one in progress, which beats a stuck one. */
@@ -53,7 +53,7 @@ export function textbookTail(base: readonly AheadBaseTopic[], book: readonly (Ah
   if (last < 0 && base.length) return [...base];
   const seen = new Set(covered);
   const tail = ordered.slice(last + 1).filter(topic => { const key = titleKey(topic.title); if (!key || seen.has(key)) return false; seen.add(key); return true; })
-    .map(({ id, title, pageFrom, pageTo }) => ({ id, title, pageFrom, pageTo, href: null }));
+    .map(({ id, title, pageFrom, pageTo, materialId }) => ({ id, title, pageFrom, pageTo, href: null, ...(materialId ? { materialId } : {}) }));
   return [...base, ...tail];
 }
 
@@ -113,6 +113,8 @@ export function aheadSuggestions(plan: AheadPlan, count: number) {
  * (or a new one when the topic has no base lesson), as a narrated presentation by default. */
 export function aheadRequest(topic: AheadBaseTopic, subject: { id: string; name: string }, options: { wish: string; budgetUsd: number; grade: number; extend: boolean; previous: string | null; following: string | null }) {
   const extend = options.extend;
+  // D-269: only this topic's pages are read. The whole textbook took 13 paid calls ($1.17) before the lesson even began.
+  const pages = !extend && topic.materialId && topic.pageFrom ? { materialId: topic.materialId, pageFrom: topic.pageFrom, pageTo: Math.max(topic.pageFrom, topic.pageTo ?? topic.pageFrom) } : { materialId: null, pageFrom: null, pageTo: null };
   const parts = [
     `Підготуй ${extend ? "розширений " : "новий "}урок наперед до теми підручника «${topic.title}» з предмета «${subject.name}».`,
     ...(options.previous ? [`Попередня тема за підручником — «${options.previous}»: на неї можна коротко спертися на початку.`] : []),
@@ -128,7 +130,7 @@ export function aheadRequest(topic: AheadBaseTopic, subject: { id: string; name:
     mode: extend ? "extension" as const : "course" as const,
     targetLanguage: /англій/iu.test(subject.name) ? "en" as const : /німець/iu.test(subject.name) ? "de" as const : null,
     title: `${subject.name}: ${topic.title}`.slice(0, 200), idea: parts.join("\n\n").slice(0, 20000), sourceText: "",
-    subjectId: subject.id, topicId: extend ? topic.id : null, materialId: null, pageFrom: null, pageTo: null,
+    subjectId: subject.id, topicId: extend ? topic.id : null, ...pages,
     age: 12, grade: options.grade, lessonCount: 1, minutes: SCHOOL_PREP_MINUTES, budgetUsd: options.budgetUsd, narratedDeck: false, output: "presentation" as const,
   };
 }

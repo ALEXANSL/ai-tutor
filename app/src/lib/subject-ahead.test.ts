@@ -61,3 +61,11 @@ it("continues the plan with the textbook's later topics that have no base lesson
   expect(isCheckTopic("Завдання для перевірки знань до § 20–25")).toBe(true);
   expect(isCheckTopic("Кругові діаграми")).toBe(false);
 });
+
+it("D-269: a topic without a base lesson reads only its own textbook pages", () => {
+  const subject = { id: "11111111-1111-4111-8111-111111111111", name: "Математика" }, options = { wish: "", budgetUsd: 3, grade: 6, previous: null, following: null };
+  const topic = { id: "t", title: "Додавання від'ємних чисел", pageFrom: 36, pageTo: 40, href: null, materialId: "22222222-2222-4222-8222-222222222222" };
+  expect(aheadRequest(topic, subject, { ...options, extend: false })).toMatchObject({ materialId: topic.materialId, pageFrom: 36, pageTo: 40 });
+  expect(aheadRequest(topic, subject, { ...options, extend: true })).toMatchObject({ materialId: null, pageFrom: null, pageTo: null });
+  expect(aheadRequest({ ...topic, materialId: undefined }, subject, { ...options, extend: false })).toMatchObject({ materialId: null, pageFrom: null });
+});

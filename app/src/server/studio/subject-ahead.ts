@@ -64,7 +64,7 @@ export async function subjectPlanTopics(familyId: string, subjectId: string): Pr
   const { data: bookTopics } = await scope.select("topics", "id,title,page_from,page_to,sort_order,material_id").eq("subject_id", subjectId).in("material_id", bookIds)
     .returns<{ id: string; title: string; page_from: number | null; page_to: number | null; sort_order: number; material_id: string }[]>();
   const bookOrder = new Map((books.data ?? []).map(row => [row.id, row.title || row.name]));
-  return textbookTail(base, (bookTopics ?? []).map(row => ({ id: row.id, title: row.title, pageFrom: row.page_from, pageTo: row.page_to, href: null, book: bookOrder.get(row.material_id) ?? "", order: row.sort_order })));
+  return textbookTail(base, (bookTopics ?? []).map(row => ({ id: row.id, title: row.title, pageFrom: row.page_from, pageTo: row.page_to, href: null, materialId: row.material_id, book: bookOrder.get(row.material_id) ?? "", order: row.sort_order })));
 }
 
 /** «Наперед за підручником» of one subject: the plan, what is prepared, where school is. */
