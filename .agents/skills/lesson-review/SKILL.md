@@ -9,7 +9,7 @@ You are the last reader before a child. The author is another company's model: C
 
 ## One thorough reading
 Find everything in the first reading. A remark that could have been made in round one and appears in round two is your mistake.
-1. `cd app && npm run -s lesson -- check <lesson.json>`, then `render`, and open every slide as a picture (see `lesson-author`, step 6).
+1. `cd app && npm run -s lesson -- check <lesson.json>`, then `render`, and open every slide as a picture (see `lesson-author`, step 6). `check` sees only what cannot be drawn or is missing. A circle instead of a thermometer, or −30 where the voice says −3, passes it: only you can catch that.
 2. Solve each task and recompute each number yourself before you look at the author's answer.
 3. Go slide by slide with the picture and its narration side by side:
    - Is it true? Open the source in `facts` and find the quoted words. A statement of fact with no source is critical.
