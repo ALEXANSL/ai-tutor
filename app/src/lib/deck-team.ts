@@ -38,10 +38,17 @@ export const teachingBriefSchema = z.object({
   emotionalArc: z.string(),
   ageNotes: z.string(),
   expertNotes: z.string(),
-  slidePlan: z.array(z.object({ purpose: z.string(), idea: z.string(), image: z.string() })),
+  /** D-268: `mustShow` is the exact picture order: the 1–4 things that must be seen on this slide. */
+  slidePlan: z.array(z.object({ purpose: z.string(), idea: z.string(), image: z.string(), mustShow: z.array(z.string()) })),
   checkQuestions: z.array(z.object({ question: z.string(), answer: z.string() })),
 });
-export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise"> & { promise?: string[] };
+type PlannedSlide = z.infer<typeof teachingBriefSchema>["slidePlan"][number];
+export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise" | "slidePlan"> & { promise?: string[]; slidePlan: (Omit<PlannedSlide, "mustShow"> & { mustShow?: string[] })[] };
+/** D-268: the council adds slides for the terms its plan left out, or says why one does not belong to this topic. */
+export const planGapsSchema = z.object({
+  insert: z.array(teachingBriefSchema.shape.slidePlan.element.extend({ after: z.number() })),
+  offTopic: z.array(z.string()),
+});
 
 /** D-147: `screen` is what the child sees while the voice speaks (one picture or one code-drawn
  * graphic); the narration may point only at what `screen` holds, so voice and picture agree. */
@@ -49,7 +56,7 @@ export type TeachingBrief = Omit<z.infer<typeof teachingBriefSchema>, "promise">
 /** D-267 (Alex 2027-01-01: «якщо сказано що потрібна ілюстрація, то вона створена чи знайдена з першого разу»):
  * the author orders the picture in the same answer as the words, so the voice never speaks of what another
  * model did not draw. `screen` comes first: what the child sees is decided before the voice is written. */
-export const scriptSchema = z.object({ slides: z.array(z.object({ screen: z.string() }).extend(outlineSchema.shape.slides.element.shape)) });
+export const scriptSchema = z.object({ slides: z.array(z.object({ screen: z.string(), mustShow: z.array(z.string()) }).extend(outlineSchema.shape.slides.element.shape)) });
 export type DeckScript = z.infer<typeof scriptSchema>;
 
 export const REVIEW_CRITERIA = ["facts", "coverage", "age", "pedagogy", "voice", "visuals"] as const;
@@ -75,6 +82,8 @@ export interface DeckTeamState {
   /** D-175: request analysis + online research with sources; `skipped` when it was off or failed (the deck goes on). */
   research?: StoredResearch | { skipped: string };
   brief?: TeachingBrief;
+  /** D-268: terms of the topic the plan left out; the council adds them once, then the author starts. */
+  gaps?: { term: string; meaning: string }[];
   script?: { slides: NonNullable<DeckTeamState["scriptParts"]>[number] };
   /** D-145: the teacher writes a long deck in parts; `script` is set once all parts exist. */
   scriptParts?: (Pick<DeckScript["slides"][number], "heading" | "takeaway" | "screen" | "narration"> & { example?: SlideExample; visualType?: string; board?: { note: string; tex: string }[]; figure?: string })[][];
@@ -140,7 +149,7 @@ export const seriousReview = (review: DeckReview) => review.verdict === "revise"
 export function nextTeamRole(team: DeckTeamState | undefined): DeckTeamRole | undefined {
   if (!team?.factSheet) return "analyst";
   if (!team.research && !team.brief) return "research";
-  if (!team.brief) return "council";
+  if (!team.brief || team.gaps?.length) return "council";
   if (!team.script) return "teacher";
   if (!team.draft) return "art";
   if (!team.review && team.single) return undefined;

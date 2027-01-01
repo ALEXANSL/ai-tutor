@@ -152,27 +152,37 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate).toMatchObject({ status: "fix", todo: [5, 16], rounds: [{ deep: true, scores: { age: 4 } }] });
   });
 
-  it("replaces a wrong picture twice at most, then takes it off and never asks for another", async () => {
+  it("judges pictures by what the picture check saw, without another reading (D-268)", async () => {
     const picture = { visual: { kind: "ai" as const, path: "a.jpg" }, looked: true, seen: "Млин" };
-    deck.generated!.plan!.slides = [cover, slide("Замок.", picture), slide("Друге.", { ...picture, seen: "Замок" }), outro];
+    deck.generated!.plan!.slides = [cover, slide("Замок.", { ...picture, doubt: "Не видно: замок." }), slide("Друге.", { ...picture, seen: "Замок" }), outro];
     deck.gate = newGate("pictures");
     expect(picturesDue(deck)).toBe(true);
-    f.call.mockResolvedValueOnce(review([issue(2, "picture")]));
     await step();
-    expect(deck.gate).toMatchObject({ status: "fix", pictureRounds: 1, todo: [2] });
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck.gate).toMatchObject({ status: "fix", pictureRounds: 1, todo: [2], fixing: [{ problem: expect.stringContaining("Не видно: замок") }] });
     expect(deck.generated!.plan!.slides[2]!.pictureOk).toBe(true);
     const plan = applyEdits(deck.generated!.plan!, [{ number: 2, slide: edited("Замок.", { imagePrompt: "a stone castle on a hill" }) }], deck.generated!, "Замки");
     expect(plan.slides[1]!.visual).toBeUndefined();
-    deck.gate = { ...deck.gate!, status: "pictures", pictureRounds: 2 };
-    f.call.mockResolvedValueOnce(review([issue(2, "picture")]));
+    // The second picture is wrong too: it leaves the slide and nobody draws a third.
+    deck.gate = { ...deck.gate!, status: "pictures" };
     await step();
+    expect(f.call).not.toHaveBeenCalled();
     expect(deck.generated!.plan!.slides[1]).toMatchObject({ visualType: "none", visual: { kind: "none" }, pictureOff: true });
     f.call.mockResolvedValueOnce({ result: { slides: [edited("Замок без картинки.", { imagePrompt: "another castle" })] }, model: "x/x" });
     await step();
-    expect(sent(2).picturesRemoved).toEqual([2]);
+    expect(sent(0).picturesRemoved).toEqual([2]);
     expect(deck.generated!.plan!.slides[1]).toMatchObject({ narration: "Замок без картинки.", imagePrompt: "", visual: { kind: "none" }, pictureOff: true });
     expect(slidePlanSchema.safeParse(deck.generated!.plan).success).toBe(true);
     expect(withoutPicture(slide("x", { visualType: "diagram", visual: { kind: "diagram", path: "p.jpg" }, diagram: { layout: "cards", items: [{ title: "а", note: "" }, { title: "б", note: "" }] } }))).toMatchObject({ visualType: "diagram", visual: { kind: "diagram" } });
+  });
+
+  it("does not let an AI picture be called a photo when the real photo was not found (D-268)", async () => {
+    deck.generated!.plan!.slides = [cover, slide("Подивись на фото: це Кам'янець.", { visualType: "photo", photoQuery: "Kamianets castle", visual: { kind: "ai", path: "a.jpg" }, looked: true, seen: "Фортеця", pictureOk: true }), outro];
+    deck.gate = newGate("pictures");
+    expect(picturesDue(deck)).toBe(true);
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ problem: expect.stringContaining("малюнок ШІ") }] });
   });
 
   it("sends back a slide whose photo or map was not found, without a paid call", async () => {
@@ -184,11 +194,11 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate).toMatchObject({ status: "fix", todo: [2], fixing: [{ where: "picture", problem: expect.stringContaining("Ishtar Gate") }] });
   });
 
-  it("keeps a picture nobody complained about when only the words change", () => {
+  it("keeps a picture nobody complained about and looks at it again when only the words change", () => {
     const plan = { slides: [cover, slide("Замок.", { visual: { kind: "ai", path: "a.jpg" }, looked: true, seen: "Замок", pictureOk: true }), outro] };
     const next = applyEdits(plan, [{ number: 2, slide: edited("Замок на горі.") }], {}, "Замки").slides[1]!;
-    expect(next).toMatchObject({ visual: { path: "a.jpg" }, seen: "Замок", narration: "Замок на горі." });
-    expect(next.pictureOk).toBeUndefined();
+    expect(next).toMatchObject({ visual: { path: "a.jpg" }, narration: "Замок на горі." });
+    expect([next.pictureOk, next.looked, next.seen]).toEqual([undefined, undefined, undefined]);
   });
 
   it("never lets the editor rewrite the author's text", () => {

@@ -26,6 +26,8 @@ export const lookSchema = z.object({
   /** What is really in the picture, in two to four Ukrainian sentences: the reviewer reads this. */
   seen: z.string(),
   matches: z.boolean(),
+  /** D-268: which of the ordered things (mustShow) cannot be seen; empty when all are there. */
+  missing: z.array(z.string()),
   /** D-267: letters, digits or scribbles that look like writing on a picture made by AI. */
   writing: z.boolean(),
   /** What does not agree with the slide's words; empty when everything does. */
@@ -58,7 +60,7 @@ export async function choosePhoto(familyId: string, deckId: string, slide: Lesso
     const documents = await Promise.all(pictures.map(async p => ({ mediaType: "image/jpeg" as const, data: (await sharp(p.bytes).resize({ width: 640, height: 640, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()).toString("base64") })));
     const answer = await callVisionStructured(DECK_LOOK_ROLE, {
       system: deckPromptSection("photo_choice"),
-      prompt: JSON.stringify({ object: slide.photoQuery, wanted: slide.imagePrompt ?? "", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration, photos: pictures.map((p, i) => ({ n: i + 1, file: p.title })) }),
+      prompt: JSON.stringify({ object: slide.photoQuery, ...(slide.mustShow?.length ? { mustShow: slide.mustShow } : {}), wanted: slide.imagePrompt ?? "", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration, photos: pictures.map((p, i) => ({ n: i + 1, file: p.title })) }),
       schema: photoChoiceSchema, documents,
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
     const { best } = photoChoiceSchema.parse(answer.result);
@@ -80,13 +82,15 @@ export async function lookAtSlide(familyId: string, deckId: string, title: strin
     const image = await loadDeckImage(path);
     const answer = await callVisionStructured(DECK_LOOK_ROLE, {
       system: deckPromptSection("look"),
-      prompt: JSON.stringify({ lesson: title, ordered: slide.visual?.kind === "photo" ? slide.photoQuery : slide.imagePrompt ?? "", kind: slide.visual?.kind === "photo" ? "фото" : "малюнок ШІ", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration }),
+      prompt: JSON.stringify({ lesson: title, mustShow: slide.mustShow ?? [], ordered: slide.visual?.kind === "photo" ? slide.photoQuery : slide.imagePrompt ?? "", kind: slide.visual?.kind === "photo" ? "фото" : "малюнок ШІ", heading: slide.heading, takeaway: slide.takeaway, caption: slide.caption, narration: slide.narration }),
       schema: lookSchema,
       documents: [{ mediaType: "image/jpeg", data: image.toString("base64") }],
     }, { familyId, ref: { table: "jobs", id: deckId } }, { ...defaultRouterDeps, loadRoute: async () => route });
-    const { seen, matches, problem, writing } = lookSchema.parse(answer.result);
-    const scribbled = writing && slide.visual?.kind !== "photo", right = matches && !scribbled;
-    const wrong = [matches ? "" : problem.trim(), scribbled ? "На малюнку є літери, числа або схожі на них знаки." : ""].filter(Boolean).join(" ");
+    const { seen, matches, problem, writing, missing } = lookSchema.parse(answer.result);
+    // Only things that were really ordered count: the check may not invent wishes of its own.
+    const absent = slide.mustShow?.length ? missing.map(item => item.trim()).filter(item => slide.mustShow!.some(wanted => wanted.trim().toLowerCase() === item.toLowerCase())) : [];
+    const scribbled = writing && slide.visual?.kind !== "photo", right = matches && !absent.length && !scribbled;
+    const wrong = [matches ? "" : problem.trim(), absent.length ? `Не видно: ${absent.join("; ")}.` : "", scribbled ? "На малюнку є літери, числа або схожі на них знаки." : ""].filter(Boolean).join(" ");
     return { ...slide, looked: true, seen: seen.trim().slice(0, 900) || undefined, doubt: right ? undefined : wrong.slice(0, 400) || "Картинка не відповідає слайду.", ...(right ? { pictureOk: true } : {}) };
   } catch (error) {
     if (!giveUp && deckRetry(error, 0)) throw error;

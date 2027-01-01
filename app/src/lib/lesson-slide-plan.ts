@@ -116,6 +116,8 @@ export const slidePlanSchema = z.object({ slides: z.array(outlineSlide.extend({
   diagram: slideDiagramSchema.optional(),
   example: slideExampleSchema.optional(),
   quiz: slideQuizSchema.optional(),
+  /** D-268: what must be seen on the ordered picture, item by item; the picture check answers for each. */
+  mustShow: z.array(z.string()).optional(),
   /** D-267: the picture was made once more because the first one did not show what was ordered. */
   redrawn: z.boolean().optional(),
   /** D-159: maths board lines; a slide with a board is drawn as a notebook page without a picture. */

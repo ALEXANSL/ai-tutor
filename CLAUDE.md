@@ -38,6 +38,8 @@
 ## Спільні скіли (Claude Code і Codex)
 Скіли лежать у `.agents/skills/` (їх читає Codex); `.claude/skills/` містить посилання на ті самі папки (їх читає Claude Code). Один скіл — однакові правила для обох.
 - `lesson-visual-style` — наш стиль уроків: тип візуалу на слайд, кольори/шрифти з `docs/04-design-system.md`, жодного тексту всередині згенерованих картинок, приватність. **Обов'язковий** для будь-якої роботи з тим, що дитина бачить в уроці (слайди, ілюстрації, схеми, промпти Майстерні).
+- `lesson-agents` — як працюють агенти уроку й як їх змінювати без платних проб. **Обов'язковий** перед зміною `app/prompts/deck_team.md`, `subject_styles.md`, `math_deck.md` чи `app/src/server/decks/`. Алгоритм — `docs/agents/lesson-pipeline.md`.
+- `lesson-video` — голос, MP4 і Shorts уроку.
 - `nano-banana` (сторонній, EvoScientist; версія зафіксована в `skills-lock.json`) — слайди й ілюстрації через Gemini з експортом у PPTX. Лише для прототипів/еталонних презентацій і ілюстрацій без тексту, за правилами `lesson-visual-style`.
 - `chatgpt-middle` — окремий дорослий курс ChatGPT Middle (`docs/chatgpt-middle/`): ролі доказів, сценарію, кадрів, голосу й приймання для Claude Code і Codex.
 - `ytgc` — лише задачі плану центру аналітики YouTube (`docs/youtube-growth/`, T1–T25).

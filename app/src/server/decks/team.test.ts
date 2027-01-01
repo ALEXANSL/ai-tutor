@@ -33,12 +33,12 @@ const noQuiz = { options: [], correct: 0, reveal: false };
 const noDiagram = { layout: "cards", items: [] };
 const visual = { visualType: "map", places: [{ name: "Олімп", lat: 40.08, lon: 22.36 }], map: { route: false, areas: [] }, sketch: { svg: "", labels: [] }, photoQuery: "", imagePrompt: " ", diagram: noDiagram, caption: "Знайди Олімп." };
 /** D-267: the author writes the words and orders the picture in one answer. */
-const slide = { ...words, ...visual, quiz: noQuiz };
+const slide = { ...words, ...visual, quiz: noQuiz, mustShow: [] as string[] };
 const written = { heading: slide.heading, takeaway: slide.takeaway, narration: slide.narration };
 const review = (patch: Partial<DeckReview> = {}): DeckReview => ({ verdict: "ok", scores: { facts: 5, coverage: 5, age: 5, pedagogy: 4, voice: 5, visuals: 4 }, summary: "Добре.", fixes: [], ...patch });
 const answers: Record<string, unknown> = {
   "deck.analyst": { subject: "Історія", topic: "Міфи", textbookGoals: [], keyFacts: [{ fact: "Олімп — гора", evidence: "гора Олімп" }], terms: [], people: [], places: [], dates: [], quotes: [], doubts: [], readings: [] },
-  "deck.council": { goals: { know: [], understand: [], able: [] }, bigIdeas: ["Боги"], misconceptions: [], hook: "Загадка", promise: ["хто жив на Олімпі"], associations: [], emotionalArc: "", ageNotes: "", expertNotes: "", slidePlan: [{ purpose: "гачок", idea: "Олімп", image: "Mount Olympus" }], checkQuestions: [] },
+  "deck.council": { goals: { know: [], understand: [], able: [] }, bigIdeas: ["Боги"], misconceptions: [], hook: "Загадка", promise: ["хто жив на Олімпі"], associations: [], emotionalArc: "", ageNotes: "", expertNotes: "", slidePlan: [{ purpose: "гачок", idea: "Олімп", image: "Mount Olympus", mustShow: ["гора"] }], checkQuestions: [] },
   "deck.teacher": { slides: [slide] },
   "deck.art": { visuals: [visual] },
 };
@@ -115,12 +115,12 @@ describe("lesson team (ADR-052)", () => {
   });
 
   it("gives a part with plain mistakes back to its author once, only the wrong slides (D-267)", async () => {
-    const plan = [1, 2, 3].map(n => ({ purpose: "пояснення", idea: `Думка ${n}`, image: "x" }));
+    const plan = [1, 2, 3].map(n => ({ purpose: "пояснення", idea: `Думка ${n}`, image: "x", mustShow: [] }));
     const council = answers["deck.council"];
     answers["deck.council"] = { ...(council as object), slidePlan: plan };
     const question = { ...slide, visualType: "none", places: [], heading: "Хто бог моря?", narration: "Подумай…", quiz: { options: ["Зевс", "Посейдон"], correct: 2, reveal: false } };
     const answer = { ...question, heading: "Відповідь", narration: "Правильна відповідь — А, Посейдон.", quiz: { options: ["Посейдон", "Зевс"], correct: 1, reveal: true } };
-    const turns = [[{ ...slide, visualType: "illustration", places: [], imagePrompt: "a sea god", narration: "Подивись на карту: ось море." }, question, answer], [{ ...slide, narration: "Подивись на карту: ось море." }]];
+    const turns = [[{ ...slide, visualType: "illustration", places: [], imagePrompt: "a sea god", mustShow: ["бог моря з тризубом"], narration: "Подивись на карту: ось море." }, question, answer], [{ ...slide, narration: "Подивись на карту: ось море." }]];
     f.call.mockImplementation(async (role: string, _req, _ctx, deps) => { const r = await deps.loadRoute(); return { result: role === "deck.teacher" ? { slides: turns.shift() } : answers[role], model: { provider: r.primary_provider, model: r.primary_model } }; });
     for (let i = 0; i < 4; i++) await step();
     answers["deck.council"] = council;
@@ -131,6 +131,32 @@ describe("lesson team (ADR-052)", () => {
     // The answer slide takes the order of the question, and the voice the right letter.
     expect(slides[3]).toMatchObject({ quiz: { options: ["Зевс", "Посейдон"], correct: 2, reveal: true }, narration: "Правильна відповідь — Б, Посейдон." });
     expect(f.call).toHaveBeenCalledTimes(4);
+  });
+
+  it("adds slides for terms the plan forgot, once, and goes on when that fails (D-268)", async () => {
+    const analyst = answers["deck.analyst"];
+    answers["deck.analyst"] = { ...(analyst as object), terms: [{ term: "Гідросфера", meaning: "водна оболонка" }] };
+    const extra = { after: 1, purpose: "пояснення", idea: "Гідросфера — водна оболонка Землі", image: "схема", mustShow: ["океан"] };
+    const run = async (answer: () => unknown) => {
+      f.call.mockClear();
+      f.call.mockImplementation(async (role: string, req, _ctx, deps) => {
+        const r = await deps.loadRoute();
+        return { result: role === "deck.council" && asked(req.prompt).planGaps ? answer() : answers[role], model: { provider: r.primary_provider, model: r.primary_model } };
+      });
+      for (let i = 0; i < 3; i++) await step();
+      expect(f.call.mock.calls.map(c => c[0])).toEqual(["deck.analyst", "deck.council", "deck.council"]);
+      expect(asked(f.call.mock.calls[2]![1].prompt).planGaps.missing).toMatchObject([{ term: "Гідросфера" }]);
+      expect(deck.generated!.team!.gaps).toBeUndefined();
+      return deck.generated!.team!.brief!.slidePlan;
+    };
+    const fresh = deck;
+    expect(await run(() => ({ insert: [extra], offTopic: [] }))).toMatchObject([{ idea: "Олімп" }, { idea: extra.idea, mustShow: ["океан"] }]);
+    answers["deck.analyst"] = analyst;
+    deck = { ...fresh, generated: { ...fresh.generated!, team: { ...deck.generated!.team!, gaps: [{ term: "Гідросфера", meaning: "" }] } }, retry: { failures: 1, reason: "", at: "" } };
+    f.call.mockRejectedValue(new Error("down"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await step();
+    expect(deck.generated!.team).toMatchObject({ gaps: undefined, brief: { slidePlan: [{ idea: "Олімп" }, {}] } });
   });
 
   it("asks the art director only for the scenes of a long passage", async () => {
@@ -181,7 +207,7 @@ describe("lesson team (ADR-052)", () => {
 
   it("writes a long lesson in parts and edits only the parts that have fixes (D-145)", async () => {
     reviewed = true;
-    const plan = Array.from({ length: 20 }, (_, i) => ({ purpose: "пояснення", idea: `Думка ${i + 1}`, image: "x" }));
+    const plan = Array.from({ length: 20 }, (_, i) => ({ purpose: "пояснення", idea: `Думка ${i + 1}`, image: "x", mustShow: [] }));
     answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: plan };
     const teacherCalls: { from: number; to: number; previous: number }[] = [];
     f.call.mockImplementation(async (role: string, req: { prompt: PromptContent }, _ctx, deps) => {
@@ -234,7 +260,7 @@ describe("lesson team (ADR-052)", () => {
 
   it("keeps a code-drawn diagram only with 2+ parts and turns an empty one into a picture (D-147)", async () => {
     const steps = { layout: "steps", items: [{ title: "Вкладка «Вставлення»", note: "Знайди її вгорі" }, { title: "Аудіо", note: "Обери файл" }, { title: " ", note: "" }] };
-    answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: [{ purpose: "пояснення", idea: "Кроки", image: "кроки" }] };
+    answers["deck.council"] = { ...(answers["deck.council"] as object), slidePlan: [{ purpose: "пояснення", idea: "Кроки", image: "кроки", mustShow: [] }] };
     answers["deck.teacher"] = { slides: [{ ...slide, visualType: "diagram", places: [], imagePrompt: "", diagram: steps }] };
     for (let i = 0; i < 3; i++) await step();
     answers["deck.teacher"] = { slides: [slide] };

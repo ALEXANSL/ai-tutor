@@ -27,9 +27,9 @@ export async function queueStudioDecks(family: string, projectId: string, projec
   return queued;
 }
 
-/** D-267 (Alex 2027-01-01: «Прийнято»): a school lesson is about 30 slides; only a length the parent raised himself
- * asks for more. 20 was the form's default before, so it means «as usual». */
-export const schoolLength = (minutes: number) => minutes <= 20 ? "Тривалість уроку: 10–13 хвилин, 26–32 слайди." : `Тато просить довший урок: до ${minutes} хвилин.`;
+/** D-268 (Alex 2027-01-01: «ліміти по тривалості не повинні бути жорсткими, пріорітет повнота викладення»): the
+ * topic decides how long the lesson is. 20 and less were the form's defaults, so they mean «as the topic needs». */
+export const schoolLength = (minutes: number) => minutes <= 20 ? "Тривалість уроку визначає тема: розкрий її повністю, без повторів і води." : `Тривалість уроку визначає тема: розкрий її повністю. Орієнтир тата: близько ${minutes} хвилин.`;
 /** Alex 2026-12-29: adult modules are not shortened to 20 minutes; a shorter length the parent chose still holds. */
 export const adultLength = (minutes: number) => minutes < 20 ? `Тривалість модуля: до ${minutes} хвилин.` : `Тривалість модуля: 20–28 хвилин. Зміст плану не скорочуй.`;
 /** The parent's request (topic, homework, wishes) guides the presentation too. */

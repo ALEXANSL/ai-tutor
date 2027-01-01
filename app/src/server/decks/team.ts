@@ -18,11 +18,12 @@ import { missingSketchFixes, type MathDraftSlide } from "./math/visual-check";
 import { FIGURES_MAX } from "@/lib/exact-figures";
 import { hasDrawing, type Sketch } from "@/lib/lesson-slide-plan";
 import { NO_QUIZ, cleanQuiz, quizFixes, settleQuizzes, type SlideQuiz } from "@/lib/slide-quiz";
-import { promisedVisualFixes } from "@/lib/promised-visuals";
+import { pictureOrderFixes, promisedVisualFixes } from "@/lib/promised-visuals";
+import { insertPlanned, missingTerms } from "@/lib/lesson-coverage";
 import { asksForChart } from "@/lib/chart-picture";
 import { cleanSketchSvg, sketchProblems } from "./math/sketch";
 import {
-  ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
+  ADULT_MODULE_ROUNDS, deckReviewSchema, factSheetSchema, needsEditing, nextTeamRole, planGapsSchema, reviewDueAfterEdit, scriptSchema, seriousReview, teachingBriefSchema, REVIEW_CRITERIA,
   type DeckReview, type DeckTeamRole, type DeckTeamState,
 } from "@/lib/deck-team";
 import type { DeckCourse, MathDeckInfo, NarratedDeck } from "@/lib/narrated-deck";
@@ -59,10 +60,10 @@ export const DECK_TEAM_ROUTES: Record<DeckTeamRole, { primary: Model; fallback: 
   review: { primary: GPT, fallback: OPUS, maxTokens: 12000 },
   editor: { primary: OPUS, fallback: GPT, maxTokens: 32000, timeoutMs: 250_000 },
 };
-/** D-145/D-147: a full lesson is 10–13 minutes since D-267 (an adult course module up to ~28) of short linked micro-slides. The teacher and the
+/** D-145/D-147: a full lesson is as long as its topic needs since D-268 (an adult course module up to ~28 minutes): short linked micro-slides. The teacher and the
  * editor write at most this many slides per call, so one call stays well inside the worker's time limit. */
 export const DECK_PART_SLIDES = 8;
-/** D-147: micro-slides of 15–30 seconds, so a lesson has 26–32 of them (D-267; older ones up to ~48) and an adult module up to 52. */
+/** D-147: micro-slides of 15–30 seconds. D-268: the topic decides how many; this is only the technical guard. */
 export const DECK_MAX_SLIDES = 56;
 /** One call per background step; the worker has 300 s, so a step never waits for two models. */
 
@@ -77,6 +78,7 @@ export function deckPromptSection(name: string) { return promptSection("deck_tea
 export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
   const parts = [promptSection("math_deck.md", "common")];
   if (role === "council" || role === "teacher" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", format));
+  if (role === "council" || role === "teacher" || role === "editor") parts.push(promptSection("math_deck.md", "catalogue"));
   if (role === "teacher" || role === "art" || role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "board"));
   if (role === "review" || role === "editor") parts.push(promptSection("math_deck.md", "review"));
   // D-180: the agreed lesson rules (theory, summary) and task rules (problems) from the maths brainstorm.
@@ -92,6 +94,11 @@ export function mathTeamAddendum(role: DeckTeamRole, format: MathDeckFormat) {
 export function subjectTeamAddendum(role: DeckTeamRole, subject: string | null | undefined) {
   if (role === "analyst") return "";
   const style = subjectStyle(subject);
+  // D-268: the reviewer checks facts and assembly; advice on how to write is for those who write.
+  if (role === "review") {
+    const own = style ? promptSection("subject_styles.md", style).split("\n").filter(line => line.startsWith("- Рецензент")) : [];
+    return own.length ? `\n\nПредмет уроку: ${subject}. Що перевірити саме в цьому предметі:\n${own.join("\n")}` : "";
+  }
   const parts = [promptSection("subject_styles.md", "team")];
   if (style) parts.push(`Предмет уроку: ${subject}. Стиль предмета (виконуй частину своєї ролі):\n${promptSection("subject_styles.md", style)}`);
   return "\n\n" + parts.join("\n\n");
@@ -194,11 +201,11 @@ type AuthorSlide = { heading: string; takeaway: string; screen: string; narratio
 const hasVisuals = (slide: object) => !!(slide as { visualType?: string }).visualType;
 
 /** D-267: everything the program can tell about freshly written slides by itself, before anyone is paid to read them. */
-export function authorFixes(slides: readonly object[], { math, english = false, complete = true }: { math?: MathDeckInfo; english?: boolean; complete?: boolean } = {}) {
+export function authorFixes(slides: readonly object[], { math, english = false, complete = true, order = false }: { math?: MathDeckInfo; english?: boolean; complete?: boolean; /** D-268: a school lesson: every picture is ordered exactly. */ order?: boolean } = {}) {
   const list = slides as MathDraftSlide[];
   return [
     ...(math ? [...checkAnswers(list as MathCheckSlide[]), ...missingSketchFixes(list, math.format)] : []),
-    ...countedPartsFixes(list), ...quizFixes(list, english, complete), ...promisedVisualFixes(list),
+    ...countedPartsFixes(list), ...quizFixes(list, english, complete), ...promisedVisualFixes(list), ...(order ? pictureOrderFixes(list) : []),
     ...list.flatMap((slide, i) => { const wrong = sketchProblems(slide.sketch); return wrong ? [{ slide: i + 1, ...wrong }] : []; }),
     ...(list as { imagePrompt?: string; visualType?: string }[]).flatMap((slide, i) => slide.visualType !== "map" && asksForChart(slide.imagePrompt) ? [{ slide: i + 1, problem: "Діаграму, шкалу, таблицю чи карту замовлено малюнком ШІ.", fix: "Дай точний візуал, який малює програма (bars, scale, таблиця, map, sketch.figures), а в imagePrompt опиши предмет або залиш порожнім." }] : []),
     // A painted thermometer or ruler has no readable marks (pictures carry no text), and the finished slide is then refused.
@@ -270,9 +277,21 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
         }).catch((error: Error) => { console.error("deck research failed", error.message); return { skipped: "error" } as const; });
         await save({ research: brief, models: { ...team.models, ...("model" in brief ? { research: brief.model } : {}) } });
       }
+    } else if (role === "council" && team.brief) {
+      // D-268: the program found terms of the topic that no planned slide explains; the council adds them once.
+      try {
+        const answer = await call({ planGaps: { missing: team.gaps, slidePlan: team.brief.slidePlan.map((slide, i) => ({ slide: i + 1, ...slide })) } }, planGapsSchema);
+        await save({ brief: { ...team.brief, slidePlan: insertPlanned(team.brief.slidePlan, answer.result.insert, DECK_MAX_SLIDES) }, gaps: undefined });
+      } catch (error) {
+        if (outOfFunds(error) || (!deck.retry?.failures && !reserve)) throw error;
+        // The author still gets the whole fact sheet: a lesson never stops over this.
+        console.warn("deck council: the plan stays without the extra slides");
+        await save({ gaps: undefined });
+      }
     } else if (role === "council") {
       const answer = await call({ ...base, factSheet: team.factSheet, ...researchNote, lesson: material.slice(0, 48_000) }, teachingBriefSchema);
-      await save({ brief: answer.result, models: { ...team.models, council: answer.model } });
+      const gaps = team.single ? missingTerms(team.factSheet, answer.result.slidePlan) : [];
+      await save({ brief: answer.result, ...(gaps.length ? { gaps } : {}), models: { ...team.models, council: answer.model } });
     } else if (role === "teacher") {
       const plan = team.brief?.slidePlan ?? [];
       const parts = team.scriptParts ?? [];
@@ -302,7 +321,7 @@ export async function runDeckTeamStep(family: string, id: string, deck: Narrated
       const next = [...earlier, slides], models = { ...team.models, teacher: result.model };
       const done = to >= total || next.flat().length >= DECK_MAX_SLIDES;
       if (!last) {
-        const redo = authorFixes([...flat, ...slides], { math, english, complete: done }).filter(fix => fix.slide > from);
+        const redo = authorFixes([...flat, ...slides], { math, english, complete: done, order: !!team.single }).filter(fix => fix.slide > from);
         if (redo.length) { await save({ scriptParts: next, redo, models }); return { requeue: true as const }; }
       }
       if (!done) { await save({ scriptParts: next, redo: undefined, models }); return { requeue: true as const }; }
@@ -471,6 +490,11 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     places: [], photoQuery: "", imagePrompt: "", diagram: NO_DIAGRAM, ...(promise.length ? { promise } : {}),
     narration: coverNarration(title, promise, course),
   };
+  // D-268: the exact order stays with its picture, so the picture check knows what to look for.
+  const wanted = (slide: LessonSlidePlan["slides"][number], i: number) => {
+    const items = ((slides[i] as { mustShow?: unknown } | undefined)?.mustShow as string[] | undefined ?? []).map(item => item.trim().slice(0, 120)).filter(Boolean).slice(0, 5);
+    return items.length && (slide.imagePrompt || slide.photoQuery) && slide.visualType !== "map" ? { ...slide, mustShow: items } : slide;
+  };
   const slidesOut = parsed.slides.map(({ quiz: given, ...s }): LessonSlidePlan["slides"][number] => {
     // D-267: a question with options shows the question, the options and, when it helps, one picture or drawing.
     const quiz = cleanQuiz(given);
@@ -511,7 +535,7 @@ export function finalPlan(title: string, slides: unknown[], team: DeckTeamState 
     if (example) return { ...s, example, visualType: ownShot ? "photo" as const : visualType, diagram: NO_DIAGRAM, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: universalNarration(cleanNarration(s.narration)), imagePrompt: s.imagePrompt.trim(), caption: universalText(s.caption), places: [], map: undefined, sketch: undefined, ...(ownShot ? {} : { visual: { kind: "example" as const } }) };
     return { ...s, ...("example" in s ? { example: undefined } : {}), visualType, diagram: universalDiagram, heading: universalText(s.heading), takeaway: universalText(s.takeaway), narration: "reading" in s && s.reading ? s.narration.trim() : universalNarration(cleanNarration(s.narration)), imagePrompt: EXACT_LAYOUTS.has(diagram.layout) ? "" : s.imagePrompt.trim(), caption: universalText(s.caption), places: visualType === "map" ? s.places : [], map: visualType === "map" && (s.map.route || s.map.areas.length) ? s.map : undefined, sketch: undefined };
   });
-  return { slides: [cover, ...settleQuizzes(slidesOut, course?.language === "en"), outroSlide(course)] };
+  return { slides: [cover, ...settleQuizzes(slidesOut.map(wanted), course?.language === "en"), outroSlide(course)] };
 }
 
 /** A stage direction for the artist ("На картинці має бути зображена…") is not lesson text: the

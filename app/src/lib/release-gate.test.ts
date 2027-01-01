@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
+import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, lessonBudget, lessonTextBudget, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
 import type { LessonSlide } from "./lesson-slide-plan";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 4, visuals: 4 };
@@ -17,17 +17,14 @@ describe("the release gate (D-265)", () => {
 
   const plan = { slides: [slide({ cover: true }), ...Array.from({ length: 12 }, (_, i) => slide({ heading: `s${i + 2}` })), slide({ reading: true }), slide({ outro: true })] };
   const at = (tries: Record<string, number>, extra = {}) => ({ ...newGate(), round: 3, tries, ...extra });
-  it("lets a lesson through only without critical remarks and low scores", () => {
+  it("lets a lesson through only without critical remarks; a low score alone is an opinion (D-268)", () => {
     const gate = { ...newGate(), round: 1 };
     expect(afterCheck(gate, round(), plan).action).toBe("pass");
     expect(afterCheck(gate, round([issue(2, "minor")]), plan).action).toBe("pass");
     // Small remarks go to the editor only together with a critical one on the same slide.
     expect(afterCheck(gate, round([issue(2), issue(2, "minor", "screen"), issue(3, "minor")]), plan)).toMatchObject({ action: "fix", fix: [{ slide: 2 }, { slide: 2 }] });
-    expect(afterCheck(gate, round([issue(2, "minor")], { ...good, facts: 3 }), plan).action).toBe("fix");
-    expect(afterCheck(gate, round([], { ...good, facts: 3 }), plan).action).toBe("again");
-    expect(afterCheck({ ...gate, round: 2 }, round([], { ...good, facts: 3 }), plan).action).toBe("pass");
-    // A look at the changed slides alone never judges the lesson by its scores.
-    expect(afterCheck(gate, { ...round([], { ...good, facts: 3 }), scope: [2] }, plan).action).toBe("pass");
+    expect(afterCheck(gate, round([issue(2, "minor")], { ...good, facts: 3 }), plan).action).toBe("pass");
+    expect(afterCheck(gate, round([], { ...good, facts: 3 }), plan).action).toBe("pass");
   });
   it("gives a remark two fixes, then the slide leaves the lesson with what depends on it", () => {
     expect(afterCheck(at({ 4: 1 }), round([issue(4)]), plan, [4])).toMatchObject({ action: "fix", cut: [] });
@@ -83,5 +80,11 @@ describe("the release gate (D-265)", () => {
     expect(afterScreenChange({ ...passed, tries: { 3: 2, 4: 2 } }, [3])).toMatchObject({ status: "check", hash: undefined, scope: [3], tries: { 3: 1, 4: 2 } });
     expect(gateVerdict(afterScreenChange(passed, [3], true), [{ narration: "n" }])).toBeNull();
     expect(afterScreenChange({ ...passed, status: "waived" }, [3]).status).toBe("waived");
+  });
+});
+
+describe("what a lesson may cost (D-268)", () => {
+  it("grows with the topic and keeps a part for pictures and the voice", () => {
+    expect([lessonBudget(20), lessonBudget(40), lessonTextBudget(40)]).toEqual([3, 4.8, 3.2]);
   });
 });

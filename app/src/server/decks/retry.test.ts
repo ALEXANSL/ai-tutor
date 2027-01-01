@@ -14,6 +14,11 @@ describe("deckRetry", () => {
     expect(deckRetry(new ProviderError("openai tts error 429", "openai", 429, true), 0)?.reason).toBe("ШІ-сервіс тимчасово не завершив запит.");
   });
 
+  it("asks a service that never answers in time ever more rarely: such calls may be charged (D-268)", () => {
+    const slow = new ProviderError("timeout", "openai", null, true, "timeout");
+    expect([0, 3, 6].map(failures => deckRetry(slow, failures)?.seconds)).toEqual([30, 240, 21600]);
+  });
+
   it("still sends a missing key to the access settings", () => {
     expect(deckRetry(new AiNotConfiguredError("OPENAI_API_KEY is not set"), 0)?.reason).toMatch(/налаштування доступу/);
   });
