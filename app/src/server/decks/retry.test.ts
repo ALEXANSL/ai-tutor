@@ -16,8 +16,9 @@ describe("deckRetry", () => {
 
   it("asks a service that never answers in time ever more rarely: such calls may be charged (D-268)", () => {
     const slow = new ProviderError("timeout", "openai", null, true, "timeout");
-    expect([0, 3, 6].map(failures => deckRetry(slow, failures)?.seconds)).toEqual([30, 240, 21600]);
-    expect(deckRetry(slow, 7)).toMatchObject({ stop: true, reason: NO_ANSWER });
+    expect([0, 3, 6].map(failures => deckRetry(slow, failures, failures)?.seconds)).toEqual([30, 240, 21600]);
+    expect(deckRetry(slow, 7, 0)?.stop).toBeUndefined(); // seven hours without money are not timeouts
+    expect(deckRetry(slow, 7, 7)).toMatchObject({ stop: true, reason: NO_ANSWER });
   });
 
   it("still sends a missing key to the access settings", () => {
