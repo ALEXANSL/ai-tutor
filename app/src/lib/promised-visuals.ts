@@ -12,7 +12,7 @@ const say = (what: string) => new RegExp(`(?<!\\p{L})${LOOK}(?!\\p{L})[^.:!?…]
 const PHOTO_WORD = "фото|світлин\\p{L}*|фотографі\\p{L}*|знімк\\p{L}*";
 /** «на цьому фото», «На фото видно…»: the same promise without «подивись». */
 const THIS_PHOTO = new RegExp(`(?<!\\p{L})на\\s+(?:цьому|цій|цих)\\s+(?:справжн\\p{L}*\\s+|реальн\\p{L}*\\s+)?(?:${PHOTO_WORD})(?!\\p{L})`, "iu"), PHOTO_CAPTION = new RegExp(`^\\s*(?:на\\s+(?:\\p{L}+\\s+)?(?:${PHOTO_WORD})|(?:справжнє\\s+)?фото)(?!\\p{L})`, "iu");
-const PHOTO = say(PHOTO_WORD), MAP = say("карт[уі]|мап[уі]"), TABLE = say("таблиц\\p{L}*"), ANY = say("малюн\\p{L}*|картин\\p{L}*|рисун\\p{L}*|ілюстраці\\p{L}*|схем\\p{L}*|діаграм\\p{L}*|екран\\p{L}*|фото|карт[уі]");
+const PHOTO = say(PHOTO_WORD), MAP = say("карт[уі]|мап[уі]"), TABLE = say("таблиц\\p{L}*"), SCHEME = say("схем\\p{L}*|малюн\\p{L}*|рисун\\p{L}*"), ANY = say("малюн\\p{L}*|картин\\p{L}*|рисун\\p{L}*|ілюстраці\\p{L}*|схем\\p{L}*|діаграм\\p{L}*|екран\\p{L}*|фото|карт[уі]");
 /** Words an image model would have to write: it cannot, in any language. */
 const WRITTEN = /\b(?:letters?|words?|numbers?|digits?|numerals?|formulas?|equations?|inscriptions?|captions?|labels?|labell?ed|handwriting|handwritten|typography|subtitles?|that (?:says|reads))\b/iu;
 const withoutNegatives = (prompt: string) => prompt.replace(/\b(?:no|not|without|never|free of|blank|empty|unreadable|illegible)\b[^.;]*/giu, "");
@@ -34,6 +34,8 @@ export function promisedVisualFixes(slides: readonly unknown[]): { slide: number
     if (MAP.test(said) && type !== "map" && slide.visual?.kind !== "map" && slide.visual?.kind !== "photo") return one("Голос просить подивитися на карту, а карти на слайді немає.", "Постав visualType \"map\" з places або прибери слова про карту.");
     if ((PHOTO.test(said) || THIS_PHOTO.test(said) || PHOTO_CAPTION.test(slide.caption ?? "")) && (slide.visual?.path ? slide.visual.kind !== "photo" && slide.visual.kind !== "screen" : type !== "photo")) return one("Голос чи підпис посилається на фото, а справжнього фото на слайді немає.", "Постав visualType \"photo\" з точним photoQuery або не називай картинку фото.");
     if (TABLE.test(said) && !drawn && slide.visual?.kind !== "photo" && slide.visual?.kind !== "screen") return one("Голос говорить про таблицю, а її на слайді немає.", "Дай таблицю в example (kind \"text\", result — рядки з клітинками через « | »), а на уроці математики — рядками дошки (board).");
+    // A notebook page with a formula is not a scheme: the picture the voice speaks about was lost on the way.
+    if (SCHEME.test(said) && !!slide.board?.length && !picture && !slide.diagram?.items?.length && !hasDrawing(slide.sketch ?? undefined) && !slide.figure?.trim()) return one("Голос просить подивитися на схему чи рисунок, а на слайді лише запис на дошці.", "Дай у diagram схему або в sketch.figures рисунок, про який говорить голос, або скажи «подивись на запис».");
     if (ANY.test(said) && !drawn && !picture) return one("Голос просить подивитися, а на слайді немає нічого, крім слів.", "Дай слайду малюнок, схему чи рисунок саме того, про що говорить голос, або прибери ці слова.");
     return [];
   });

@@ -59,6 +59,20 @@ describe("exact figures (D-266)", () => {
     expect(drawn.svg.match(/<circle/gu)).toHaveLength(1);
     expect(drawFigures([figure("number_line", [ray], { min: "−4", max: "4", step: "1" })]).svg.match(/<circle/gu)).toHaveLength(1);
   });
+  it("names the points of a jump under the line, so nothing covers the arrow, and draws its head straight", () => {
+    const drawn = drawFigures([{ kind: "number_line", title: "", min: "-6", max: "1", step: "1", items: [item("-2", { label: "старт" }), item("-2", { to: "-5", label: "−3", as: "jump" }), item("-5", { label: "фініш" })] }]);
+    const tick = drawn.labels.find(l => l.text === "−2")!;
+    for (const name of ["старт", "фініш"]) expect(drawn.labels.find(l => l.text === name)!.y).toBeGreaterThan(tick.y + 40);
+    const head = [...drawn.svg.matchAll(/<polygon points="([^"]+)"/gu)].at(-1)![1]!.split(" ").map(p => p.split(",").map(Number) as [number, number]);
+    const side = (p: [number, number]) => Math.hypot(p[0] - head[0]![0], p[1] - head[0]![1]);
+    expect(side(head[1]!)).toBeCloseTo(side(head[2]!), 0);
+  });
+  it("does not draw an empty third part for a rounded edge of the scale", () => {
+    const bar = (max: string, title = "") => drawFigures([{ kind: "parts", title, min: "", max, step: "", items: [item("5,6", { label: "5,6", as: "part" }), item("2,9", { label: "2,9", as: "part" })] }]).svg.match(/<rect/gu)!.length;
+    expect(bar("9")).toBe(2);
+    expect(bar("9", "Шлях 9 км")).toBe(3);
+    expect(bar("20")).toBe(3);
+  });
   it("says what is wrong with data it cannot draw", () => {
     expect(drawFigures([figure("triangle", [item("1"), item("1"), item("9")])]).problems).toHaveLength(1);
     expect(drawFigures([figure("grid", [item("120")], { max: "100" })]).problems[0]).toContain("більше");
