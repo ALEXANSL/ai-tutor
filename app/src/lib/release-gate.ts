@@ -80,7 +80,7 @@ export interface ReleaseGate {
   untouched?: string;
   /** The narration the reviewer accepted or audited (see narrationHash). */
   hash?: string;
-  /** When these checks began: their cost is counted from here (GATE_BUDGET_USD). */
+  /** When these checks began. */
   since?: string;
   /** The parent accepted the remaining small remarks as they are. */
   accepted?: string;
@@ -261,20 +261,6 @@ export function afterScreenChange(gate: ReleaseGate, changed: number[], layoutOn
 
 /** D-266: how many times the finished slides may send a lesson back. */
 export const EYE_ROUNDS = 1;
-/** D-266: what one lesson's checks and repairs may cost from the moment they start. A usual lesson needs
- * $1–2; one lesson took $13 on 2026-12-30. Above it nothing is rewritten any more: what is still wrong
- * leaves the lesson, exactly as after the last round. */
-export const GATE_BUDGET_USD = 3;
-/** D-267 (Alex 2027-01-01: «питання в раціональності витрат»): a whole new lesson costs about $3. Pictures
- * and the voice need about a dollar of it; the rest is for the text, its one reading and the corrections. */
-export const LESSON_BUDGET_USD = 3;
-/** D-268 (Alex 2027-01-01: «ліміти не повинні бути жорсткими, пріорітет повнота»): a longer topic may cost more.
- * The trial lesson took $3.62 for 31 slides. This is a guard against a runaway, never a reason to cut the topic. */
-export const SLIDE_BUDGET_USD = 0.12;
-export const lessonBudget = (slides: number) => Math.round(Math.max(LESSON_BUDGET_USD, slides * SLIDE_BUDGET_USD) * 100) / 100;
-/** About a third goes to pictures, the voice and the look at the finished slides. */
-export const lessonTextBudget = (slides: number) => Math.round(lessonBudget(slides) * 200 / 3) / 100;
-
 /** The finished slides were looked at: critical remarks about what is on them go to the editor (`again`),
  * otherwise they stay as small ones for the parent. */
 export function afterFinishedLook(gate: ReleaseGate, found: readonly { slide: number; problem: string; fix: string }[], plan: Pick<LessonSlidePlan, "slides">, again: boolean): ReleaseGate {

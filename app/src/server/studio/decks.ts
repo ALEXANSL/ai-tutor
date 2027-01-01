@@ -27,9 +27,10 @@ export async function queueStudioDecks(family: string, projectId: string, projec
   return queued;
 }
 
-/** D-268 (Alex 2027-01-01: «ліміти по тривалості не повинні бути жорсткими, пріорітет повнота викладення»): the
- * topic decides how long the lesson is. 20 and less were the form's defaults, so they mean «as the topic needs». */
-export const schoolLength = (minutes: number) => minutes <= 20 ? "Тривалість уроку визначає тема: розкрий її повністю, без повторів і води." : `Тривалість уроку визначає тема: розкрий її повністю. Орієнтир тата: близько ${minutes} хвилин.`;
+/** D-269 (Alex 2027-01-01: «Ціль урок від 10 хвилин, ідеально 15-20, як повноцінна теоретична частина справжнього
+ * живого уроку… не повинно бути води»): the topic decides how long the lesson is, this is only the aim. 20 and less were the form's defaults, so they mean «as the topic needs». */
+const SCHOOL_AIM = "Тривалість уроку визначає тема: розкрий її повністю, конкретно й доступно, без повторів і води. Орієнтир: 15–20 хвилин, не менше 10, як теоретична частина справжнього живого уроку.";
+export const schoolLength = (minutes: number) => minutes <= 20 ? SCHOOL_AIM : `Тривалість уроку визначає тема: розкрий її повністю, без води. Орієнтир тата: близько ${minutes} хвилин.`;
 /** Alex 2026-12-29: adult modules are not shortened to 20 minutes; a shorter length the parent chose still holds. */
 export const adultLength = (minutes: number) => minutes < 20 ? `Тривалість модуля: до ${minutes} хвилин.` : `Тривалість модуля: 20–28 хвилин. Зміст плану не скорочуй.`;
 /** The parent's request (topic, homework, wishes) guides the presentation too. */

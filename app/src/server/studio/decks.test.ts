@@ -50,8 +50,9 @@ it("prepares presentations of an autonomous project's ready lessons before publi
   expect(queueLessonDeck).not.toHaveBeenCalled();
 });
 
-it("asks for a ten-minute lesson unless the parent raised the length himself (D-267)", () => {
+it("lets the topic decide and aims at 15–20 minutes, never under 10 (D-269)", () => {
   expect(schoolLength(12)).toContain("визначає тема");
+  expect(schoolLength(12)).toContain("15–20 хвилин, не менше 10");
   expect(schoolLength(20)).toBe(schoolLength(12));
   expect(schoolLength(30)).toContain("близько 30 хвилин");
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, lessonBudget, lessonTextBudget, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
+import { GATE_FIXES, GATE_MAX_ROUNDS, GATE_SLIDE_FIXES, afterCheck, afterScreenChange, cutSlides, gateIssues, gateVerdict, gateView, heldText, isHeldDeck, narrationHash, newGate, resumeGate, startFix, withRound, type GateIssue, type GateRound } from "./release-gate";
 import type { LessonSlide } from "./lesson-slide-plan";
 
 const good = { facts: 5, age: 5, safety: 5, clarity: 4, visuals: 4 };
@@ -80,11 +80,5 @@ describe("the release gate (D-265)", () => {
     expect(afterScreenChange({ ...passed, tries: { 3: 2, 4: 2 } }, [3])).toMatchObject({ status: "check", hash: undefined, scope: [3], tries: { 3: 1, 4: 2 } });
     expect(gateVerdict(afterScreenChange(passed, [3], true), [{ narration: "n" }])).toBeNull();
     expect(afterScreenChange({ ...passed, status: "waived" }, [3]).status).toBe("waived");
-  });
-});
-
-describe("what a lesson may cost (D-268)", () => {
-  it("grows with the topic and keeps a part for pictures and the voice", () => {
-    expect([lessonBudget(20), lessonBudget(40), lessonTextBudget(40)]).toEqual([3, 4.8, 3.2]);
   });
 });

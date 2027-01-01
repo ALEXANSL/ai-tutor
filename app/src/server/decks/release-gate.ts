@@ -8,7 +8,7 @@ import { NO_EXAMPLE, NO_MAP, NO_SKETCH, editedOutlineSchema, type LessonSlide, t
 import { editedMathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
-  GATE_BUDGET_USD, lessonBudget, lessonTextBudget, GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, narrationHash, startFix, withRound,
+  GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, narrationHash, startFix, withRound,
   type GateIssue, type GateRound, type ReleaseGate,
 } from "@/lib/release-gate";
 import { asksForChart } from "@/lib/chart-picture";
@@ -232,17 +232,6 @@ export function withoutWrongDecoration(slide: LessonSlide): LessonSlide {
   return { ...rest, looked: true, imagePrompt: "", visual: { kind: "diagram" } };
 }
 
-/** What the checks and repairs of this lesson have cost since they started (`whole`: everything the lesson
- * has cost since its first step); unknown counts as nothing. */
-async function gateSpent(family: string, id: string, since: string | undefined, whole = false) {
-  if (!since) return 0;
-  try {
-    const calls = forFamily(family).select("ai_calls", "cost_usd").eq("ref_id", id).gte("created_at", since);
-    const { data } = await (whole ? calls : calls.in("role", ["deck.review", "deck.editor", "deck.slide_check"])).limit(1000);
-    return ((data ?? []) as unknown as { cost_usd: number | string | null }[]).reduce((sum, call) => sum + (Number(call.cost_usd) || 0), 0);
-  } catch { return 0; }
-}
-
 /** The slide without its picture; a scheme, an example or a board drawn by code stays. */
 export function withoutPicture(slide: LessonSlide): LessonSlide {
   const { looked: _looked, seen: _seen, doubt: _doubt, pictureOk: _ok, ...rest } = slide;
@@ -349,18 +338,9 @@ const freshTries = (gate: ReleaseGate, slides: ReadonlySet<number>) => Object.fr
 export async function runGateStep(family: string, id: string, deck: NarratedDeck) {
   const generated = deck.generated!, plan = generated.plan!;
   const since = deck.gate!.since ?? new Date().toISOString();
-  // Too expensive already: this counts as the last round, so what is wrong is taken out, not rewritten.
-  // D-267: a new lesson has one limit for everything. Its remarks are still corrected once; what that did not
-  // help, or what comes up later, is not rewritten above the limit.
-  const begun = deck.gate!.repair ? undefined : generated.team?.since;
-  // What only the finished slide shows gets its one correction too: two good slides left the trial lesson
-  // over a picture and a label that one cheap edit would have put right (2027-01-01).
-  const limit = deck.gate!.status === "fix" && generated.eyeRounds ? lessonBudget(plan.slides.length) : lessonTextBudget(plan.slides.length);
-  const over = begun ? (deck.gate!.round >= 2 || !!deck.gate!.scope?.length) && await gateSpent(family, id, begun, true) >= limit
-    : await gateSpent(family, id, deck.gate!.since) >= GATE_BUDGET_USD;
   // Its author worked from facts with quotes and sources, so the one reading checks the facts too.
   const single = !!generated.team?.single && !deck.gate!.repair;
-  const gate: ReleaseGate = { ...deck.gate!, since, ...(over ? { round: Math.max(deck.gate!.round, GATE_MAX_ROUNDS) } : {}) };
+  const gate: ReleaseGate = { ...deck.gate!, since };
   const facts = gate.facts;
   const role = gate.status === "fix" ? "editor" as const : "review" as const;
   const reserve = !!gate.fallback?.includes(role);
@@ -372,22 +352,9 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
       await save({ ...startFix(gate, gate.fixing!), early: gate.fixing });
       return { requeue: true as const };
     }
-    // The limit ran out before the lesson was read whole: it is not released on the known remarks alone.
-    // The corrected slides are kept, and the next repair fixes only what is left, then reads.
-    if (over && gate.early && !(gate.status === "check" && facts?.done)) {
-      await hold(family, id, deck, gate, gate.status === "fix" ? (gate.fixing ?? []).filter(issue => gate.todo?.includes(issue.slide)) : []);
-      return;
-    }
     if (gate.status === "fix") {
       const early = gate.round === 0 && !!gate.early;
       const todo = gate.todo ?? [];
-      // Over the limit the rest is not rewritten: the last check takes out what is still wrong. Only words
-      // that speak of a removed picture are still freed from it, otherwise the whole slide would go.
-      if (over && gate.fixing?.some(issue => issue.where !== "picture")) {
-        const scope = [...new Set(gate.fixing.map(issue => issue.slide))].filter(n => plan.slides[n - 1] && !plan.slides[n - 1]!.outro).sort((a, b) => a - b);
-        await save({ ...gate, status: "check", todo: undefined, scope });
-        return { requeue: true as const };
-      }
       // The title slide is fixed by code, everything else by the editor.
       const editable = todo.filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.cover && !slide.outro; });
       const base = todo.includes(1) && plan.slides[0]?.cover ? fixCover(plan, deck.title, generated.course) : plan;
