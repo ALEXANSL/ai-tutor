@@ -67,12 +67,6 @@ describe("exact figures (D-266)", () => {
     const side = (p: [number, number]) => Math.hypot(p[0] - head[0]![0], p[1] - head[0]![1]);
     expect(side(head[1]!)).toBeCloseTo(side(head[2]!), 0);
   });
-  it("does not draw an empty third part for a rounded edge of the scale", () => {
-    const bar = (max: string, title = "") => drawFigures([{ kind: "parts", title, min: "", max, step: "", items: [item("5,6", { label: "5,6", as: "part" }), item("2,9", { label: "2,9", as: "part" })] }]).svg.match(/<rect/gu)!.length;
-    expect(bar("9")).toBe(2);
-    expect(bar("9", "Шлях 9 км")).toBe(3);
-    expect(bar("20")).toBe(3);
-  });
   it("says what is wrong with data it cannot draw", () => {
     expect(drawFigures([figure("triangle", [item("1"), item("1"), item("9")])]).problems).toHaveLength(1);
     expect(drawFigures([figure("grid", [item("120")], { max: "100" })]).problems[0]).toContain("більше");

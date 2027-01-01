@@ -208,11 +208,8 @@ function partsBar(figure: ExactFigure): Part {
   }
   if (figure.items.every(item => !item.label.trim())) throw new Problem("Частини смужки без підписів: напиши в label, що це і скільки.");
   if (!rows.length || rows.length > 4) throw new Problem("Смужок має бути від 1 до 4.");
-  const given = figure.max.trim() ? num(figure.max, "max") : 0, sum = Math.max(...rows.map(row => row.items.reduce((s, p) => s + p.v, 0)));
-  // «max: 9» for 5,6 and 2,9 is only a rounded edge of the scale: it drew a third, empty part that means nothing.
-  const named = [figure.title, ...figure.items.flatMap(item => [item.label, item.to])].some(text => (text.match(/\d+(?:[.,]\d+)?/gu) ?? []).some(n => Math.abs(Number(n.replace(",", ".")) - given) < 1e-6));
-  const rounded = !figure.step.trim() && figure.items.length > 1 && given > sum && given < sum * 1.15 && ![1, 100, 360].includes(given) && !named;
-  const whole = rounded ? 0 : given, total = Math.max(whole, sum);
+  const whole = figure.max.trim() ? num(figure.max, "max") : 0;
+  const total = Math.max(whole, ...rows.map(row => row.items.reduce((s, p) => s + p.v, 0)));
   const left = 40, width = W - 80, cell = figure.step.trim() ? Math.abs(num(figure.step, "step")) : 0;
   let svg = "", y = 10;
   const labels: FigureLabel[] = [];
