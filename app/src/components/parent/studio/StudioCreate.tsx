@@ -66,7 +66,7 @@ function StudioCreateSession({ subjects, books, storageKey, initialDraft, initia
     title: initialTitle, idea: initialIdea || (initialTopic ? "Поглиб тему базового уроку: поясни складні місця, додай розібрані приклади, цікаві зв’язки та практику. Відділяй матеріал підручника від доповнень із загальних знань ШІ." : ""),
     sourceText: "", subjectId: initialSubject || null, topicId: initialTopic || null,
     materialId: initialMaterial || null, pageFrom: null, pageTo: null,
-    age: 12, grade: initialGrade, lessonCount: courseMode && !initialTopic ? COURSE_DEFAULT_LESSONS : 1, minutes: 20, budgetUsd: courseMode && !initialTopic ? courseStudioBudget(COURSE_DEFAULT_LESSONS) : 3,
+    age: 12, grade: initialGrade, lessonCount: courseMode && !initialTopic ? COURSE_DEFAULT_LESSONS : 1, minutes: 12, budgetUsd: courseMode && !initialTopic ? courseStudioBudget(COURSE_DEFAULT_LESSONS) : 3,
     output: "presentation",
   };
   // D-203: an adult course is a course of narrated presentation modules (like lessons); age/grade are technical.

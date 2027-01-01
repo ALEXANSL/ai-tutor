@@ -73,7 +73,7 @@ export function schoolStudioRequest(entry: SchoolEntryView["entry"], options: { 
   return {
     mode: "course" as const, targetLanguage: /англій/iu.test(entry.source.subject) ? "en" as const : /німець/iu.test(entry.source.subject) ? "de" as const : null,
     title, idea, sourceText: "", subjectId: entry.subjectId, topicId: null, materialId: null, pageFrom: null, pageTo: null,
-    age: 12, grade: options.grade, lessonCount: 1, minutes: 20, budgetUsd: options.budgetUsd, narratedDeck: options.narratedDeck,
+    age: 12, grade: options.grade, lessonCount: 1, minutes: 12, budgetUsd: options.budgetUsd, narratedDeck: options.narratedDeck,
   };
 }
 export const SCHOOL_BATCH_MAX = 20;

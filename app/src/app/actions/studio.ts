@@ -44,7 +44,7 @@ export async function reviseImportedLessonAction(raw: unknown) {
       }
     } else {
       const targetLanguage = /англій/iu.test(subject.name) ? "en" : /німець/iu.test(subject.name) ? "de" : null;
-      await startStudio(familyId, { mode: "revision", targetLanguage, title: topic.title, idea: value.instructions, age: value.age, grade: value.grade, lessonCount: 1, minutes: 20, budgetUsd: value.budgetUsd, subjectId: value.subjectId, topicId: value.topicId, materialId: null, pageFrom: null, pageTo: null, sourceText: "" }, id, value.requestId); kickStudio(familyId, id);
+      await startStudio(familyId, { mode: "revision", targetLanguage, title: topic.title, idea: value.instructions, age: value.age, grade: value.grade, lessonCount: 1, minutes: 12, budgetUsd: value.budgetUsd, subjectId: value.subjectId, topicId: value.topicId, materialId: null, pageFrom: null, pageTo: null, sourceText: "" }, id, value.requestId); kickStudio(familyId, id);
     }
     revalidatePath("/parent/studio"); return { status: "ok" as const, id, message: existing && (existing.revisionRequestId === value.requestId || !["published", "withdrawn", "ready", "needs_changes"].includes(existing.state)) ? "Уже є чернетка цього уроку. Відкрий її, щоб продовжити; нове завдання не запускалося." : "Запит збережено. Підготовку й публікацію контролюй у Майстерні." };
   } catch (error) { return { status: "error" as const, message: message(error) }; }
