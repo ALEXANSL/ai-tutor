@@ -8,7 +8,7 @@ import { NO_EXAMPLE, NO_MAP, NO_SKETCH, outlineSchema, type LessonSlide, type Le
 import { mathOutlineSchema } from "@/lib/math-deck";
 import { briefForAuthor, DEFAULT_QUALITY_SETTINGS } from "@/lib/quality";
 import {
-  GATE_BUDGET_USD, LESSON_TEXT_BUDGET_USD, GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, lowScores, narrationHash, startFix, withRound,
+  GATE_BUDGET_USD, LESSON_BUDGET_USD, LESSON_TEXT_BUDGET_USD, GATE_CRITERIA, GATE_FIXES, GATE_MAX_ROUNDS, GATE_PICTURE_ROUNDS, afterCheck, criticalOf, cutSlides, gateIssues, gateReviewSchema, gateView, heldText, lastRound, lowScores, narrationHash, startFix, withRound,
   type GateIssue, type GateRound, type ReleaseGate,
 } from "@/lib/release-gate";
 import { asksForChart } from "@/lib/chart-picture";
@@ -319,7 +319,10 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
   // D-267: a new lesson has one limit for everything. Its remarks are still corrected once; what that did not
   // help, or what comes up later, is not rewritten above the limit.
   const begun = deck.gate!.repair ? undefined : generated.team?.since;
-  const over = begun ? (deck.gate!.round >= 2 || !!deck.gate!.scope?.length) && await gateSpent(family, id, begun, true) >= LESSON_TEXT_BUDGET_USD
+  // What only the finished slide shows gets its one correction too: two good slides left the trial lesson
+  // over a picture and a label that one cheap edit would have put right (2027-01-01).
+  const limit = deck.gate!.status === "fix" && generated.eyeRounds ? LESSON_BUDGET_USD : LESSON_TEXT_BUDGET_USD;
+  const over = begun ? (deck.gate!.round >= 2 || !!deck.gate!.scope?.length) && await gateSpent(family, id, begun, true) >= limit
     : await gateSpent(family, id, deck.gate!.since) >= GATE_BUDGET_USD;
   // Its author worked from facts with quotes and sources, so the one reading checks the facts too.
   const single = !!generated.team?.single && !deck.gate!.repair;
@@ -411,6 +414,17 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
 
 /** A fingerprint of everything on the slides, to see whether a repair changed anything at all. */
 export const planKey = (plan: Pick<Plan, "slides">) => createHash("sha256").update(JSON.stringify(plan.slides.map(slide => [slideOnScreen({ ...slide, seen: undefined }), slide.narration, slide.visual?.path ?? ""]))).digest("hex").slice(0, 24);
+
+/** Every finished slide as the check saw it. A picture slide takes its layout in turn after the picture
+ * slides before it (pictureLayout), so a change in one of those makes it a new page too. */
+export const slideKeys = (slides: LessonSlide[]) => {
+  const pictured: LessonSlide[] = [];
+  return slides.map(slide => {
+    if (!slide.visual || slide.visual.kind === "none") return planKey({ slides: [slide] });
+    pictured.push(slide);
+    return planKey({ slides: pictured });
+  });
+};
 
 /** Text and pictures are accepted: the lesson may be laid out and voiced. A repair that changed nothing
  * costs no new files or voice: the ready lesson simply comes back with a clean check. */

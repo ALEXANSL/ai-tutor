@@ -83,10 +83,10 @@ export function acceptIssues(answer: z.infer<typeof slideCheckSchema>, from: num
 
 /** Checks slides from+1 … from+count of the rendered PDF; on a failure returns no issues. Without funds
  * the lesson waits instead: the last look at the finished slides is not skipped silently. */
-export async function checkSlidePages(familyId: string, deckId: string, pdf: Uint8Array, from: number, plan: LessonSlidePlan): Promise<{ issues: SlideCheckIssue[]; pages: number }> {
+export async function checkSlidePages(familyId: string, deckId: string, pdf: Uint8Array, from: number, plan: LessonSlidePlan, most = SLIDE_CHECK_PAGES): Promise<{ issues: SlideCheckIssue[]; pages: number }> {
   const source = await PDFDocument.load(pdf);
   const pages = source.getPageCount();
-  const count = Math.max(0, Math.min(SLIDE_CHECK_PAGES, pages - from));
+  const count = Math.max(0, Math.min(most, SLIDE_CHECK_PAGES, pages - from));
   if (!count) return { issues: [], pages };
   try {
     const part = await PDFDocument.create();

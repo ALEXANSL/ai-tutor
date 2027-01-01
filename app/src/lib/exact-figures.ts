@@ -107,11 +107,15 @@ function numberLine(figure: ExactFigure): Part {
   const written = (n: { item: Item; a: number }) => n.item.label.trim() || (/\//u.test(n.item.value) ? n.item.value.trim().replace(/^-/u, "−") : figureText(n.a));
   const points = nums.filter((n, i) => n.b === undefined && (!same(n) || !onMark(n.a)) && nums.findIndex(o => o.b === undefined && o.a === n.a && written(o) === written(n)) === i);
   const tagRow: { lo: number; hi: number; up: number }[] = [];
+  // The name of a ray («додатні») belongs to the whole ray: over its start it named the point there instead.
+  const ray = (n: { item: Item }) => n.item.as === "ray_right" || n.item.as === "ray_left";
+  const middle = (n: { item: Item; a: number }) => (x(n.a) + (n.item.as === "ray_right" ? W - 30 : 30)) / 2;
   const tags = [...points].sort((p, q) => p.a - q.a).map(p => {
-    const text = written(p), half = room(text) / 2, at = Math.min(Math.max(x(p.a), half), W - half);
+    const named = ray(p) && !same(p), from = named ? middle(p) : x(p.a);
+    const text = written(p), half = room(text) / 2, at = Math.min(Math.max(from, half), W - half);
     let up = 0; while (tagRow.some(o => o.up === up && at - half < o.hi && o.lo < at + half)) up++;
     tagRow.push({ lo: at - half, hi: at + half, up });
-    return { text, at, x: x(p.a), up };
+    return { text, at, x: named ? undefined : from, up };
   });
   const tagHeight = tags.length ? 30 + 64 * (Math.max(...tags.map(t => t.up)) + 1) : 0;
   const y = 40 + levels.length * 88 + tagHeight;
@@ -149,10 +153,12 @@ function numberLine(figure: ExactFigure): Part {
   }
   for (const t of tags) {
     const top = y - 30 - 64 * t.up - 30;
-    svg += line(t.x, top + 20, t.x, y - 12, SOFT, 3);
+    if (t.x !== undefined) svg += line(t.x, top + 20, t.x, y - 12, SOFT, 3);
     labels.push({ text: t.text, x: r(t.at), y: top });
   }
-  for (const n of nums) if (n.b === undefined) svg += dot(x(n.a), y, HEX[n.item.color], n.item.as === "open_point", 14);
+  // A ray starts with a filled point unless the slide asks for its own one there: «x > 0» has an empty point at zero.
+  const own = (n: { item: Item; a: number }) => ray(n) && nums.some(o => (o.item.as === "point" || o.item.as === "open_point") && Math.abs(o.a - n.a) < 1e-9);
+  for (const n of nums) if (n.b === undefined && !own(n)) svg += dot(x(n.a), y, HEX[n.item.color], n.item.as === "open_point", 14);
   return { svg, labels, height: y + 80 };
 }
 
