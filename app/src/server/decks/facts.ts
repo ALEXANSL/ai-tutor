@@ -3,6 +3,7 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import type { LessonSlidePlan } from "@/lib/lesson-slide-plan";
 import { factCheckSchema, settleFacts, type FactState } from "@/lib/fact-check";
 import { slideOnScreen } from "@/lib/slide-screen";
+import { sharedPrompt } from "./shared-prompt";
 import { callDeckTeam, deckPromptSection } from "./team";
 
 /** Web searches of the second look; the first one only compares with the material and the research. */
@@ -34,7 +35,7 @@ export async function factStep(family: string, id: string, deck: NarratedDeck, p
   if (unread.length) {
     const size = Math.max(FIRST_PART, Math.ceil(unread.length / FIRST_PARTS_MAX));
     const answers = await finished(split(unread, size), part => callDeckTeam(family, id, "review", reserve, {
-      system, prompt: JSON.stringify({ ...base, stage: "first", slides: part }), schema: factCheckSchema }, 0, flex, ANSWER));
+      system, prompt: sharedPrompt({ ...base, stage: "first" }, { slides: part }), schema: factCheckSchema }, 0, flex, ANSWER));
     const own = answers.flatMap(({ part, answer }) => answer.result.claims.flatMap(claim => part.some(slide => slide.slide === Math.round(claim.slide)) ? [{ ...claim, also: claim.also.filter(n => part.some(slide => slide.slide === Math.round(n))) }] : []));
     const settled = settleFacts(own, material, urls, false), read = [...state.read ?? [], ...answers.flatMap(({ part }) => part.map(slide => slide.slide))];
     const open = [...state.open ?? [], ...settled.open ?? []];
@@ -43,8 +44,7 @@ export async function factStep(family: string, id: string, deck: NarratedDeck, p
   if (!state.open?.length) return { ...state, open: undefined, done: true };
   const again = !!state.looks, size = again ? LAST_PART : SECOND_PART;
   const open = state.open.map((claim, i) => ({ ...claim, n: i + 1 }));
-  const answers = await finished(split(open, Math.max(size, Math.ceil(open.length / SECOND_PARTS_MAX))), part => callDeckTeam(family, id, "review", reserve, { system, prompt: JSON.stringify({ ...base, stage: "second",
-    claims: part.map(({ n, slide, claim, correct }) => ({ n, slide, claim, ...(correct ? { doubt: correct } : {}) })) }), schema: factCheckSchema }, SECOND_SEARCHES, flex, ANSWER));
+  const answers = await finished(split(open, Math.max(size, Math.ceil(open.length / SECOND_PARTS_MAX))), part => callDeckTeam(family, id, "review", reserve, { system, prompt: sharedPrompt({ ...base, stage: "second" }, { claims: part.map(({ n, slide, claim, correct }) => ({ n, slide, claim, ...(correct ? { doubt: correct } : {}) })) }), schema: factCheckSchema }, SECOND_SEARCHES, flex, ANSWER));
   // The checker answers for the statements it was given, in their own words; one it passed over stays without a source.
   const found = new Map(answers.flatMap(({ answer }) => answer.result.claims.map(claim => [Math.round(claim.n), claim] as const)));
   const asked = answers.flatMap(({ part }) => part), left = open.filter(claim => !asked.includes(claim));
@@ -59,7 +59,9 @@ const split = <T,>(list: readonly T[], size: number) => Array.from({ length: Mat
 
 /** The parts that were answered. One slow part does not throw away the paid answers of the others: it is asked again in the next step. */
 async function finished<T, A>(parts: T[][], ask: (part: T[]) => Promise<A>) {
-  const results = await Promise.allSettled(parts.map(ask));
+  // The first part alone: the others then find the lesson's material remembered and do not pay for it again.
+  const first = await Promise.allSettled(parts.slice(0, 1).map(ask));
+  const results = [...first, ...await Promise.allSettled(parts.slice(1).map(ask))];
   const done = results.flatMap((result, i) => result.status === "fulfilled" ? [{ part: parts[i]!, answer: result.value }] : []);
   if (!done.length) throw (results[0] as PromiseRejectedResult).reason;
   return done;

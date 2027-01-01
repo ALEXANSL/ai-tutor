@@ -3,11 +3,11 @@ import type { NarratedDeck } from "@/lib/narrated-deck";
 import { slidePlanSchema, type LessonSlide } from "@/lib/lesson-slide-plan";
 import { newGate, startFix, type GateIssue } from "@/lib/release-gate";
 
-const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), spent: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
+const f = vi.hoisted(() => ({ call: vi.fn(), update: vi.fn(), load: vi.fn(), remove: vi.fn(), save: vi.fn(), work: vi.fn(), keep: vi.fn(), get: vi.fn(), look: vi.fn(), run: vi.fn(), rows: vi.fn(), spent: vi.fn(), busy: vi.fn(), schedule: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./store", () => ({ updateDeck: f.update, getDeck: f.get, DECK_TYPE: "presentation.deck" }));
 vi.mock("./lesson-deck", () => ({ scheduleDeck: f.schedule }));
-vi.mock("./backup", () => ({ loadDeckBackup: f.load, removeDeckBackup: f.remove, saveDeckBackup: f.save }));
+vi.mock("./backup", () => ({ loadDeckBackup: f.load, removeDeckBackup: f.remove, saveDeckBackup: f.save, loadDeckWork: f.work, saveDeckWork: f.keep, removeDeckWork: vi.fn() }));
 vi.mock("./look", () => ({ lookAtSlide: f.look }));
 vi.mock("./team", async original => ({ ...await original<typeof import("./team")>(), callDeckTeam: f.call }));
 vi.mock("@/server/jobs/runner", () => ({ registerJobHandler: vi.fn(), runJobs: f.run }));
@@ -31,7 +31,10 @@ const review = (issues: GateIssue[] = [], scores = good) => ({ result: { scores,
 const checkedFacts = { confirmed: [], issues: [], done: true as const };
 type Remark = { n: number; solved: boolean; left: string; fix: string };
 const recheck = (remarks: Remark[] = [], newIssues: GateIssue[] = [], removeTogether: number[] = []) => ({ result: { remarks, newIssues, removeTogether, summary: "Перевірено." }, model: "openai/x" });
-const sent = (n: number) => JSON.parse(f.call.mock.calls[n]![4].prompt);
+const sent = (n: number) => {
+  const { prompt } = f.call.mock.calls[n]![4];
+  return typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map((block: { text: string }) => JSON.parse(block.text)));
+};
 
 let deck: NarratedDeck;
 const step = async () => { const result = await runGateStep("f", "d", deck); return result; };
@@ -119,17 +122,27 @@ describe("release gate steps (D-265)", () => {
     expect(deck.gate!.rounds.at(-1)!.summary).toBe("Старе");
   });
 
-  it("reads a long lesson in parts and starts a repair with the known remarks", async () => {
+  it("fixes what a repair already knows first, then reads the long lesson whole once, in parts", async () => {
     expect(reviewParts(45).map(p => [p[0], p.at(-1)])).toEqual([[1, 15], [16, 30], [31, 45]]);
     expect(reviewParts(12)).toHaveLength(1);
     expect(reviewParts(60).flat()).toHaveLength(60);
     deck.generated!.plan!.slides = [cover, ...Array.from({ length: 18 }, (_, i) => slide(`Слайд ${i}.`)), outro];
     deck.gate = { ...newGate(), facts: checkedFacts, repair: true, fixing: [issue(4)] };
+    await step();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(deck.gate).toMatchObject({ status: "fix", round: 0, todo: [4] });
+    f.call.mockResolvedValueOnce({ result: { slides: [edited("Виправлений слайд.")] }, model: "anthropic/x" });
+    await step();
+    expect(deck.generated!.plan!.slides[3]!.narration).toBe("Виправлений слайд.");
+    expect(deck.gate).toMatchObject({ status: "check", round: 0 });
+    expect([deck.gate!.scope, deck.gate!.fixing, deck.gate!.tries]).toEqual([undefined, undefined, undefined]);
+    f.call.mockClear();
     f.call.mockResolvedValueOnce(review([issue(5), issue(15)])).mockResolvedValueOnce(review([issue(16), issue(6)], { ...good, age: 4 }));
     await step();
     expect([sent(0).onlySlides, sent(1).onlySlides]).toEqual([[1, 10], [11, 20]]);
-    expect(sent(0).knownIssues).toHaveLength(1);
-    expect(deck.gate).toMatchObject({ status: "fix", todo: [4, 5, 16], rounds: [{ deep: true, scores: { age: 4 } }] });
+    expect(sent(0)).toMatchObject({ fixedBefore: [{ slide: 4 }] });
+    expect(deck.gate!.early).toBeUndefined();
+    expect(deck.gate).toMatchObject({ status: "fix", todo: [5, 16], rounds: [{ deep: true, scores: { age: 4 } }] });
   });
 
   it("replaces a wrong picture twice at most, then takes it off and never asks for another", async () => {
@@ -266,6 +279,27 @@ describe("ready lessons (D-265)", () => {
     deck = { ...deck, gate: { ...deck.gate!, status: "pictures" } };
     expect(await finishGate("f", "d", deck)).toBeUndefined();
     expect(deck).toMatchObject({ state: "ready", slides: original.slides, gate: { status: "passed" } });
+  });
+  it("keeps the corrected slides of a repair stopped by its limit, and the next repair goes on from them", async () => {
+    ready();
+    f.call.mockResolvedValue(review([issue(2)]));
+    await auditStep("f", "d", deck);
+    const original = deck;
+    await startRepair("f", "d", deck, [issue(2)]);
+    f.load.mockResolvedValue(original);
+    const slides = deck.generated!.plan!.slides.map((old, i) => i === 1 ? { ...old, narration: "Виправлено." } : old);
+    f.spent.mockReturnValue([{ cost_usd: 3.5 }]);
+    deck = { ...deck, generated: { ...deck.generated!, plan: { slides } }, gate: { ...deck.gate!, facts: checkedFacts, since: "2027-01-01T00:00:00Z", round: 1, scope: [2, 3], fixing: [issue(2), issue(3)], tries: {} } };
+    f.call.mockResolvedValueOnce(recheck([{ n: 1, solved: true, left: "", fix: "" }, { n: 2, solved: false, left: "досі хибно", fix: "інакше" }]));
+    deck.gate!.cut = [{ heading: "a", problem: "b" }, { heading: "c", problem: "d" }];
+    await step();
+    expect(deck).toMatchObject({ state: "ready", slides: original.slides });
+    const kept = f.keep.mock.calls[0]![2];
+    expect(kept).toMatchObject({ slides: [{}, { narration: "Виправлено." }, {}, {}], issues: [{ slide: 3 }] });
+    f.work.mockResolvedValue(kept);
+    await startRepair("f", "d", deck, [issue(2)]);
+    expect(deck.generated!.plan!.slides[1]!.narration).toBe("Виправлено.");
+    expect(deck.gate).toMatchObject({ status: "check", repair: true, fixing: [{ slide: 3 }] });
   });
   it("an approved batch repairs a few lessons at a time and only those with critical remarks", async () => {
     ready();
