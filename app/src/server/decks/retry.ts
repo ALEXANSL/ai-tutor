@@ -1,11 +1,17 @@
 import { AiNotConfiguredError, BudgetBlockedError, ProviderError } from "@/server/ai/types";
 import { DriveError } from "@/server/drive/google";
 
-export function deckRetry(error: unknown, failures: number) {
+/** D-268: after this many requests in a row cut off by time the lesson stops: each of them may have been charged. */
+export const TIMEOUTS_MAX = 8;
+export const NO_ANSWER = "ШІ-сервіс багато разів поспіль не встиг відповісти, тому підготовку зупинено, щоб не витрачати гроші. Усе готове збережено. Натисни «Продовжити», коли захочеш спробувати ще раз.";
+
+export function deckRetry(error: unknown, failures: number): { seconds: number; reason: string; stop?: true } | null {
   const message = error instanceof Error ? error.message : "";
   const delay = Math.min(1800, 30 * 2 ** Math.min(failures, 6));
   // D-268: a request cut off by time may still be charged, so one that never fits is asked ever more rarely.
-  if (error instanceof ProviderError && (error.code === "timeout" || error.status === 504) && failures >= 6) return { seconds: 6 * 3600, reason: "ШІ-сервіс кілька разів не встиг відповісти. Наступна спроба за кілька годин." };
+  const slow = error instanceof ProviderError && (error.code === "timeout" || error.status === 504);
+  if (slow && failures + 1 >= TIMEOUTS_MAX) return { seconds: 0, reason: NO_ANSWER, stop: true };
+  if (slow && failures >= 6) return { seconds: 6 * 3600, reason: "ШІ-сервіс кілька разів не встиг відповісти. Наступна спроба за кілька годин." };
   if (error instanceof ProviderError && error.code === "quota") {
     // 2026-12-09: name the provider whose money ran out, so the parent knows which account to top up.
     return { seconds: 3600, reason: quotaReason(error.provider) };

@@ -57,6 +57,8 @@ vi.mock("@/server/db/family-scope", () => ({ forFamily: () => {
 } }));
 import { ProviderError, type PromptContent } from "@/server/ai/types";
 import { slidePlanSchema } from "@/lib/lesson-slide-plan";
+import { deckDecision } from "@/server/studio/supervisor";
+import { NO_ANSWER } from "./retry";
 import { registerDeckJobs } from "./workflow";
 
 const asked = (prompt: PromptContent) => typeof prompt === "string" ? JSON.parse(prompt) : Object.assign({}, ...prompt.map(b => JSON.parse(b.text)));
@@ -168,6 +170,16 @@ describe("the whole way of a lesson (D-268)", () => {
     await runLesson();
     expect(deck()).toMatchObject({ state: "ready", gate: { status: "passed" } });
     expect(calls).toMatchObject({ analyst: 2, council: 2, teacher: 6 });
+  });
+
+  it("stops when the reviewer never answers in time: such requests may be charged", async () => {
+    agents({ broken: role => role === "review" ? new ProviderError("timeout", "openai", 504, true) : undefined });
+    await runLesson();
+    expect(deck()).toMatchObject({ state: "error", error: NO_ANSWER });
+    expect(deckDecision({ error: deck().error, updatedAt: "2026-01-01T00:00:00Z" }, Date.now())).toEqual({ act: "skip" });
+    // Two models at most, one request at a time, eight times in a row.
+    expect(calls.review).toBeLessThanOrEqual(10);
+    expect(calls.picture).toBeUndefined();
   });
 
   it("waits an hour between tries when an account is empty, and asks no other agent meanwhile", async () => {

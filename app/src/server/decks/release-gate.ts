@@ -136,7 +136,8 @@ export async function reviewSlides({ family, id, deck, plan, known, fixed, round
   }, search && (single || settings.research) ? REVIEW_SEARCHES : 0, flex).then(({ result, model }) => ({ ...result, model }));
   // The first part alone: the others then find the shared text remembered and do not pay for it again.
   const left = parts.filter(part => !read?.[part[0]!]), first = await Promise.allSettled(left.slice(0, 1).map(ask));
-  const results = [...first, ...await Promise.allSettled(left.slice(1).map(ask))];
+  // A service that did not answer the first is not asked for the rest: every request may be charged.
+  const results = [...first, ...first[0]?.status === "rejected" ? [] : await Promise.allSettled(left.slice(1).map(ask))];
   const answered = { ...read, ...Object.fromEntries(results.flatMap((result, i) => result.status === "fulfilled" ? [[left[i]![0]!, result.value]] : [])) };
   const failed = results.find(result => result.status === "rejected");
   if (failed) throw read && Object.keys(answered).length > Object.keys(read).length ? new PartlyRead(answered) : failed.reason;

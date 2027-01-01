@@ -346,6 +346,7 @@ export function registerDeckJobs() {
         const failures = deck.retry?.failures ?? 0;
         const policy = deckRetry(error, failures);
         if (!policy) throw error;
+        if (policy.stop) { await updateDeck(job.family_id, id, deck, { state: "error", error: policy.reason, retry: null }); return; }
         await updateDeck(job.family_id, id, deck, { retry: {
           failures: failures + 1, reason: policy.reason, at: new Date(Date.now() + policy.seconds * 1000).toISOString(),
         } });

@@ -5,6 +5,7 @@ import { recheckOldVideoPauses } from "@/server/decks/pause-recheck";
 import { createServiceClient } from "@/server/supabase/clients";
 import { forFamily } from "@/server/db/family-scope";
 import { DECK_TYPE, getDeck, updateDeck } from "@/server/decks/store";
+import { NO_ANSWER } from "@/server/decks/retry";
 import { recoverDeckQueue } from "@/server/decks/sweep";
 import { studioActive, type StudioProject, type StudioState } from "@/lib/studio";
 import { restartAttentionItem } from "./attention";
@@ -49,6 +50,8 @@ export function deckDecision(deck: { error?: string | null; updatedAt: string; r
   if (deck.parentStopped || /^Підготовку зупинено/u.test(deck.error ?? "")) return { act: "skip" };
   // D-265: the agents already used every attempt on the reviewer's remarks; more of the same only costs money.
   if (isHeldDeck(deck.error)) return { act: "skip" };
+  // D-268: the service did not answer many times in a row, and each request may have been charged.
+  if (deck.error === NO_ANSWER) return { act: "skip" };
   const money = /кошт|баланс|поповн|quota|ліміт/iu.test(deck.error ?? "");
   const count = deck.recovery?.count ?? 0;
   const last = Date.parse(deck.recovery?.at ?? deck.updatedAt);
