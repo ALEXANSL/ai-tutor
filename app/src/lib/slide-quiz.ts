@@ -112,6 +112,7 @@ export function quizFixes(slides: readonly unknown[], english = false, complete 
         if (asked) {
           const right = quiz.options[quiz.correct - 1]!, before = asked.quiz.options[asked.quiz.correct - 1];
           if (!before || !same(right, before)) return one(`У запитанні (слайд ${asked.at + 1}) правильним позначено «${before ?? "—"}», а у відповіді «${right}».`, "Розв’яжи завдання ще раз і постав той самий правильний варіант на обох слайдах; варіанти мають бути однакові.");
+          if (asked.quiz.options.length !== quiz.options.length || quiz.options.some(option => !asked.quiz.options.some(o => same(o, option)))) return one(`Варіанти у відповіді інші, ніж у запитанні (слайд ${asked.at + 1}): там «${asked.quiz.options.join("», «")}».`, "Повтори на слайді-відповіді ті самі варіанти, що в запитанні, і поясни саме їх.");
         } else if (complete) return one("Слайд показує відповідь, але запитання з варіантами перед ним немає.", "Постав reveal = false на слайді із запитанням або прибери quiz.");
       } else if (complete && !list.slice(i + 1, i + 4).some(next => next?.quiz?.reveal)) return one("Запитання з варіантами лишилося без слайда з відповіддю.", "На наступному слайді повтори той самий quiz із reveal = true і поясни, чому ця відповідь правильна.");
       return [];

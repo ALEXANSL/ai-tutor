@@ -24,6 +24,7 @@ describe("answer options (D-267)", () => {
   it("names what it cannot correct: two different answers, a lost answer, a letter that is not there", () => {
     const other = { ...ask, correct: 1, reveal: true };
     expect(quizFixes([{ quiz: ask }, { quiz: other }])[0]).toMatchObject({ slide: 2, problem: expect.stringContaining("«180°», а у відповіді «75°»") });
+    expect(quizFixes(settleQuizzes([{ quiz: ask }, { quiz: { options: ["100°", "180°", "200°"], correct: 2, reveal: true } }]))[0]).toMatchObject({ slide: 2, problem: expect.stringContaining("Варіанти у відповіді інші") });
     expect(quizFixes([{ quiz: ask }])[0]!.problem).toContain("без слайда з відповіддю");
     expect(quizFixes([{ quiz: ask }], false, false)).toEqual([]);
     expect(quizFixes([{ quiz: ask, narration: "Варіант Г теж цікавий." }, { quiz: { ...ask, reveal: true } }])[0]!.problem).toContain("варіант Г");
