@@ -32,11 +32,11 @@ it("starts the week on Monday and shows every day with lessons or homework due",
   expect(schoolWeek(entries, "2026-12-09", "2026-11-30").days.map(day => day.date)).toEqual(["2026-12-08"]);
 });
 
-it("asks for a full 20–30 minute lesson with the homework explained and the parent's wish", () => {
+it("asks for a full 10–13 minute lesson with the homework explained and the parent's wish", () => {
   const [lesson, homework] = [entries[1]!.entry, entries[3]!.entry];
   const request = studioRequestSchema.parse(schoolPrepRequest(lesson, [homework], { wish: "Більше задач", narratedDeck: true, budgetUsd: 3, grade: 6, subjectId: subject }));
-  expect(request).toMatchObject({ mode: "course", subjectId: subject, materialId: null, lessonCount: 1, minutes: 30, narratedDeck: true, title: "Математика: Дроби + ДЗ" });
-  expect(request.idea).toContain("20–30 хвилин");
+  expect(request).toMatchObject({ mode: "course", subjectId: subject, materialId: null, lessonCount: 1, minutes: 12, narratedDeck: true, title: "Математика: Дроби + ДЗ" });
+  expect(request.idea).toContain("10–13 хвилин");
   expect(request.idea).toContain("підручник");
   expect(request.idea).toContain("№ 245");
   expect(request.idea).toContain("Готових відповідей до самого завдання не давай");

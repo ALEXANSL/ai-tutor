@@ -3,8 +3,8 @@ import { schoolToday, type SchoolEntry, type SchoolEntryView } from "./eschool";
 
 /** D-144: how many diary lessons one preparation queue may hold (a full school week). */
 export const SCHOOL_WEEK_QUEUE_MAX = 40;
-/** Target length of a prepared lesson (Alex 2026-11-30: 10–30 minutes of full material). */
-export const SCHOOL_PREP_MINUTES = 30;
+/** Target length of a prepared lesson: about 30 slides (Alex 2027-01-01, D-267). Above 20 means the parent asked for more. */
+export const SCHOOL_PREP_MINUTES = 12;
 
 export interface SchoolWeekDay { date: string; lessons: SchoolDayLesson[]; unscheduled: SchoolEntryView[] }
 export interface SchoolWeek { monday: string; previous: string | null; next: string | null; days: SchoolWeekDay[] }
@@ -66,7 +66,7 @@ export function schoolPrepRequest(
     ...(!diaryTopic && homeworkTopic ? [`Учитель не вказав тему уроку в щоденнику; тема домашнього завдання до нього — «${homeworkTopic}».`] : []),
     ...(!diaryTopic && !homeworkTopic && base ? [`Учитель не вказав тему в щоденнику. ${base.predicted ? "За порядком уроків у нашій базі це, найімовірніше, тема" : "Це тема"} «${base.title}».`] : []),
     ...(extend ? ["Візьми за основу наш готовий урок цієї теми й зроби його глибшим і повнішим: більше пояснень, прикладів і практики, нічого важливого з нього не втрачай."] : base ? [`У базі вже є урок «${base.title}»; зроби новий урок з іншою подачею, прикладами й задачами, а не переказ наявного.`] : []),
-    "Це повноцінний урок на 20–30 хвилин, як у професійного вчителя: мета, пояснення від простого до складного, кілька розібраних прикладів, типові помилки, практика з поступовим ускладненням і підсумок. Не скорочуй матеріал до кількох тез.",
+    "Це повноцінний урок на 10–13 хвилин (26–32 слайди), як у професійного вчителя: мета, пояснення від простого до складного, кілька розібраних прикладів, типові помилки, практика з поступовим ускладненням і підсумок. Не скорочуй матеріал до кількох тез.",
     "Опирайся насамперед на підручник і матеріали предмета, за якими вчиться дитина; доповнюй лише перевіреними фактами.",
   ] : [
     `Допоможи дитині зрозуміти й самостійно виконати домашнє завдання з предмета «${main.subject}»${main.dueDate ? ` (здати ${main.dueDate})` : ""}.`,

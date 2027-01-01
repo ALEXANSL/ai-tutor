@@ -6,7 +6,7 @@ vi.mock("@/server/decks/lesson-deck", () => ({
   studioDeckId: () => "id",
 }));
 vi.mock("@/server/decks/store", () => ({ getDeck: vi.fn() }));
-import { queueStudioDecks, queueStudioDraftDecks } from "./decks";
+import { queueStudioDecks, queueStudioDraftDecks, schoolLength } from "./decks";
 import { studioProjectFixture } from "./__fixtures__/project";
 
 const publication = { subjectId: "subject", packageId: "package", lessons: [{ id: "l1", topicId: "t1", title: "Перший" }, { id: "l2", topicId: "t2", title: "Другий" }] };
@@ -48,4 +48,10 @@ it("prepares presentations of an autonomous project's ready lessons before publi
   expect(await queueStudioDraftDecks("family", "project", { ...project, autonomous: false })).toEqual([]);
   expect(await queueStudioDraftDecks("family", "project", { ...project, request: { ...project.request, subjectId: null } })).toEqual([]);
   expect(queueLessonDeck).not.toHaveBeenCalled();
+});
+
+it("asks for a ten-minute lesson unless the parent raised the length himself (D-267)", () => {
+  expect(schoolLength(12)).toContain("26–32 слайди");
+  expect(schoolLength(20)).toBe(schoolLength(12));
+  expect(schoolLength(30)).toContain("до 30 хвилин");
 });

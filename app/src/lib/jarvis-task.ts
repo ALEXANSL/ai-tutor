@@ -122,7 +122,7 @@ export function studioValues(t: Task, grade: number, subjectName: string | null)
   return {
     mode: "course", targetLanguage: learns, title: t.title, idea: t.text, sourceText: "",
     subjectId: adult ? null : t.subjectId, topicId: null, materialId: null, pageFrom: null, pageTo: null,
-    age: adult ? 18 : 12, grade: adult ? 12 : grade, lessonCount: many ? t.count : 1, minutes: 20,
+    age: adult ? 18 : 12, grade: adult ? 12 : grade, lessonCount: many ? t.count : 1, minutes: adult ? 20 : 12,
     budgetUsd: many ? courseStudioBudget(t.count) : 3, output: "presentation",
     ...(many ? { narratedDeck: false } : {}),
     ...(adult ? { audience: "adult" as const, language: "uk" as const, alsoEnglish: false } : {}),
