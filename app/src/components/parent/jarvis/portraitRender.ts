@@ -58,21 +58,22 @@ function grid(ctx: CanvasRenderingContext2D, image: CanvasImageSource, xs: numbe
 function eye(ctx: CanvasRenderingContext2D, image: CanvasImageSource, exposure: CanvasImageSource | null,
   x: number, y: number, sx: number, sy: number, p: PortraitPose, overlap: number) {
   const w = .071, h = .056;
-  const xx = [-1, -.6, 0, .6, 1], yy = [-1, -.45, 0, .28, 1];
+  const xx = [-1, -.6, 0, .6, 1], yy = [-1, -.55, -.38, -.2, 0, .2, .38, .55, 1];
   const warp = (q: Point) => {
     const dx = (q.x - x) / w, dy = (q.y - y) / h;
     const weight = bell(dx) * bell(dy);
     // Collapse the central eye strip toward the lid line, keeping the skin
     // around the eye fixed. A plateau prevents the corners blinking later.
-    const close = (exposure ? .72 : .94) * p.blink * falloff(dx, .62) * falloff(dy, .45);
-    return point(q.x + p.gazeX * .015 * weight * (1 - p.blink),
-      q.y - dy * h * close + p.gazeY * .013 * weight * (1 - p.blink));
+    // The reach ends below the eyebrow: a brow pulled down reads as a frown.
+    const close = (exposure ? .5 : .9) * p.blink * falloff(dx, .62) * falloff(dy / .6, .3);
+    return point(q.x + p.gazeX * .022 * weight * (1 - p.blink),
+      q.y - dy * h * close + p.gazeY * .019 * weight * (1 - p.blink));
   };
   grid(ctx, image, xx, yy, (a, b) => point(x + a * w, y + b * h), warp, overlap);
-  if (!exposure || p.blink < .38) return;
+  if (!exposure || p.blink < .15) return;
   // Finish closure with the eyelid texture from the existing closed exposure.
   // Only a small feathered eye strip is drawn, never another whole portrait.
-  const amount = Math.min(1, (p.blink - .38) / .62) ** 1.5;
+  const amount = Math.min(1, (p.blink - .15) / .6);
   for (const [radius, opacity] of [[1, .18], [.86, .4], [.72, 1]]) {
     ctx.save(); ctx.globalAlpha = opacity! * amount;
     ctx.beginPath(); ctx.ellipse(x, y, .069 * radius!, .031 * radius!, 0, 0, Math.PI * 2); ctx.clip();
@@ -91,8 +92,8 @@ function mouth(ctx: CanvasRenderingContext2D, image: CanvasImageSource,
     const weight = across * vertical;
     const jaw = p.opening * .032 * weight * Math.max(-.23, Math.min(1, dy / .035));
     const corner = Math.min(1, Math.abs(dx) / .071);
-    return point(q.x + dx * (p.width - 1 + p.smile * .07) * weight,
-      q.y + jaw - p.smile * .017 * corner * weight - p.lip * .005 * Math.sign(dy) * weight);
+    return point(q.x + dx * (p.width - 1 + p.smile * .12) * weight,
+      q.y + jaw - p.smile * .024 * corner * weight - p.lip * .005 * Math.sign(dy) * weight);
   };
   grid(ctx, image, xs, ys, (x, y) => point(x, seam(x) + y), warp, overlap);
 
@@ -100,12 +101,13 @@ function mouth(ctx: CanvasRenderingContext2D, image: CanvasImageSource,
   // face or lip/cheek overlay; the surrounding skin is the warped base image.
   if (p.opening < .045) return;
   const y = seam(.55), half = .064 * p.width;
+  const raised = p.smile * .016; // the corners follow the smile of the lips
   const top = .008 * p.opening, bottom = .023 * p.opening;
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(.55 - half, seam(.55 - half));
-  ctx.bezierCurveTo(.55 - half * .45, y - top, .55 + half * .45, y - top, .55 + half, seam(.55 + half));
-  ctx.bezierCurveTo(.55 + half * .47, y + bottom, .55 - half * .47, y + bottom, .55 - half, seam(.55 - half));
+  ctx.moveTo(.55 - half, seam(.55 - half) - raised);
+  ctx.bezierCurveTo(.55 - half * .45, y - top, .55 + half * .45, y - top, .55 + half, seam(.55 + half) - raised);
+  ctx.bezierCurveTo(.55 + half * .47, y + bottom, .55 - half * .47, y + bottom, .55 - half, seam(.55 - half) - raised);
   ctx.closePath(); ctx.clip();
   ctx.fillStyle = "#401d21";
   ctx.fillRect(.55 - half, y - .025, half * 2, .065);

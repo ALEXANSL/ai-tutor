@@ -35,3 +35,21 @@ it("draws the same portrait at both panel sizes with no transparent seams or cro
     }
   }
 });
+
+it("keeps the eyebrows still while the eyes close", async () => {
+  const image = await loadImage(asset("portrait.webp"));
+  const sheet = await loadImage(asset("expressions.webp"));
+  const size = 352;
+  const context = createCanvas(size, size).getContext("2d");
+  const area = (blink: number, y: number, height: number) => {
+    drawPortrait(context as unknown as CanvasRenderingContext2D, size, image as unknown as CanvasImageSource,
+      sheet as unknown as CanvasImageSource, { ...restingPose(), blink });
+    return [...context.getImageData(.34 * size, y * size, .34 * size, height * size).data];
+  };
+  const moved = (y: number, height: number) => {
+    const open = area(0, y, height);
+    return Math.max(...area(1, y, height).map((value, i) => Math.abs(value - open[i]!)));
+  };
+  expect(moved(.23, .03)).toBeLessThan(40);
+  expect(moved(.31, .03)).toBeGreaterThan(60);
+});

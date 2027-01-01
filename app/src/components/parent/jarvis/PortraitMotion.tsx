@@ -67,7 +67,7 @@ export function PortraitMotion({ mood, mouth, greet, smile }: Props) {
         Math.min(2, window.devicePixelRatio || 1)));
       if (size !== next) {
         size = next;
-        canvas.width = canvas.height = Math.max(1, size);
+        canvas!.width = canvas!.height = Math.max(1, size);
         hide();
       }
       sync();
