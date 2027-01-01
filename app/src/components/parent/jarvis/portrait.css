@@ -32,113 +32,15 @@
 @keyframes ava-orbit { to { transform: rotate(360deg); } }
 @keyframes ava-pulse { to { transform: scale(1.09); opacity: 0; } }
 
-/* Four 4:5 portrait exposures in a 2x2 sheet. Match the original 30% vertical
-   crop in each tile: (0.25 * .30) / 1.5 and (1.25 + .25 * .30) / 1.5. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (mask-image: radial-gradient(black, transparent)) {
-  .ava-portrait::before, .ava-portrait::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: url("/jarvis/expressions.webp") no-repeat;
-    background-size: 200% 250%;
-  }
-  .ava-portrait::before {
-    background-position: 100% 88.3333%;
-    mask-image: radial-gradient(ellipse 10% 6% at 43% 33%, black 64%, transparent),
-      radial-gradient(ellipse 10% 6% at 60% 31%, black 64%, transparent);
-    animation: ava-blink 5.1s ease-in-out infinite;
-  }
-  .ava-portrait::after {
-    mask-image: radial-gradient(ellipse 12% 9% at 54.8% 53.8%, black 69%, transparent);
-    opacity: 0;
-  }
-  .ava-portrait[data-mouth="wide"]::after { opacity: 1; background-position: 0 5%; }
-  .ava-portrait[data-mouth="open"]::after { opacity: 1; background-position: 100% 5%; }
-  .ava-portrait[data-mouth="round"]::after { opacity: 1; background-position: 0 88.3333%; }
-  }
-}
-@keyframes ava-blink {
-  0%, 48%, 52%, 100% { opacity: 0; }
-  49.5%, 50.5% { opacity: 1; }
-}
-
-/* Keep greeting time tied to the panel mount, even if interrupted. */
-@media (prefers-reduced-motion: no-preference) {
-  .ava-greeting, .ava-reaction, .ava-reaction::before {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: url("/jarvis/reactions.webp") 0 5% / 200% 250% no-repeat;
-    opacity: 0;
-  }
-  .ava-greeting {
-    background-position: 100% 88.3333%;
-    animation: ava-look 1.6s ease-in-out;
-  }
-  .ava-portrait:not([data-mood="idle"]) .ava-greeting { visibility: hidden; }
-  .ava-portrait[data-mood="listening"] .ava-reaction {
-    opacity: 1;
-    transition: opacity .15s ease-out;
-  }
-  .ava-portrait[data-mood="listening"] .ava-reaction::before {
-    content: "";
-    background-position: 100% 5%;
-    animation: ava-blink 4.2s ease-in-out infinite;
-  }
-  .ava-portrait[data-mood="thinking"] .ava-reaction {
-    background-position: 0 88.3333%;
-    animation: ava-consider 5.5s ease-in-out infinite;
-    transition: opacity .22s ease-out;
-  }
-}
-@keyframes ava-look {
-  0%, 100% { opacity: 0; }
-  12%, 82% { opacity: 1; }
-}
-
-/* The smile and upward glance use the approved full portrait frames.
-   Fade the smile during articulation so the lips remain legible. */
-.ava-smile {
+/* The mesh renders one portrait; the unchanged background is the fallback. */
+.ava-motion {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   border-radius: inherit;
   pointer-events: none;
-  background: url("/jarvis/reactions.webp") 100% 88.3333% / 200% 250% no-repeat;
-  opacity: 0;
-  animation: ava-warmth 1.65s ease-in-out;
+  visibility: hidden;
 }
-.ava-portrait[data-mood="speaking"] .ava-smile { filter: opacity(.58); }
-.ava-portrait[data-mood="thinking"] .ava-smile { visibility: hidden; }
-@keyframes ava-warmth {
-  0%, 100% { opacity: 0; }
-  18%, 65% { opacity: 1; }
-}
-@keyframes ava-consider {
-  0%, 85%, 100% { opacity: 0; }
-  10%, 56% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ava-smile { animation: none; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  /* Skip a fleeting glance for fast replies. Let the existing eyes blink
-     between glances and keep speech mouth shapes unobstructed. */
-  .ava-portrait[data-mood="thinking"] .ava-reaction {
-    animation: ava-consider 6s .38s ease-in-out infinite;
-  }
-  .ava-portrait[data-mood="listening"] .ava-reaction {
-    animation: ava-attentive 7s ease-in-out infinite;
-  }
-  .ava-portrait[data-mouth]:not([data-mouth="rest"]) .ava-smile {
-    mask-image: radial-gradient(ellipse 15% 11% at 54.8% 53.8%, transparent 60%, black);
-  }
-}
-@keyframes ava-attentive {
-  0%, 56%, 100% { opacity: 1; }
-  67%, 88% { opacity: 0; }
-}
+.ava-motion[data-ready="true"] { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .ava-motion { display: none; } }

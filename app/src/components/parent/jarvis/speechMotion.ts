@@ -1,11 +1,31 @@
-export type Mouth = "rest" | "wide" | "open" | "round";
+export type Mouth = "rest" | "wide" | "open" | "round" | "closed" | "narrow" | "teeth";
 
 // Visual approximation between browser speech events, not a phoneme alignment.
 export function mouthAt(letter: string): Mouth {
-  if (!letter || /[мбпmbp\s.,!?…:;—-]/iu.test(letter)) return "rest";
+  if (!letter || !/[\p{L}\p{N}]/u.test(letter)) return "rest";
+  if (/[мбпmbp]/iu.test(letter)) return "closed";
   if (/[оуюou]/iu.test(letter)) return "round";
   if (/[аяеєae]/iu.test(letter)) return "open";
-  return "wide";
+  if (/[іїиiy]/iu.test(letter)) return "wide";
+  if (/[фвfv]/iu.test(letter)) return "teeth";
+  return "narrow";
+}
+
+/** Estimated viseme groups, not an alignment with an audio waveform.
+ * Keep a vowel for its nucleus, group consonant runs, and keep lip closures
+ * distinct. New audio boundary events supersede this estimate. */
+export function speechBeat(text: string, index: number) {
+  if (!Number.isInteger(index) || index < 0 || index >= text.length) return null;
+  const first = text.charAt(index);
+  const mouth = mouthAt(first);
+  let end = index + 1;
+  while (end < text.length && end - index < 4 && mouthAt(text.charAt(end)) === mouth) end++;
+  const count = end - index;
+  const pause = /[.,!?…:;]/.test(text.slice(index, end));
+  const vowel = mouth === "open" || mouth === "round" || mouth === "wide";
+  const duration = pause ? 175 : mouth === "rest" ? 65 :
+    vowel ? 120 + (count - 1) * 45 : 85 + (count - 1) * 45;
+  return { mouth, end, duration };
 }
 
 /** Only the face subscribes. A new boundary replaces the estimated timing. */
@@ -27,10 +47,11 @@ export function createMotion() {
     clearTimeout(timer);
     let cursor = index;
     const step = () => {
-      if (cursor < 0 || cursor >= text.length) { reset(); return; }
-      const letter = text.charAt(cursor++);
-      paint(mouthAt(letter));
-      timer = setTimeout(step, /[.,!?…:;]/.test(letter) ? 145 : 78);
+      const beat = speechBeat(text, cursor);
+      if (!beat) { reset(); return; }
+      cursor = beat.end;
+      paint(beat.mouth);
+      timer = setTimeout(step, beat.duration);
     };
     step();
   }
@@ -97,3 +118,4 @@ export function trackSpeech(motion: SpeechMotion, speaking: (active: boolean) =>
     },
   };
 }
+
