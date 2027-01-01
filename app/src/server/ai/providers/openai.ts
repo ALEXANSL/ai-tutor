@@ -91,7 +91,8 @@ export async function openaiEmbed(req: EmbedRequest, fetchImpl: typeof fetch = f
   }
   if (!res.ok) {
     const retryable = res.status === 429 || res.status >= 500;
-    throw new ProviderError(`openai embeddings error ${res.status}`, "openai", res.status, retryable);
+    const failure = await openaiFailure(res);
+    throw new ProviderError(`openai embeddings error ${res.status}${failure.code ? `: ${failure.code}` : ""}`, "openai", res.status, retryable && !failure.quota, failure.quota ? "quota" : undefined);
   }
   const body = (await res.json()) as {
     data?: { index: number; embedding: number[] }[];
@@ -231,7 +232,7 @@ async function sendOpenAiStructured<S extends z.ZodType>(
     const failure = await openaiFailure(res);
     if (failure.quota) throw new ProviderError(`openai responses error ${res.status}: ${failure.code}`, "openai", res.status, false, "quota");
     const code: "http" | "invalid_schema" = failure.code === "invalid_json_schema" ? "invalid_schema" : "http";
-    throw new ProviderError(`openai responses error ${res.status}`, "openai", res.status, retryable, code);
+    throw new ProviderError(`openai responses error ${res.status}${failure.code ? `: ${failure.code}` : ""}`, "openai", res.status, retryable, code);
   }
   try {
     const body: unknown = req.onDelta && res.body ? await responsesBody(res.body, req.onDelta) : await res.json();
@@ -398,12 +399,16 @@ export function openAiWebSources(body: OpenAiResponseBody): WebSource[] {
  * "no money left" (insufficient_quota / billing limit) — the second never heals by itself.
  */
 export async function openaiFailure(res: Response): Promise<{ code: string; quota: boolean }> {
-  let code = "";
+  let code = "", all = "";
   try {
-    const body = await res.json() as { error?: { code?: unknown; type?: unknown } };
-    code = String(body?.error?.code ?? body?.error?.type ?? "");
+    const body = await res.json() as { error?: { code?: unknown; type?: unknown; message?: unknown } };
+    const { code: own, type, message } = body?.error ?? {};
+    // Only the short technical name is kept in the log; the sentence is read but never stored.
+    code = String(own ?? type ?? "").replace(/[^\w.-]/g, "").slice(0, 60);
+    all = [own, type, message].filter(part => typeof part === "string").join(" ");
   } catch { /* status alone */ }
-  return { code, quota: /insufficient_quota|billing_hard_limit|billing_not_active|quota_exceeded/.test(code) };
+  // 2027-01-01: every call answered 429 under a name this list did not know, and the role moved to another company.
+  return { code, quota: /insufficient_quota|billing_hard_limit|billing_not_active|quota_exceeded|credit_balance|exceeded your current quota|billing (?:hard )?limit|(?:monthly|usage|spend(?:ing)?) (?:budget|limit)|out of credits|credit balance/i.test(all) };
 }
 
 /**

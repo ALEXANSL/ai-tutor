@@ -7,7 +7,7 @@ import { cleanReadingSlides } from "@/lib/service-text";
 import { registerJobHandler, runJobs } from "@/server/jobs/runner";
 import { createServiceClient } from "@/server/supabase/clients";
 import { ProviderError } from "@/server/ai/types";
-import { saveDeckBackup } from "./backup";
+import { loadDeckWork, saveDeckBackup } from "./backup";
 import { scheduleDeck } from "./lesson-deck";
 import { lookAtSlide } from "./look";
 import { hasCheckedPicture, planKey, reviewSlides } from "./release-gate";
@@ -69,14 +69,17 @@ export async function startRepair(family: string, id: string, deck: NarratedDeck
   const spoken = spokenPlan(deck);
   if (deck.state !== "ready" || !deck.generated || !spoken || spoken.slides.length !== deck.slides.length) throw new Error("Виправити зауваження можна лише в готовому уроці, створеному в Майстерні.");
   await saveDeckBackup(family, id, deck);
-  const cleaned = cleanReadingSlides(spoken.slides);
+  // An earlier repair of this very lesson that ran out of its limit: its corrected slides are taken, not paid for again.
+  const work = await loadDeckWork(family, id), kept = work?.from === planKey(spoken) ? work : undefined;
+  if (kept) chosen = kept.issues;
+  const cleaned = cleanReadingSlides(kept?.slides ?? spoken.slides);
   // A picture whose content is unknown is looked at again; the rest keep what is known about them.
   // D-265: photos could not be downloaded for a while, and AI pictures stood in for real objects: they are looked for again.
   const slides = cleaned.map(slide => slide.visualType === "photo" && slide.visual?.kind === "ai" && slide.photoQuery?.trim() ? { ...slide, visual: undefined, looked: undefined, seen: undefined, doubt: undefined, pictureOk: undefined }
     : hasCheckedPicture(slide) && !slide.seen ? { ...slide, looked: undefined } : slide);
   const plan = { slides };
   // Slide numbers move when a repeated passage disappears: then the reviewer reads the lesson first.
-  const same = cleaned.length === spoken.slides.length && audited(deck);
+  const same = cleaned.length === (kept?.slides ?? spoken.slides).length && (audited(deck) || !!kept);
   // An older check read a long lesson in one go and missed things: then it is read once more, in parts,
   // together with the chosen remarks. Otherwise the editor starts at once.
   const known = !!deck.gate?.facts?.done && (deck.gate.status !== "audit" || deck.gate.rounds.at(-1)?.deep);

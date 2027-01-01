@@ -12,13 +12,14 @@ import {
   type GateIssue, type GateRound, type ReleaseGate,
 } from "@/lib/release-gate";
 import { hasServiceText, onlyCuts } from "@/lib/service-text";
+import { firstThenRest, sharedPrompt } from "./shared-prompt";
 import { slideOnScreen } from "@/lib/slide-screen";
 import { AiNotConfiguredError, ProviderError } from "@/server/ai/types";
 import { forFamily } from "@/server/db/family-scope";
 import { promptSection } from "@/server/prompt-sections";
 import { REVIEW_SEARCHES } from "@/server/quality/review";
 import { ownerRules, qualitySettings } from "@/server/quality/rules";
-import { loadDeckBackup, removeDeckBackup } from "./backup";
+import { loadDeckBackup, removeDeckBackup, removeDeckWork, saveDeckWork } from "./backup";
 import { IMAGE_RULES } from "./image-rules";
 import { lessonMaterial } from "./textbook";
 import { checkAnswers } from "./math/check-answers";
@@ -87,7 +88,7 @@ export function codeIssues(plan: Pick<Plan, "slides">, generated: Pick<Generated
   ];
 }
 
-export interface GateCheckContext { family: string; id: string; deck: NarratedDeck; plan: Plan; stage: GateRound["stage"]; known?: GateIssue[]; round: number; reserve?: boolean; flex?: boolean; search?: boolean }
+export interface GateCheckContext { family: string; id: string; deck: NarratedDeck; plan: Plan; stage: GateRound["stage"]; known?: GateIssue[]; /** Remarks the editor has just worked on: the reader says which are still there. */ fixed?: GateIssue[]; round: number; reserve?: boolean; flex?: boolean; search?: boolean }
 
 /** A long lesson is read in parts by separate calls (each sees all the slides, but answers for its own):
  * one reading of 45 slides missed mistakes and named them only a few checks later. */
@@ -110,24 +111,24 @@ async function sources(family: string, generated: Generated, max = 120_000) {
 }
 
 /** One paid check of the slides exactly as the viewer sees them: the whole lesson, or its finished pictures. */
-export async function reviewSlides({ family, id, deck, plan, stage, known, round, reserve = false, flex = true, search = false }: GateCheckContext): Promise<GateRound> {
+export async function reviewSlides({ family, id, deck, plan, stage, known, fixed, round, reserve = false, flex = true, search = false }: GateCheckContext): Promise<GateRound> {
   const generated = deck.generated!;
   const pictures = stage === "pictures";
   const slides = plan.slides.flatMap((slide, i) => pictures && !(hasCheckedPicture(slide) && slide.seen && !slide.pictureOk) ? []
     : [{ ...shownSlide(slide, i), ...(pictures && slide.doubt ? { doubt: slide.doubt } : {}) }]);
   const settings = await qualitySettings(family).catch(() => DEFAULT_QUALITY_SETTINGS);
   const system = await gateSystem(family, deck, "review", "final_gate");
-  const base = { stage, title: deck.title, total: plan.slides.length, slides, ...(pictures ? {} : await sources(family, generated)), ...(known?.length ? { knownIssues: known } : {}) };
+  const base = { stage, title: deck.title, total: plan.slides.length, slides, ...(pictures ? {} : await sources(family, generated)), ...(known?.length ? { knownIssues: known } : {}), ...(fixed?.length ? { fixedBefore: fixed } : {}) };
   const lost = pictures ? plan.slides.flatMap((slide, i) => lostPicture(slide) ? [lostPictureIssue(slide, i + 1)] : []) : [];
   // Nothing to look at: a missing picture is seen by code, without a paid call.
   if (pictures && !slides.length) return { round, stage, issues: gateIssues({ issues: lost }, plan), summary: "Картинку для слайда не знайдено.", scores: {}, model: "code", at: new Date().toISOString() };
   const parts = pictures ? [slides.map(s => s.slide)] : reviewParts(plan.slides.length);
-  const answers = await Promise.all(parts.map(part => callDeckTeam(family, id, "review", reserve, {
+  const answers = await firstThenRest(parts, part => callDeckTeam(family, id, "review", reserve, {
     system,
-    // The part comes last: the calls share everything before it.
-    prompt: JSON.stringify({ ...base, ...(parts.length > 1 ? { onlySlides: [part[0], part.at(-1)] } : {}) }),
+    // The part comes last: the calls share everything before it, and that share is paid in full only once.
+    prompt: parts.length > 1 ? sharedPrompt(base, { onlySlides: [part[0], part.at(-1)] }) : JSON.stringify(base),
     schema: gateReviewSchema,
-  }, search && settings.research ? REVIEW_SEARCHES : 0, flex)));
+  }, search && settings.research ? REVIEW_SEARCHES : 0, flex));
   const own = answers.flatMap((answer, i) => answer.result.issues.filter(issue => parts[i]!.includes(Math.round(issue.slide)) || (!pictures && issue.slide > plan.slides.length)));
   return {
     round, stage, issues: gateIssues({ issues: [...(known ?? []), ...own] }, plan, pictures ? lost : codeIssues(plan, generated, !!deck.gate?.cut?.length)),
@@ -281,10 +282,12 @@ async function editSlides(family: string, id: string, deck: NarratedDeck, plan: 
 }
 
 /** Nothing is released: a repaired lesson gets its old version back, a new one waits with its remarks. */
-async function hold(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate) {
+async function hold(family: string, id: string, deck: NarratedDeck, gate: ReleaseGate, left = lastRound(gate)?.issues ?? []) {
   const held: ReleaseGate = { ...gate, status: "held", todo: undefined, fixing: undefined };
   const backup = gate.repair ? await loadDeckBackup(family, id) : undefined;
   if (backup) {
+    const plan = deck.generated?.plan;
+    if (plan && gate.untouched && planKey(plan) !== gate.untouched) await saveDeckWork(family, id, { from: gate.untouched, slides: plan.slides, issues: left });
     const { revision: _revision, ...saved } = backup;
     // The remarks shown must belong to the text that came back, not to the one that was given up.
     const old = lastRound(backup.gate);
@@ -316,7 +319,20 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
   const reserve = !!gate.fallback?.includes(role);
   const save = (next: ReleaseGate, nextPlan?: Plan) => updateDeck(family, id, deck, { retry: null, gate: next, ...(nextPlan ? { generated: { ...generated, plan: nextPlan } } : {}) });
   try {
+    // What is already known is fixed first: reading a lesson whole to be told the same, then reading the
+    // corrected slides again, spent the whole limit before the editor was done (2027-01-01).
+    if (gate.status === "check" && gate.round === 0 && gate.repair && !gate.early && !gate.scope?.length && criticalOf(gate.fixing ?? []).length) {
+      await save({ ...startFix(gate, gate.fixing!), early: gate.fixing });
+      return { requeue: true as const };
+    }
+    // The limit ran out before the lesson was read whole: it is not released on the known remarks alone.
+    // The corrected slides are kept, and the next repair fixes only what is left, then reads.
+    if (over && gate.early && !(gate.status === "check" && facts?.done)) {
+      await hold(family, id, deck, gate, gate.status === "fix" ? (gate.fixing ?? []).filter(issue => gate.todo?.includes(issue.slide)) : []);
+      return;
+    }
     if (gate.status === "fix") {
+      const early = gate.round === 0 && !!gate.early;
       const todo = gate.todo ?? [];
       // Over the limit the rest is not rewritten: the last check takes out what is still wrong. Only words
       // that speak of a removed picture are still freed from it, otherwise the whole slide would go.
@@ -335,7 +351,8 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
       const edited = numbers.length ? await editSlides(family, id, deck, base, gate, numbers, reserve || tried(numbers[0]!) > 0) : base;
       const tries = { ...gate.tries, ...Object.fromEntries((numbers.length ? [...numbers, ...todo.filter(n => !editable.includes(n))] : todo).map(n => [n, tried(n) + 1])) };
       const scope = [...new Set((gate.fixing ?? []).map(issue => issue.slide))].filter(n => { const slide = plan.slides[n - 1]; return slide && !slide.outro; }).sort((a, b) => a - b);
-      await save(rest.length ? { ...gate, tries, todo: rest } : { ...gate, status: "check", tries, todo: undefined, scope }, edited);
+      if (early) await save(rest.length ? { ...gate, todo: rest } : { ...gate, status: "check", todo: undefined, fixing: undefined }, edited);
+      else await save(rest.length ? { ...gate, tries, todo: rest } : { ...gate, status: "check", tries, todo: undefined, scope }, edited);
       return { requeue: true as const };
     }
     // D-237: a news issue is checked by its own fact check against the news material; here only its pictures are.
@@ -361,8 +378,8 @@ export async function runGateStep(family: string, id: string, deck: NarratedDeck
     }
     const checked = gate.scope?.length ? await recheckSlides(family, id, deck, plan, gate, reserve)
       // A repair starts from the remarks the parent saw or ticked; the thorough reading adds what they missed.
-      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 ? [...(gate.repair ? gate.fixing ?? [] : []), ...(facts?.issues ?? [])] : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
-    const counted = { ...gate, round: gate.round + 1, fixing: undefined, todo: undefined, scope: undefined };
+      : { round: await reviewSlides({ family, id, deck, plan, stage: "text", known: gate.round === 0 ? [...(gate.repair ? gate.fixing ?? [] : []), ...(facts?.issues ?? [])] : undefined, fixed: gate.round === 0 ? gate.early : undefined, round: gate.round + 1, reserve, flex, search: gate.round === 0 && !!gate.repair }), unsolved: [], together: [] };
+    const counted = { ...gate, round: gate.round + 1, early: undefined, fixing: undefined, todo: undefined, scope: undefined };
     const decision = afterCheck(counted, checked.round, plan, checked.unsolved, checked.together);
     if (decision.action === "hold") { await hold(family, id, deck, withRound(counted, checked.round)); return; }
     if (decision.action === "again") { await save({ ...withRound(counted, checked.round), status: "check" }); return { requeue: true as const }; }
@@ -389,6 +406,7 @@ export const planKey = (plan: Pick<Plan, "slides">) => createHash("sha256").upda
  * costs no new files or voice: the ready lesson simply comes back with a clean check. */
 export async function finishGate(family: string, id: string, deck: NarratedDeck) {
   const gate = deck.gate!, plan = deck.generated!.plan!;
+  if (gate.repair) await removeDeckWork(family, id);
   const passed: ReleaseGate = { ...gate, status: "passed", hash: narrationHash(plan.slides) };
   if (gate.repair && gate.untouched === planKey(plan)) {
     const backup = await loadDeckBackup(family, id);

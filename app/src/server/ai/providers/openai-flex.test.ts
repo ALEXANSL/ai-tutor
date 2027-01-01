@@ -27,6 +27,9 @@ it("uses the standard tier, at its full price, when flex is busy", async () => {
 });
 
 it("does not repeat a call without money or one that timed out", async () => {
+  for (const error of [{ code: null, type: "x", message: "You exceeded your current quota, please check your plan." }, { code: "project_limit", message: "This project reached its monthly budget." }])
+    await expect(ask(vi.fn().mockResolvedValue(Response.json({ error }, { status: 429 })))).rejects.toMatchObject({ code: "quota" });
+  await expect(ask(vi.fn().mockImplementation(async () => Response.json({ error: { code: "rate_limit_exceeded", message: "Rate limit reached for gpt-5.4 on tokens per min (TPM): Limit 30000" } }, { status: 429 })))).rejects.toMatchObject({ code: "http" });
   const broke = vi.fn().mockResolvedValue(Response.json({ error: { code: "insufficient_quota" } }, { status: 429 }));
   await expect(ask(broke)).rejects.toMatchObject({ code: "quota" });
   expect(broke).toHaveBeenCalledOnce();

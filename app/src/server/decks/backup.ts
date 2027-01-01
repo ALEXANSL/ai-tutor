@@ -1,5 +1,7 @@
 import "server-only";
+import type { LessonSlide } from "@/lib/lesson-slide-plan";
 import type { NarratedDeck } from "@/lib/narrated-deck";
+import type { GateIssue } from "@/lib/release-gate";
 import { createServiceClient } from "@/server/supabase/clients";
 import { storageFailure } from "./pptx-storage";
 
@@ -39,6 +41,30 @@ export async function loadDeckBackup(family: string, id: string): Promise<Narrat
 
 export async function removeDeckBackup(family: string, id: string) {
   await createServiceClient().storage.from(BACKUP_BUCKET).remove([backupPath(family, id)]).catch(() => undefined);
+}
+
+/** 2027-01-01: a repair stopped by its spending limit gave the old lesson back and threw away 32 slides
+ * already paid for and corrected. They are kept beside the lesson, and the next repair goes on from them. */
+export interface DeckWork { /** planKey of the ready lesson the work began from. */ from: string; slides: LessonSlide[]; issues: GateIssue[] }
+const workPath = (family: string, id: string) => `${family}/${id}.work.json`;
+
+export async function saveDeckWork(family: string, id: string, work: DeckWork) {
+  const { error } = await createServiceClient().storage.from(BACKUP_BUCKET)
+    .upload(workPath(family, id), Buffer.from(JSON.stringify(work)), { contentType: "application/json", upsert: true });
+  if (error) console.error(`deck ${id} unfinished repair not kept: ${error.message}`);
+}
+
+export async function loadDeckWork(family: string, id: string): Promise<DeckWork | undefined> {
+  try {
+    const { data, error } = await createServiceClient().storage.from(BACKUP_BUCKET).download(workPath(family, id));
+    if (error || !data) return undefined;
+    const work = JSON.parse(await data.text()) as DeckWork;
+    return typeof work?.from === "string" && Array.isArray(work.slides) && Array.isArray(work.issues) ? work : undefined;
+  } catch { return undefined; }
+}
+
+export async function removeDeckWork(family: string, id: string) {
+  await createServiceClient().storage.from(BACKUP_BUCKET).remove([workPath(family, id)]).catch(() => undefined);
 }
 
 /** What the deck becomes when its preparation is stopped. A remade lesson gets its saved version

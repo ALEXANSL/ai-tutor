@@ -60,6 +60,8 @@ export interface ReleaseGate {
   fixing?: GateIssue[];
   /** status "check": only these slides changed since the last check. Missing: the whole lesson is read. */
   scope?: number[];
+  /** A repair: these known remarks are fixed before the lesson is read, so it is read whole once, already corrected. */
+  early?: GateIssue[];
   /** Slide number -> how many times the editor has rewritten it because of a remark. */
   tries?: Record<string, number>;
   /** Slides taken out of the lesson because a mistake on them outlived its fixes. */
@@ -202,7 +204,7 @@ export function startFix(gate: ReleaseGate, issues: GateIssue[]): ReleaseGate {
 
 /** «Доопрацювати ще раз» on a held lesson: it is read anew and every remark gets its fixes again. */
 export function resumeGate(gate: ReleaseGate): ReleaseGate {
-  return { ...gate, status: "check", round: 0, pictureRounds: 0, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined, facts: undefined, since: undefined };
+  return { ...gate, status: "check", round: 0, pictureRounds: 0, early: undefined, tries: undefined, scope: undefined, todo: undefined, fixing: undefined, cut: undefined, fallback: undefined, facts: undefined, since: undefined };
 }
 
 /** The checkbox value of a remark: the same remark keeps it across page loads. */

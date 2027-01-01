@@ -4,7 +4,7 @@ import { PDFDocument } from "pdf-lib";
 const f = vi.hoisted(() => ({ vision: vi.fn(), structured: vi.fn(), upsert: vi.fn(), route: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/ai/router", () => ({ callVisionStructured: f.vision, callStructured: f.structured, defaultRouterDeps: {} }));
-vi.mock("./team", () => ({ deckPromptSection: (name: string) => `section ${name}` }));
+vi.mock("./team", () => ({ deckPromptSection: (name: string) => `section ${name}`, outOfFunds: (e: { code?: string }) => e.code === "quota" }));
 vi.mock("@/server/supabase/clients", () => ({ createServiceClient: () => ({ from: () => ({ upsert: f.upsert }) }) }));
 vi.mock("@/server/db/family-scope", () => ({ forFamily: () => ({ select: () => ({ eq: () => ({ maybeSingle: f.route }) }) }) }));
 import { acceptFit, acceptIssues, checkSlidePages, fitSlideTexts } from "./slide-check";
@@ -73,4 +73,11 @@ it("asks for shorter text only for overflowing or broken slides", async () => {
   expect(JSON.parse(f.structured.mock.calls[0]![1].prompt).slides.map((s: { slide: number; narration: string }) => [s.slide, s.narration])).toEqual([[1, "Голос"]]);
   expect(fitted.slides[0]).toMatchObject({ heading: "Вода йде в небо", takeaway: "Сонце робить з води пару", caption: base.caption });
   await expect(fitSlideTexts("family", "deck", plan, [{ slide: 3, kind: "contrast", problem: "блідий", fix: "" }])).resolves.toBe(plan);
+});
+
+it("waits for funds instead of skipping the last look at the slides", async () => {
+  f.vision.mockRejectedValueOnce(Object.assign(new Error("no money"), { code: "quota" }));
+  await expect(checkSlidePages("family", "deck", await pdf(1), 0, plan)).rejects.toThrow("no money");
+  f.vision.mockRejectedValueOnce(new Error("timeout"));
+  expect(await checkSlidePages("family", "deck", await pdf(1), 0, plan)).toEqual({ issues: [], pages: 1 });
 });
