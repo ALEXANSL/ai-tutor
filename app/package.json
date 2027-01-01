@@ -7,6 +7,7 @@
     "node": ">=20.9"
   },
   "scripts": {
+    "lesson": "NODE_OPTIONS=--conditions=react-server tsx --tsconfig tsconfig.json scripts/lesson-kit.ts",
     "predev": "node scripts/copy-pdf-worker.mjs && node scripts/build-eschool-helper.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/copy-pdf-worker.mjs && node scripts/build-eschool-helper.mjs",
