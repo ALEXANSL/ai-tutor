@@ -3,8 +3,8 @@ import { schoolToday, type SchoolEntry, type SchoolEntryView } from "./eschool";
 
 /** D-144: how many diary lessons one preparation queue may hold (a full school week). */
 export const SCHOOL_WEEK_QUEUE_MAX = 40;
-/** Target length of a prepared lesson (Alex 2026-11-30: 10–30 minutes of full material). */
-export const SCHOOL_PREP_MINUTES = 30;
+/** Target length of a prepared lesson: about 30 slides (Alex 2027-01-01, D-267). Above 20 means the parent asked for more. */
+export const SCHOOL_PREP_MINUTES = 12;
 
 export interface SchoolWeekDay { date: string; lessons: SchoolDayLesson[]; unscheduled: SchoolEntryView[] }
 export interface SchoolWeek { monday: string; previous: string | null; next: string | null; days: SchoolWeekDay[] }

@@ -36,7 +36,7 @@ it("launches one autonomous Studio project per lesson with its homework, wishes 
   expect(result.status).toBe("ok");
   const request = f.start.mock.calls[0]![1];
   // The diary subject is matched by name, so the Studio finds the subject's textbook itself.
-  expect(request).toMatchObject({ subjectId: subject, materialId: null, budgetUsd: 2, minutes: 30, narratedDeck: true });
+  expect(request).toMatchObject({ subjectId: subject, materialId: null, budgetUsd: 2, minutes: 12, narratedDeck: true });
   expect(request.idea).toContain("№ 245"); expect(request.idea).toContain("Через піцу\nБільше прикладів");
   expect(f.kick).toHaveBeenCalledTimes(1);
   expect(f.save).toHaveBeenCalledWith("fam", queue, expect.objectContaining({ budgetUsd: 2, items: [expect.objectContaining({ date: "2026-12-01", projectId: expect.any(String), error: null })] }));
